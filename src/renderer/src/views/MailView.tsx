@@ -652,7 +652,7 @@ function MailReader({
         `Von: ${who(m.from)}`,
         ...(m.to.length ? [`An: ${m.to.map(who).join('; ')}`] : []),
         ...(m.cc.length ? [`Cc: ${m.cc.map(who).join('; ')}`] : []),
-        `Gesendet: ${fmt(m.received, 'EEEE, d. MMMM yyyy HH:mm')}`,
+        `Gesendet: ${fmt(m.received, 'longDateTime')}`,
         `Betreff: ${m.subject}`
       ],
       sent: sent.map((x) => {
@@ -662,11 +662,12 @@ function MailReader({
           text: x.text,
           time: messageTime(x.at),
           files: x.files,
+          signature: x.signature,
           header: [
             `Von: ${from?.upn ?? ''}`,
             `An: ${x.to.join('; ')}`,
             ...(x.cc.length ? [`Cc: ${x.cc.join('; ')}`] : []),
-            `Gesendet: ${fmt(x.at, 'EEEE, d. MMMM yyyy HH:mm')}`
+            `Gesendet: ${fmt(x.at, 'longDateTime')}`
           ]
         }
       })
