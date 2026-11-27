@@ -25,6 +25,8 @@ import {
   pascalize,
   recipientsPatch,
   replyDraftBody,
+  tokenValid,
+  validFirst,
   wellKnownUrl,
   type MailApi,
   type MailQuery
@@ -328,10 +330,16 @@ export class TeamsApi {
   }
 
   // ---------- E-Mail: Graph, sonst Outlook (siehe mail.ts) ----------
+  // Dienste mit Token, solche mit gültigem Token zuerst. Die Web-App erneuert den Graph-Token oft lange
+  // nicht: Mit abgelaufenem Token kostete jede Anfrage erst 401, 1,5 s Warten und einen zweiten Versuch.
   private mailApis(order: MailApi[]): MailApi[] {
     const t = this.engine.tokens
     // Nur mit einem Token des eigenen Mandanten (siehe TokenStore.pick), eine Vorlage allein reicht nicht
-    return order.filter((a) => (a === 'graph' ? !!t.graphBearer() : !!t.bearerFor(OUTLOOK_AUDIENCES)))
+    const bearer = (a: MailApi) => (a === 'graph' ? t.graphBearer() : t.bearerFor(OUTLOOK_AUDIENCES))
+    return validFirst(
+      order.filter((a) => !!bearer(a)),
+      (a) => tokenValid(t.bearerExpiry(bearer(a)))
+    )
   }
 
   hasMailToken(): boolean {
