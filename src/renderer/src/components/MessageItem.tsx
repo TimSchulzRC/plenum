@@ -69,7 +69,13 @@ export const MessageBody = memo(function MessageBody({ msg, accountId, myName }:
             const target = e.target as HTMLElement
             if (target instanceof HTMLImageElement && target.classList.contains('msg-image')) {
               e.preventDefault()
-              openImage(target.currentSrc || target.src)
+              // Alle Bilder desselben Verlaufs, damit die Großansicht durch sie blättern kann
+              const scope = target.closest('.messages') ?? e.currentTarget
+              const imgs = [...scope.querySelectorAll<HTMLImageElement>('img.msg-image')].filter((i) => i.currentSrc || i.src)
+              openImage(
+                imgs.map((i) => i.currentSrc || i.src),
+                imgs.indexOf(target)
+              )
               return
             }
             const a = target.closest('a')
