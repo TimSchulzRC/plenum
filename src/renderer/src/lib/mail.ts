@@ -1,9 +1,6 @@
 import type { MailAddress, MailMessage, MailReplyKind, MailSummary } from '@shared/types'
 import { intlLocale, t } from '@shared/i18n'
 
-// Platzhalter des Hauptprozesses für Mails ohne Betreff, in beiden Sprachen
-const NO_SUBJECT = ['(Kein Betreff)', '(No subject)']
-
 // Empfänger und Betreff für Antworten und Weiterleitungen, wie Outlook sie vorschlägt.
 // me: eigene Adressen des Kontos, die bei „Allen antworten“ wegfallen.
 export function replyDraft(m: Pick<MailMessage, 'from' | 'to' | 'cc' | 'subject'> & { replyTo?: MailAddress[] }, kind: MailReplyKind, me: string[]): { to: string[]; cc: string[]; subject: string } {
@@ -19,7 +16,8 @@ export function replyDraft(m: Pick<MailMessage, 'from' | 'to' | 'cc' | 'subject'
     }
     return out
   }
-  const subject = NO_SUBJECT.includes(m.subject) ? '' : m.subject
+  // Platzhalter des Hauptprozesses für Mails ohne Betreff, in der Sprache der App
+  const subject = m.subject === t('(Kein Betreff)') ? '' : m.subject
   // Präfix in der Sprache der App, wie Outlook (AW/WG auf Deutsch, RE/FW auf Englisch)
   if (kind === 'forward') return { to: [], cc: [], subject: /^(wg|fw|fwd):/i.test(subject) ? subject : t('WG: {subject}', { subject }) }
   const re = /^(aw|re):/i.test(subject) ? subject : t('AW: {subject}', { subject })

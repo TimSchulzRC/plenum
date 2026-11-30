@@ -13,9 +13,13 @@ function apply(locale: Locale): void {
 
 // Vor dem ersten Rendern aufrufen, damit nichts erst in der falschen Sprache erscheint
 export async function initLocale(): Promise<void> {
+  let changed = false
+  onEvent('locale', (l) => {
+    changed = true
+    apply(l)
+  })
   const { locale } = await api.getLocale()
-  apply(locale)
-  onEvent('locale', apply)
+  if (!changed) apply(locale)
 }
 
 // Rendert neu, wenn die Sprache wechselt
