@@ -822,6 +822,13 @@ export class AccountService extends EventEmitter<AccountEvents> {
     this.realtimeTimer = setTimeout(() => void this.deltaSync(), 350)
   }
 
+  // Nach einem Sprachwechsel: Namen sofort aus den vorhandenen Daten, Vorschauen über einen neuen Abgleich
+  localeChanged(): void {
+    this.recomputeTitles()
+    this.scheduleSnapshot()
+    void this.fullSync()
+  }
+
   private recomputeTitles(): void {
     const myMri = this.record.mri
     for (const c of this.chats.values()) {

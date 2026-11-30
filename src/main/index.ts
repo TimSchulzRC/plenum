@@ -558,8 +558,7 @@ function applyLocale(): void {
   buildMenu()
   updater.localeChanged()
   broadcast('locale', next)
-  // Chatnamen und Vorschauen entstehen beim Abgleich, also neu abgleichen
-  for (const a of accounts.values()) void a.fullSync()
+  for (const a of accounts.values()) a.localeChanged()
 }
 
 function buildMenu(): void {
