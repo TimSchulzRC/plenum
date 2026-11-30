@@ -6,6 +6,7 @@ import { api, onEvent } from '../api'
 import { AccountChip, PersonAvatar, TeamAvatar } from '../components/Avatars'
 import { Composer, type ComposerHandle } from '../components/Composer'
 import { MessageItem } from '../components/MessageItem'
+import { draftKey } from '../lib/drafts'
 import { dayLabel, listTime, sameDay } from '../lib/format'
 import { cacheKey, channelCache, fetchChannel, fetchReplies, prefetchChannel, replyCache, prefetchReplies, useHoverPrefetch } from '../lib/prefetch'
 import { conversationVisible, personName, setConversationFocus, useActive, useStore } from '../store'
@@ -217,6 +218,7 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
         <Composer
           withSubject
           placeholder={`Nachricht in ${channel.displayName}`}
+          draftKey={draftKey(accountId, channel.id)}
           onSend={async (p) => {
             await api.sendMessage(accountId, channel.id, p.html, { subject: p.subject, importance: p.importance, files: p.files })
             stick.current = true
@@ -356,6 +358,7 @@ function ThreadPane({ thread, accountId, channelId, myMri, myName, names, compos
       <Composer
         ref={composer}
         placeholder="Im Thread antworten"
+        draftKey={draftKey(accountId, `${channelId};${thread.id}`)}
         onSend={async (p) => {
           const msg = await api.sendMessage(accountId, channelId, p.html, { replyToId: thread.id, importance: p.importance, files: p.files })
           stick.current = true

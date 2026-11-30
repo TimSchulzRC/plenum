@@ -3,6 +3,7 @@ import { Call20Regular, Video20Regular, People20Regular, Edit16Regular, Dismiss1
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChatSummary, Message } from '@shared/types'
 import { api, onEvent } from '../api'
+import { draftKey } from '../lib/drafts'
 import { dayLabel, sameDay } from '../lib/format'
 import { cacheKey, fetchHorizons, fetchMessages, horizonCache, messageCache, receiptsEnabled as hasReceipts } from '../lib/prefetch'
 import { readReceipt } from '../lib/receipts'
@@ -455,6 +456,7 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
         onTyping={() => void api.sendTyping(accountId, chat.id)}
         replyTo={replyTo}
         onCancelReply={() => setReplyTo(null)}
+        draftKey={editing ? undefined : draftKey(accountId, chat.id)}
       />
     </div>
   )

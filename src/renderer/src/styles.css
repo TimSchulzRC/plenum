@@ -467,6 +467,14 @@ button {
   font-weight: 650;
   color: var(--fg);
 }
+.list-item .draft-label {
+  color: var(--danger-fg);
+  font-weight: 600;
+}
+.list-item .draft-icon {
+  color: var(--danger-fg);
+  flex-shrink: 0;
+}
 .list-item.unread .time {
   color: var(--brand-fg);
   font-weight: 600;
