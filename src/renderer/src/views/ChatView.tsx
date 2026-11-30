@@ -6,6 +6,7 @@ import {
   Filter20Regular,
   AlertOff16Regular,
   Dismiss16Regular,
+  Edit16Regular,
   LockClosed12Regular,
   Video16Filled
 } from '@fluentui/react-icons'
@@ -17,6 +18,7 @@ import { AccountHead, HEAD_HEIGHT, HEAD_STEP } from '../components/AccountGroups
 import { ChatAvatar, PersonAvatar, TeamAvatar } from '../components/Avatars'
 import { Composer } from '../components/Composer'
 import { ConversationView } from '../components/ConversationView'
+import { draftConversations, draftFor, useDrafts } from '../lib/drafts'
 import { listTime } from '../lib/format'
 import { prefetchChannel, prefetchChat, useHoverPrefetch } from '../lib/prefetch'
 import { AccountScope, useActive, useScopedAccountId, useStore, type Selection } from '../store'
@@ -215,6 +217,7 @@ function AccountChats({
   const active = useStore((s) => s.activeAccountId === accountId)
   const multi = useStore((s) => s.accounts.length > 1)
   const compact = useStore((s) => !s.settings?.chatPreviews)
+  const drafted = useDrafts((s) => draftConversations(s.drafts, accountId))
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [openTeams, setOpenTeams] = useState<Record<string, boolean>>({})
 
@@ -410,7 +413,11 @@ function AccountChats({
               <span style={{ width: 16, display: 'inline-flex', color: 'var(--fg-3)' }}>{open ? <ChevronDown16Regular /> : <ChevronRight16Regular />}</span>
               <TeamAvatar team={t} size={24} />
               <div className="body">
-                <span className="name">{t.displayName}</span>
+                <div className="row1">
+                  <span className="name">{t.displayName}</span>
+                  {/* Zugeklappt: Entwurf in einem der Kanäle */}
+                  {!open && t.channels.some((c) => drafted.split('\n').includes(c.id)) && <Edit16Regular className="draft-icon" aria-label="Entwurf" />}
+                </div>
               </div>
             </div>
             {open &&
@@ -512,6 +519,8 @@ function ChatRow({ chat, selected, compact, onSelect }: { chat: ChatSummary; sel
     (s) => !!s.callState && s.callState.accountId === accountId && s.callState.title !== '' && (s.callState.conversationId === chat.id || (chat.kind === 'meeting' && s.callState.title === chat.title))
   )
   const hover = useHoverPrefetch(() => !selected && prefetchChat(accountId, chat))
+  // Im offenen Chat steht der Entwurf ohnehin im Eingabefeld
+  const draft = useDrafts((s) => (selected ? undefined : draftFor(s.drafts, accountId, chat.id)?.text))
   const lm = chat.lastMessage
   let preview = lm?.text ?? ''
   if (lm && preview) {
@@ -527,9 +536,20 @@ function ChatRow({ chat, selected, compact, onSelect }: { chat: ChatSummary; sel
           <span className="name">{chat.title}</span>
           {chat.muted && <AlertOff16Regular style={{ color: 'var(--fg-4)', flexShrink: 0 }} />}
           {inCall && <Video16Filled style={{ color: 'var(--brand-fg)', flexShrink: 0 }} />}
+          {compact && draft !== undefined && <Edit16Regular className="draft-icon" aria-label="Entwurf" />}
           {!compact && <span className="time">{listTime(lm?.time ?? chat.lastActivity)}</span>}
         </div>
-        {!compact && <div className="preview">{preview || (chat.kind === 'meeting' ? 'Besprechung' : '\u00a0')}</div>}
+        {!compact && (
+          <div className="preview">
+            {draft !== undefined ? (
+              <>
+                <span className="draft-label">Entwurf:</span> {draft}
+              </>
+            ) : (
+              preview || (chat.kind === 'meeting' ? 'Besprechung' : '\u00a0')
+            )}
+          </div>
+        )}
       </div>
       {chat.unread && !chat.muted && <span className="dot" />}
     </div>
@@ -539,6 +559,7 @@ function ChatRow({ chat, selected, compact, onSelect }: { chat: ChatSummary; sel
 function ChannelRow({ team, channel, selected, onSelect, showTeam, indent }: { team: Team; channel: Channel; selected: boolean; onSelect: () => void; showTeam?: boolean; indent?: boolean }): JSX.Element {
   const accountId = useScopedAccountId()
   const hover = useHoverPrefetch(() => !selected && prefetchChannel(accountId, team.id, channel.id))
+  const hasDraft = useDrafts((s) => !selected && !!draftFor(s.drafts, accountId, channel.id, true))
   return (
     <div className={`list-item compact ${selected ? 'selected' : ''} ${channel.unread ? 'unread' : ''}`} onClick={onSelect} title={`${team.displayName} › ${channel.displayName}`} {...hover}>
       <span style={{ width: indent ? 44 : 16 }} />
@@ -547,6 +568,7 @@ function ChannelRow({ team, channel, selected, onSelect, showTeam, indent }: { t
         <div className="row1">
           <span className="name" style={{ flex: '0 1 auto' }}>{channel.displayName}</span>
           {channel.membershipType === 'private' && <LockClosed12Regular style={{ color: 'var(--fg-3)', flexShrink: 0 }} />}
+          {hasDraft && <Edit16Regular className="draft-icon" aria-label="Entwurf" />}
         </div>
       </div>
       {channel.unread && <span className="dot" />}

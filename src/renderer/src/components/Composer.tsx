@@ -14,8 +14,9 @@ import {
   Delete20Regular,
   TextBulletListLtr20Regular
 } from '@fluentui/react-icons'
-import { forwardRef, useImperativeHandle, useRef, useState } from 'react'
+import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatFile, Message } from '@shared/types'
+import { getDraft, setDraft } from '../lib/drafts'
 import { EMOJI_PICKER } from '../lib/html'
 import { fileSize } from '../lib/mail'
 
@@ -46,6 +47,8 @@ interface Props {
   autoFocus?: boolean
   disabled?: boolean
   onCancel?: () => void
+  // Unter diesem Schlüssel bleibt der Entwurf erhalten. Ohne (z. B. beim Bearbeiten) wird nichts gespeichert.
+  draftKey?: string
 }
 
 function escapeHtml(s: string): string {
@@ -62,6 +65,37 @@ const MAX_FILE_BYTES = 250 * 1024 * 1024
 type PendingFile = ChatFile & { key: number; size: number }
 
 const isImage = (f: File) => IMAGE_TYPES.has(f.type)
+
+// Angehängte Dateien eines Entwurfs. Nur für die Sitzung: Die Bytes passen nicht in den localStorage.
+const draftFiles = new Map<string, PendingFile[]>()
+// Offene Eingabefelder je Entwurf, damit ein fehlgeschlagenes Senden dort landet, wo der Entwurf gerade steht
+type Restore = (html: string, subject: string, files: PendingFile[]) => boolean
+const liveComposers = new Map<string, Restore>()
+// Fortlaufend über alle Eingabefelder, damit zurückgeholte Anhänge keine Schlüssel doppelt vergeben
+let nextFileKey = 0
+
+function caretToEnd(el: HTMLElement): void {
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  range.collapse(false)
+  const sel = window.getSelection()
+  sel?.removeAllRanges()
+  sel?.addRange(range)
+}
+
+const hasContent = (el: HTMLElement) => el.innerText.trim() !== '' || !!el.querySelector('img')
+
+// Eingabefeld, Betreff und Anhänge unter dem Schlüssel ablegen, leer löscht den Entwurf
+function storeDraft(key: string | undefined, el: HTMLElement | null, subject: string, files: PendingFile[]): void {
+  if (!key || !el) return
+  if (files.length) draftFiles.set(key, files)
+  else draftFiles.delete(key)
+  const content = hasContent(el)
+  const sub = subject.trim()
+  if (!content && !sub && files.length === 0) return setDraft(key, null)
+  const text = el.innerText.replace(/\s+/g, ' ').trim().slice(0, 200) || (el.querySelector('img') ? 'Bild' : '') || sub || files.map((f) => f.name).join(', ')
+  setDraft(key, { html: content ? el.innerHTML : '', subject: sub || undefined, text })
+}
 
 // Dateien aus der Zwischenablage. Bilder nur, wenn sie das Kopierte selbst sind: Word und Excel legen
 // neben dem Text ein Bild der Auswahl ab, dann soll der Text ankommen. Andere Dateien (aus dem
@@ -120,12 +154,17 @@ function normalizeHtml(el: HTMLElement): string {
 }
 
 export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
-  { placeholder = 'Nachricht eingeben', onSend, onTyping, replyTo, onCancelReply, withSubject, compact, autoFocus, disabled, onCancel },
+  { placeholder = 'Nachricht eingeben', onSend, onTyping, replyTo, onCancelReply, withSubject, compact, autoFocus, disabled, onCancel, draftKey },
   ref
 ) {
   const editor = useRef<HTMLDivElement>(null)
   const [empty, setEmpty] = useState(true)
-  const [subject, setSubject] = useState('')
+  const [subject, setSubjectState] = useState('')
+  const subjectRef = useRef('')
+  const setSubject = (v: string) => {
+    subjectRef.current = v
+    setSubjectState(v)
+  }
   const [important, setImportant] = useState(false)
   const [sending, setSending] = useState(false)
   const [showFormat, setShowFormat] = useState(false)
@@ -138,12 +177,31 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     setFilesState(filesRef.current)
   }
   const picker = useRef<HTMLInputElement>(null)
-  const fileKey = useRef(0)
   const lastTyping = useRef(0)
   // Bilder werden erst gelesen, dann eingefügt. Enter direkt danach wartet darauf.
   const inserting = useRef<Promise<void>>(Promise.resolve())
   // Zählt hoch, wenn setContent den Entwurf ersetzt. Ein wartendes Senden bricht dann ab.
   const draftId = useRef(0)
+  const keyRef = useRef(draftKey)
+  keyRef.current = draftKey
+  const saveDraft = () => storeDraft(keyRef.current, editor.current, subjectRef.current, filesRef.current)
+
+  // Gespeicherten Entwurf zurückholen: beim Öffnen und wenn das Bearbeiten einer Nachricht endet
+  useLayoutEffect(() => {
+    const el = editor.current
+    if (!draftKey || !el) return
+    const d = getDraft(draftKey)
+    const att = draftFiles.get(draftKey) ?? []
+    if (!d && att.length === 0) return
+    draftId.current++
+    el.innerHTML = d?.html ?? ''
+    setSubject(d?.subject ?? '')
+    if (d?.subject) setShowFormat(true)
+    setFiles(att)
+    setEmpty(!hasContent(el))
+    if (document.activeElement === el) caretToEnd(el)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey])
 
   const addImages = (files: File[], at?: { x: number; y: number }) => {
     const draft = draftId.current
@@ -163,10 +221,11 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     inserting.current = inserting.current
       .then(async () => {
         const read = await Promise.all(
-          ok.map(async (f) => ({ key: ++fileKey.current, name: f.name || 'Datei', contentType: f.type || 'application/octet-stream', size: f.size, data: new Uint8Array(await f.arrayBuffer()) }))
+          ok.map(async (f) => ({ key: ++nextFileKey, name: f.name || 'Datei', contentType: f.type || 'application/octet-stream', size: f.size, data: new Uint8Array(await f.arrayBuffer()) }))
         )
         if (draft !== draftId.current) return
         setFiles((cur) => [...cur, ...read])
+        saveDraft()
       })
       .catch((e: Error) => alert(`Datei konnte nicht angehängt werden: ${e.message}`))
   }
@@ -206,7 +265,15 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   }
 
   useImperativeHandle(ref, () => ({
-    focus: () => editor.current?.focus(),
+    focus: () => {
+      const el = editor.current
+      if (!el) return
+      // Ein zurückgeholter Entwurf wird am Ende weitergeschrieben. focus() allein setzt die Marke an den Anfang.
+      const sel = window.getSelection()
+      const inside = !!sel && sel.rangeCount > 0 && el.contains(sel.getRangeAt(0).startContainer)
+      el.focus()
+      if (!inside) caretToEnd(el)
+    },
     insertText: (t: string) => {
       editor.current?.focus()
       document.execCommand('insertText', false, t)
@@ -220,17 +287,37 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
       setFiles([])
       setEmpty(el.innerText.trim() === '')
       el.focus()
-      const range = document.createRange()
-      range.selectNodeContents(el)
-      range.collapse(false)
-      const sel = window.getSelection()
-      sel?.removeAllRanges()
-      sel?.addRange(range)
+      caretToEnd(el)
     },
     addFiles
   }))
 
+  // Fehlgeschlagene Nachricht zurückholen, vor dem, was inzwischen getippt wurde
+  const restoreFailed = (html: string, sub: string, att: PendingFile[]): boolean => {
+    const el = editor.current
+    if (!el) return false
+    el.innerHTML = hasContent(el) ? `${html}<br>${el.innerHTML}` : html
+    if (document.activeElement === el) caretToEnd(el)
+    setFiles((cur) => [...att, ...cur])
+    setEmpty(false)
+    setSubject(subjectRef.current || sub)
+    saveDraft()
+    return true
+  }
+  const restoreRef = useRef(restoreFailed)
+  restoreRef.current = restoreFailed
+  // Im Layout-Effekt wie das Zurückholen des Entwurfs, damit beides zum selben Stand gehört
+  useLayoutEffect(() => {
+    if (!draftKey) return
+    const fn: Restore = (...a) => restoreRef.current(...a)
+    liveComposers.set(draftKey, fn)
+    return () => {
+      if (liveComposers.get(draftKey) === fn) liveComposers.delete(draftKey)
+    }
+  }, [draftKey])
+
   const send = async () => {
+    const key = keyRef.current
     const draftAtEnter = draftId.current
     await inserting.current
     if (draftAtEnter !== draftId.current) return
@@ -256,6 +343,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     setEmpty(true)
     setSubject('')
     setFiles([])
+    storeDraft(key, el, '', [])
     try {
       await onSend({
         html,
@@ -267,12 +355,18 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
       setImportant(false)
       onCancelReply?.()
     } catch (e) {
-      // Entwurf zurückholen, vor dem, was inzwischen getippt wurde
-      const typed = el.innerText.trim() || el.querySelector('img') ? el.innerHTML : ''
-      el.innerHTML = typed ? `${draft}<br>${typed}` : draft
-      setFiles((cur) => [...attached, ...cur])
-      setEmpty(false)
-      setSubject((s) => s || draftSubject)
+      // Zurück in das Eingabefeld, das diesen Entwurf gerade zeigt. Ist keins offen (anderer Chat,
+      // oder hier wird inzwischen eine Nachricht bearbeitet), vor den gespeicherten Entwurf.
+      // Bearbeiten (ohne Schlüssel) nur zurückholen, solange dieselbe Bearbeitung noch läuft
+      const sameEdit = keyRef.current === undefined && draftId.current === draftAtEnter
+      const target = key ? liveComposers.get(key) : sameEdit ? restoreFailed : undefined
+      const restored = target?.(draft, draftSubject, attached) ?? false
+      if (!restored && key) {
+        const cur = getDraft(key)
+        const holder = document.createElement('div')
+        holder.innerHTML = cur?.html ? `${draft}<br>${cur.html}` : draft
+        storeDraft(key, holder, cur?.subject || draftSubject, [...attached, ...(draftFiles.get(key) ?? [])])
+      }
       alert(`Nachricht konnte nicht gesendet werden: ${(e as Error).message}`)
     } finally {
       setSending(false)
@@ -313,7 +407,17 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           </div>
         )}
         {/* Wie in Teams: Der Betreff erscheint erst mit der Formatierung */}
-        {withSubject && showFormat && <input className="subject-input" placeholder="Betreff hinzufügen" value={subject} onChange={(e) => setSubject(e.target.value)} />}
+        {withSubject && showFormat && (
+          <input
+            className="subject-input"
+            placeholder="Betreff hinzufügen"
+            value={subject}
+            onChange={(e) => {
+              setSubject(e.target.value)
+              saveDraft()
+            }}
+          />
+        )}
         <div
           ref={editor}
           className="editor"
@@ -326,6 +430,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             const isEmpty = !el || (el.innerText.trim() === '' && !el.querySelector('img'))
             if (isEmpty && el) el.innerHTML = ''
             setEmpty(isEmpty)
+            saveDraft()
             if (onTyping && Date.now() - lastTyping.current > 4000) {
               lastTyping.current = Date.now()
               onTyping()
@@ -370,7 +475,15 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
                   {f.name}
                 </span>
                 <span className="att-size">{fileSize(f.size)}</span>
-                <button type="button" className="icon-btn" title="Entfernen" onClick={() => setFiles((cur) => cur.filter((x) => x.key !== f.key))}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="Entfernen"
+                  onClick={() => {
+                    setFiles((cur) => cur.filter((x) => x.key !== f.key))
+                    saveDraft()
+                  }}
+                >
                   <Dismiss12Regular />
                 </button>
               </span>
