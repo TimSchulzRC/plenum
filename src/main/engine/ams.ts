@@ -5,6 +5,10 @@ import { t } from '@shared/i18n'
 
 export const AMS_BASE = 'https://as-prod.asyncgw.teams.microsoft.com'
 
+// AMS bestimmt daraus die Plattform des Clients. Fehlt der Header, versucht es das am User-Agent und
+// lehnt den von Chromium mit 400 ab ("The platform id could not be created"). Wert aus der Teams-Web-App.
+export const AMS_CLIENT_HEADERS = { 'x-ms-client-version': '1415/1.0.0.2018090100' }
+
 // Größer lässt die Teams-Web-App eingefügte Bilder auch nicht zu.
 export const MAX_IMAGE_BYTES = 25 * 1024 * 1024
 
@@ -37,11 +41,11 @@ export function amsImageTag(id: string, width?: number, height?: number): string
 }
 
 export async function uploadAmsImage(request: AmsRequest, skypeToken: string, conversationId: string, data: Uint8Array, mime: string): Promise<string> {
-  const auth = { authorization: `skype_token ${skypeToken}` }
+  const auth = { authorization: `skype_token ${skypeToken}`, ...AMS_CLIENT_HEADERS }
   const filename = `image.${MIME_EXT[mime] ?? 'png'}`
   const created = (await request(`${AMS_BASE}/v1/objects/`, {
     method: 'POST',
-    headers: { ...auth, accept: 'application/json' },
+    headers: { ...auth, accept: 'application/json', 'x-ams-post-sharing-mode': 'Inline' },
     body: { type: 'pish/image', permissions: { [conversationId]: ['read'] }, filename, sharingMode: 'Inline' }
   })) as { id?: unknown }
   const id = typeof created?.id === 'string' ? created.id : ''
