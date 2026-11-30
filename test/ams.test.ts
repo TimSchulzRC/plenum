@@ -22,6 +22,9 @@ test('Upload legt ein AMS-Objekt mit Leserecht für die Unterhaltung an und läd
   assert.equal(calls[0].url, `${AMS_BASE}/v1/objects/`)
   assert.equal(calls[0].init.method, 'POST')
   assert.equal(calls[0].init.headers.authorization, 'skype_token SKYPE')
+  // Ohne diesen Header lehnt AMS den POST mit 400 ab (User-Agent von Chromium ergibt keine Plattform)
+  assert.equal(calls[0].init.headers['x-ms-client-version'], '1415/1.0.0.2018090100')
+  assert.equal(calls[0].init.headers['x-ams-post-sharing-mode'], 'Inline')
   assert.deepEqual(calls[0].init.body, {
     type: 'pish/image',
     permissions: { '19:abc@thread.v2': ['read'] },
@@ -32,6 +35,7 @@ test('Upload legt ein AMS-Objekt mit Leserecht für die Unterhaltung an und läd
   assert.equal(calls[1].init.method, 'PUT')
   assert.equal(calls[1].init.headers['content-type'], 'application/octet-stream')
   assert.equal(calls[1].init.headers.authorization, 'skype_token SKYPE')
+  assert.equal(calls[1].init.headers['x-ms-client-version'], '1415/1.0.0.2018090100')
   assert.deepEqual(Buffer.from(calls[1].init.body as Uint8Array), PNG)
 })
 
