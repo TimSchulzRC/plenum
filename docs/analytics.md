@@ -68,6 +68,9 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `chat_section_changed` | Favoriten und Abschnitte | `action` |
 | `image_action` | Bild kopiert oder gespeichert | `action` |
 | `activity_marked_read`, `chat_opened_from_call` | | |
+| `person_card_opened` | Profilkarte geöffnet (Klick auf Name oder Bild im Chat, auf eine Person im Anruf) | `context` (`chat`, `call`) |
+| `person_card_action` | Knopf in der Profilkarte | `action` (`copy_email`, `write_mail`), `context` |
+| `chat_opened_from_message` | Chat aus der Profilkarte im Chat geöffnet | |
 
 ### Kalender
 

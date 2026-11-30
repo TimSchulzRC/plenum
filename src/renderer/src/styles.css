@@ -777,10 +777,32 @@ button {
 .msg-row.mine .msg-meta {
   margin-right: 4px;
 }
-.msg-meta b {
+.msg-meta b,
+.msg-author {
   color: var(--fg-2);
   font-weight: 600;
   font-size: 12.5px;
+}
+/* Name und Bild des Absenders öffnen die Profilkarte */
+.msg-author {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+.msg-author:hover {
+  color: var(--fg);
+  text-decoration: underline;
+}
+.msg-author-avatar {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
 }
 .bubble {
   position: relative;

@@ -41,6 +41,12 @@ test('Anrufe und Freigaben', () => {
   assert.equal(usageFor('pickDisplaySource', [null], ctx)?.props?.kind, 'cancelled')
 })
 
+test('Chat aus der Profilkarte: Anruf und Chat getrennt, ohne MRI', () => {
+  assert.deepEqual(usageFor('openChatWith', ['acc', '8:orgid:x', 'call'], ctx), { event: 'chat_opened_from_call' })
+  assert.deepEqual(usageFor('openChatWith', ['acc', '8:orgid:x'], ctx), { event: 'chat_opened_from_call' })
+  assert.deepEqual(usageFor('openChatWith', ['acc', '8:orgid:x', 'chat'], ctx), { event: 'chat_opened_from_message' })
+})
+
 test('Lesende Aufrufe und Kontextmenüs sind kein Nutzungsereignis', () => {
   assert.equal(usageFor('getMessages', ['acc', 'chat'], ctx), null)
   assert.equal(usageFor('imageAction', ['src', 'menu', 0, 0], ctx), null)

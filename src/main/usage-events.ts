@@ -72,7 +72,7 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   searchPeople: () => ({ event: 'people_searched', throttleMs: 60_000 }),
   setMyPresence: ([, availability]) => ({ event: 'presence_changed', props: { availability } }),
   createChat: ([, mris, topic]) => ({ event: 'chat_created', props: { members: mris.length, has_topic: !!topic } }),
-  openChatWith: () => ({ event: 'chat_opened_from_call' }),
+  openChatWith: ([, , from]) => ({ event: from === 'chat' ? 'chat_opened_from_message' : 'chat_opened_from_call' }),
   reorderFolder: () => ({ event: 'chat_section_changed', props: { action: 'reorder' } }),
   addToFolder: () => ({ event: 'chat_section_changed', props: { action: 'add' } }),
   removeFromFolder: () => ({ event: 'chat_section_changed', props: { action: 'remove' } }),

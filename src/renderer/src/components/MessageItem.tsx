@@ -19,6 +19,7 @@ import { api } from '../api'
 import { clock, messageTime } from '../lib/format'
 import { fitImage, isImageOnly, reactionEmoji, renderMessageHtml, REACTIONS } from '../lib/html'
 import { PersonAvatar } from './Avatars'
+import { ChatPersonPopover } from './ChatPersonPopover'
 import { EmojiPicker } from './EmojiPicker'
 import { openImage } from './ImageViewer'
 
@@ -218,13 +219,38 @@ export const MessageItem = memo(function MessageItem({ msg, accountId, myMri, my
     void api.setReaction(accountId, msg.conversationId, msg.id, key, !has).then(() => onChanged?.())
   }
   const showToolbar = (hover || menuOpen || pickerOpen) && msg.kind !== 'deleted' && !msg.pending
+  const author = msg.fromName || names(msg.from)
+  // Profilkarte nur für Teams-Nutzer (8:…), Bots und Telefonnummern haben kein Profil
+  const profile = !mine && msg.from.startsWith('8:')
   return (
     <div className={`msg-row ${mine ? 'mine' : ''} ${showHeader ? 'first' : ''}`} data-mid={msg.id}>
-      {!mine && <div className="msg-avatar">{showHeader && <PersonAvatar mri={msg.from} name={msg.fromName || names(msg.from)} size={32} />}</div>}
+      {!mine && (
+        <div className="msg-avatar">
+          {showHeader &&
+            (profile ? (
+              <ChatPersonPopover accountId={accountId} mri={msg.from} name={author}>
+                <button className="msg-author-avatar" aria-label={t('Profil von {name}', { name: author })}>
+                  <PersonAvatar mri={msg.from} name={author} size={32} />
+                </button>
+              </ChatPersonPopover>
+            ) : (
+              <PersonAvatar mri={msg.from} name={author} size={32} />
+            ))}
+        </div>
+      )}
       <div className="msg-col" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
         {showHeader && (
           <div className="msg-meta">
-            {!mine && <b>{msg.fromName || names(msg.from)}</b>}
+            {!mine &&
+              (profile ? (
+                <ChatPersonPopover accountId={accountId} mri={msg.from} name={author}>
+                  <button className="msg-author" title={t('Profil anzeigen')}>
+                    {author}
+                  </button>
+                </ChatPersonPopover>
+              ) : (
+                <b>{author}</b>
+              ))}
             <span title={new Date(msg.time).toLocaleString(intlLocale())}>{messageTime(msg.time)}</span>
             {msg.pending && <span>{t('Wird gesendet …')}</span>}
             {msg.failed && <span style={{ color: 'var(--danger-fg)' }}>{t('Fehler beim Senden')}</span>}

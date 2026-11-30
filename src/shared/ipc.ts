@@ -72,8 +72,8 @@ export interface ApiMethods {
   getPresence(accountId: string, mris: string[]): Record<string, Presence>
   setMyPresence(accountId: string, availability: Availability | 'Reset'): void
   createChat(accountId: string, mris: string[], topic?: string): string
-  // Chat mit der Person im Hauptfenster öffnen (z.B. aus der Profilkarte im Anruf)
-  openChatWith(accountId: string, mri: string): void
+  // Chat mit der Person im Hauptfenster öffnen, aus der Profilkarte im Anruf oder im Chat
+  openChatWith(accountId: string, mri: string, from?: 'call' | 'chat'): void
   reorderFolder(accountId: string, folderId: string, order: string[]): void
   addToFolder(accountId: string, folderId: string, itemId: string, index?: number): void
   removeFromFolder(accountId: string, folderId: string, itemId: string): void
