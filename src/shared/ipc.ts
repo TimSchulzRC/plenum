@@ -32,6 +32,7 @@ import type {
   UpdateState
 } from './types'
 import type { McpInfo } from './mcp'
+import type { Locale } from './i18n'
 import type { AnalyticsProps, FeedbackKind, UiErrorReport } from './analytics'
 
 // Methoden, die die Oberfläche über ipcRenderer.invoke('api', name, ...args) aufruft.
@@ -118,6 +119,8 @@ export interface ApiMethods {
   setCallDevice(kind: 'camera' | 'mic' | 'speaker' | 'noise', id: string): void
 
   getSettings(): AppSettings
+  // Sprache, in der die Oberfläche gerade läuft (Einstellung oder Systemsprache)
+  getLocale(): { locale: Locale; system: Locale }
   setSettings(patch: Partial<AppSettings>): AppSettings
   openExternal(url: string): void
   // Bild aus dem Chat: Kontextmenü zeigen, kopieren oder speichern. x/y: Mausposition im Fenster.
@@ -163,6 +166,7 @@ export interface EventMap {
   bridge: BridgeMessage
   navigate: NavigateRequest
   settings: AppSettings
+  locale: Locale
   'display-sources': { id: string; name: string; thumbnail: string; kind: 'screen' | 'window' }[]
   // Teams hat eine Quelle angefragt, die Liste lädt noch
   'display-sources-loading': true

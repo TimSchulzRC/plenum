@@ -27,6 +27,7 @@ import { saveMcpFile } from './mcp/files'
 import { openPermissionSettings, permissions, requestPermission } from './permissions'
 import { settingsChanges, updateEvents } from '@shared/analytics'
 import type { ApiMethods } from '@shared/ipc'
+import { getLocale, resolveLocale, setLocale, type Locale } from '@shared/i18n'
 import type { AppSettings, DebugInfo, NavigateRequest, UpdateState } from '@shared/types'
 
 // ---------- Chromium-Schalter (vor app.ready) ----------
@@ -420,6 +421,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     getCallDevices: () => calls.getDevices(),
     setCallDevice: (kind, did) => calls.setDevice(kind, did),
     getSettings: () => settings,
+    getLocale: () => ({ locale: getLocale(), system: systemLocale() }),
     setSettings: (patch) => {
       const prev = settings
       settings = { ...settings, ...patch }
@@ -429,6 +431,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
         analytics.track('account_switched', {}, { active: true })
       }
       if (patch.theme) nativeTheme.themeSource = settings.theme
+      if ('language' in patch) applyLocale()
       broadcast('settings', settings)
       pushPrefs()
       return settings
@@ -541,6 +544,21 @@ function setupIpc(): void {
   })
 }
 
+// Sprache der Oberfläche, wenn die Einstellung „Systemsprache“ ist
+function systemLocale(): Locale {
+  return resolveLocale('system', app.getPreferredSystemLanguages())
+}
+
+// Setzt die Sprache aus den Einstellungen und baut alles neu, was schon Text zeigt
+function applyLocale(): void {
+  const next = resolveLocale(settings.language, app.getPreferredSystemLanguages())
+  if (next === getLocale()) return
+  setLocale(next)
+  log.info(`Sprache: ${next}`)
+  buildMenu()
+  broadcast('locale', next)
+}
+
 function buildMenu(): void {
   const template: Electron.MenuItemConstructorOptions[] = [
     {
@@ -647,6 +665,8 @@ app.on('window-all-closed', () => {
 })
 
 void app.whenReady().then(() => {
+  settings = store.loadSettings()
+  setLocale(resolveLocale(settings.language, app.getPreferredSystemLanguages()))
   if (migration === 'legacy-running' && legacyDataDir) {
     const legacyName = basename(legacyDataDir)
     dialog.showMessageBoxSync({
@@ -663,7 +683,6 @@ void app.whenReady().then(() => {
   // PR-Builds bringen das Dev-Icon im Bundle mit.
   if (variant === 'dev' && !app.isPackaged) app.dock?.setIcon(join(app.getAppPath(), 'build/icon-dev.png'))
   refreshNotificationIcon()
-  settings = store.loadSettings()
   nativeTheme.themeSource = settings.theme
   const launch = analytics.init({ variant, dynamic: () => ({ account_count: accounts.size }) })
   setupCrashReporting(isUiContents)
@@ -694,7 +713,7 @@ void app.whenReady().then(() => {
   if (launch.updatedFrom) analytics.track('app_updated', { from_version: launch.updatedFrom })
   analytics.track(
     'app_started',
-    { launch_ms: Math.round(process.uptime() * 1000), first_launch: launch.firstLaunch, updated_from: launch.updatedFrom, notifications: settings.notifications },
+    { launch_ms: Math.round(process.uptime() * 1000), first_launch: launch.firstLaunch, updated_from: launch.updatedFrom, notifications: settings.notifications, language: getLocale(), language_setting: settings.language ?? 'system' },
     {
       active: true,
       set: { app_version: app.getVersion(), app_channel: variant, os_version: process.getSystemVersion(), arch: process.arch, account_count: accounts.size },

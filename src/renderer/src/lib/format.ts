@@ -1,30 +1,55 @@
 import { format, isSameDay, isSameYear, isToday, isYesterday, differenceInCalendarDays } from 'date-fns'
-import { de } from 'date-fns/locale'
+import { de, enUS } from 'date-fns/locale'
+import { getLocale, t } from '@shared/i18n'
+
+// Datumsformate je Sprache. Englisch folgt den Gewohnheiten aus den USA (12 Stunden, Monat zuerst).
+const PATTERNS = {
+  time: { de: 'HH:mm', en: 'h:mm a' },
+  weekday: { de: 'EEEE', en: 'EEEE' },
+  day: { de: 'd', en: 'd' },
+  dayMonth: { de: 'd.M.', en: 'MMM d' },
+  dayMonthYearShort: { de: 'd.M.yy', en: 'M/d/yy' },
+  dayMonthTime: { de: 'd.M. HH:mm', en: 'MMM d, h:mm a' },
+  dateTime: { de: 'd.M.yyyy HH:mm', en: 'M/d/yyyy h:mm a' },
+  longDay: { de: 'EEEE, d. MMMM', en: 'EEEE, MMMM d' },
+  longDayYear: { de: 'EEEE, d. MMMM yyyy', en: 'EEEE, MMMM d, yyyy' },
+  dayMonthLong: { de: 'd. MMMM', en: 'MMMM d' },
+  dayMonthLongYear: { de: 'd. MMMM yyyy', en: 'MMMM d, yyyy' },
+  mailDate: { de: 'EEE dd.MM.yyyy HH:mm', en: 'EEE, MMM d, yyyy h:mm a' },
+  mailQuoteDate: { de: 'dd.MM.yyyy HH:mm', en: 'MMM d, yyyy h:mm a' }
+} satisfies Record<string, { de: string; en: string }>
+
+export type DatePattern = keyof typeof PATTERNS
+
+export function fmt(ms: number, pattern: DatePattern): string {
+  const locale = getLocale()
+  return format(new Date(ms), PATTERNS[pattern][locale], { locale: locale === 'de' ? de : enUS })
+}
 
 export function listTime(ms: number): string {
   if (!ms) return ''
   const d = new Date(ms)
-  if (isToday(d)) return format(d, 'HH:mm')
-  if (isYesterday(d)) return 'Gestern'
-  if (differenceInCalendarDays(new Date(), d) < 7) return format(d, 'EEEE', { locale: de })
-  if (isSameYear(d, new Date())) return format(d, 'd.M.', { locale: de })
-  return format(d, 'd.M.yy', { locale: de })
+  if (isToday(d)) return fmt(ms, 'time')
+  if (isYesterday(d)) return t('Gestern')
+  if (differenceInCalendarDays(new Date(), d) < 7) return fmt(ms, 'weekday')
+  if (isSameYear(d, new Date())) return fmt(ms, 'dayMonth')
+  return fmt(ms, 'dayMonthYearShort')
 }
 
 export function messageTime(ms: number): string {
   const d = new Date(ms)
-  if (isToday(d)) return format(d, 'HH:mm')
-  if (isYesterday(d)) return `Gestern ${format(d, 'HH:mm')}`
-  if (isSameYear(d, new Date())) return format(d, 'd.M. HH:mm', { locale: de })
-  return format(d, 'd.M.yyyy HH:mm', { locale: de })
+  if (isToday(d)) return fmt(ms, 'time')
+  if (isYesterday(d)) return t('Gestern {time}', { time: fmt(ms, 'time') })
+  if (isSameYear(d, new Date())) return fmt(ms, 'dayMonthTime')
+  return fmt(ms, 'dateTime')
 }
 
 export function dayLabel(ms: number): string {
   const d = new Date(ms)
-  if (isToday(d)) return 'Heute'
-  if (isYesterday(d)) return 'Gestern'
-  if (isSameYear(d, new Date())) return format(d, 'EEEE, d. MMMM', { locale: de })
-  return format(d, 'EEEE, d. MMMM yyyy', { locale: de })
+  if (isToday(d)) return t('Heute')
+  if (isYesterday(d)) return t('Gestern')
+  if (isSameYear(d, new Date())) return fmt(ms, 'longDay')
+  return fmt(ms, 'longDayYear')
 }
 
 export function sameDay(a: number, b: number): boolean {
@@ -32,11 +57,7 @@ export function sameDay(a: number, b: number): boolean {
 }
 
 export function clock(ms: number): string {
-  return format(new Date(ms), 'HH:mm')
-}
-
-export function fmt(ms: number, pattern: string): string {
-  return format(new Date(ms), pattern, { locale: de })
+  return fmt(ms, 'time')
 }
 
 export function duration(sec: number): string {

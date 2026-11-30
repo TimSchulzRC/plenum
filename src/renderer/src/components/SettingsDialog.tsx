@@ -23,6 +23,7 @@ import { PermissionSettings, permissionMissing, usePermissions } from './Permiss
 import { statusText } from './TitleBar'
 import { confirmInstall, resolveUpdateAction, updateLastChecked, updateStatusText } from '../update'
 import { useStore } from '../store'
+import { LOCALES, t, type LanguageSetting, type Locale } from '@shared/i18n'
 
 interface PageInfo {
   id: SettingsPage
@@ -205,19 +206,53 @@ function AppearancePage(): JSX.Element | null {
   if (!settings) return null
   return (
     <section>
+      <LanguageRow value={settings.language ?? 'system'} onChange={(language) => set({ language })} />
       <div className="row">
-        <div className="grow">Farbschema</div>
+        <div className="grow">{t('Farbschema')}</div>
         <RadioGroup layout="horizontal" value={settings.theme} onChange={(_e, d) => set({ theme: d.value as AppSettings['theme'] })}>
-          <Radio value="system" label="Wie System" />
-          <Radio value="light" label="Hell" />
-          <Radio value="dark" label="Dunkel" />
+          <Radio value="system" label={t('Wie System')} />
+          <Radio value="light" label={t('Hell')} />
+          <Radio value="dark" label={t('Dunkel')} />
         </RadioGroup>
       </div>
       <div className="row">
-        <div className="grow">Nachrichtenvorschau in der Chatliste</div>
+        <div className="grow">{t('Nachrichtenvorschau in der Chatliste')}</div>
         <Switch checked={!!settings.chatPreviews} onChange={(_e, d) => set({ chatPreviews: d.checked })} />
       </div>
     </section>
+  )
+}
+
+// Sprachen stehen in ihrer eigenen Sprache, damit man die eigene auch in einer fremden Oberfläche findet
+function LanguageRow({ value, onChange }: { value: LanguageSetting; onChange: (v: LanguageSetting) => void }): JSX.Element {
+  const [system, setSystem] = useState<Locale | null>(null)
+  useEffect(() => {
+    void api.getLocale().then((l) => setSystem(l.system))
+  }, [])
+  const systemName = LOCALES.find((l) => l.id === system)?.name ?? ''
+  const options: { id: LanguageSetting; label: string }[] = [
+    { id: 'system', label: systemName ? t('Systemsprache ({language})', { language: systemName }) : t('Systemsprache') },
+    ...LOCALES.map((l) => ({ id: l.id, label: l.name }))
+  ]
+  return (
+    <div className="row">
+      <div className="grow">
+        <div>{t('Sprache')}</div>
+        <div className="hint">{t('Die App folgt der Sprache von macOS. Spricht das System keine der Sprachen, läuft sie auf Englisch.')}</div>
+      </div>
+      <Dropdown
+        aria-label={t('Sprache')}
+        value={options.find((o) => o.id === value)?.label ?? ''}
+        selectedOptions={[value]}
+        onOptionSelect={(_e, d) => d.optionValue && onChange(d.optionValue as LanguageSetting)}
+      >
+        {options.map((o) => (
+          <Option key={o.id} value={o.id}>
+            {o.label}
+          </Option>
+        ))}
+      </Dropdown>
+    </div>
   )
 }
 

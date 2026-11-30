@@ -237,7 +237,7 @@ export function CalendarView(): JSX.Element {
           <ChevronRight20Regular />
         </button>
         <span className="cal-range">
-          {fmt(dayList[0].getTime(), 'd. MMMM')} – {fmt(dayList[days - 1].getTime(), 'd. MMMM yyyy')}
+          {fmt(dayList[0].getTime(), 'dayMonthLong')} – {fmt(dayList[days - 1].getTime(), 'dayMonthLongYear')}
         </span>
         <div style={{ flex: 1 }} />
         <ToggleButton size="small" checked={workWeek} onClick={() => setWorkWeek(!workWeek)}>
@@ -299,8 +299,8 @@ export function CalendarView(): JSX.Element {
             <div />
             {dayList.map((d) => (
               <div key={d.getTime()} className={isSameDay(d, new Date()) ? 'today' : ''}>
-                <div className="day-num">{fmt(d.getTime(), 'd')}</div>
-                <div>{fmt(d.getTime(), 'EEEE')}</div>
+                <div className="day-num">{fmt(d.getTime(), 'day')}</div>
+                <div>{fmt(d.getTime(), 'weekday')}</div>
               </div>
             ))}
           </div>
@@ -426,7 +426,7 @@ function EventDetails({ m, multi, byId, color }: { m: Merged; multi: boolean; by
     <>
       <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>{ev.subject}</div>
       <div style={{ fontSize: 13, color: 'var(--fg-2)', marginBottom: 8 }}>
-        {ev.isAllDay ? fmt(ev.start, 'EEEE, d. MMMM') : `${fmt(ev.start, 'EEEE, d. MMMM')} · ${clock(ev.start)} – ${clock(ev.end)}`}
+        {ev.isAllDay ? fmt(ev.start, 'longDay') : `${fmt(ev.start, 'longDay')} · ${clock(ev.start)} – ${clock(ev.end)}`}
       </div>
       {ev.location && (
         <div style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>

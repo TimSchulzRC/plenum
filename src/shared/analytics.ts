@@ -185,6 +185,7 @@ export function settingsChanges(prev: AppSettings, next: AppSettings): TrackedEv
   const out: TrackedEvent[] = []
   const add = (setting: string, value: AnalyticsValue) => out.push({ event: 'setting_changed', props: { setting, value } })
   if (prev.theme !== next.theme) add('theme', next.theme)
+  if ((prev.language ?? 'system') !== (next.language ?? 'system')) add('language', next.language ?? 'system')
   if (prev.callVideoFit !== next.callVideoFit) add('callVideoFit', next.callVideoFit ?? 'contain')
   for (const k of BOOLEAN_SETTINGS) if (!!prev[k] !== !!next[k]) add(k, !!next[k])
   for (const k of DEVICE_SETTINGS) if ((prev[k] ?? '') !== (next[k] ?? '')) add(k, next[k] ? 'chosen' : 'default')

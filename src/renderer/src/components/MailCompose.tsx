@@ -217,7 +217,7 @@ export function MailCompose({
       {source && (
         <div className="compose-quote">
           <div>
-            <b>Von:</b> {addressLabel(source.from)} · {fmt(source.received, 'dd.MM.yyyy HH:mm')}
+            <b>Von:</b> {addressLabel(source.from)} · {fmt(source.received, 'mailQuoteDate')}
           </div>
           <div>
             <b>Betreff:</b> {source.subject}

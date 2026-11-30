@@ -650,7 +650,7 @@ function MailReader({
           <div className="mail-people">
             <div className="mail-from">
               <span className="who">{m.from ? `${m.from.name ?? ''} <${m.from.address}>`.trim() : '(Unbekannt)'}</span>
-              <span className="when">{fmt(m.received, 'EEE dd.MM.yyyy HH:mm')}</span>
+              <span className="when">{fmt(m.received, 'mailDate')}</span>
             </div>
             {m.to.length > 0 && <Recipients label="An:" list={m.to} accountId={m.accountId} />}
             {m.cc.length > 0 && <Recipients label="Cc:" list={m.cc} accountId={m.accountId} />}
