@@ -1,0 +1,77 @@
+/* Profilkarte (Chat und Anruf) */
+.pcard-surface {
+  width: 300px;
+  padding: 16px;
+}
+.pcard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pcard-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pcard-titles {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.pcard-name {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+.pcard-sub {
+  font-size: 12px;
+  color: var(--colorNeutralForeground3);
+}
+.pcard-badge {
+  margin-top: 4px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--colorNeutralBackground3);
+  color: var(--colorNeutralForeground2);
+  font-size: 11px;
+  line-height: 18px;
+}
+.pcard-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--colorNeutralForeground3);
+}
+.pcard-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.pcard-row > svg {
+  flex-shrink: 0;
+  color: var(--colorNeutralForeground3);
+}
+.pcard-link {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--colorBrandForegroundLink);
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pcard-link:hover {
+  text-decoration: underline;
+}
+.pcard-actions {
+  display: flex;
+  gap: 8px;
+}
