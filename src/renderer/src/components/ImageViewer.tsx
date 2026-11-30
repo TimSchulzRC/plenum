@@ -1,17 +1,33 @@
 import { Tooltip } from '@fluentui/react-components'
-import { ArrowDownload20Regular, Copy20Regular, Dismiss20Regular, ZoomIn20Regular, ZoomOut20Regular } from '@fluentui/react-icons'
+import {
+  ArrowDownload20Regular,
+  ChevronLeft24Regular,
+  ChevronRight24Regular,
+  Copy20Regular,
+  Dismiss20Regular,
+  ZoomIn20Regular,
+  ZoomOut20Regular
+} from '@fluentui/react-icons'
 import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { api } from '../api'
 
-const useViewer = create<{ src: string | null }>(() => ({ src: null }))
+// Alle Bilder des Chats in Lesereihenfolge und das gerade gezeigte
+const useViewer = create<{ list: string[]; index: number }>(() => ({ list: [], index: 0 }))
 
-export function openImage(src: string): void {
-  if (src) useViewer.setState({ src })
+export function openImage(list: string[], index = 0): void {
+  if (list[index]) useViewer.setState({ list, index })
 }
 
 function closeImage(): void {
-  useViewer.setState({ src: null })
+  useViewer.setState({ list: [], index: 0 })
+}
+
+// Zum vorherigen (-1) oder nächsten (+1) Bild; am Anfang und Ende bleibt es stehen
+function stepImage(dir: -1 | 1): void {
+  const { list, index } = useViewer.getState()
+  const next = index + dir
+  if (next >= 0 && next < list.length) useViewer.setState({ index: next })
 }
 
 // Zoom relativ zur eingepassten Größe
@@ -28,7 +44,9 @@ const FIT: View = { scale: 1, x: 0, y: 0 }
 
 // Großansicht eines Chatbilds über dem ganzen Fenster
 export function ImageViewer(): JSX.Element | null {
-  const src = useViewer((s) => s.src)
+  const src = useViewer((s) => s.list[s.index] ?? null)
+  const index = useViewer((s) => s.index)
+  const count = useViewer((s) => s.list.length)
   const root = useRef<HTMLDivElement>(null)
   const img = useRef<HTMLImageElement>(null)
   const [view, setView] = useState<View>(FIT)
@@ -72,7 +90,9 @@ export function ImageViewer(): JSX.Element | null {
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return
       const s = viewRef.current.scale
-      if (e.key === '+' || e.key === '=') zoomTo(s * STEP)
+      if (e.key === 'ArrowLeft') stepImage(-1)
+      else if (e.key === 'ArrowRight') stepImage(1)
+      else if (e.key === '+' || e.key === '=') zoomTo(s * STEP)
       else if (e.key === '-') zoomTo(s / STEP)
       else if (e.key === '0') setView(FIT)
       else return
@@ -122,7 +142,7 @@ export function ImageViewer(): JSX.Element | null {
   return (
     <div
       ref={root}
-      className="image-viewer"
+      className={count > 1 ? 'image-viewer has-nav' : 'image-viewer'}
       role="dialog"
       aria-label="Bild"
       onClick={(e) => {
@@ -135,6 +155,14 @@ export function ImageViewer(): JSX.Element | null {
       }}
     >
       <div className="image-viewer-tools" onClick={(e) => e.stopPropagation()}>
+        {count > 1 && (
+          <>
+            <span className="image-viewer-count">
+              {index + 1} / {count}
+            </span>
+            <span className="image-viewer-sep" />
+          </>
+        )}
         <Tooltip content="Verkleinern (−)" relationship="label">
           <button className="icon-btn" disabled={!zoomed} onClick={() => zoomTo(view.scale / STEP)}>
             <ZoomOut20Regular />
@@ -167,6 +195,20 @@ export function ImageViewer(): JSX.Element | null {
           </button>
         </Tooltip>
       </div>
+      {count > 1 && (
+        <>
+          <Tooltip content="Vorheriges Bild (←)" relationship="label">
+            <button className="image-viewer-nav prev" disabled={index === 0} onClick={() => stepImage(-1)}>
+              <ChevronLeft24Regular />
+            </button>
+          </Tooltip>
+          <Tooltip content="Nächstes Bild (→)" relationship="label">
+            <button className="image-viewer-nav next" disabled={index === count - 1} onClick={() => stepImage(1)}>
+              <ChevronRight24Regular />
+            </button>
+          </Tooltip>
+        </>
+      )}
       <img
         ref={img}
         src={src}
