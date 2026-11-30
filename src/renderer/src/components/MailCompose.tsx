@@ -2,6 +2,7 @@ import { Button, Dropdown, Field, Input, Option, Textarea } from '@fluentui/reac
 import { Attach20Regular, Dismiss12Regular, Send20Regular } from '@fluentui/react-icons'
 import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { AccountInfo, MailFile, MailMessage, MailReplyKind } from '@shared/types'
+import { msg, t, type Msg } from '@shared/i18n'
 import { api } from '../api'
 import { accountTitle } from '@shared/accounts'
 import { ipcErrorText, parseAttendees } from '../lib/calendar'
@@ -10,7 +11,7 @@ import { fmt } from '../lib/format'
 
 export type ComposeState = { kind: 'new'; accountId: string } | { kind: MailReplyKind; accountId: string; source: MailMessage }
 
-const TITLES: Record<ComposeState['kind'], string> = { new: 'Neue E-Mail', reply: 'Antworten', replyAll: 'Allen antworten', forward: 'Weiterleiten' }
+const TITLES: Record<ComposeState['kind'], Msg> = { new: msg('Neue E-Mail'), reply: msg('Antworten'), replyAll: msg('Allen antworten'), forward: msg('Weiterleiten') }
 // Graph nimmt Anhänge direkt nur unter 3 MB, jede Datei in einer eigenen Anfrage
 const MAX_BYTES = 3_000_000
 
@@ -18,7 +19,7 @@ function readFile(file: File): Promise<MailFile> {
   return new Promise((resolve, reject) => {
     const r = new FileReader()
     r.onload = () => resolve({ name: file.name, contentType: file.type || 'application/octet-stream', data: String(r.result).replace(/^data:[^,]*,/, '') })
-    r.onerror = () => reject(r.error ?? new Error('Datei nicht lesbar'))
+    r.onerror = () => reject(r.error ?? new Error(t('Datei nicht lesbar')))
     r.readAsDataURL(file)
   })
 }
@@ -61,22 +62,22 @@ export function MailCompose({
   const ccList = parseAttendees(cc)
   const big = files.find((f) => f.size > MAX_BYTES)
   const problem = !toList.valid.length && !ccList.valid.length
-    ? 'Empfänger fehlt'
+    ? t('Empfänger fehlt')
     : toList.invalid.length || ccList.invalid.length
-      ? `Keine E-Mail-Adresse: ${[...toList.invalid, ...ccList.invalid].join(', ')}`
+      ? t('Keine E-Mail-Adresse: {list}', { list: [...toList.invalid, ...ccList.invalid].join(', ') })
       : big
-        ? `${big.name} ist größer als 3 MB`
+        ? t('{name} ist größer als 3 MB', { name: big.name })
         : reading
-          ? 'Dateien werden noch gelesen'
+          ? t('Dateien werden noch gelesen')
           : account && account.status !== 'ready'
-          ? `${accountTitle(account).name} ist nicht verbunden`
+          ? t('{name} ist nicht verbunden', { name: accountTitle(account).name })
           : undefined
 
   const addFiles = async (list: FileList | null) => {
     if (!list?.length) return
     const all = [...list]
     const tooBig = all.filter((f) => f.size > MAX_BYTES)
-    if (tooBig.length) setError(`Größer als 3 MB, nicht angehängt: ${tooBig.map((f) => f.name).join(', ')}`)
+    if (tooBig.length) setError(t('Größer als 3 MB, nicht angehängt: {list}', { list: tooBig.map((f) => f.name).join(', ') }))
     const ok = all.filter((f) => f.size <= MAX_BYTES)
     if (!ok.length) return
     setReading((n) => n + 1)
@@ -120,10 +121,10 @@ export function MailCompose({
     >
       <div className="mail-actions">
         <Button type="submit" size="small" appearance="primary" icon={<Send20Regular />} disabled={!!problem || busy} title={problem ?? '⌘ Enter'}>
-          {busy ? 'Wird gesendet …' : 'Senden'}
+          {busy ? t('Wird gesendet …') : t('Senden')}
         </Button>
         <Button size="small" icon={<Attach20Regular />} disabled={busy} onClick={() => picker.current?.click()}>
-          Datei anhängen
+          {t('Datei anhängen')}
         </Button>
         <input
           ref={picker}
@@ -136,14 +137,14 @@ export function MailCompose({
           }}
         />
         <div style={{ flex: 1 }} />
-        <span className="compose-title">{TITLES[state.kind]}</span>
+        <span className="compose-title">{t(TITLES[state.kind])}</span>
         <Button size="small" appearance="subtle" disabled={busy} onClick={onClose}>
-          Verwerfen
+          {t('Verwerfen')}
         </Button>
       </div>
       <div className="compose-fields">
         {state.kind === 'new' && accounts.length > 1 ? (
-          <Field label="Von" orientation="horizontal">
+          <Field label={t('Von')} orientation="horizontal">
             <Dropdown
               value={account ? accountTitle(account).name : ''}
               selectedOptions={[accountId]}
@@ -159,19 +160,19 @@ export function MailCompose({
           </Field>
         ) : (
           accounts.length > 1 && (
-            <Field label="Von" orientation="horizontal">
+            <Field label={t('Von')} orientation="horizontal">
               <div className="compose-from">
                 <From a={account} color={color} />
               </div>
             </Field>
           )
         )}
-        <Field label="An" orientation="horizontal">
+        <Field label={t('An')} orientation="horizontal">
           <Input
             autoFocus={state.kind === 'new' || state.kind === 'forward'}
             value={to}
             onChange={(_e, d) => setTo(d.value)}
-            placeholder="name@firma.de, …"
+            placeholder={t('name@firma.de, …')}
             contentAfter={
               !showCc ? (
                 <button type="button" className="link-btn" onClick={() => setShowCc(true)}>
@@ -186,8 +187,8 @@ export function MailCompose({
             <Input value={cc} onChange={(_e, d) => setCc(d.value)} />
           </Field>
         )}
-        <Field label="Betreff" orientation="horizontal">
-          <Input value={subject} readOnly={state.kind !== 'new'} onChange={(_e, d) => setSubject(d.value)} placeholder="Betreff hinzufügen" />
+        <Field label={t('Betreff')} orientation="horizontal">
+          <Input value={subject} readOnly={state.kind !== 'new'} onChange={(_e, d) => setSubject(d.value)} placeholder={t('Betreff hinzufügen')} />
         </Field>
         {files.length > 0 && (
           <div className="mail-attachments">
@@ -195,7 +196,7 @@ export function MailCompose({
               <span key={i} className="mail-attachment chip-file">
                 <span className="att-name">{f.name}</span>
                 <span className="att-size">{fileSize(f.size)}</span>
-                <button type="button" className="icon-btn" title="Entfernen" onClick={() => setFiles(files.filter((_x, j) => j !== i))}>
+                <button type="button" className="icon-btn" title={t('Entfernen')} onClick={() => setFiles(files.filter((_x, j) => j !== i))}>
                   <Dismiss12Regular />
                 </button>
               </span>
@@ -209,7 +210,7 @@ export function MailCompose({
           autoFocus={state.kind === 'reply' || state.kind === 'replyAll'}
           value={text}
           onChange={(_e, d) => setText(d.value)}
-          placeholder={source ? 'Deine Nachricht. Die ursprüngliche Mail hängt die App darunter.' : 'Deine Nachricht'}
+          placeholder={source ? t('Deine Nachricht. Die ursprüngliche Mail hängt die App darunter.') : t('Deine Nachricht')}
           resize="none"
         />
       </div>
@@ -217,10 +218,10 @@ export function MailCompose({
       {source && (
         <div className="compose-quote">
           <div>
-            <b>Von:</b> {addressLabel(source.from)} · {fmt(source.received, 'dd.MM.yyyy HH:mm')}
+            <b>{t('Von:')}</b> {addressLabel(source.from)} · {fmt(source.received, 'mailQuoteDate')}
           </div>
           <div>
-            <b>Betreff:</b> {source.subject}
+            <b>{t('Betreff:')}</b> {source.subject}
           </div>
           <div className="quote-preview">{source.preview}</div>
         </div>
@@ -230,7 +231,7 @@ export function MailCompose({
 }
 
 function From({ a, color }: { a?: AccountInfo; color: (id: string) => string }): JSX.Element {
-  if (!a) return <span>Konto wählen</span>
+  if (!a) return <span>{t('Konto wählen')}</span>
   return (
     <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', minWidth: 0 }}>
       <span className="acct-dot" style={{ background: color(a.id) } as CSSProperties} />

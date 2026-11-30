@@ -23,49 +23,50 @@ import { PermissionSettings, permissionMissing, usePermissions } from './Permiss
 import { statusText } from './TitleBar'
 import { confirmInstall, resolveUpdateAction, updateLastChecked, updateStatusText } from '../update'
 import { useStore } from '../store'
+import { LOCALES, intlLocale, msg, t, type LanguageSetting, type Locale, type Msg } from '@shared/i18n'
 
 interface PageInfo {
   id: SettingsPage
-  label: string
+  label: Msg
   icon: ComponentType
   // Kurze Erklärung unter der Überschrift
-  intro?: string
+  intro?: Msg
 }
 
-const GROUPS: { label: string; pages: PageInfo[] }[] = [
+const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
   {
-    label: 'Allgemein',
+    label: msg('Allgemein'),
     pages: [
-      { id: 'accounts', label: 'Konten', icon: PersonCircle20Regular, intro: 'Jedes Konto und jeder Gastmandant läuft in einer eigenen, getrennten Sitzung der Teams-Web-App.' },
-      { id: 'appearance', label: 'Darstellung', icon: PaintBrush20Regular },
-      { id: 'notifications', label: 'Benachrichtigungen', icon: Alert20Regular }
+      { id: 'accounts', label: msg('Konten'), icon: PersonCircle20Regular, intro: msg('Jedes Konto und jeder Gastmandant läuft in einer eigenen, getrennten Sitzung der Teams-Web-App.') },
+      { id: 'appearance', label: msg('Darstellung'), icon: PaintBrush20Regular },
+      { id: 'notifications', label: msg('Benachrichtigungen'), icon: Alert20Regular }
     ]
   },
   {
-    label: 'Anrufe',
+    label: msg('Anrufe'),
     pages: [
-      { id: 'devices', label: 'Geräte', icon: Headset20Regular, intro: 'Diese Auswahl gilt für Anrufe und Besprechungen. „Standard“ übernimmt die Einstellung aus Teams.' },
+      { id: 'devices', label: msg('Geräte'), icon: Headset20Regular, intro: msg('Diese Auswahl gilt für Anrufe und Besprechungen. „Standard“ übernimmt die Einstellung aus Teams.') },
       {
         id: 'permissions',
-        label: 'Berechtigungen',
+        label: msg('Berechtigungen'),
         icon: ShieldCheckmark20Regular,
-        intro: 'Erteile die Freigaben hier vorab, dann fragt macOS nicht erst mitten im ersten Anruf nach.'
+        intro: msg('Erteile die Freigaben hier vorab, dann fragt macOS nicht erst mitten im ersten Anruf nach.')
       }
     ]
   },
   {
-    label: 'App',
+    label: msg('App'),
     pages: [
-      { id: 'updates', label: 'Updates', icon: ArrowSync20Regular },
+      { id: 'updates', label: msg('Updates'), icon: ArrowSync20Regular },
       {
         id: 'mcp',
-        label: 'Claude Code und Codex',
+        label: msg('Claude Code und Codex'),
         icon: PlugConnected20Regular,
-        intro: 'Claude Code, Codex und andere MCP-Clients auf diesem Gerät lesen darüber Chats, Kanäle, geteilte Dateien, Anrufverlauf, Aktivität, Kalender und E-Mails aller Konten. Sie können nichts senden oder ändern.'
+        intro: msg('Claude Code, Codex und andere MCP-Clients auf diesem Gerät lesen darüber Chats, Kanäle, geteilte Dateien, Anrufverlauf, Aktivität, Kalender und E-Mails aller Konten. Sie können nichts senden oder ändern.')
       },
-      { id: 'privacy', label: 'Datenschutz', icon: LockClosed20Regular },
-      { id: 'feedback', label: 'Feedback', icon: PersonFeedback20Regular },
-      { id: 'diagnostics', label: 'Diagnose', icon: Wrench20Regular }
+      { id: 'privacy', label: msg('Datenschutz'), icon: LockClosed20Regular },
+      { id: 'feedback', label: msg('Feedback'), icon: PersonFeedback20Regular },
+      { id: 'diagnostics', label: msg('Diagnose'), icon: Wrench20Regular }
     ]
   }
 ]
@@ -121,15 +122,15 @@ export function SettingsDialog(): JSX.Element | null {
         if (e.target === e.currentTarget) close()
       }}
     >
-      <div className="settings-dialog" role="dialog" aria-modal="true" aria-label="Einstellungen" tabIndex={-1} ref={dialogRef}>
+      <div className="settings-dialog" role="dialog" aria-modal="true" aria-label={t('Einstellungen')} tabIndex={-1} ref={dialogRef}>
         <nav className="settings-nav">
           <button className="settings-back" onClick={close}>
             <ArrowLeft20Regular />
-            Zurück
+            {t('Zurück')}
           </button>
           {groups.map((g) => (
             <Fragment key={g.label}>
-              <div className="settings-nav-group">{g.label}</div>
+              <div className="settings-nav-group">{t(g.label)}</div>
               {g.pages.map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
@@ -138,8 +139,8 @@ export function SettingsDialog(): JSX.Element | null {
                   onClick={() => useStore.getState().openSettings(id)}
                 >
                   <Icon />
-                  <span className="grow">{label}</span>
-                  {id === 'permissions' && permissionMissing(perms) && <span className="settings-nav-dot" title="Eine Freigabe fehlt" />}
+                  <span className="grow">{t(label)}</span>
+                  {id === 'permissions' && permissionMissing(perms) && <span className="settings-nav-dot" title={t('Eine Freigabe fehlt')} />}
                 </button>
               ))}
             </Fragment>
@@ -147,8 +148,8 @@ export function SettingsDialog(): JSX.Element | null {
           {update && <div className="settings-nav-foot">Plenum {update.currentVersion}</div>}
         </nav>
         <div className="settings" key={current.id}>
-          <h1>{current.label}</h1>
-          {current.intro && <p className="settings-intro">{current.intro}</p>}
+          <h1>{t(current.label)}</h1>
+          {current.intro && <p className="settings-intro">{t(current.intro)}</p>}
           {current.id === 'accounts' && <AccountsPage />}
           {current.id === 'appearance' && <AppearancePage />}
           {current.id === 'notifications' && <NotificationsPage />}
@@ -192,7 +193,7 @@ function AccountsPage(): JSX.Element {
         ))}
       <div className="row">
         <Button appearance="primary" onClick={() => void api.addAccount()}>
-          Konto hinzufügen
+          {t('Konto hinzufügen')}
         </Button>
       </div>
     </section>
@@ -205,19 +206,53 @@ function AppearancePage(): JSX.Element | null {
   if (!settings) return null
   return (
     <section>
+      <LanguageRow value={settings.language ?? 'system'} onChange={(language) => set({ language })} />
       <div className="row">
-        <div className="grow">Farbschema</div>
+        <div className="grow">{t('Farbschema')}</div>
         <RadioGroup layout="horizontal" value={settings.theme} onChange={(_e, d) => set({ theme: d.value as AppSettings['theme'] })}>
-          <Radio value="system" label="Wie System" />
-          <Radio value="light" label="Hell" />
-          <Radio value="dark" label="Dunkel" />
+          <Radio value="system" label={t('Wie System')} />
+          <Radio value="light" label={t('Hell')} />
+          <Radio value="dark" label={t('Dunkel')} />
         </RadioGroup>
       </div>
       <div className="row">
-        <div className="grow">Nachrichtenvorschau in der Chatliste</div>
+        <div className="grow">{t('Nachrichtenvorschau in der Chatliste')}</div>
         <Switch checked={!!settings.chatPreviews} onChange={(_e, d) => set({ chatPreviews: d.checked })} />
       </div>
     </section>
+  )
+}
+
+// Sprachen stehen in ihrer eigenen Sprache, damit man die eigene auch in einer fremden Oberfläche findet
+function LanguageRow({ value, onChange }: { value: LanguageSetting; onChange: (v: LanguageSetting) => void }): JSX.Element {
+  const [system, setSystem] = useState<Locale | null>(null)
+  useEffect(() => {
+    void api.getLocale().then((l) => setSystem(l.system))
+  }, [])
+  const systemName = LOCALES.find((l) => l.id === system)?.name ?? ''
+  const options: { id: LanguageSetting; label: string }[] = [
+    { id: 'system', label: systemName ? t('Systemsprache ({language})', { language: systemName }) : t('Systemsprache') },
+    ...LOCALES.map((l) => ({ id: l.id, label: l.name }))
+  ]
+  return (
+    <div className="row">
+      <div className="grow">
+        <div>{t('Sprache')}</div>
+        <div className="hint">{t('Die App folgt der Sprache von macOS. Spricht das System keine der Sprachen, läuft sie auf Englisch.')}</div>
+      </div>
+      <Dropdown
+        aria-label={t('Sprache')}
+        value={options.find((o) => o.id === value)?.label ?? ''}
+        selectedOptions={[value]}
+        onOptionSelect={(_e, d) => d.optionValue && onChange(d.optionValue as LanguageSetting)}
+      >
+        {options.map((o) => (
+          <Option key={o.id} value={o.id}>
+            {o.label}
+          </Option>
+        ))}
+      </Dropdown>
+    </div>
   )
 }
 
@@ -228,21 +263,21 @@ function NotificationsPage(): JSX.Element | null {
   return (
     <section>
       <div className="row">
-        <div className="grow">Benachrichtigungen anzeigen</div>
+        <div className="grow">{t('Benachrichtigungen anzeigen')}</div>
         <Switch checked={settings.notifications} onChange={(_e, d) => set({ notifications: d.checked })} />
       </div>
       <div className="row">
-        <div className="grow">Ton abspielen</div>
+        <div className="grow">{t('Ton abspielen')}</div>
         <Switch checked={settings.notificationSound} onChange={(_e, d) => set({ notificationSound: d.checked })} />
       </div>
       <div className="row">
-        <div className="grow">Nachrichtenvorschau anzeigen</div>
+        <div className="grow">{t('Nachrichtenvorschau anzeigen')}</div>
         <Switch checked={settings.showMessagePreview} onChange={(_e, d) => set({ showMessagePreview: d.checked })} />
       </div>
       <div className="row">
-        <div className="grow hint">Ob macOS die Mitteilungen dieser App anzeigt, prüfst du unter Berechtigungen.</div>
+        <div className="grow hint">{t('Ob macOS die Mitteilungen dieser App anzeigt, prüfst du unter Berechtigungen.')}</div>
         <Button size="small" onClick={() => useStore.getState().openSettings('permissions')}>
-          Berechtigungen
+          {t('Berechtigungen')}
         </Button>
       </div>
     </section>
@@ -261,7 +296,7 @@ function DevicesPage(): JSX.Element | null {
   const loadDevices = async () => {
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: true }).catch(() => navigator.mediaDevices.getUserMedia({ audio: true }))
-      s.getTracks().forEach((t) => t.stop())
+      s.getTracks().forEach((track) => track.stop())
     } catch {
       /* ohne Freigabe nur IDs */
     }
@@ -276,11 +311,11 @@ function DevicesPage(): JSX.Element | null {
       <div className="grow">{label}</div>
       <Dropdown
         style={{ minWidth: 280 }}
-        value={settings[key] || 'Standard (wie in Teams)'}
+        value={settings[key] || t('Standard (wie in Teams)')}
         selectedOptions={[settings[key] ?? '']}
         onOptionSelect={(_e, d) => set({ [key]: d.optionValue || undefined })}
       >
-        <Option value="">Standard (wie in Teams)</Option>
+        <Option value="">{t('Standard (wie in Teams)')}</Option>
         {byKind(kind).map((d) => (
           <Option key={d.deviceId} value={d.label}>
             {d.label}
@@ -292,13 +327,13 @@ function DevicesPage(): JSX.Element | null {
 
   return (
     <section>
-      {deviceSelect('Kamera', 'videoinput', 'preferredCamera')}
-      {deviceSelect('Mikrofon', 'audioinput', 'preferredMic')}
-      {deviceSelect('Lautsprecher', 'audiooutput', 'preferredSpeaker')}
+      {deviceSelect(t('Kamera'), 'videoinput', 'preferredCamera')}
+      {deviceSelect(t('Mikrofon##Gerät'), 'audioinput', 'preferredMic')}
+      {deviceSelect(t('Lautsprecher'), 'audiooutput', 'preferredSpeaker')}
       <div className="row">
-        <div className="grow hint">Fehlen Geräte in der Liste, lies sie neu ein. Ohne Freigabe für Mikrofon und Kamera kennt die App ihre Namen nicht.</div>
+        <div className="grow hint">{t('Fehlen Geräte in der Liste, lies sie neu ein. Ohne Freigabe für Mikrofon und Kamera kennt die App ihre Namen nicht.')}</div>
         <Button size="small" onClick={() => void loadDevices()}>
-          Geräte erkennen
+          {t('Geräte erkennen')}
         </Button>
       </div>
     </section>
@@ -314,7 +349,7 @@ function UpdatesPage(): JSX.Element | null {
       <div className="row">
         <div className="grow">
           <div>
-            Version {update.currentVersion} · {update.channel === 'nightly' ? 'Nightly' : update.channel === 'dev' ? 'Dev' : 'Stable'}
+            {t('Version {version}', { version: update.currentVersion })} · {update.channel === 'nightly' ? 'Nightly' : update.channel === 'dev' ? 'Dev' : 'Stable'}
           </div>
           <div className="hint">
             {updateStatusText(update)}
@@ -323,17 +358,17 @@ function UpdatesPage(): JSX.Element | null {
         </div>
         {update.releaseUrl && (
           <Button size="small" appearance="transparent" onClick={() => void api.openExternal(update.releaseUrl!)}>
-            Release-Notes
+            {t('Release-Notes')}
           </Button>
         )}
         {resolveUpdateAction(update) === 'download' && (
           <Button size="small" appearance="primary" onClick={() => void api.downloadUpdate()}>
-            Herunterladen
+            {t('Herunterladen')}
           </Button>
         )}
         {resolveUpdateAction(update) === 'install' && (
           <Button size="small" appearance="primary" onClick={() => confirmInstall(update, inCall) && void api.installUpdate()}>
-            Neu starten und installieren
+            {t('Neu starten und installieren')}
           </Button>
         )}
         <Button
@@ -341,7 +376,7 @@ function UpdatesPage(): JSX.Element | null {
           disabled={['disabled', 'checking', 'downloading', 'downloaded', 'installing'].includes(update.status)}
           onClick={() => void api.checkForUpdates()}
         >
-          Nach Updates suchen
+          {t('Nach Updates suchen')}
         </Button>
       </div>
     </section>
@@ -353,9 +388,9 @@ function PrivacyPage({ installId }: { installId?: string }): JSX.Element {
     <section>
       <div className="row">
         <div className="grow">
-          Anonyme Nutzungsdaten und Fehlerberichte
+          {t('Anonyme Nutzungsdaten und Fehlerberichte')}
           <div className="hint">
-            Die App sendet, welche Funktionen genutzt werden und wo Fehler auftreten. Nachrichten, Namen, Mailadressen und Kontodaten gehen nie mit.{' '}
+            {t('Die App sendet, welche Funktionen genutzt werden und wo Fehler auftreten. Nachrichten, Namen, Mailadressen und Kontodaten gehen nie mit.')}{' '}
             <a
               href={USAGE_DATA_DOC}
               onClick={(e) => {
@@ -363,7 +398,7 @@ function PrivacyPage({ installId }: { installId?: string }): JSX.Element {
                 void api.openExternal(USAGE_DATA_DOC)
               }}
             >
-              Was genau gesendet wird
+              {t('Was genau gesendet wird')}
             </a>
           </div>
         </div>
@@ -371,8 +406,8 @@ function PrivacyPage({ installId }: { installId?: string }): JSX.Element {
       {installId && (
         <div className="row">
           <div className="grow">
-            Anonyme ID dieser Installation
-            <div className="hint">Nenne sie bei einem Fehlerbericht, dann lassen sich die passenden Fehlermeldungen finden.</div>
+            {t('Anonyme ID dieser Installation')}
+            <div className="hint">{t('Nenne sie bei einem Fehlerbericht, dann lassen sich die passenden Fehlermeldungen finden.')}</div>
           </div>
           <code className="selectable" style={{ fontSize: 12 }}>
             {installId}
@@ -388,19 +423,19 @@ function DiagnosticsPage(): JSX.Element {
   const [debug, setDebug] = useState<DebugInfo | null>(null)
   return (
     <section>
-      {accounts.length === 0 && <div className="row hint">Noch kein Konto verbunden.</div>}
+      {accounts.length === 0 && <div className="row hint">{t('Noch kein Konto verbunden.')}</div>}
       {accounts.map((a) => (
         <div key={a.id} className="row" style={{ alignItems: 'flex-start' }}>
           <div className="grow">
             <div>{a.label}</div>
             {debug?.accountId === a.id && (
               <pre className="selectable" style={{ fontSize: 11, whiteSpace: 'pre-wrap', color: 'var(--fg-3)' }}>
-                {JSON.stringify({ url: debug.url, endpoints: debug.endpoints, tokens: debug.tokens.map((t) => `${t.audience} bis ${t.expires ? new Date(t.expires).toLocaleTimeString('de-DE') : '?'}`) }, null, 2)}
+                {JSON.stringify({ url: debug.url, endpoints: debug.endpoints, tokens: debug.tokens.map((tok) => t('{audience} bis {time}', { audience: tok.audience ?? '?', time: tok.expires ? new Date(tok.expires).toLocaleTimeString(intlLocale()) : '?' })) }, null, 2)}
               </pre>
             )}
           </div>
           <Button size="small" onClick={() => void api.getDebugInfo(a.id).then(setDebug)}>
-            Verbindungsdetails
+            {t('Verbindungsdetails')}
           </Button>
         </div>
       ))}
@@ -408,10 +443,10 @@ function DiagnosticsPage(): JSX.Element {
   )
 }
 
-const FEEDBACK_KINDS: { value: FeedbackKind; label: string }[] = [
-  { value: 'bug', label: 'Problem' },
-  { value: 'idea', label: 'Idee' },
-  { value: 'other', label: 'Sonstiges' }
+const FEEDBACK_KINDS: { value: FeedbackKind; label: Msg }[] = [
+  { value: 'bug', label: msg('Problem') },
+  { value: 'idea', label: msg('Idee') },
+  { value: 'other', label: msg('Sonstiges') }
 ]
 
 const ISSUES_URL = 'https://github.com/TimSchulzRC/plenum/issues/new/choose'
@@ -439,7 +474,7 @@ function FeedbackSection(): JSX.Element {
       <div className="row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
         <RadioGroup layout="horizontal" value={kind} onChange={(_e, d) => setKind(d.value as FeedbackKind)}>
           {FEEDBACK_KINDS.map((k) => (
-            <Radio key={k.value} value={k.value} label={k.label} />
+            <Radio key={k.value} value={k.value} label={t(k.label)} />
           ))}
         </RadioGroup>
         <Textarea
@@ -447,7 +482,7 @@ function FeedbackSection(): JSX.Element {
           maxLength={FEEDBACK_MAX_LENGTH}
           resize="vertical"
           rows={4}
-          placeholder={kind === 'bug' ? 'Was ist passiert, und was hast du erwartet?' : kind === 'idea' ? 'Was fehlt dir, oder was würde dir die Arbeit leichter machen?' : 'Was möchtest du loswerden?'}
+          placeholder={kind === 'bug' ? t('Was ist passiert, und was hast du erwartet?') : kind === 'idea' ? t('Was fehlt dir, oder was würde dir die Arbeit leichter machen?') : t('Was möchtest du loswerden?')}
           onChange={(_e, d) => {
             setText(d.value)
             if (state.sent || state.error) setState({})
@@ -456,10 +491,10 @@ function FeedbackSection(): JSX.Element {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div className="hint grow">
             {state.sent
-              ? 'Danke, dein Feedback ist angekommen.'
+              ? t('Danke, dein Feedback ist angekommen.')
               : state.error
-                ? `Senden fehlgeschlagen: ${state.error}`
-                : 'Mit dem Text gehen App-Version und macOS-Version mit. Schreib bitte keine vertraulichen Inhalte hinein.'}{' '}
+                ? t('Senden fehlgeschlagen: {error}', { error: state.error })
+                : t('Mit dem Text gehen App-Version und macOS-Version mit. Schreib bitte keine vertraulichen Inhalte hinein.')}{' '}
             {!state.sent && (
               <a
                 href={ISSUES_URL}
@@ -468,12 +503,12 @@ function FeedbackSection(): JSX.Element {
                   void api.openExternal(ISSUES_URL)
                 }}
               >
-                Lieber als GitHub-Issue
+                {t('Lieber als GitHub-Issue')}
               </a>
             )}
           </div>
           <Button appearance="primary" disabled={!text.trim() || state.sending} onClick={() => void send()}>
-            {state.sending ? 'Wird gesendet …' : 'Senden'}
+            {state.sending ? t('Wird gesendet …') : t('Senden')}
           </Button>
         </div>
       </div>
@@ -499,23 +534,23 @@ function AccountButtons({ account: a }: { account: AccountInfo }): JSX.Element {
     <div className="acct-actions">
       {a.status === 'login-required' && (
         <Button size="small" appearance="primary" onClick={() => void api.showLogin(a.id)}>
-          Anmelden
+          {t('Anmelden')}
         </Button>
       )}
       <Button size="small" onClick={() => void api.reloadAccount(a.id)}>
-        Neu verbinden
+        {t('Neu verbinden')}
       </Button>
       <Button size="small" onClick={() => void api.showEngine(a.id)}>
-        Webansicht
+        {t('Webansicht')}
       </Button>
       {!a.parentId && (
         <Button
           size="small"
           onClick={() => {
-            if (confirm(`${a.label} abmelden und entfernen?`)) void api.removeAccount(a.id)
+            if (confirm(t('{account} abmelden und entfernen?', { account: a.label }))) void api.removeAccount(a.id)
           }}
         >
-          Entfernen
+          {t('Entfernen')}
         </Button>
       )}
     </div>
@@ -536,9 +571,9 @@ function Tenants({ account }: { account: AccountInfo }): JSX.Element | null {
     let alive = true
     void api
       .listTenants(account.id)
-      .then((t) => {
+      .then((list) => {
         if (!alive) return
-        setTenants(t)
+        setTenants(list)
         setError(undefined)
       })
       .catch((e: Error) => alive && setError(e.message))
@@ -552,25 +587,25 @@ function Tenants({ account }: { account: AccountInfo }): JSX.Element | null {
   // Eingeschaltete Mandanten bleiben sichtbar, auch wenn die Liste gerade nicht ladbar ist
   const rows: TenantInfo[] = [
     // Der eigene Mandant nur, wenn er fälschlich als Gastmandant angelegt ist: zum Entfernen
-    ...(tenants ?? []).filter((t) => !t.current || children.some((c) => sameTenant(c.tenantId, t.tenantId))),
-    ...children.filter((c) => !tenants?.some((t) => sameTenant(t.tenantId, c.tenantId))).map((c) => ({ tenantId: c.tenantId ?? c.id, tenantName: c.tenantName, guest: true, current: false, hidden: false }))
+    ...(tenants ?? []).filter((tn) => !tn.current || children.some((c) => sameTenant(c.tenantId, tn.tenantId))),
+    ...children.filter((c) => !tenants?.some((tn) => sameTenant(tn.tenantId, c.tenantId))).map((c) => ({ tenantId: c.tenantId ?? c.id, tenantName: c.tenantName, guest: true, current: false, hidden: false }))
   ]
   if (rows.length === 0 && !error) return null
   return (
     <div className="tenant-list">
       <div className="hint" style={{ marginBottom: 4 }}>
-        {error ? `Mandanten konnten nicht geladen werden (${error}).` : 'Weitere Mandanten, in denen du Gast bist. Eingeschaltete erscheinen als eigener Block in der Chatliste.'}
+        {error ? t('Mandanten konnten nicht geladen werden ({error}).', { error }) : t('Weitere Mandanten, in denen du Gast bist. Eingeschaltete erscheinen als eigener Block in der Chatliste.')}
       </div>
-      {rows.map((t) => {
-        const child = children.find((c) => sameTenant(c.tenantId, t.tenantId) || c.id === t.tenantId)
-        const name = t.tenantName || t.tenantId
+      {rows.map((tenant) => {
+        const child = children.find((c) => sameTenant(c.tenantId, tenant.tenantId) || c.id === tenant.tenantId)
+        const name = tenant.tenantName || tenant.tenantId
         return (
-          <div className="row acct-row" key={t.tenantId}>
+          <div className="row acct-row" key={tenant.tenantId}>
             <Avatar shape="square" size={24} name={name} color="colorful" />
             <div className="grow">
               <div>{name}</div>
               <div className="hint">
-                {[t.guest ? 'Gast' : 'Mitglied', t.hidden && 'in Teams ausgeblendet'].filter(Boolean).join(' · ')}
+                {[tenant.guest ? t('Gast') : t('Mitglied'), tenant.hidden && t('in Teams ausgeblendet')].filter(Boolean).join(' · ')}
                 {child && (
                   <>
                     {' · '}
@@ -581,14 +616,14 @@ function Tenants({ account }: { account: AccountInfo }): JSX.Element | null {
               {child && <AccountButtons account={child} />}
             </div>
             <Switch
-              label="In der Chatliste"
+              label={t('In der Chatliste')}
               labelPosition="before"
               checked={!!child}
-              disabled={busy === t.tenantId}
+              disabled={busy === tenant.tenantId}
               onChange={(_e, d) => {
-                setBusy(t.tenantId)
+                setBusy(tenant.tenantId)
                 const done = () => setBusy(undefined)
-                if (d.checked) void api.addTenant(account.id, t.tenantId, t.tenantName).catch((e: Error) => alert(e.message)).finally(done)
+                if (d.checked) void api.addTenant(account.id, tenant.tenantId, tenant.tenantName).catch((e: Error) => alert(e.message)).finally(done)
                 else if (child) void Promise.resolve(api.removeAccount(child.id)).finally(done)
                 else done()
               }}

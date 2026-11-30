@@ -5,6 +5,7 @@ import { ChevronDown16Regular, ChevronRight16Regular, GroupList20Regular, Warnin
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { accountTitle, colorOrder, orderAccounts } from '@shared/accounts'
 import type { AccountInfo } from '@shared/types'
+import { t } from '@shared/i18n'
 import { api } from '../api'
 import { accountColor } from '../lib/calendar'
 import { AccountScope, useStore } from '../store'
@@ -66,7 +67,7 @@ export function NotLoaded({ accounts, lists, what }: { accounts: AccountInfo[]; 
   return (
     <div className="banner list-banner">
       <Warning20Regular />
-      <span className="grow">{multi ? `Nicht geladen: ${accounts.map((a) => `${accountTitle(a).name} (${why(a)})`).join(', ')}` : `${what}: ${why(accounts[0])}`}</span>
+      <span className="grow">{multi ? t('Nicht geladen: {accounts}', { accounts: accounts.map((a) => `${accountTitle(a).name} (${why(a)})`).join(', ') }) : `${what}: ${why(accounts[0])}`}</span>
     </div>
   )
 }
@@ -83,7 +84,7 @@ export function GroupToggle({ setting }: { setting: GroupSetting }): JSX.Element
   const on = useStore((s) => !!s.settings?.[setting])
   if (!multi) return null
   return (
-    <Tooltip content="Nach Konto gruppieren" relationship="label">
+    <Tooltip content={t('Nach Konto gruppieren')} relationship="label">
       <button className={`icon-btn ${on ? 'active' : ''}`} aria-pressed={on} onClick={() => void api.setSettings({ [setting]: !on })}>
         <GroupList20Regular />
       </button>

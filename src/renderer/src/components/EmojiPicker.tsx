@@ -1,6 +1,7 @@
 import { Search20Regular } from '@fluentui/react-icons'
 import { useMemo, useRef, useState } from 'react'
-import { EMOJI_CATEGORIES, type TeamsEmoji } from '../lib/html'
+import { t } from '@shared/i18n'
+import { EMOJI_CATEGORIES, emojiText, type TeamsEmoji } from '../lib/html'
 
 const RECENT_KEY = 'emoji-recent'
 const RECENT_MAX = 16
@@ -35,9 +36,11 @@ export function EmojiPicker({ onPick }: { onPick: (id: string) => void }): JSX.E
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
     if (words.length) {
       const hits = EMOJI_CATEGORIES.flatMap((c) => c.items).filter((e) => words.every((w) => e.search.includes(w)))
-      return [{ title: hits.length ? 'Suchergebnisse' : 'Nichts gefunden', items: hits }]
+      const title = hits.length ? t('Suchergebnisse') : t('Nichts gefunden')
+      return [{ title, titleEn: title, items: hits }]
     }
-    return recent.length ? [{ title: 'Zuletzt verwendet', items: recent }, ...EMOJI_CATEGORIES] : EMOJI_CATEGORIES
+    const title = t('Zuletzt verwendet')
+    return recent.length ? [{ title, titleEn: title, items: recent }, ...EMOJI_CATEGORIES] : EMOJI_CATEGORIES
   }, [q, recent])
 
   const pick = (e: TeamsEmoji) => {
@@ -51,7 +54,7 @@ export function EmojiPicker({ onPick }: { onPick: (id: string) => void }): JSX.E
         <Search20Regular />
         <input
           autoFocus
-          placeholder="Emoji suchen"
+          placeholder={t('Emoji suchen')}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
@@ -64,7 +67,7 @@ export function EmojiPicker({ onPick }: { onPick: (id: string) => void }): JSX.E
           {EMOJI_CATEGORIES.map((c, i) => (
             <button
               key={c.title}
-              title={c.title}
+              title={emojiText(c.title, c.titleEn)}
               onClick={() => body.current?.querySelector(`[data-cat="${i}"]`)?.scrollIntoView({ block: 'start' })}
             >
               {c.items[0]?.emoji}
@@ -75,10 +78,10 @@ export function EmojiPicker({ onPick }: { onPick: (id: string) => void }): JSX.E
       <div className="emoji-body" ref={body}>
         {sections.map((s) => (
           <section key={s.title} data-cat={EMOJI_CATEGORIES.indexOf(s as (typeof EMOJI_CATEGORIES)[number])}>
-            <div className="emoji-cat">{s.title}</div>
+            <div className="emoji-cat">{emojiText(s.title, s.titleEn)}</div>
             <div className="emoji-grid">
               {s.items.map((e) => (
-                <button key={e.id} title={e.name} onClick={() => pick(e)}>
+                <button key={e.id} title={emojiText(e.name, e.nameEn)} onClick={() => pick(e)}>
                   {e.emoji}
                 </button>
               ))}

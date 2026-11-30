@@ -10,6 +10,7 @@ import {
 } from '@fluentui/react-icons'
 import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
+import { t } from '@shared/i18n'
 import { api } from '../api'
 
 // Alle Bilder des Chats in Lesereihenfolge und das gerade gezeigte
@@ -144,7 +145,7 @@ export function ImageViewer(): JSX.Element | null {
       ref={root}
       className={count > 1 ? 'image-viewer has-nav' : 'image-viewer'}
       role="dialog"
-      aria-label="Bild"
+      aria-label={t('Bild')}
       onClick={(e) => {
         // Ein Zug, der über dem Hintergrund endet, schließt nicht
         if (dragged.current) {
@@ -163,33 +164,33 @@ export function ImageViewer(): JSX.Element | null {
             <span className="image-viewer-sep" />
           </>
         )}
-        <Tooltip content="Verkleinern (−)" relationship="label">
+        <Tooltip content={t('Verkleinern (−)')} relationship="label">
           <button className="icon-btn" disabled={!zoomed} onClick={() => zoomTo(view.scale / STEP)}>
             <ZoomOut20Regular />
           </button>
         </Tooltip>
-        <Tooltip content="Einpassen (0)" relationship="label">
+        <Tooltip content={t('Einpassen (0)')} relationship="label">
           <button className="image-viewer-zoom" disabled={!zoomed} onClick={() => setView(FIT)}>
-            {percent} %
+            {t('{n} %', { n: percent })}
           </button>
         </Tooltip>
-        <Tooltip content="Vergrößern (+)" relationship="label">
+        <Tooltip content={t('Vergrößern (+)')} relationship="label">
           <button className="icon-btn" disabled={view.scale >= MAX_SCALE} onClick={() => zoomTo(view.scale * STEP)}>
             <ZoomIn20Regular />
           </button>
         </Tooltip>
         <span className="image-viewer-sep" />
-        <Tooltip content="Herunterladen" relationship="label">
+        <Tooltip content={t('Herunterladen')} relationship="label">
           <button className="icon-btn" onClick={() => void api.imageAction(src, 'save', 0, 0)}>
             <ArrowDownload20Regular />
           </button>
         </Tooltip>
-        <Tooltip content="Kopieren" relationship="label">
+        <Tooltip content={t('Kopieren')} relationship="label">
           <button className="icon-btn" onClick={() => void api.imageAction(src, 'copy', ...center())}>
             <Copy20Regular />
           </button>
         </Tooltip>
-        <Tooltip content="Schließen (Esc)" relationship="label">
+        <Tooltip content={t('Schließen (Esc)')} relationship="label">
           <button className="icon-btn" onClick={closeImage}>
             <Dismiss20Regular />
           </button>
@@ -197,12 +198,12 @@ export function ImageViewer(): JSX.Element | null {
       </div>
       {count > 1 && (
         <>
-          <Tooltip content="Vorheriges Bild (←)" relationship="label">
+          <Tooltip content={t('Vorheriges Bild (←)')} relationship="label">
             <button className="image-viewer-nav prev" disabled={index === 0} onClick={() => stepImage(-1)}>
               <ChevronLeft24Regular />
             </button>
           </Tooltip>
-          <Tooltip content="Nächstes Bild (→)" relationship="label">
+          <Tooltip content={t('Nächstes Bild (→)')} relationship="label">
             <button className="image-viewer-nav next" disabled={index === count - 1} onClick={() => stepImage(1)}>
               <ChevronRight24Regular />
             </button>

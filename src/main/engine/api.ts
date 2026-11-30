@@ -30,6 +30,7 @@ import {
   type MailQuery
 } from './mail'
 import type { MailDraft, MailFile, MailFolderKind, MailReplyKind, NewCalendarEvent } from '@shared/types'
+import { msg, t } from '@shared/i18n'
 
 export class ApiError extends Error {
   constructor(
@@ -44,14 +45,14 @@ export class ApiError extends Error {
 const CONV_VIEW = 'msnp24Equivalent|supportsMessageProperties'
 
 // Dünne Schicht über die internen Teams-APIs, die die Web-App selbst nutzt.
-const FOREIGN_MAIL = 'Teams läuft für dieses Konto gerade in einem anderen Mandanten. Die Mails sind gleich wieder da.'
+const FOREIGN_MAIL = msg('Teams läuft für dieses Konto gerade in einem anderen Mandanten. Die Mails sind gleich wieder da.')
 
 export class TeamsApi {
   constructor(private readonly engine: Engine) {}
 
   base(family: Family): string {
     const b = this.engine.tokens.base(family)
-    if (!b) throw new ApiError(0, `Endpunkt ${family} noch nicht bekannt`)
+    if (!b) throw new ApiError(0, t('Endpunkt {family} noch nicht bekannt', { family }))
     return b
   }
 
@@ -160,15 +161,15 @@ export class TeamsApi {
   // Bild in den Async Media Service laden, Leserecht für die Unterhaltung. Gibt die Objekt-ID zurück.
   async uploadImage(conversationId: string, data: Uint8Array, mime: string): Promise<string> {
     const skype = this.engine.tokens.skypeToken?.token
-    if (!skype) throw new ApiError(0, 'Teams ist noch nicht verbunden, das Bild kann noch nicht hochgeladen werden')
+    if (!skype) throw new ApiError(0, t('Teams ist noch nicht verbunden, das Bild kann noch nicht hochgeladen werden'))
     return uploadAmsImage((url, init) => this.json('ams', url, init), skype, conversationId, data, mime)
   }
 
   // ---------- Dateien in OneDrive/SharePoint (Anhänge an Chatnachrichten) ----------
   // Graph mit dem Token der Web-App. Den bekommt sie erst einige Sekunden nach dem Start.
   files<T = any>(url: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
-    const t = this.engine.tokens
-    if (!t.has('graph') && !t.findBearer('graph.microsoft.com')) throw new ApiError(0, 'OneDrive ist noch nicht bereit. Versuch es in einer Minute noch einmal.')
+    const tokens = this.engine.tokens
+    if (!tokens.has('graph') && !tokens.findBearer('graph.microsoft.com')) throw new ApiError(0, t('OneDrive ist noch nicht bereit. Versuch es in einer Minute noch einmal.'))
     return this.json<T>('graph', url, init)
   }
 
@@ -300,7 +301,7 @@ export class TeamsApi {
         errors.push(`${name}: ${(e as Error).message}`)
       }
     }
-    throw new ApiError(0, `Kalender nicht abrufbar (${errors.join('; ') || 'kein Token'})`)
+    throw new ApiError(0, t('Kalender nicht abrufbar ({errors})', { errors: errors.join('; ') || t('kein Token') }))
   }
 
   // Termin im Kalender dieses Kontos anlegen. Der nächste Weg kommt nur dran, wenn der vorige sicher
@@ -343,10 +344,10 @@ export class TeamsApi {
   // jedem Versuch prüfen, ob die Sitzung inzwischen als Gast läuft: dann kein fremdes Postfach. Bei 401
   // noch einmal mit dem Token, den die Web-App inzwischen erneuert hat.
   private async mailRequest<T = any>(api: MailApi, url: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
-    const t = this.engine.tokens
+    const tokens = this.engine.tokens
     const current = () => {
-      if (guestSession(t.me)) throw new ApiError(0, FOREIGN_MAIL)
-      return api === 'graph' ? t.graphBearer() : t.bearerFor(OUTLOOK_AUDIENCES)
+      if (guestSession(tokens.me)) throw new ApiError(0, t(FOREIGN_MAIL))
+      return api === 'graph' ? tokens.graphBearer() : tokens.bearerFor(OUTLOOK_AUDIENCES)
     }
     const body = api === 'outlook' && init.body !== undefined ? pascalize(init.body) : init.body
     const send = (token: string): Promise<T> =>
@@ -354,7 +355,7 @@ export class TeamsApi {
         ? this.json<T>('graph', url, { ...init, headers: { authorization: `Bearer ${token}` } })
         : this.json('outlook', url, { ...init, body, headers: { authorization: `Bearer ${token}` } }).then(camelize)
     const token = current()
-    if (!token) throw new ApiError(0, NO_MAIL_TOKEN)
+    if (!token) throw new ApiError(0, t(NO_MAIL_TOKEN))
     try {
       return await send(token)
     } catch (e) {
@@ -369,7 +370,7 @@ export class TeamsApi {
   // auch beim Schreiben: sonst entstünde ein Entwurf doppelt.
   private async mail<T = any>(build: (api: MailApi) => [string, { method?: string; body?: unknown }?]): Promise<T> {
     const apis = this.mailApis(['graph', 'outlook'])
-    if (!apis.length) throw new ApiError(0, NO_MAIL_TOKEN)
+    if (!apis.length) throw new ApiError(0, t(NO_MAIL_TOKEN))
     let last: unknown
     for (const api of apis) {
       const [url, init] = build(api)
@@ -395,7 +396,7 @@ export class TeamsApi {
   mailMessages(folderId: string, next?: string): Promise<any> {
     if (next === undefined) return this.mail((api) => [messagesUrl(api, folderId)])
     const api = mailPageApi(next)
-    if (!api) throw new ApiError(0, 'Ungültige Folgeseite')
+    if (!api) throw new ApiError(0, t('Ungültige Folgeseite'))
     return this.mailRequest(api, next)
   }
 
@@ -404,7 +405,7 @@ export class TeamsApi {
   mailQuery(q: MailQuery, next?: string): Promise<any> {
     if (next === undefined) return this.mail((api) => [mailQueryUrl(api, q)])
     const api = mailPageApi(next)
-    if (!api) throw new ApiError(0, 'Ungültige Folgeseite')
+    if (!api) throw new ApiError(0, t('Ungültige Folgeseite'))
     return this.mailRequest(api, next)
   }
 
@@ -434,7 +435,7 @@ export class TeamsApi {
     const res = reply
       ? await this.mail((api) => [messageActionUrl(api, reply.id, CREATE_REPLY[api][reply.kind]), { method: 'POST', body: replyDraftBody(draft, reply.kind) }])
       : await this.mail((api) => [`${MAIL_BASE[api]}/messages`, { method: 'POST', body: newDraftBody(draft) }])
-    if (!res?.id) throw new ApiError(0, 'Kein Entwurf angelegt')
+    if (!res?.id) throw new ApiError(0, t('Kein Entwurf angelegt'))
     const id = String(res.id)
     if (reply) await this.mail((api) => [messageActionUrl(api, id), { method: 'PATCH', body: recipientsPatch(draft) }])
     return id

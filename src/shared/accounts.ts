@@ -1,6 +1,7 @@
 // Konten und Gastmandanten in der Chatliste. Ein Gastmandant läuft als eigenes Konto
 // mit parentId, angemeldet über das Konto, zu dem er gehört.
 import type { AccountInfo } from './types'
+import { t } from './i18n'
 
 type Named = Pick<AccountInfo, 'id' | 'label' | 'upn' | 'tenantName' | 'parentId'>
 
@@ -12,7 +13,7 @@ export function orderAccounts<T extends Pick<AccountInfo, 'id' | 'parentId'>>(ac
 
 // Kopf eines Blocks: Organisation vorn, damit zwei Konten derselben Person unterscheidbar sind
 export function accountTitle(a: Named): { name: string; sub: string } {
-  if (a.parentId) return { name: a.tenantName || 'Mandant', sub: a.upn ? `Gast · ${a.upn}` : 'Gast' }
+  if (a.parentId) return { name: a.tenantName || t('Mandant'), sub: a.upn ? `${t('Gast')} · ${a.upn}` : t('Gast') }
   const domain = a.upn?.split('@')[1]
   return { name: a.tenantName || domain || a.label, sub: a.upn || '' }
 }

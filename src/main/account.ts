@@ -55,6 +55,7 @@ import { errorSummary } from '@shared/analytics'
 import { parseRealtimeFrame } from './engine/realtime'
 import { OlderCursors } from './older-cursors'
 import { foreignHome, guestSession, parseTenants } from './tenants'
+import { compareText, msg, t } from '@shared/i18n'
 
 export interface AccountRecord {
   id: string
@@ -98,7 +99,7 @@ interface AccountEvents {
 
 const SYNC_INTERVAL = 12_000
 const FULL_SYNC_INTERVAL = 15 * 60_000
-const DUPLICATE_TEXT = 'Das ist der Mandant des Hauptkontos. In den Einstellungen entfernen.'
+const DUPLICATE_TEXT = msg('Das ist der Mandant des Hauptkontos. In den Einstellungen entfernen.')
 const PRESENCE_INTERVAL = 60_000
 
 export class AccountService extends EventEmitter<AccountEvents> {
@@ -205,7 +206,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
   info(): AccountInfo {
     return {
       id: this.id,
-      label: [this.record.displayName || this.record.upn || 'Neues Konto', this.record.parentId && this.record.tenantName && `(${this.record.tenantName})`].filter(Boolean).join(' '),
+      label: [this.record.displayName || this.record.upn || t('Neues Konto'), this.record.parentId && this.record.tenantName && `(${this.record.tenantName})`].filter(Boolean).join(' '),
       displayName: this.record.displayName,
       upn: this.record.upn,
       tenantId: this.record.tenantId,
@@ -236,11 +237,14 @@ export class AccountService extends EventEmitter<AccountEvents> {
     this.wrongTenant = !!(this.record.parentId && me.tid && this.record.tenantId && me.tid !== this.record.tenantId)
     if (this.wrongTenant) {
       log.warn(`[${this.id}] Web-App läuft nicht im Gastmandanten`)
-      this.engine.setStatus('error', `Teams hat ${this.record.tenantName ?? 'den Mandanten'} nicht geöffnet.`)
+      this.engine.setStatus(
+        'error',
+        this.record.tenantName ? t('Teams hat {tenant} nicht geöffnet.', { tenant: this.record.tenantName }) : t('Teams hat den Mandanten nicht geöffnet.')
+      )
       return
     }
     if (this.duplicate) {
-      this.engine.setStatus('error', DUPLICATE_TEXT)
+      this.engine.setStatus('error', t(DUPLICATE_TEXT))
       return
     }
     // Takt zuerst: Läuft das Hauptkonto gerade fremd, prüft er alle 12 s den Rückweg
@@ -316,7 +320,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       this.record = { ...this.record, tenantId: home, homeTenantId: home }
       this.emit('record-updated', this.record)
     }
-    if (!home) this.engine.setStatus('error', 'Teams hat das Konto in einem fremden Mandanten geöffnet.')
+    if (!home) this.engine.setStatus('error', t('Teams hat das Konto in einem fremden Mandanten geöffnet.'))
     this.engine.setStartTenant(home)
     if (home && !this.inCall() && Date.now() - this.homeReloadAt > 5 * 60_000) {
       this.homeReloadAt = Date.now()
@@ -331,7 +335,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     this.duplicate = on
     if (on) {
       log.warn(`[${this.id}] Gastmandant ist der Mandant des Hauptkontos`)
-      this.engine.setStatus('error', DUPLICATE_TEXT)
+      this.engine.setStatus('error', t(DUPLICATE_TEXT))
     } else this.engine.reload()
     this.emit('changed')
   }
@@ -446,7 +450,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
           if (t.teamSiteInformation?.groupId) this.channelGroups.set(ch.id, String(t.teamSiteInformation.groupId))
           return ch
         })
-        .sort((a: Channel, b: Channel) => (a.isGeneral ? -1 : b.isGeneral ? 1 : a.displayName.localeCompare(b.displayName, 'de')))
+        .sort((a: Channel, b: Channel) => (a.isGeneral ? -1 : b.isGeneral ? 1 : compareText(a.displayName, b.displayName)))
       teams.push({
         id: t.id,
         displayName: t.displayName,
@@ -686,11 +690,11 @@ export class AccountService extends EventEmitter<AccountEvents> {
       const channel = this.channelIndex.get(id)
       if (channel) {
         const lm = conv.lastMessage
-        const t = toMs(lm?.originalarrivaltime || lm?.composetime)
+        const at = toMs(lm?.originalarrivaltime || lm?.composetime)
         const from = mriFromLink(lm?.from)
-        if (t && t > (channel.lastActivity ?? 0)) {
+        if (at && at > (channel.lastActivity ?? 0)) {
           const isNew = !!channel.lastActivity && this.initialSyncDone && !initial
-          channel.lastActivity = t
+          channel.lastActivity = at
           if (from !== this.record.mri) {
             const horizon = parseHorizon(conv.properties?.consumptionhorizon)
             channel.unread = !horizon || Number(lm.id) > horizon
@@ -704,7 +708,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
               conversationId: id,
               kind: 'channel',
               teamId: channel.teamId,
-              title: `${lm.imdisplayname || 'Neuer Beitrag'} in ${team?.displayName ?? ''} > ${channel.displayName}`,
+              title: `${lm.imdisplayname || t('Neuer Beitrag')} in ${team?.displayName ?? ''} > ${channel.displayName}`,
               body: previewText(lm),
               senderMri: from
             })
@@ -734,14 +738,14 @@ export class AccountService extends EventEmitter<AccountEvents> {
       }
       if (isNewMessage && !initial && this.initialSyncDone && next.unread && !next.muted && next.lastMessage && !next.lastMessage.isMine) {
         const lm = next.lastMessage
-        const sender = lm.fromName || this.people.get(lm.from)?.displayName || 'Neue Nachricht'
+        const sender = lm.fromName || this.people.get(lm.from)?.displayName || t('Neue Nachricht')
         this.notifiedAt.set(id, Date.now())
         this.emit('notify', {
           accountId: this.id,
           conversationId: id,
           kind: 'chat',
-          title: next.kind === 'oneOnOne' ? sender : `${sender} in ${next.title || 'Gruppenchat'}`,
-          body: lm.text || 'Neue Nachricht',
+          title: next.kind === 'oneOnOne' ? sender : `${sender} in ${next.title || t('Gruppenchat')}`,
+          body: lm.text || t('Neue Nachricht'),
           senderMri: lm.from
         })
       }
@@ -818,6 +822,13 @@ export class AccountService extends EventEmitter<AccountEvents> {
     this.realtimeTimer = setTimeout(() => void this.deltaSync(), 350)
   }
 
+  // Nach einem Sprachwechsel: Namen sofort aus den vorhandenen Daten, Vorschauen über einen neuen Abgleich
+  localeChanged(): void {
+    this.recomputeTitles()
+    this.scheduleSnapshot()
+    void this.fullSync()
+  }
+
   private recomputeTitles(): void {
     const myMri = this.record.mri
     for (const c of this.chats.values()) {
@@ -834,12 +845,12 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   private titleFor(c: ChatSummary, myMri?: string): string {
     if (c.topic) return c.topic
-    if (c.id === '48:notes') return this.me ? `${this.me.displayName} (Du)` : 'Notizen (Du)'
+    if (c.id === '48:notes') return this.me ? t('{name} (Du)', { name: this.me.displayName }) : t('Notizen (Du)')
     const others = c.members.filter((m) => m !== myMri)
-    if (others.length === 0) return this.me ? `${this.me.displayName} (du)` : 'Chat'
+    if (others.length === 0) return this.me ? t('{name} (du)', { name: this.me.displayName }) : 'Chat'
     const names = others.map((m) => this.people.get(m)?.displayName || fallbackName(m)).filter(Boolean) as string[]
-    if (c.kind === 'oneOnOne') return names[0] || (c.lastMessage && !c.lastMessage.isMine ? c.lastMessage.fromName : '') || 'Unbekannt'
-    if (names.length === 0) return 'Gruppenchat'
+    if (c.kind === 'oneOnOne') return names[0] || (c.lastMessage && !c.lastMessage.isMine ? c.lastMessage.fromName : '') || t('Unbekannt')
+    if (names.length === 0) return t('Gruppenchat')
     const first = names.map((n) => (others.length > 2 ? n.split(/[\s,]+/)[0] : n))
     const shown = first.slice(0, 4).join(', ')
     return others.length > 4 ? `${shown} +${others.length - 4}` : shown
@@ -1222,11 +1233,11 @@ export class AccountService extends EventEmitter<AccountEvents> {
     const graph = (url: string, init?: { method?: string; body?: unknown; headers?: Record<string, string> }) => this.api.files(url, init)
     if (channel) {
       const groupId = this.channelGroups.get(conversationId)
-      if (!groupId) throw new Error('Für diesen Kanal kennt Teams keinen Dateiordner.')
+      if (!groupId) throw new Error(t('Für diesen Kanal kennt Teams keinen Dateiordner.'))
       target = await channelFilesTarget(graph, groupId, conversationId)
     } else {
       this.chatFilesTarget ??= chatFilesTarget(graph).catch((e) => {
-        if (e instanceof ApiError && (e.status === 401 || e.status === 403 || e.status === 404)) throw new Error('Dieses Konto hat kein OneDrive, darum lassen sich hier keine Dateien senden.')
+        if (e instanceof ApiError && (e.status === 401 || e.status === 403 || e.status === 404)) throw new Error(t('Dieses Konto hat kein OneDrive, darum lassen sich hier keine Dateien senden.'))
         throw e
       })
       target = await this.chatFilesTarget.catch((e) => {
@@ -1244,7 +1255,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       const others = members.filter((m) => m && m !== this.record.mri)
       recipients = inviteRecipients(others.map((mri) => ({ mri, email: this.people.get(mri)?.email })))
       // Ohne Empfänger käme die Datei an, ließe sich aber von niemandem öffnen
-      if (!recipients.length) throw new Error('Die Mitglieder dieses Chats ließen sich nicht ermitteln, die Datei wurde nicht gesendet.')
+      if (!recipients.length) throw new Error(t('Die Mitglieder dieses Chats ließen sich nicht ermitteln, die Datei wurde nicht gesendet.'))
     }
     const out: Record<string, unknown>[] = []
     for (const f of files) {
@@ -1254,7 +1265,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
         share = await inviteMembers(graph, item, recipients)
       } catch (e) {
         log.warn(`[files] Freigabe fehlgeschlagen: ${(e as Error).message}`)
-        throw new Error(`${item.name} liegt in deinem OneDrive, ließ sich aber nicht für die Chatmitglieder freigeben.`)
+        throw new Error(t('{name} liegt in deinem OneDrive, ließ sich aber nicht für die Chatmitglieder freigeben.', { name: item.name }))
       }
       out.push(filesEntry(item, { ...share, channel }))
     }
@@ -1372,7 +1383,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   async createChat(mris: string[], topic?: string): Promise<string> {
     const me = this.record.mri
-    if (!me) throw new Error('Eigenes Konto noch nicht bekannt')
+    if (!me) throw new Error(t('Eigenes Konto noch nicht bekannt'))
     if (mris.length === 1 && !topic) {
       const existing = [...this.chats.values()].find((c) => c.kind === 'oneOnOne' && c.members.length === 1 && c.members[0] === mris[0])
       if (existing) return existing.id
@@ -1383,7 +1394,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
         ? { threadType: 'chat', fixedRoster: true, uniquerosterthread: true, chatFilesIndexId: '2' }
         : { threadType: 'chat', fixedRoster: false, uniquerosterthread: false, chatFilesIndexId: '2', ...(topic ? { topic } : {}) }
     const res = await this.api.createThread(members, props)
-    if (!res.ok) throw new ApiError(res.status, `Chat konnte nicht erstellt werden (${res.status})`, await res.text().catch(() => ''))
+    if (!res.ok) throw new ApiError(res.status, t('Chat konnte nicht erstellt werden ({status})', { status: res.status }), await res.text().catch(() => ''))
     const loc = res.headers.get('location') || ''
     const m = loc.match(/threads\/([^/?]+)/)
     let id = m ? decodeURIComponent(m[1]) : ''
@@ -1391,7 +1402,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       const j = await res.json().catch(() => ({}))
       id = j?.threadResource?.id || j?.id || ''
     }
-    if (!id) throw new Error('Chat-ID unbekannt')
+    if (!id) throw new Error(t('Chat-ID unbekannt'))
     if (!this.chats.has(id)) {
       this.chats.set(id, {
         id,
@@ -1421,7 +1432,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
           const en = e.end?.dateTime ?? e.End?.DateTime
           return {
             id: e.id ?? e.Id,
-            subject: e.subject ?? e.Subject ?? '(Kein Titel)',
+            subject: e.subject ?? e.Subject ?? t('(Kein Titel)'),
             start: Date.parse(s + (/[zZ]|[+-]\d\d:\d\d$/.test(s) ? '' : 'Z')),
             end: Date.parse(en + (/[zZ]|[+-]\d\d:\d\d$/.test(en) ? '' : 'Z')),
             isAllDay: !!(e.isAllDay ?? e.IsAllDay),
@@ -1439,7 +1450,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
         }
         return {
           id: e.objectId ?? e.id ?? e.iCalUID ?? String(Math.random()),
-          subject: e.subject ?? '(Kein Titel)',
+          subject: e.subject ?? t('(Kein Titel)'),
           start: toMs(e.startTime ?? e.start),
           end: toMs(e.endTime ?? e.end),
           isAllDay: !!(e.isAllDayEvent ?? e.isAllDay),
@@ -1461,8 +1472,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
   }
 
   async createEvent(ev: NewCalendarEvent): Promise<void> {
-    if (!ev.subject.trim()) throw new Error('Titel fehlt')
-    if (!(ev.end > ev.start)) throw new Error('Das Ende muss nach dem Beginn liegen')
+    if (!ev.subject.trim()) throw new Error(t('Titel fehlt'))
+    if (!(ev.end > ev.start)) throw new Error(t('Das Ende muss nach dem Beginn liegen'))
     const { source } = await this.api.createEvent(ev)
     log.info(`[calendar] Termin angelegt über ${source}`)
   }
@@ -1567,7 +1578,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   async getMailAttachment(id: string, attachmentId: string): Promise<{ name: string; contentType?: string; data: Uint8Array }> {
     const a = await this.api.mailAttachment(id, attachmentId)
-    if (typeof a?.contentBytes !== 'string') throw new Error('Diesen Anhang kann die App nicht öffnen (keine Datei, z. B. eine angehängte Mail oder ein Link)')
+    if (typeof a?.contentBytes !== 'string') throw new Error(t('Diesen Anhang kann die App nicht öffnen (keine Datei, z. B. eine angehängte Mail oder ein Link)'))
     return { name: a.name || 'Anhang', contentType: a.contentType || undefined, data: Buffer.from(a.contentBytes, 'base64') }
   }
 
@@ -1580,9 +1591,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
   }
 
   async sendMail(draft: MailDraft, reply?: { id: string; kind: MailReplyKind }): Promise<void> {
-    if (!draft.to.length && !draft.cc.length) throw new Error('Mindestens ein Empfänger fehlt')
+    if (!draft.to.length && !draft.cc.length) throw new Error(t('Mindestens ein Empfänger fehlt'))
     const big = draft.attachments.find((f) => Buffer.from(f.data, 'base64').length > MAX_ATTACHMENT_BYTES)
-    if (big) throw new Error(`${big.name} ist größer als 3 MB`)
+    if (big) throw new Error(t('{name} ist größer als 3 MB', { name: big.name }))
     const draftId = await this.api.createMailDraft(draft, reply)
     for (const f of draft.attachments) await this.api.addMailAttachment(draftId, f)
     const { source } = await this.api.sendMailDraft(draftId)
@@ -1626,7 +1637,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
           kind: 'activity',
           teamId: it.teamId,
           activityId: it.id,
-          title: `${it.actorName || 'Jemand'} ${it.title}`,
+          title: `${it.actorName || t('Jemand')} ${it.title}`,
           body: it.preview || it.location || '',
           senderMri: it.actor
         })

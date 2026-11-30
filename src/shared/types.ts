@@ -1,4 +1,5 @@
 // Gemeinsame Typen für Hauptprozess, Preloads und Oberfläche.
+import type { LanguageSetting } from './i18n'
 
 export type AccountStatus = 'starting' | 'login-required' | 'connecting' | 'ready' | 'error'
 
@@ -452,6 +453,8 @@ export interface CallDevices {
 
 export interface AppSettings {
   theme: 'system' | 'light' | 'dark'
+  // Sprache der Oberfläche. Fehlt sie, gilt die Systemsprache.
+  language?: LanguageSetting
   notifications: boolean
   notificationSound: boolean
   showMessagePreview: boolean

@@ -1,6 +1,7 @@
 // Bilder in Chatnachrichten über den Async Media Service (AMS) von Teams hochladen, wie es die
 // Web-App tut: Objekt anlegen, Bytes hochladen, im HTML auf die Ansicht "imgo" verweisen.
 // Ohne Electron-Abhängigkeit, damit die Tests die Datei direkt laden können.
+import { t } from '@shared/i18n'
 
 export const AMS_BASE = 'https://as-prod.asyncgw.teams.microsoft.com'
 
@@ -44,7 +45,7 @@ export async function uploadAmsImage(request: AmsRequest, skypeToken: string, co
     body: { type: 'pish/image', permissions: { [conversationId]: ['read'] }, filename, sharingMode: 'Inline' }
   })) as { id?: unknown }
   const id = typeof created?.id === 'string' ? created.id : ''
-  if (!id) throw new Error('Teams hat für das Bild keine ID vergeben')
+  if (!id) throw new Error(t('Teams hat für das Bild keine ID vergeben'))
   await request(`${AMS_BASE}/v1/objects/${encodeURIComponent(id)}/content/imgpsh`, {
     method: 'PUT',
     headers: { ...auth, accept: '*/*', 'content-type': 'application/octet-stream' },
@@ -66,10 +67,10 @@ export async function replaceInlineImages(
   const tags: string[] = []
   for (const m of found) {
     const mime = m[1].toLowerCase()
-    if (!MIME_EXT[mime]) throw new Error(`Bildformat ${mime} wird nicht unterstützt`)
+    if (!MIME_EXT[mime]) throw new Error(t('Bildformat {type} wird nicht unterstützt', { type: mime }))
     const data = Buffer.from(m[2].replace(/\s+/g, ''), 'base64')
-    if (data.length === 0) throw new Error('Das Bild ist leer')
-    if (data.length > MAX_IMAGE_BYTES) throw new Error('Das Bild ist größer als 25 MB')
+    if (data.length === 0) throw new Error(t('Das Bild ist leer'))
+    if (data.length > MAX_IMAGE_BYTES) throw new Error(t('Das Bild ist größer als 25 MB'))
     const id = await upload(data, mime)
     ids.push(id)
     tags.push(amsImageTag(id, attr(m[0], 'width'), attr(m[0], 'height')))

@@ -1,6 +1,7 @@
 // Mandantenliste der Teams-Web-App (GET {mt}/beta/users/tenantsv2) lesen.
 // Ohne Electron-Abhängigkeit, damit die Tests sie laden können.
 import type { TenantInfo } from '../shared/types'
+import { compareText } from '@shared/i18n'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // currentTenantId: Mandant, in dem die Web-App des Kontos gerade läuft (tid aus dem Token)
@@ -23,7 +24,7 @@ export function parseTenants(raw: unknown, currentTenantId?: string): TenantInfo
     })
   }
   // Aktueller Mandant zuerst, dann nach Name
-  return out.sort((a, b) => Number(b.current) - Number(a.current) || (a.tenantName ?? '').localeCompare(b.tenantName ?? '', 'de'))
+  return out.sort((a, b) => Number(b.current) - Number(a.current) || compareText(a.tenantName ?? '', b.tenantName ?? ''))
 }
 
 // Heimatmandant der angemeldeten Person nach dem Token der Web-App. Als Gast trägt das Token den

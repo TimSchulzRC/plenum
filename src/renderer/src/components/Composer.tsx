@@ -15,6 +15,7 @@ import {
   TextBulletListLtr20Regular
 } from '@fluentui/react-icons'
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import { t } from '@shared/i18n'
 import type { ChatFile, Message } from '@shared/types'
 import { getDraft, setDraft } from '../lib/drafts'
 import { EMOJI_PICKER } from '../lib/html'
@@ -93,7 +94,7 @@ function storeDraft(key: string | undefined, el: HTMLElement | null, subject: st
   const content = hasContent(el)
   const sub = subject.trim()
   if (!content && !sub && files.length === 0) return setDraft(key, null)
-  const text = el.innerText.replace(/\s+/g, ' ').trim().slice(0, 200) || (el.querySelector('img') ? 'Bild' : '') || sub || files.map((f) => f.name).join(', ')
+  const text = el.innerText.replace(/\s+/g, ' ').trim().slice(0, 200) || (el.querySelector('img') ? t('Bild') : '') || sub || files.map((f) => f.name).join(', ')
   setDraft(key, { html: content ? el.innerHTML : '', subject: sub || undefined, text })
 }
 
@@ -114,7 +115,7 @@ function readDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const r = new FileReader()
     r.onload = () => resolve(String(r.result))
-    r.onerror = () => reject(r.error ?? new Error('Datei nicht lesbar'))
+    r.onerror = () => reject(r.error ?? new Error(t('Datei nicht lesbar')))
     r.readAsDataURL(file)
   })
 }
@@ -154,7 +155,7 @@ function normalizeHtml(el: HTMLElement): string {
 }
 
 export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
-  { placeholder = 'Nachricht eingeben', onSend, onTyping, replyTo, onCancelReply, withSubject, compact, autoFocus, disabled, onCancel, draftKey },
+  { placeholder, onSend, onTyping, replyTo, onCancelReply, withSubject, compact, autoFocus, disabled, onCancel, draftKey },
   ref
 ) {
   const editor = useRef<HTMLDivElement>(null)
@@ -205,7 +206,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
 
   const addImages = (files: File[], at?: { x: number; y: number }) => {
     const draft = draftId.current
-    inserting.current = inserting.current.then(() => insertImages(files, draft, at)).catch((e: Error) => alert(`Bild konnte nicht eingefügt werden: ${e.message}`))
+    inserting.current = inserting.current.then(() => insertImages(files, draft, at)).catch((e: Error) => alert(t('Bild konnte nicht eingefügt werden: {error}', { error: e.message })))
   }
 
   // Dateien als Anhang einlesen. Senden wartet darauf wie auf eingefügte Bilder.
@@ -213,21 +214,21 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     if (disabled || list.length === 0) return
     const draft = draftId.current
     const tooBig = list.filter((f) => f.size > MAX_FILE_BYTES)
-    if (tooBig.length) alert(`${tooBig.map((f) => f.name).join(', ')}: Dateien dürfen hier höchstens 250 MB groß sein.`)
+    if (tooBig.length) alert(t('{files}: Dateien dürfen hier höchstens 250 MB groß sein.', { files: tooBig.map((f) => f.name).join(', ') }))
     const empty = list.filter((f) => f.size === 0)
-    if (empty.length) alert(`${empty.map((f) => f.name).join(', ')}: Die Datei ist leer.`)
+    if (empty.length) alert(t('{files}: Die Datei ist leer.', { files: empty.map((f) => f.name).join(', ') }))
     const ok = list.filter((f) => f.size > 0 && f.size <= MAX_FILE_BYTES)
     if (ok.length === 0) return
     inserting.current = inserting.current
       .then(async () => {
         const read = await Promise.all(
-          ok.map(async (f) => ({ key: ++nextFileKey, name: f.name || 'Datei', contentType: f.type || 'application/octet-stream', size: f.size, data: new Uint8Array(await f.arrayBuffer()) }))
+          ok.map(async (f) => ({ key: ++nextFileKey, name: f.name || t('Datei'), contentType: f.type || 'application/octet-stream', size: f.size, data: new Uint8Array(await f.arrayBuffer()) }))
         )
         if (draft !== draftId.current) return
         setFiles((cur) => [...cur, ...read])
         saveDraft()
       })
-      .catch((e: Error) => alert(`Datei konnte nicht angehängt werden: ${e.message}`))
+      .catch((e: Error) => alert(t('Datei konnte nicht angehängt werden: {error}', { error: e.message })))
   }
 
   const addFiles = (list: File[], at?: { x: number; y: number }) => {
@@ -241,7 +242,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     const el = editor.current
     if (!el || disabled || files.length === 0 || draft !== draftId.current) return
     const tooBig = files.filter((f) => f.size > MAX_IMAGE_BYTES)
-    if (tooBig.length) alert(`${tooBig.map((f) => f.name || 'Bild').join(', ')}: Bilder dürfen höchstens 25 MB groß sein.`)
+    if (tooBig.length) alert(t('{files}: Bilder dürfen höchstens 25 MB groß sein.', { files: tooBig.map((f) => f.name || t('Bild')).join(', ') }))
     const ok = files.filter((f) => f.size <= MAX_IMAGE_BYTES)
     if (ok.length === 0) return
     const tags = await Promise.all(ok.map(imageTag))
@@ -367,7 +368,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
         holder.innerHTML = cur?.html ? `${draft}<br>${cur.html}` : draft
         storeDraft(key, holder, cur?.subject || draftSubject, [...attached, ...(draftFiles.get(key) ?? [])])
       }
-      alert(`Nachricht konnte nicht gesendet werden: ${(e as Error).message}`)
+      alert(t('Nachricht konnte nicht gesendet werden: {error}', { error: (e as Error).message }))
     } finally {
       setSending(false)
       el.focus()
@@ -410,7 +411,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
         {withSubject && showFormat && (
           <input
             className="subject-input"
-            placeholder="Betreff hinzufügen"
+            placeholder={t('Betreff hinzufügen')}
             value={subject}
             onChange={(e) => {
               setSubject(e.target.value)
@@ -423,7 +424,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           className="editor"
           contentEditable={!disabled}
           suppressContentEditableWarning
-          data-placeholder={placeholder}
+          data-placeholder={placeholder ?? t('Nachricht eingeben')}
           autoFocus={autoFocus}
           onInput={() => {
             const el = editor.current
@@ -478,7 +479,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
                 <button
                   type="button"
                   className="icon-btn"
-                  title="Entfernen"
+                  title={t('Entfernen')}
                   onClick={() => {
                     setFiles((cur) => cur.filter((x) => x.key !== f.key))
                     saveDraft()
@@ -491,27 +492,27 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           </div>
         )}
         <div className="tools">
-          <Tooltip content="Formatieren" relationship="label">
+          <Tooltip content={t('Formatieren')} relationship="label">
             <button className={`icon-btn ${showFormat ? 'active' : ''}`} onClick={() => setShowFormat(!showFormat)}>
               <TextBold20Regular />
             </button>
           </Tooltip>
           {showFormat && (
             <>
-              <button className="icon-btn" onMouseDown={(e) => e.preventDefault()} onClick={() => document.execCommand('italic')} title="Kursiv">
+              <button className="icon-btn" onMouseDown={(e) => e.preventDefault()} onClick={() => document.execCommand('italic')} title={t('Kursiv')}>
                 <TextItalic20Regular />
               </button>
-              <button className="icon-btn" onMouseDown={(e) => e.preventDefault()} onClick={() => document.execCommand('underline')} title="Unterstrichen">
+              <button className="icon-btn" onMouseDown={(e) => e.preventDefault()} onClick={() => document.execCommand('underline')} title={t('Unterstrichen')}>
                 <TextUnderline20Regular />
               </button>
-              <button className="icon-btn" onMouseDown={(e) => e.preventDefault()} onClick={() => document.execCommand('insertUnorderedList')} title="Aufzählung">
+              <button className="icon-btn" onMouseDown={(e) => e.preventDefault()} onClick={() => document.execCommand('insertUnorderedList')} title={t('Aufzählung')}>
                 <TextBulletListLtr20Regular />
               </button>
             </>
           )}
           <Popover positioning="above-start" withArrow>
             <PopoverTrigger disableButtonEnhancement>
-              <button className="icon-btn" title="Emoji">
+              <button className="icon-btn" title={t('Emoji')}>
                 <Emoji20Regular />
               </button>
             </PopoverTrigger>
@@ -533,7 +534,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
               </div>
             </PopoverSurface>
           </Popover>
-          <Tooltip content="Datei anhängen" relationship="label">
+          <Tooltip content={t('Datei anhängen')} relationship="label">
             <button className="icon-btn" disabled={disabled} onClick={() => picker.current?.click()}>
               <Attach20Regular />
             </button>
@@ -549,20 +550,20 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
               editor.current?.focus()
             }}
           />
-          <Tooltip content="Als wichtig markieren" relationship="label">
+          <Tooltip content={t('Als wichtig markieren')} relationship="label">
             <button className={`icon-btn ${important ? 'active' : ''}`} onClick={() => setImportant(!important)} style={important ? { color: 'var(--danger-fg)' } : undefined}>
               <Important20Regular />
             </button>
           </Tooltip>
           <div className="grow" />
           {onCancel && (
-            <Tooltip content="Verwerfen" relationship="label">
+            <Tooltip content={t('Verwerfen')} relationship="label">
               <button className="icon-btn" onClick={onCancel}>
                 <Delete20Regular />
               </button>
             </Tooltip>
           )}
-          <button className="send-btn" disabled={(empty && files.length === 0) || sending || disabled} onClick={() => void send()} title="Senden (Eingabetaste)">
+          <button className="send-btn" disabled={(empty && files.length === 0) || sending || disabled} onClick={() => void send()} title={t('Senden (Eingabetaste)')}>
             {empty && files.length === 0 ? <Send20Regular /> : <Send20Filled />}
           </button>
         </div>

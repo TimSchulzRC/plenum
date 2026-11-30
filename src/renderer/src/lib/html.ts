@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify'
+import { getLocale, msg, type Msg } from '@shared/i18n'
 import { needsProxy, proxyUrl } from './media'
 import { messageTime } from './format'
 import catalog from './teams-emoji.json'
@@ -130,13 +131,14 @@ function linkify(s: string): string {
   return s.replace(/\bhttps?:\/\/[^\s<]+/g, (u) => `<a href="${u}">${u}</a>`)
 }
 
-export const REACTIONS: { key: string; emoji: string; label: string }[] = [
-  { key: 'like', emoji: '👍', label: 'Gefällt mir' },
-  { key: 'heart', emoji: '❤️', label: 'Herz' },
-  { key: 'laugh', emoji: '😆', label: 'Lachen' },
-  { key: 'surprised', emoji: '😮', label: 'Überrascht' },
-  { key: 'sad', emoji: '🙁', label: 'Traurig' },
-  { key: 'angry', emoji: '😠', label: 'Wütend' }
+// label: mit t() anzeigen
+export const REACTIONS: { key: string; emoji: string; label: Msg }[] = [
+  { key: 'like', emoji: '👍', label: msg('Gefällt mir') },
+  { key: 'heart', emoji: '❤️', label: msg('Herz') },
+  { key: 'laugh', emoji: '😆', label: msg('Lachen') },
+  { key: 'surprised', emoji: '😮', label: msg('Überrascht') },
+  { key: 'sad', emoji: '🙁', label: msg('Traurig') },
+  { key: 'angry', emoji: '😠', label: msg('Wütend') }
 ]
 
 // Ältere Schlüssel, die im Teams-Katalog fehlen
@@ -152,14 +154,21 @@ export interface TeamsEmoji {
   id: string
   emoji: string
   name: string
+  nameEn: string
   search: string
 }
 
 // Emoji-Katalog von Teams (scripts/teams-emoji.mjs). Die ID ist der Schlüssel der Reaktion.
-export const EMOJI_CATEGORIES: { title: string; items: TeamsEmoji[] }[] = catalog.categories.map((c) => ({
+// Namen und Kategorien gibt es auf Deutsch und Englisch, emojiText wählt passend zur Sprache.
+export const EMOJI_CATEGORIES: { title: string; titleEn: string; items: TeamsEmoji[] }[] = catalog.categories.map((c) => ({
   title: c.title,
-  items: c.items.map(([id, emoji, name, search]) => ({ id, emoji, name, search }))
+  titleEn: c.titleEn,
+  items: c.items.map(([id, emoji, name, search, nameEn]) => ({ id, emoji, name, nameEn: nameEn ?? name, search }))
 }))
+
+export function emojiText(de: string, en: string): string {
+  return getLocale() === 'de' ? de : en
+}
 
 const CATALOG = new Map<string, string>(Object.entries(catalog.aliases))
 for (const c of EMOJI_CATEGORIES) for (const e of c.items) CATALOG.set(e.id, e.emoji)

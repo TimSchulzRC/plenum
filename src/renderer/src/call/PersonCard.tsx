@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX, type ReactElement } from 'react'
 import { Avatar, Button, Popover, PopoverSurface, PopoverTrigger, Spinner, Tooltip, type PositioningShorthand } from '@fluentui/react-components'
 import { Chat20Regular, Checkmark20Regular, Copy20Regular, Mail20Regular } from '@fluentui/react-icons'
 import type { Person } from '@shared/types'
+import { t } from '@shared/i18n'
 import { matchPerson, nameQueries } from '@shared/call-names'
 import { api } from '../api'
 import { avatarUrl } from '../lib/media'
@@ -51,19 +52,19 @@ function PersonCard({ accountId, name, external }: { accountId: string; name: st
           <div className="cw-pcard-name">{person?.displayName || name}</div>
           {person?.jobTitle && <div className="cw-pcard-sub">{person.jobTitle}</div>}
           {person?.department && <div className="cw-pcard-sub">{person.department}</div>}
-          {external && <span className="cw-pcard-badge">Extern</span>}
+          {external && <span className="cw-pcard-badge">{t('Extern')}</span>}
         </div>
       </div>
-      {lookup.state === 'loading' && <Spinner size="tiny" label="Profil wird gesucht …" />}
-      {lookup.state === 'none' && <p className="cw-pcard-note">Im Verzeichnis gibt es zu diesem Namen kein eindeutiges Profil.</p>}
+      {lookup.state === 'loading' && <Spinner size="tiny" label={t('Profil wird gesucht …')} />}
+      {lookup.state === 'none' && <p className="cw-pcard-note">{t('Im Verzeichnis gibt es zu diesem Namen kein eindeutiges Profil.')}</p>}
       {email && (
         <div className="cw-pcard-row">
           <Mail20Regular />
-          <button className="cw-pcard-link" onClick={() => void api.openExternal(`mailto:${email}`)} title="E-Mail schreiben">
+          <button className="cw-pcard-link" onClick={() => void api.openExternal(`mailto:${email}`)} title={t('E-Mail schreiben')}>
             {email}
           </button>
-          <Tooltip content={copied ? 'Kopiert' : 'Adresse kopieren'} relationship="label" withArrow>
-            <button className="cw-icon-btn" onClick={copy} aria-label="Adresse kopieren">
+          <Tooltip content={copied ? t('Kopiert') : t('Adresse kopieren')} relationship="label" withArrow>
+            <button className="cw-icon-btn" onClick={copy} aria-label={t('Adresse kopieren')}>
               {copied ? <Checkmark20Regular /> : <Copy20Regular />}
             </button>
           </Tooltip>
@@ -72,11 +73,11 @@ function PersonCard({ accountId, name, external }: { accountId: string; name: st
       {person && (
         <div className="cw-pcard-actions">
           <Button size="small" icon={<Chat20Regular />} onClick={() => void api.openChatWith(accountId, person.mri)}>
-            Chat
+            {t('Chat')}
           </Button>
           {email && (
             <Button size="small" icon={<Mail20Regular />} onClick={() => void api.openExternal(`mailto:${email}`)}>
-              E-Mail
+              {t('E-Mail##Profilkarte')}
             </Button>
           )}
         </div>

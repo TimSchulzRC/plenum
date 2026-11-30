@@ -3,6 +3,7 @@ import { lazy, Suspense } from 'react'
 import { routeInfo } from './api'
 import { installErrorReporting, reactErrorHandlers } from './analytics'
 import { ThemeRoot } from './theme'
+import { initLocale, useLocale } from './i18n'
 import './styles.css'
 
 const MainApp = lazy(() => import('./MainApp'))
@@ -11,6 +12,12 @@ const PopoutApp = lazy(() => import('./call/PopoutApp'))
 const IncomingApp = lazy(() => import('./call/IncomingApp'))
 
 function Root(): JSX.Element {
+  // Nach einem Sprachwechsel baut sich die Oberfläche neu auf. Der Zustand im Store bleibt.
+  const locale = useLocale()
+  return <Screen key={locale} />
+}
+
+function Screen(): JSX.Element {
   const { path } = routeInfo()
   document.body.dataset.route = path.replace('/', '')
   if (path === '/call') return <ThemeRoot force="dark"><CallApp /></ThemeRoot>
@@ -28,8 +35,12 @@ for (const type of ['dragover', 'drop'] as const) {
 
 installErrorReporting()
 
-createRoot(document.getElementById('root')!, reactErrorHandlers).render(
-  <Suspense fallback={null}>
-    <Root />
-  </Suspense>
-)
+void initLocale()
+  .catch(() => undefined)
+  .then(() =>
+    createRoot(document.getElementById('root')!, reactErrorHandlers).render(
+      <Suspense fallback={null}>
+        <Root />
+      </Suspense>
+    )
+  )

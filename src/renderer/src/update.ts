@@ -1,5 +1,7 @@
 // Texte und Aktionen für den Update-Button, angelehnt an T3 Code.
 import type { UpdateState } from '@shared/types'
+import { t } from '@shared/i18n'
+import { fmt } from './lib/format'
 
 export type UpdateAction = 'download' | 'install' | 'none'
 
@@ -15,45 +17,45 @@ export function showUpdateButton(u: UpdateState | null): boolean {
 }
 
 export function updateTooltip(u: UpdateState): string {
-  if (u.status === 'error' && u.errorContext === 'download' && u.message) return `${u.message}. Klicken für neuen Versuch.`
-  if (u.status === 'error' && u.errorContext === 'install' && u.message) return `${u.message}. Klicken für neuen Versuch.`
-  if (u.status === 'available') return `Version ${u.availableVersion} ist verfügbar. Klicken zum Herunterladen.`
-  if (u.status === 'downloading') return `Update wird geladen (${u.downloadPercent ?? 0} %)`
-  if (u.status === 'downloaded') return `Version ${u.downloadedVersion} ist geladen. Klicken, um neu zu starten und zu installieren.`
-  if (u.status === 'installing') return 'Update wird installiert …'
-  return 'Plenum ist aktuell.'
+  if (u.status === 'error' && u.errorContext === 'download' && u.message) return t('{message}. Klicken für neuen Versuch.', { message: u.message })
+  if (u.status === 'error' && u.errorContext === 'install' && u.message) return t('{message}. Klicken für neuen Versuch.', { message: u.message })
+  if (u.status === 'available') return t('Version {version} ist verfügbar. Klicken zum Herunterladen.', { version: u.availableVersion ?? '' })
+  if (u.status === 'downloading') return t('Update wird geladen ({percent} %)', { percent: u.downloadPercent ?? 0 })
+  if (u.status === 'downloaded') return t('Version {version} ist geladen. Klicken, um neu zu starten und zu installieren.', { version: u.downloadedVersion ?? '' })
+  if (u.status === 'installing') return t('Update wird installiert …')
+  return t('Plenum ist aktuell.')
 }
 
 export function updateStatusText(u: UpdateState): string {
   switch (u.status) {
     case 'disabled':
-      return u.message ?? 'Updates sind nicht verfügbar.'
+      return u.message ?? t('Updates sind nicht verfügbar.')
     case 'idle':
-      return 'Noch nicht geprüft.'
+      return t('Noch nicht geprüft.')
     case 'checking':
-      return 'Suche nach Updates …'
+      return t('Suche nach Updates …')
     case 'up-to-date':
-      return 'Plenum ist aktuell.'
+      return t('Plenum ist aktuell.')
     case 'available':
-      return `Version ${u.availableVersion} ist verfügbar.`
+      return t('Version {version} ist verfügbar.', { version: u.availableVersion ?? '' })
     case 'downloading':
-      return `Version ${u.availableVersion} wird geladen (${u.downloadPercent ?? 0} %).`
+      return t('Version {version} wird geladen ({percent} %).', { version: u.availableVersion ?? '', percent: u.downloadPercent ?? 0 })
     case 'downloaded':
-      return `Version ${u.downloadedVersion} ist bereit. Ein Neustart installiert sie.`
+      return t('Version {version} ist bereit. Ein Neustart installiert sie.', { version: u.downloadedVersion ?? '' })
     case 'installing':
-      return 'Update wird installiert, die App startet gleich neu.'
+      return t('Update wird installiert, die App startet gleich neu.')
     case 'error':
-      return u.message ?? 'Beim Update ist ein Fehler aufgetreten.'
+      return u.message ?? t('Beim Update ist ein Fehler aufgetreten.')
   }
 }
 
 export function updateLastChecked(u: UpdateState): string | null {
   if (!u.lastChecked) return null
-  return `Zuletzt geprüft um ${new Date(u.lastChecked).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`
+  return t('Zuletzt geprüft um {time} Uhr', { time: fmt(u.lastChecked, 'time') })
 }
 
 // Während eines Anrufs fragt die App vor dem Neustart nach.
 export function confirmInstall(u: UpdateState, inCall: boolean): boolean {
   if (!inCall) return true
-  return window.confirm(`Plenum startet neu, um Version ${u.downloadedVersion} zu installieren. Der laufende Anruf wird dabei beendet. Jetzt neu starten?`)
+  return window.confirm(t('Plenum startet neu, um Version {version} zu installieren. Der laufende Anruf wird dabei beendet. Jetzt neu starten?', { version: u.downloadedVersion ?? '' }))
 }

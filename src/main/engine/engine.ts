@@ -6,6 +6,7 @@ import { loginCookieToSet, mayReceiveTokens, teamsStartUrl } from './hosts'
 import type { AccountStatus, BridgeMessage, CallState, IncomingCall, MediaStreamInfo } from '@shared/types'
 import { log } from '../log'
 import { analytics } from '../analytics'
+import { t } from '@shared/i18n'
 
 export const TEAMS_START_URL = 'https://teams.microsoft.com/v2/'
 
@@ -240,13 +241,13 @@ export class Engine extends EventEmitter<EngineEvents> {
       if (!isMain || code === -3) return
       log.warn(`[${this.accountId}] load failed ${code} ${desc} ${url}`)
       analytics.track('web_app_load_failed', { code, error: desc }, { throttle: { key: `load-${this.accountId}-${code}`, ms: 30 * 60_000 } })
-      this.setStatus('error', `Teams konnte nicht geladen werden (${desc}).`)
+      this.setStatus('error', t('Teams konnte nicht geladen werden ({error}).', { error: desc }))
       setTimeout(() => this.reload(), 15000)
     })
     wc.on('render-process-gone', (_e, details) => {
       log.warn(`[${this.accountId}] renderer gone`, details.reason)
       analytics.track('web_app_crashed', { reason: details.reason, exit_code: details.exitCode })
-      this.setStatus('error', 'Die Teams-Web-App ist abgestürzt, sie wird neu geladen.')
+      this.setStatus('error', t('Die Teams-Web-App ist abgestürzt, sie wird neu geladen.'))
       setTimeout(() => this.reload(), 3000)
     })
     wc.on('console-message', (e) => {
@@ -308,7 +309,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       return
     }
     if (LOGIN_HOSTS.some((r) => r.test(host))) {
-      this.setStatus('login-required', 'Anmeldung bei Microsoft erforderlich')
+      this.setStatus('login-required', t('Anmeldung bei Microsoft erforderlich'))
       if (this.opts.autoShowLogin || this.shownForLogin) this.showForLogin()
       return
     }
@@ -366,7 +367,7 @@ export class Engine extends EventEmitter<EngineEvents> {
   showForLogin(): void {
     if (!this.win || this.win.isDestroyed()) this.start()
     this.shownForLogin = true
-    this.win?.setTitle(`${this.opts.title} – Anmeldung`)
+    this.win?.setTitle(t('{account} – Anmeldung', { account: this.opts.title }))
     this.win?.show()
     this.win?.focus()
   }

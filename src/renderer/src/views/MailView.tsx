@@ -34,6 +34,7 @@ import {
 } from '@fluentui/react-icons'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { AccountInfo, MailAddress, MailAttachment, MailFolder, MailFolderKind, MailMessage, MailReplyKind, MailSummary } from '@shared/types'
+import { t, tn } from '@shared/i18n'
 import { api } from '../api'
 import { fmt, listTime } from '../lib/format'
 import { accountTitle } from '@shared/accounts'
@@ -77,7 +78,7 @@ export function MailView(): JSX.Element {
   const [folders, setFolders] = useState<Record<string, { list?: MailFolder[]; error?: string }>>({})
   const [collapsed, setCollapsed] = useState<string[]>([])
   const [sel, setSel] = useState<Sel>(() =>
-    accounts.length > 1 ? { kind: 'all' } : { kind: 'folder', accountId: accounts[0]?.id ?? '', folderId: 'inbox', name: 'Posteingang', folderKind: 'inbox' }
+    accounts.length > 1 ? { kind: 'all' } : { kind: 'folder', accountId: accounts[0]?.id ?? '', folderId: 'inbox', name: t('Posteingang'), folderKind: 'inbox' }
   )
   const [sources, setSources] = useState<Source[] | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -101,8 +102,8 @@ export function MailView(): JSX.Element {
 
   useEffect(() => {
     loadFolders()
-    const t = setInterval(loadFolders, 120_000)
-    return () => clearInterval(t)
+    const timer = setInterval(loadFolders, 120_000)
+    return () => clearInterval(timer)
   }, [loadFolders])
 
   const wanted = useMemo<{ accountId: string; folderId: string }[]>(() => {
@@ -137,10 +138,10 @@ export function MailView(): JSX.Element {
         })
       })
     void load(false)
-    const t = setInterval(() => void load(true), 60_000)
+    const timer = setInterval(() => void load(true), 60_000)
     return () => {
       alive = false
-      clearInterval(t)
+      clearInterval(timer)
     }
     // wantedKey fasst wanted zusammen, wanted selbst ändert sich bei jedem Render
   }, [wantedKey, reload])
@@ -211,15 +212,15 @@ export function MailView(): JSX.Element {
   const defaultAccount = () =>
     (accounts.find((a) => a.id === activeAccountId && a.status === 'ready') ?? accounts.find((a) => a.status === 'ready') ?? accounts[0])?.id ?? ''
 
-  const listTitle = sel.kind === 'all' ? 'Alle Posteingänge' : sel.name
+  const listTitle = sel.kind === 'all' ? t('Alle Posteingänge') : sel.name
   const showTo = sel.kind === 'folder' && (sel.folderKind === 'sentitems' || sel.folderKind === 'drafts')
 
   if (!accounts.length) {
     return (
       <div className="main-pane">
         <div className="empty-state">
-          <h2>Kein Postfach</h2>
-          <div>Gastzugänge haben kein eigenes Postfach.</div>
+          <h2>{t('Kein Postfach')}</h2>
+          <div>{t('Gastzugänge haben kein eigenes Postfach.')}</div>
         </div>
       </div>
     )
@@ -229,13 +230,13 @@ export function MailView(): JSX.Element {
     <div className="mail">
       <div className="list-pane mail-folders">
         <div className="list-header">
-          <h1>E-Mail</h1>
-          <Tooltip content="Neue E-Mail" relationship="label">
+          <h1>{t('E-Mail')}</h1>
+          <Tooltip content={t('Neue E-Mail')} relationship="label">
             <button className="icon-btn" onClick={() => (setOpen(null), setCompose({ kind: 'new', accountId: defaultAccount() }))}>
               <Compose20Regular />
             </button>
           </Tooltip>
-          <Tooltip content="Neu laden" relationship="label">
+          <Tooltip content={t('Neu laden')} relationship="label">
             <button className="icon-btn" onClick={() => (loadFolders(), setReload((n) => n + 1))}>
               <ArrowSync20Regular />
             </button>
@@ -245,7 +246,7 @@ export function MailView(): JSX.Element {
           {multi && (
             <button className={`folder-row ${sel.kind === 'all' ? 'selected' : ''}`} onClick={() => selectFolder({ kind: 'all' })}>
               <MailInboxAll20Regular />
-              <span className="name">Alle Posteingänge</span>
+              <span className="name">{t('Alle Posteingänge')}</span>
               <Count n={accounts.reduce((n, a) => n + (folders[a.id]?.list?.find((f) => f.kind === 'inbox')?.unread ?? 0), 0)} />
             </button>
           )}
@@ -267,9 +268,9 @@ export function MailView(): JSX.Element {
                 )}
                 {!isCollapsed && (
                   <>
-                    {a.status !== 'ready' && <div className="folder-note">Nicht verbunden</div>}
-                    {f?.error && !f.list && <div className="folder-note" title={f.error}>Ordner nicht geladen</div>}
-                    {!f && a.status === 'ready' && <div className="folder-note">Lädt …</div>}
+                    {a.status !== 'ready' && <div className="folder-note">{t('Nicht verbunden')}</div>}
+                    {f?.error && !f.list && <div className="folder-note" title={f.error}>{t('Ordner nicht geladen')}</div>}
+                    {!f && a.status === 'ready' && <div className="folder-note">{t('Lädt …')}</div>}
                     {f?.list?.map((folder) => {
                       const selected =
                         sel.kind === 'folder' && sel.accountId === a.id && (sel.folderId === folder.id || (sel.folderId === 'inbox' && folder.kind === 'inbox'))
@@ -305,7 +306,7 @@ export function MailView(): JSX.Element {
         {errors.length > 0 && (
           <div className="banner mail-banner">
             <Warning20Regular />
-            <span className="grow">Nicht geladen: {errors.map((e) => `${name(byId(e.accountId))} (${e.error})`).join(', ')}</span>
+            <span className="grow">{t('Nicht geladen: {list}', { list: errors.map((e) => `${name(byId(e.accountId))} (${e.error})`).join(', ') })}</span>
           </div>
         )}
         <div
@@ -322,19 +323,19 @@ export function MailView(): JSX.Element {
           )}
           {sources && !items.length && !errors.length && (
             <div className="folder-note" style={{ padding: 24, textAlign: 'center' }}>
-              {wanted.length ? 'Keine Mails' : 'Kein Konto verbunden'}
+              {wanted.length ? t('Keine Mails') : t('Kein Konto verbunden')}
             </div>
           )}
           {items.map((m) => {
             const selected = !!open && open.accountId === m.accountId && open.id === m.id
-            const who = showTo ? m.to.map(addressLabel).join(', ') || '(Keine Empfänger)' : addressLabel(m.from) || '(Unbekannt)'
+            const who = showTo ? m.to.map(addressLabel).join(', ') || t('(Keine Empfänger)') : addressLabel(m.from) || t('(Unbekannt)')
             return (
               <div key={key(m)} className={`mail-item ${m.isRead ? '' : 'unread'} ${selected ? 'selected' : ''}`} onClick={() => openMail(m)}>
                 {multi && sel.kind === 'all' && <span className="acct-bar" style={{ background: color(m.accountId) }} />}
                 <MailAvatar accountId={m.accountId} address={showTo ? m.to[0] : m.from} name={who} />
                 <div className="mail-main">
                   <div className="row1">
-                    <span className="name">{m.isDraft ? <span className="draft">[Entwurf] </span> : null}{who}</span>
+                    <span className="name">{m.isDraft ? <span className="draft">{t('[Entwurf]')} </span> : null}{who}</span>
                     <span className="time">{listTime(m.received)}</span>
                   </div>
                   <div className="row2">
@@ -391,7 +392,7 @@ export function MailView(): JSX.Element {
         ) : (
           <div className="empty-state">
             <Mail20Regular style={{ width: 40, height: 40 }} />
-            <div>Wähle eine Mail aus</div>
+            <div>{t('Wähle eine Mail aus')}</div>
           </div>
         )}
       </div>
@@ -403,7 +404,7 @@ function Count({ n }: { n: number }): JSX.Element | null {
   return n > 0 ? <span className="folder-count">{n > 999 ? '999+' : n}</span> : null
 }
 
-const name = (a?: AccountInfo) => (a ? accountTitle(a).name : 'Konto')
+const name = (a?: AccountInfo) => (a ? accountTitle(a).name : t('Konto'))
 
 function Recipients({ label, list, accountId }: { label: string; list: MailAddress[]; accountId: string }): JSX.Element {
   return (
@@ -449,7 +450,8 @@ function MailAttachments({ m, onError }: { m: MailMessage; onError: (e?: string)
     void run(a.id, async () => {
       const path = await api.openMailAttachment(m.accountId, m.id, a.id, mode)
       if (!path) return null
-      return { text: mode === 'download' ? `„${fileName(path)}“ in Downloads gespeichert` : `„${fileName(path)}“ gespeichert`, path }
+      const file = fileName(path)
+      return { text: mode === 'download' ? t('„{name}“ in Downloads gespeichert', { name: file }) : t('„{name}“ gespeichert', { name: file }), path }
     })
   const saveAll = (target: 'downloads' | 'choose') =>
     void run('all', async () => {
@@ -461,22 +463,23 @@ function MailAttachments({ m, onError }: { m: MailMessage; onError: (e?: string)
       )
       if (!r) return null
       const n = r.paths.length
-      const where = r.inDownloads ? 'Downloads' : `„${fileName(r.folder)}“`
-      let text = `${n === 1 ? '1 Anhang' : `${n} Anhänge`} in ${where} gespeichert`
-      if (r.skipped) text += `, ${r.skipped} nicht gespeichert`
+      let text = r.inDownloads
+        ? tn(n, '{n} Anhang in Downloads gespeichert', '{n} Anhänge in Downloads gespeichert')
+        : tn(n, '{n} Anhang in „{folder}“ gespeichert', '{n} Anhänge in „{folder}“ gespeichert', { folder: fileName(r.folder) })
+      if (r.skipped) text += t(', {n} nicht gespeichert', { n: r.skipped })
       return { text, path: r.paths[0] }
     })
 
   const items = (a: MailAttachment) => (
     <MenuList>
       <MenuItem icon={<Open16Regular />} onClick={() => open(a)}>
-        Öffnen
+        {t('Öffnen')}
       </MenuItem>
       <MenuItem icon={<ArrowDownload16Regular />} onClick={() => save(a, 'download')}>
-        In Downloads speichern
+        {t('In Downloads speichern')}
       </MenuItem>
       <MenuItem icon={<Save16Regular />} onClick={() => save(a, 'saveAs')}>
-        Speichern unter …
+        {t('Speichern unter …')}
       </MenuItem>
     </MenuList>
   )
@@ -488,19 +491,19 @@ function MailAttachments({ m, onError }: { m: MailMessage; onError: (e?: string)
           <Menu key={a.id} openOnContext positioning="below-start">
             <MenuTrigger disableButtonEnhancement>
               <div className="mail-attachment">
-                <button className="open" title={`${a.name} öffnen`} onClick={() => open(a)}>
+                <button className="open" title={t('{name} öffnen', { name: a.name })} onClick={() => open(a)}>
                   {/^image\//.test(a.contentType ?? '') ? <Image20Regular /> : <Document20Regular />}
                   <span className="att-name">{a.name}</span>
                   <span className="att-size">{fileSize(a.size)}</span>
                 </button>
-                <Tooltip content="In Downloads speichern" relationship="label">
+                <Tooltip content={t('In Downloads speichern')} relationship="label">
                   <button className="icon-btn" disabled={pending.has(a.id)} onClick={() => save(a, 'download')}>
                     {pending.has(a.id) ? <Spinner size="extra-tiny" /> : <ArrowDownload16Regular />}
                   </button>
                 </Tooltip>
                 <Menu positioning="below-end">
                   <MenuTrigger disableButtonEnhancement>
-                    <Tooltip content="Weitere Optionen" relationship="label">
+                    <Tooltip content={t('Weitere Optionen')} relationship="label">
                       <button className="icon-btn">
                         <MoreHorizontal16Regular />
                       </button>
@@ -524,14 +527,14 @@ function MailAttachments({ m, onError }: { m: MailMessage; onError: (e?: string)
                   menuButton={triggerProps}
                   primaryActionButton={{ onClick: () => saveAll('downloads'), disabled: pending.has('all') }}
                 >
-                  Alle herunterladen
+                  {t('Alle herunterladen')}
                 </SplitButton>
               )}
             </MenuTrigger>
             <MenuPopover>
               <MenuList>
                 <MenuItem icon={<FolderOpen16Regular />} disabled={pending.has('all')} onClick={() => saveAll('choose')}>
-                  Alle speichern unter …
+                  {t('Alle speichern unter …')}
                 </MenuItem>
               </MenuList>
             </MenuPopover>
@@ -543,7 +546,7 @@ function MailAttachments({ m, onError }: { m: MailMessage; onError: (e?: string)
           <CheckmarkCircle16Regular />
           <span className="text">{saved.text}</span>
           <Button size="small" appearance="transparent" onClick={() => void api.showSavedFile(saved.path)}>
-            Im Ordner zeigen
+            {t('Im Ordner zeigen')}
           </Button>
         </div>
       )}
@@ -594,7 +597,7 @@ function MailReader({
   if (error && !m) {
     return (
       <div className="empty-state">
-        <h2>Mail nicht geladen</h2>
+        <h2>{t('Mail nicht geladen')}</h2>
         <div style={{ maxWidth: 480 }}>{error}</div>
       </div>
     )
@@ -622,37 +625,37 @@ function MailReader({
     <div className="mail-read">
       <div className="mail-actions">
         <Button size="small" icon={<ArrowReply20Regular />} disabled={busy} onClick={() => onReply(m, 'reply')}>
-          Antworten
+          {t('Antworten')}
         </Button>
         <Button size="small" icon={<ArrowReplyAll20Regular />} disabled={busy} onClick={() => onReply(m, 'replyAll')}>
-          Allen antworten
+          {t('Allen antworten')}
         </Button>
         <Button size="small" icon={<ArrowForward20Regular />} disabled={busy} onClick={() => onReply(m, 'forward')}>
-          Weiterleiten
+          {t('Weiterleiten')}
         </Button>
         <div style={{ flex: 1 }} />
         {darkTheme && (
-          <Tooltip content={light ? 'Dunkel anzeigen' : 'Hell anzeigen'} relationship="label">
+          <Tooltip content={light ? t('Dunkel anzeigen') : t('Hell anzeigen')} relationship="label">
             <Button size="small" appearance="subtle" icon={light ? <WeatherMoon20Regular /> : <WeatherSunny20Regular />} onClick={() => setLight(!light)} />
           </Tooltip>
         )}
-        <Tooltip content="Als ungelesen markieren" relationship="label">
+        <Tooltip content={t('Als ungelesen markieren')} relationship="label">
           <Button size="small" appearance="subtle" icon={<MailUnread20Regular />} disabled={busy} onClick={() => void run(() => onUnread(m))} />
         </Tooltip>
-        <Tooltip content="Löschen" relationship="label">
+        <Tooltip content={t('Löschen')} relationship="label">
           <Button size="small" appearance="subtle" icon={<Delete20Regular />} disabled={busy} onClick={() => void run(() => onDelete(m))} />
         </Tooltip>
       </div>
       <div className="mail-head">
         <h2>{m.subject}</h2>
         <div className="mail-sender">
-          <MailAvatar accountId={m.accountId} address={m.from} name="(Unbekannt)" size={40} />
+          <MailAvatar accountId={m.accountId} address={m.from} name={t('(Unbekannt)')} size={40} />
           <div className="mail-people">
             <div className="mail-from">
-              <span className="who">{m.from ? `${m.from.name ?? ''} <${m.from.address}>`.trim() : '(Unbekannt)'}</span>
-              <span className="when">{fmt(m.received, 'EEE dd.MM.yyyy HH:mm')}</span>
+              <span className="who">{m.from ? `${m.from.name ?? ''} <${m.from.address}>`.trim() : t('(Unbekannt)')}</span>
+              <span className="when">{fmt(m.received, 'mailDate')}</span>
             </div>
-            {m.to.length > 0 && <Recipients label="An:" list={m.to} accountId={m.accountId} />}
+            {m.to.length > 0 && <Recipients label={t('An:')} list={m.to} accountId={m.accountId} />}
             {m.cc.length > 0 && <Recipients label="Cc:" list={m.cc} accountId={m.accountId} />}
             {multi && account && (
               <div className="mail-to" title={account.upn}>
@@ -665,15 +668,15 @@ function MailReader({
         {doc.blocked > 0 && !remote && (
           <div className="mail-blocked">
             <Image20Regular />
-            <span className="grow">Externe Bilder sind blockiert, damit der Absender nicht sieht, ob und wann du die Mail liest.</span>
+            <span className="grow">{t('Externe Bilder sind blockiert, damit der Absender nicht sieht, ob und wann du die Mail liest.')}</span>
             <Button size="small" onClick={() => setRemote(true)}>
-              Bilder anzeigen
+              {t('Bilder anzeigen')}
             </Button>
           </div>
         )}
         {error && <div className="mail-error">{error}</div>}
       </div>
-      <iframe ref={frame} className={`mail-body ${dark ? 'dark' : ''}`} title="Inhalt der Mail" sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={doc.html} />
+      <iframe ref={frame} className={`mail-body ${dark ? 'dark' : ''}`} title={t('Inhalt der Mail')} sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={doc.html} />
     </div>
   )
 }

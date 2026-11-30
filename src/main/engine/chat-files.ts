@@ -3,6 +3,7 @@
 // properties.files darauf, mit denselben Feldern wie in der Teams-Web-App. Deren Graph-Token darf das
 // (Files.ReadWrite.All, Sites.ReadWrite.All).
 // Ohne Electron-Abhängigkeit, damit die Tests die Datei direkt laden können.
+import { t } from '@shared/i18n'
 
 export const GRAPH = 'https://graph.microsoft.com/v1.0'
 
@@ -50,7 +51,7 @@ export function driveFileName(name: string): string {
     .trim()
     .replace(/^\.+/, '')
     .replace(/\.+$/, '')
-  return clean || 'Datei'
+  return clean || t('Datei')
 }
 
 export function fileExtension(name: string): string {
@@ -98,7 +99,7 @@ export async function chatFilesTarget(graph: GraphRequest): Promise<UploadTarget
 // Dateiordner eines Kanals (liegt in der SharePoint-Site des Teams bzw. des privaten Kanals)
 export async function channelFilesTarget(graph: GraphRequest, groupId: string, channelId: string): Promise<UploadTarget> {
   const f = (await graph(`${GRAPH}/teams/${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}/filesFolder?$select=id,parentReference`)) as DriveItem
-  if (!f?.id || !f.parentReference?.driveId) throw new Error('Teams hat für diesen Kanal keinen Dateiordner geliefert')
+  if (!f?.id || !f.parentReference?.driveId) throw new Error(t('Teams hat für diesen Kanal keinen Dateiordner geliefert'))
   return { driveId: f.parentReference.driveId, folderId: f.id }
 }
 
@@ -118,7 +119,7 @@ export async function uploadDriveFile(graph: GraphRequest, session: SessionReque
       body: { item: { '@microsoft.graph.conflictBehavior': 'rename' } }
     })) as { uploadUrl?: string }
     const uploadUrl = created?.uploadUrl
-    if (!uploadUrl) throw new Error('OneDrive hat keine Upload-Adresse geliefert')
+    if (!uploadUrl) throw new Error(t('OneDrive hat keine Upload-Adresse geliefert'))
     let last: any
     try {
       for (let start = 0; start < data.byteLength; start += CHUNK_BYTES) {
@@ -133,7 +134,7 @@ export async function uploadDriveFile(graph: GraphRequest, session: SessionReque
     done = last as DriveItem
   }
   const driveId = done?.parentReference?.driveId
-  if (!done?.id || !driveId) throw new Error('OneDrive hat den Upload nicht bestätigt')
+  if (!done?.id || !driveId) throw new Error(t('OneDrive hat den Upload nicht bestätigt'))
   // Die Upload-Antwort kennt webDavUrl und sharepointIds nicht
   return (await graph(`${GRAPH}/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(done.id)}?${ITEM_FIELDS}`)) as DriveItem
 }
@@ -169,7 +170,7 @@ export async function inviteMembers(graph: GraphRequest, item: DriveItem, recipi
   // Bei Teilerfolg (207) steht der Fehler je Empfänger in value
   const results: any[] = Array.isArray(res?.value) ? res.value : []
   const failed = results.find((r) => r?.error)
-  if (failed) throw new Error(failed.error.message || failed.error.code || 'Freigabe fehlgeschlagen')
+  if (failed) throw new Error(failed.error.message || failed.error.code || t('Freigabe fehlgeschlagen'))
   const first = results[0]
   return { shareUrl: first?.link?.webUrl, shareId: first?.id }
 }

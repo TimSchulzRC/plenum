@@ -13,6 +13,7 @@ import {
 import { addDays, startOfWeek, isSameDay } from 'date-fns'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import type { AccountInfo, CalendarEvent } from '@shared/types'
+import { t } from '@shared/i18n'
 import { api } from '../api'
 import { clock, fmt } from '../lib/format'
 import { accountTitle } from '@shared/accounts'
@@ -80,13 +81,13 @@ export function CalendarView(): JSX.Element {
       }
     }
     load()
-    const t = setInterval(() => {
+    const timer = setInterval(() => {
       setNow(Date.now())
       load()
     }, 60_000)
     return () => {
       alive = false
-      clearInterval(t)
+      clearInterval(timer)
     }
   }, [statusKey, anchor, reload])
 
@@ -226,29 +227,29 @@ export function CalendarView(): JSX.Element {
   return (
     <div className="calendar">
       <div className="cal-toolbar">
-        <h1>Kalender</h1>
+        <h1>{t('Kalender')}</h1>
         <Button size="small" icon={<CalendarToday20Regular />} onClick={() => setAnchor(startOfWeek(new Date(), { weekStartsOn: 1 }))}>
-          Heute
+          {t('Heute')}
         </Button>
-        <button className="icon-btn" onClick={() => setAnchor(addDays(anchor, -7))} title="Vorherige Woche">
+        <button className="icon-btn" onClick={() => setAnchor(addDays(anchor, -7))} title={t('Vorherige Woche')}>
           <ChevronLeft20Regular />
         </button>
-        <button className="icon-btn" onClick={() => setAnchor(addDays(anchor, 7))} title="Nächste Woche">
+        <button className="icon-btn" onClick={() => setAnchor(addDays(anchor, 7))} title={t('Nächste Woche')}>
           <ChevronRight20Regular />
         </button>
         <span className="cal-range">
-          {fmt(dayList[0].getTime(), 'd. MMMM')} – {fmt(dayList[days - 1].getTime(), 'd. MMMM yyyy')}
+          {fmt(dayList[0].getTime(), 'dayMonthLong')} – {fmt(dayList[days - 1].getTime(), 'dayMonthLongYear')}
         </span>
         <div style={{ flex: 1 }} />
         <ToggleButton size="small" checked={workWeek} onClick={() => setWorkWeek(!workWeek)}>
-          Arbeitswoche
+          {t('Arbeitswoche')}
         </ToggleButton>
         <Button size="small" appearance="primary" icon={<Add20Regular />} disabled={!accounts.length} onClick={() => newEvent()}>
-          Neuer Termin
+          {t('Neuer Termin')}
         </Button>
       </div>
       {multi && (
-        <div className="cal-accounts" role="group" aria-label="Kalender der Konten">
+        <div className="cal-accounts" role="group" aria-label={t('Kalender der Konten')}>
           {accounts.map((a) => {
             const on = !hidden.includes(a.id)
             const r = results[a.id]
@@ -258,7 +259,7 @@ export function CalendarView(): JSX.Element {
                 className={`cal-acct ${on ? 'on' : ''}`}
                 style={{ ['--acct' as string]: color(a.id) } as CSSProperties}
                 aria-pressed={on}
-                title={`${a.upn ?? a.label}${r?.error ? `: ${r.error}` : on ? ' ausblenden' : ' einblenden'}`}
+                title={r?.error ? `${a.upn ?? a.label}: ${r.error}` : on ? t('{name} ausblenden', { name: a.upn ?? a.label }) : t('{name} einblenden', { name: a.upn ?? a.label })}
                 onClick={() => toggle(a.id)}
               >
                 <span className="dot" />
@@ -271,17 +272,17 @@ export function CalendarView(): JSX.Element {
       )}
       {allFailed ? (
         <div className="empty-state">
-          <h2>Kalender nicht verfügbar</h2>
+          <h2>{t('Kalender nicht verfügbar')}</h2>
           {failed.map((a) => (
             <div key={a.id} style={{ maxWidth: 520 }}>
               {multi ? `${accountTitle(a).name}: ` : ''}
               {results[a.id]?.error}
             </div>
           ))}
-          <div style={{ fontSize: 12 }}>Der Kalender wird über die Teams-Web-App geladen. Öffne ihn dort einmal, damit die App die nötige Berechtigung mitliest.</div>
+          <div style={{ fontSize: 12 }}>{t('Der Kalender wird über die Teams-Web-App geladen. Öffne ihn dort einmal, damit die App die nötige Berechtigung mitliest.')}</div>
           {failed.map((a) => (
             <Button key={a.id} onClick={() => void api.showEngine(a.id)}>
-              Teams-Webansicht öffnen{multi ? ` (${accountTitle(a).name})` : ''}
+              {multi ? t('Teams-Webansicht öffnen ({name})', { name: accountTitle(a).name }) : t('Teams-Webansicht öffnen')}
             </Button>
           ))}
         </div>
@@ -289,9 +290,9 @@ export function CalendarView(): JSX.Element {
         <>
           {failed.length > 0 && (
             <div className="banner cal-banner">
-              <span className="grow">Nicht geladen: {failed.map((a) => accountTitle(a).name).join(', ')}. Die übrigen Konten sind zu sehen.</span>
+              <span className="grow">{t('Nicht geladen: {list}. Die übrigen Konten sind zu sehen.', { list: failed.map((a) => accountTitle(a).name).join(', ') })}</span>
               <Button size="small" onClick={() => setReload((n) => n + 1)}>
-                Erneut versuchen
+                {t('Erneut versuchen')}
               </Button>
             </div>
           )}
@@ -299,14 +300,14 @@ export function CalendarView(): JSX.Element {
             <div />
             {dayList.map((d) => (
               <div key={d.getTime()} className={isSameDay(d, new Date()) ? 'today' : ''}>
-                <div className="day-num">{fmt(d.getTime(), 'd')}</div>
-                <div>{fmt(d.getTime(), 'EEEE')}</div>
+                <div className="day-num">{fmt(d.getTime(), 'day')}</div>
+                <div>{fmt(d.getTime(), 'weekday')}</div>
               </div>
             ))}
           </div>
           {allDay.length > 0 && (
             <div className="allday" style={{ gridTemplateColumns: cols }}>
-              <div style={{ fontSize: 11, color: 'var(--fg-3)', padding: 4 }}>Ganztägig</div>
+              <div style={{ fontSize: 11, color: 'var(--fg-3)', padding: 4 }}>{t('Ganztägig')}</div>
               {dayList.map((d) => (
                 <div key={d.getTime()}>
                   {allDay
@@ -331,7 +332,7 @@ export function CalendarView(): JSX.Element {
               <div className="cal-hours">
                 {Array.from({ length: 24 }, (_, h) => (
                   <div key={h} className="cal-hour">
-                    {h === 0 ? '' : `${String(h).padStart(2, '0')}:00`}
+                    {h === 0 ? '' : fmt(new Date(2000, 0, 1, h).getTime(), 'hour')}
                   </div>
                 ))}
               </div>
@@ -426,7 +427,7 @@ function EventDetails({ m, multi, byId, color }: { m: Merged; multi: boolean; by
     <>
       <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>{ev.subject}</div>
       <div style={{ fontSize: 13, color: 'var(--fg-2)', marginBottom: 8 }}>
-        {ev.isAllDay ? fmt(ev.start, 'EEEE, d. MMMM') : `${fmt(ev.start, 'EEEE, d. MMMM')} · ${clock(ev.start)} – ${clock(ev.end)}`}
+        {ev.isAllDay ? fmt(ev.start, 'longDay') : `${fmt(ev.start, 'longDay')} · ${clock(ev.start)} – ${clock(ev.end)}`}
       </div>
       {ev.location && (
         <div style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
@@ -493,7 +494,7 @@ function JoinButton({
   if (sources.length < 2) {
     return (
       <Button appearance="primary" icon={<Video20Regular />} onClick={() => onJoin(main.accountId)}>
-        Teilnehmen
+        {t('Teilnehmen')}
       </Button>
     )
   }
@@ -502,7 +503,7 @@ function JoinButton({
       <MenuTrigger disableButtonEnhancement>
         {(triggerProps: MenuButtonProps) => (
           <SplitButton appearance="primary" icon={<Video20Regular />} menuButton={triggerProps} primaryActionButton={{ onClick: () => onJoin(main.accountId) }}>
-            Teilnehmen
+            {t('Teilnehmen')}
           </SplitButton>
         )}
       </MenuTrigger>
@@ -510,7 +511,7 @@ function JoinButton({
         <MenuList>
           {sources.map((s) => (
             <MenuItem key={s.accountId} onClick={() => onJoin(s.accountId)}>
-              Mit {name(byId(s.accountId))} teilnehmen
+              {t('Mit {name} teilnehmen', { name: name(byId(s.accountId)) })}
             </MenuItem>
           ))}
         </MenuList>
@@ -519,7 +520,7 @@ function JoinButton({
   )
 }
 
-const name = (a?: AccountInfo) => (a ? accountTitle(a).name : 'Konto')
+const name = (a?: AccountInfo) => (a ? accountTitle(a).name : t('Konto'))
 
 // Markierung beim Ziehen, eingerastet wie der Termin, den der Dialog vorschlägt
 function Selection({ day, from, to }: { day: Date; from: number; to: number }): JSX.Element {

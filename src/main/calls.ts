@@ -7,6 +7,7 @@ import { log } from './log'
 import { analytics } from './analytics'
 import { isTeamsUrl } from './engine/hosts'
 import { cleanCallName } from '@shared/call-names'
+import { msg, t, type Msg } from '@shared/i18n'
 import { displayResponse } from './display-response'
 
 type Broadcast = (event: string, payload: unknown) => void
@@ -35,11 +36,11 @@ function cleanParticipants(list: CallParticipant[] | undefined): CallParticipant
 }
 
 // Hinweise im Anruffenster, wenn Teams nach "Teilen" keine Quelle anfragt
-const SHARE_FAILED: Record<string, string> = {
-  disabled: 'Teilen geht erst, wenn der Anruf verbunden ist.',
-  no_tray: 'Teams hat das Teilen-Menü nicht geöffnet. Versuch es gleich noch einmal.',
-  source: 'Diese Quelle ließ sich nicht teilen. Nimm ein anderes Fenster oder den ganzen Bildschirm.',
-  unknown: 'Teams hat das Teilen nicht gestartet. Versuch es gleich noch einmal.'
+const SHARE_FAILED: Record<string, Msg> = {
+  disabled: msg('Teilen geht erst, wenn der Anruf verbunden ist.'),
+  no_tray: msg('Teams hat das Teilen-Menü nicht geöffnet. Versuch es gleich noch einmal.'),
+  source: msg('Diese Quelle ließ sich nicht teilen. Nimm ein anderes Fenster oder den ganzen Bildschirm.'),
+  unknown: msg('Teams hat das Teilen nicht gestartet. Versuch es gleich noch einmal.')
 }
 
 type CallOrigin = 'meeting' | 'call' | 'incoming' | 'web_view'
@@ -171,7 +172,7 @@ export class CallManager {
       // Electron hat die Anfrage dann schon abgelehnt, getDisplayMedia scheitert in Teams
       log.warn(`display source ${src.id.startsWith('screen') ? 'screen' : 'window'} rejected`, e instanceof Error ? e.message : String(e))
       analytics.track('screen_share_failed', { reason: 'source' })
-      this.broadcast('call-notice', SHARE_FAILED.source)
+      this.broadcast('call-notice', t(SHARE_FAILED.source))
     }
   }
 
@@ -226,7 +227,7 @@ export class CallManager {
         // Teams hat nach "Teilen" keine Quelle angefragt
         const reason = typeof msg.reason === 'string' ? msg.reason : 'unknown'
         analytics.track('screen_share_failed', { reason })
-        if (this.activeAccountId === acct.id) this.broadcast('call-notice', SHARE_FAILED[reason] ?? SHARE_FAILED.unknown)
+        if (this.activeAccountId === acct.id) this.broadcast('call-notice', t(SHARE_FAILED[reason] ?? SHARE_FAILED.unknown))
         break
       }
       case 'log':
@@ -297,7 +298,7 @@ export class CallManager {
   private onIncoming(acct: AccountService, call: any): void {
     if (call) {
       if (this.incoming?.id !== call.id) analytics.track('incoming_call_received', { video: !!call.isVideo })
-      this.incoming = { accountId: acct.id, ...call }
+      this.incoming = { accountId: acct.id, ...call, callerName: call.callerName === 'Unbekannt' ? t('Unbekannt') : call.callerName }
       if (!this.incomingWindow || this.incomingWindow.isDestroyed()) {
         const win = createIncomingWindow()
         this.incomingWindow = win
@@ -372,7 +373,7 @@ export class CallManager {
     acct.engine.navigate(joinUrl)
     this.beginStats('meeting')
     this.openCallWindow()
-    this.setPending(acct.id, 'Besprechung wird geöffnet …', false)
+    this.setPending(acct.id, t('Besprechung wird geöffnet …'), false)
   }
 
   async startCall(acct: AccountService, target: { mris?: string[]; conversationId?: string }, video: boolean): Promise<void> {
@@ -404,7 +405,7 @@ export class CallManager {
     acct.engine.navigate(`${url}${url.includes('?') ? '&' : '?'}tmAction=${action}`)
     this.beginStats('call')
     this.openCallWindow()
-    this.setPending(acct.id, 'Anruf wird gestartet …', video)
+    this.setPending(acct.id, t('Anruf wird gestartet …'), video)
   }
 
   private resetCall(): void {
@@ -435,7 +436,7 @@ export class CallManager {
       this.stats.reported = true
     }
     const seq = this.pendingSeq
-    this.state = { ...this.state, error: detail ? `Der Anruf konnte nicht gestartet werden. Teams meldet: ${detail}` : 'Der Anruf konnte nicht gestartet werden.' }
+    this.state = { ...this.state, error: detail ? t('Der Anruf konnte nicht gestartet werden. Teams meldet: {detail}', { detail }) : t('Der Anruf konnte nicht gestartet werden.') }
     this.broadcast('call-state', this.state)
     setTimeout(() => {
       if (seq === this.pendingSeq && this.state?.phase === 'connecting') this.cancelPending(true)
@@ -487,11 +488,11 @@ export class CallManager {
       e.preventDefault()
       const choice = dialog.showMessageBoxSync(win, {
         type: 'question',
-        buttons: ['Verlassen', 'Kompaktansicht', 'Abbrechen'],
+        buttons: [t('Verlassen'), t('Kompaktansicht'), t('Abbrechen')],
         defaultId: 1,
         cancelId: 2,
-        message: 'Besprechung verlassen?',
-        detail: 'Du kannst die Besprechung verlassen oder sie in einem kleinen Fenster weiterlaufen lassen.'
+        message: t('Besprechung verlassen?'),
+        detail: t('Du kannst die Besprechung verlassen oder sie in einem kleinen Fenster weiterlaufen lassen.')
       })
       analytics.track('call_window_close_prompt', { choice: ['leave', 'compact', 'cancel'][choice] ?? 'cancel' }, { active: true })
       if (choice === 0) {
@@ -602,36 +603,47 @@ export class CallManager {
   // Anfrage an das Skript in der Web-App mit Antwort
   rpc<T>(method: string, args: Record<string, unknown> = {}, timeout = 15000): Promise<T> {
     const acct = this.activeAccount() ?? this.accounts().find((a) => a.engine.status === 'ready')
-    if (!acct) return Promise.reject(new Error('Kein aktives Konto'))
+    if (!acct) return Promise.reject(new Error(t('Kein aktives Konto')))
     const id = ++this.rpcSeq
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.rpcPending.delete(id)
-        reject(new Error('Zeitüberschreitung'))
+        reject(new Error(t('Zeitüberschreitung')))
       }, timeout)
       this.rpcPending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer })
       acct.engine.send('engine:cmd', { ch: 'rpc', id, method, args })
     })
   }
 
-  getBackgrounds(): Promise<BackgroundList> {
-    return this.rpc<BackgroundList>('listBackgrounds', {}, 20000)
+  // Die Engine (preload/engine-main.ts) kann nicht übersetzen und liefert ihre eigenen Texte auf Deutsch
+  async getBackgrounds(): Promise<BackgroundList> {
+    const list = await this.rpc<BackgroundList>('listBackgrounds', {}, 20000)
+    return {
+      ...list,
+      error: list.error && t('Hintergründe sind erst verfügbar, wenn die Kamera eingeschaltet ist.'),
+      items: list.items.map((b) => (b.kind === 'none' ? { ...b, label: t('Keiner##Hintergrund') } : b.kind === 'blur' ? { ...b, label: t('Weichzeichnen') } : b))
+    }
   }
 
   async setBackground(id: string): Promise<void> {
-    await this.rpc('setBackground', { id })
+    await this.rpc('setBackground', { id }).catch((e: Error) => {
+      throw e.message === 'Hintergrund nicht gefunden' ? new Error(t('Hintergrund nicht gefunden')) : e
+    })
   }
 
   async addBackground(parent?: BrowserWindow | null): Promise<BackgroundList | null> {
-    const res = parent
-      ? await dialog.showOpenDialog(parent, { title: 'Eigenen Hintergrund hinzufügen', properties: ['openFile'], filters: [{ name: 'Bilder', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }] })
-      : await dialog.showOpenDialog({ title: 'Eigenen Hintergrund hinzufügen', properties: ['openFile'], filters: [{ name: 'Bilder', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }] })
+    const options: Electron.OpenDialogOptions = {
+      title: t('Eigenen Hintergrund hinzufügen'),
+      properties: ['openFile'],
+      filters: [{ name: t('Bilder'), extensions: ['png', 'jpg', 'jpeg', 'bmp'] }]
+    }
+    const res = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
     if (res.canceled || !res.filePaths[0]) return null
     const acct = this.activeAccount()
     if (!acct) return null
     await this.rpc('openBackgrounds')
     const ok = await acct.engine.setFileInput('input[type=file][accept*=".png"]', res.filePaths[0])
-    if (!ok) throw new Error('Hochladen in Teams nicht möglich')
+    if (!ok) throw new Error(t('Hochladen in Teams nicht möglich'))
     await new Promise((r) => setTimeout(r, 2500))
     return this.getBackgrounds()
   }

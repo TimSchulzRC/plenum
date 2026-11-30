@@ -24,7 +24,7 @@
     "build": "electron-vite build",
     "start": "node scripts/dev-app.mjs && electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node --import ./test/register.mjs --test \"test/**/*.test.ts\"",
     "bench:call": "node scripts/call-bench/run.mjs",
     "dist": "electron-vite build && electron-builder --mac --dir",
     "dist:dmg": "electron-vite build && electron-builder --mac dmg",

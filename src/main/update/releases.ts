@@ -1,5 +1,6 @@
 // Versionsvergleich und Auswahl des passenden GitHub-Releases für den Updater.
 // Ohne Electron-Abhängigkeiten, damit `pnpm test` die Logik direkt prüfen kann.
+import { t } from '@shared/i18n'
 
 export type UpdateChannel = 'nightly' | 'stable'
 
@@ -45,8 +46,8 @@ export function isValidVersion(raw: string): boolean {
 export function compareVersions(a: string, b: string): number {
   const pa = parseVersion(a)
   const pb = parseVersion(b)
-  if (!pa) throw new Error(`Ungültige Version: ${a}`)
-  if (!pb) throw new Error(`Ungültige Version: ${b}`)
+  if (!pa) throw new Error(t('Ungültige Version: {version}', { version: a }))
+  if (!pb) throw new Error(t('Ungültige Version: {version}', { version: b }))
   for (let i = 0; i < 3; i++) {
     if (pa.core[i] !== pb.core[i]) return pa.core[i] < pb.core[i] ? -1 : 1
   }

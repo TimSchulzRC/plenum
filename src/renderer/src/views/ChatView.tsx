@@ -12,6 +12,7 @@ import {
 } from '@fluentui/react-icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { orderAccounts } from '@shared/accounts'
+import { compareText, t } from '@shared/i18n'
 import type { AccountInfo, Channel, ChatFolder, ChatSummary, Person, Team } from '@shared/types'
 import { api } from '../api'
 import { AccountHead, HEAD_HEIGHT, HEAD_STEP } from '../components/AccountGroups'
@@ -43,8 +44,8 @@ export function ChatView(): JSX.Element {
       ) : (
         <div className="main-pane">
           <div className="empty-state">
-            <h2>Willkommen</h2>
-            <div>Wähle links einen Chat aus oder starte einen neuen.</div>
+            <h2>{t('Willkommen')}</h2>
+            <div>{t('Wähle links einen Chat aus oder starte einen neuen.')}</div>
           </div>
         </div>
       )}
@@ -70,24 +71,24 @@ function ChatList(): JSX.Element {
   return (
     <div className="list-pane">
       <div className="list-header">
-        <h1>Chat</h1>
+        <h1>{t('Chat')}</h1>
         <Menu>
           <MenuTrigger disableButtonEnhancement>
-            <button className={`icon-btn ${filter !== 'all' ? 'active' : ''}`} title="Filtern">
+            <button className={`icon-btn ${filter !== 'all' ? 'active' : ''}`} title={t('Filtern')}>
               <Filter20Regular />
             </button>
           </MenuTrigger>
           <MenuPopover>
             <MenuList>
-              <MenuItem onClick={() => setFilterOpen(true)}>Nach Name filtern</MenuItem>
-              <MenuItem onClick={() => setFilter('all')}>Alle</MenuItem>
-              <MenuItem onClick={() => setFilter('unread')}>Ungelesen</MenuItem>
-              <MenuItem onClick={() => setFilter('chats')}>Chats</MenuItem>
-              <MenuItem onClick={() => setFilter('meetings')}>Besprechungen</MenuItem>
+              <MenuItem onClick={() => setFilterOpen(true)}>{t('Nach Name filtern')}</MenuItem>
+              <MenuItem onClick={() => setFilter('all')}>{t('Alle')}</MenuItem>
+              <MenuItem onClick={() => setFilter('unread')}>{t('Ungelesen')}</MenuItem>
+              <MenuItem onClick={() => setFilter('chats')}>{t('Chats')}</MenuItem>
+              <MenuItem onClick={() => setFilter('meetings')}>{t('Besprechungen')}</MenuItem>
             </MenuList>
           </MenuPopover>
         </Menu>
-        <Tooltip content="Neuer Chat (⌘N)" relationship="label">
+        <Tooltip content={t('Neuer Chat (⌘N)')} relationship="label">
           <button className="icon-btn" onClick={() => useStore.getState().select({ newChat: true, chatId: undefined, channelId: undefined }, 'chat')}>
             <Compose20Regular />
           </button>
@@ -98,7 +99,7 @@ function ChatList(): JSX.Element {
           <Input
             size="small"
             autoFocus
-            placeholder="Nach Name filtern"
+            placeholder={t('Nach Name filtern')}
             value={text}
             onChange={(_e, d) => setText(d.value)}
             style={{ flex: 1 }}
@@ -258,20 +259,20 @@ function AccountChats({
     for (const f of custom) {
       let rows = f.items.map(rowFor).filter((r): r is Row => !!r)
       if (/MostRecent/i.test(f.sort)) rows = rows.sort((a, b) => lastOf(b) - lastOf(a))
-      else if (/Alphabet/i.test(f.sort)) rows = rows.sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'de'))
+      else if (/Alphabet/i.test(f.sort)) rows = rows.sort((a, b) => compareText(nameOf(a), nameOf(b)))
       for (const id of f.items) used.add(id)
-      out.push({ key: f.id, title: f.type === 'Favorites' ? 'Favoriten' : f.name, rows, folder: f })
+      out.push({ key: f.id, title: f.type === 'Favorites' ? t('Favoriten') : f.name, rows, folder: f })
     }
     if (folders.length === 0) {
       const pinned = snapshot.chats.filter((c) => c.pinned)
       pinned.forEach((c) => used.add(c.id))
-      if (pinned.length) out.push({ key: 'pinned', title: 'Angeheftet', rows: pinned.map((c) => ({ type: 'chat', chat: c })) })
+      if (pinned.length) out.push({ key: 'pinned', title: t('Angeheftet'), rows: pinned.map((c) => ({ type: 'chat', chat: c })) })
     }
     const recent = snapshot.chats
       .filter((c) => !used.has(c.id) && c.kind !== 'channel' && c.kind !== 'system' && (!c.hidden || c.id === selection.chatId))
       .map((c): Row => ({ type: 'chat', chat: c }))
-    out.push({ key: 'recent', title: 'Chats', rows: recent })
-    out.push({ key: 'teams', title: 'Teams und Kanäle', rows: [], teams: true })
+    out.push({ key: 'recent', title: t('Chats'), rows: recent })
+    out.push({ key: 'teams', title: t('Teams und Kanäle'), rows: [], teams: true })
     return out
   }, [snapshot, channelIndex, selection.chatId])
 
@@ -305,7 +306,7 @@ function AccountChats({
       return { snapshots: { ...st.snapshots, [accountId]: { ...snap, folders: fn(snap.folders.map((f) => ({ ...f, items: [...f.items] }))) } } }
     })
   }
-  const run = (p: Promise<unknown>) => p.catch((e: Error) => alert(`Teams hat die Änderung abgelehnt: ${e.message}`))
+  const run = (p: Promise<unknown>) => p.catch((e: Error) => alert(t('Teams hat die Änderung abgelehnt: {error}', { error: e.message })))
 
   const moveInFolder = (folder: ChatFolder, id: string, index: number) => {
     const order = folder.items.filter((x) => x !== id)
@@ -381,13 +382,13 @@ function AccountChats({
         <MenuPopover>
           <MenuList>
             {r.type === 'chat' && r.chat.unread && r.chat.lastMessage && (
-              <MenuItem onClick={() => void api.markRead(accountId, r.chat.id, r.chat.lastMessage!.id)}>Als gelesen markieren</MenuItem>
+              <MenuItem onClick={() => void api.markRead(accountId, r.chat.id, r.chat.lastMessage!.id)}>{t('Als gelesen markieren')}</MenuItem>
             )}
-            {favorites && !inFav && <MenuItem onClick={() => addToFolder(favorites, id, favorites.items.length)}>Zu Favoriten hinzufügen</MenuItem>}
-            {favorites && inFav && <MenuItem onClick={() => removeFromFolder(favorites, id)}>Aus Favoriten entfernen</MenuItem>}
-            {folder && ordered && idx > 0 && <MenuItem onClick={() => moveInFolder(folder, id, idx - 1)}>Nach oben</MenuItem>}
-            {folder && ordered && idx >= 0 && idx < folder.items.length - 1 && <MenuItem onClick={() => moveInFolder(folder, id, idx + 1)}>Nach unten</MenuItem>}
-            {folder && folder.type !== 'Favorites' && <MenuItem onClick={() => removeFromFolder(folder, id)}>Aus Abschnitt „{folder.name}“ entfernen</MenuItem>}
+            {favorites && !inFav && <MenuItem onClick={() => addToFolder(favorites, id, favorites.items.length)}>{t('Zu Favoriten hinzufügen')}</MenuItem>}
+            {favorites && inFav && <MenuItem onClick={() => removeFromFolder(favorites, id)}>{t('Aus Favoriten entfernen')}</MenuItem>}
+            {folder && ordered && idx > 0 && <MenuItem onClick={() => moveInFolder(folder, id, idx - 1)}>{t('Nach oben')}</MenuItem>}
+            {folder && ordered && idx >= 0 && idx < folder.items.length - 1 && <MenuItem onClick={() => moveInFolder(folder, id, idx + 1)}>{t('Nach unten')}</MenuItem>}
+            {folder && folder.type !== 'Favorites' && <MenuItem onClick={() => removeFromFolder(folder, id)}>{t('Aus Abschnitt „{name}“ entfernen', { name: folder.name })}</MenuItem>}
           </MenuList>
         </MenuPopover>
       </Menu>
@@ -403,26 +404,26 @@ function AccountChats({
         (!q || t.displayName.toLowerCase().includes(q) || t.channels.some((c) => c.displayName.toLowerCase().includes(q)))
     )
     return teams
-      .sort((a, b) => a.displayName.localeCompare(b.displayName, 'de'))
-      .map((t) => {
-        const open = openTeams[t.id] ?? (q.length > 0 || (active && t.channels.some((c) => c.id === selection.channelId)))
-        const channels = t.channels.filter((c) => (filter === 'unread' ? c.unread : true) && (!q || c.displayName.toLowerCase().includes(q) || t.displayName.toLowerCase().includes(q)))
+      .sort((a, b) => compareText(a.displayName, b.displayName))
+      .map((tm) => {
+        const open = openTeams[tm.id] ?? (q.length > 0 || (active && tm.channels.some((c) => c.id === selection.channelId)))
+        const channels = tm.channels.filter((c) => (filter === 'unread' ? c.unread : true) && (!q || c.displayName.toLowerCase().includes(q) || tm.displayName.toLowerCase().includes(q)))
         return (
-          <div key={t.id}>
-            <div className={`list-item compact ${t.unread ? 'unread' : ''}`} onClick={() => setOpenTeams({ ...openTeams, [t.id]: !open })}>
+          <div key={tm.id}>
+            <div className={`list-item compact ${tm.unread ? 'unread' : ''}`} onClick={() => setOpenTeams({ ...openTeams, [tm.id]: !open })}>
               <span style={{ width: 16, display: 'inline-flex', color: 'var(--fg-3)' }}>{open ? <ChevronDown16Regular /> : <ChevronRight16Regular />}</span>
-              <TeamAvatar team={t} size={24} />
+              <TeamAvatar team={tm} size={24} />
               <div className="body">
                 <div className="row1">
-                  <span className="name">{t.displayName}</span>
+                  <span className="name">{tm.displayName}</span>
                   {/* Zugeklappt: Entwurf in einem der Kanäle */}
-                  {!open && t.channels.some((c) => drafted.split('\n').includes(c.id)) && <Edit16Regular className="draft-icon" aria-label="Entwurf" />}
+                  {!open && tm.channels.some((c) => drafted.split('\n').includes(c.id)) && <Edit16Regular className="draft-icon" aria-label={t('Entwurf')} />}
                 </div>
               </div>
             </div>
             {open &&
               channels.map((c) => (
-                <ChannelRow key={c.id} team={t} channel={c} indent selected={active && c.id === selection.channelId && !selection.chatId} onSelect={() => selectRow({ type: 'channel', team: t, channel: c })} />
+                <ChannelRow key={c.id} team={tm} channel={c} indent selected={active && c.id === selection.channelId && !selection.chatId} onSelect={() => selectRow({ type: 'channel', team: tm, channel: c })} />
               ))}
           </div>
         )
@@ -454,7 +455,7 @@ function AccountChats({
   if (mode === 'collapsed') {
     body = null
   } else if (!snapshot) {
-    body = <div style={{ padding: multi ? '6px 12px 10px' : 20, color: 'var(--fg-3)' }}>Chats werden geladen …</div>
+    body = <div style={{ padding: multi ? '6px 12px 10px' : 20, color: 'var(--fg-3)' }}>{t('Chats werden geladen …')}</div>
   } else {
     body = (
       <>
@@ -485,7 +486,7 @@ function AccountChats({
                     setDropAt(null)
                   }}
                 >
-                  Hierher ziehen, um zu „{sec.title}“ hinzuzufügen
+                  {t('Hierher ziehen, um zu „{name}“ hinzuzufügen', { name: sec.title })}
                 </div>
               )}
             </div>
@@ -524,7 +525,7 @@ function ChatRow({ chat, selected, compact, onSelect }: { chat: ChatSummary; sel
   const lm = chat.lastMessage
   let preview = lm?.text ?? ''
   if (lm && preview) {
-    if (lm.isMine) preview = `Du: ${preview}`
+    if (lm.isMine) preview = t('Du: {text}', { text: preview })
     else if (chat.kind !== 'oneOnOne' && lm.fromName) preview = `${lm.fromName.split(/[\s,]+/)[0]}: ${preview}`
   }
   return (
@@ -536,17 +537,17 @@ function ChatRow({ chat, selected, compact, onSelect }: { chat: ChatSummary; sel
           <span className="name">{chat.title}</span>
           {chat.muted && <AlertOff16Regular style={{ color: 'var(--fg-4)', flexShrink: 0 }} />}
           {inCall && <Video16Filled style={{ color: 'var(--brand-fg)', flexShrink: 0 }} />}
-          {compact && draft !== undefined && <Edit16Regular className="draft-icon" aria-label="Entwurf" />}
+          {compact && draft !== undefined && <Edit16Regular className="draft-icon" aria-label={t('Entwurf')} />}
           {!compact && <span className="time">{listTime(lm?.time ?? chat.lastActivity)}</span>}
         </div>
         {!compact && (
           <div className="preview">
             {draft !== undefined ? (
               <>
-                <span className="draft-label">Entwurf:</span> {draft}
+                <span className="draft-label">{t('Entwurf:')}</span> {draft}
               </>
             ) : (
-              preview || (chat.kind === 'meeting' ? 'Besprechung' : '\u00a0')
+              preview || (chat.kind === 'meeting' ? t('Besprechung') : '\u00a0')
             )}
           </div>
         )}
@@ -568,7 +569,7 @@ function ChannelRow({ team, channel, selected, onSelect, showTeam, indent }: { t
         <div className="row1">
           <span className="name" style={{ flex: '0 1 auto' }}>{channel.displayName}</span>
           {channel.membershipType === 'private' && <LockClosed12Regular style={{ color: 'var(--fg-3)', flexShrink: 0 }} />}
-          {hasDraft && <Edit16Regular className="draft-icon" aria-label="Entwurf" />}
+          {hasDraft && <Edit16Regular className="draft-icon" aria-label={t('Entwurf')} />}
         </div>
       </div>
       {channel.unread && <span className="dot" />}
@@ -639,15 +640,15 @@ function NewChat(): JSX.Element {
       <ToBar picked={picked} setPicked={setPicked} q={q} setQ={setQ} inputRef={inputRef} results={results} active={active} setActive={setActive} pick={pick} />
       {picked.length > 1 && (
         <div style={{ padding: '8px 20px', borderBottom: '1px solid var(--border)' }}>
-          <Input placeholder="Gruppenname (optional)" value={topic} onChange={(_e, d) => setTopic(d.value)} style={{ width: 360 }} />
+          <Input placeholder={t('Gruppenname (optional)')} value={topic} onChange={(_e, d) => setTopic(d.value)} style={{ width: 360 }} />
         </div>
       )}
       <div className="empty-state">
-        {picked.length === 0 ? <div>Gib oben Namen oder E-Mail-Adressen ein, um einen neuen Chat zu beginnen.</div> : <div>Neue Unterhaltung mit {picked.map((p) => p.displayName).join(', ')}</div>}
+        {picked.length === 0 ? <div>{t('Gib oben Namen oder E-Mail-Adressen ein, um einen neuen Chat zu beginnen.')}</div> : <div>{t('Neue Unterhaltung mit {names}', { names: picked.map((p) => p.displayName).join(', ') })}</div>}
       </div>
       <Composer
         disabled={!account || picked.length === 0}
-        placeholder="Neue Nachricht eingeben"
+        placeholder={t('Neue Nachricht eingeben')}
         onSend={async (p) => {
           if (!account) return
           const id = await api.createChat(account.id, picked.map((x) => x.mri), picked.length > 1 && topic.trim() ? topic.trim() : undefined)
@@ -674,7 +675,7 @@ function ToBar(props: {
   const { picked, setPicked, q, setQ, inputRef, results, active, setActive, pick } = props
   return (
     <div className="pane-header" style={{ height: 'auto', minHeight: 56, flexWrap: 'wrap', paddingTop: 8, paddingBottom: 8, position: 'relative' }}>
-      <span style={{ color: 'var(--fg-3)' }}>An:</span>
+      <span style={{ color: 'var(--fg-3)' }}>{t('An:')}</span>
       {picked.map((p) => (
         <span key={p.mri} className="chip">
           {p.displayName}
@@ -688,7 +689,7 @@ function ToBar(props: {
         autoFocus
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder={picked.length ? '' : 'Namen, E-Mail-Adresse oder Gruppe eingeben'}
+        placeholder={picked.length ? '' : t('Namen, E-Mail-Adresse oder Gruppe eingeben')}
         style={{ flex: 1, minWidth: 200, border: 0, outline: 'none', background: 'transparent', font: 'inherit', color: 'var(--fg)' }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') setActive(Math.min(active + 1, results.length - 1))

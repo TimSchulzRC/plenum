@@ -27,6 +27,7 @@ import { saveMcpFile } from './mcp/files'
 import { openPermissionSettings, permissions, requestPermission } from './permissions'
 import { settingsChanges, updateEvents } from '@shared/analytics'
 import type { ApiMethods } from '@shared/ipc'
+import { getLocale, resolveLocale, setLocale, t, type Locale } from '@shared/i18n'
 import type { AppSettings, DebugInfo, NavigateRequest, UpdateState } from '@shared/types'
 
 // ---------- Chromium-Schalter (vor app.ready) ----------
@@ -165,7 +166,7 @@ function showNotification(n: NotifyPayload): void {
   const notif = createNotification({
     title: n.title,
     subtitle: multi ? [acct?.record.displayName || acct?.record.upn, acct?.record.parentId && acct.record.tenantName].filter(Boolean).join(' · ') : undefined,
-    body: settings.showMessagePreview ? n.body : 'Neue Nachricht',
+    body: settings.showMessagePreview ? n.body : t('Neue Nachricht'),
     silent: !settings.notificationSound
   })
   liveNotifications.add(notif, n)
@@ -209,10 +210,10 @@ function createNotification(opts: Electron.NotificationConstructorOptions): Noti
 let testNotif: Notification | undefined
 function testNotification(): Promise<{ ok: boolean; error?: string }> {
   return new Promise((resolve) => {
-    const notif = createNotification({ title: appName, body: 'So sehen Mitteilungen von neuen Nachrichten aus.', silent: !settings.notificationSound })
+    const notif = createNotification({ title: appName, body: t('So sehen Mitteilungen von neuen Nachrichten aus.'), silent: !settings.notificationSound })
     testNotif = notif
     // Ohne Rückmeldung von Electron gilt der Test als nicht bestätigt
-    const timer = setTimeout(() => resolve({ ok: false, error: 'keine Rückmeldung von macOS' }), 5000)
+    const timer = setTimeout(() => resolve({ ok: false, error: t('keine Rückmeldung von macOS') }), 5000)
     notif.once('show', () => {
       clearTimeout(timer)
       resolve({ ok: true })
@@ -244,7 +245,7 @@ function get(id: string): AccountService {
   if (!a) {
     // Die ID nur ins Log, die Meldung geht auch in die Fehlerberichte
     log.warn(`Konto ${id} nicht gefunden`)
-    throw new Error('Konto nicht gefunden')
+    throw new Error(t('Konto nicht gefunden'))
   }
   return a
 }
@@ -282,9 +283,9 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     listTenants: (id) => get(id).listTenants(),
     addTenant: async (id, tenantId, tenantName) => {
       const parent = get(id)
-      if (parent.record.parentId) throw new Error('Mandanten gehören zum Hauptkonto')
+      if (parent.record.parentId) throw new Error(t('Mandanten gehören zum Hauptkonto'))
       const own = () => tenantId.toLowerCase() === (parent.record.homeTenantId ?? parent.record.tenantId)?.toLowerCase()
-      if (own()) throw new Error('Das ist der eigene Mandant des Kontos')
+      if (own()) throw new Error(t('Das ist der eigene Mandant des Kontos'))
       const existing = [...accounts.values()].find((a) => a.record.parentId === id && a.record.tenantId === tenantId)
       if (existing) return existing.id
       const rec: AccountRecord = {
@@ -303,7 +304,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       // Während des Kopierens kann das Hauptkonto seinen Heimatmandanten bestätigt haben
       if (accounts.get(id) !== parent || own()) {
         await ses.clearStorageData().catch(() => undefined)
-        throw new Error(own() ? 'Das ist der eigene Mandant des Kontos' : 'Konto nicht gefunden')
+        throw new Error(own() ? t('Das ist der eigene Mandant des Kontos') : t('Konto nicht gefunden'))
       }
       log.info(`Gastmandant angelegt, ${copied} Anmelde-Cookies übernommen`)
       analytics.track('tenant_added', { cookies: copied > 0 }, { active: true })
@@ -329,7 +330,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       }
     },
     debugRaw: async (id, family, url, method, body) => {
-      if (!process.env.TM_DEBUG_PORT) throw new Error('Nur im Entwicklungsmodus')
+      if (!process.env.TM_DEBUG_PORT) throw new Error(t('Nur im Entwicklungsmodus'))
       const a = get(id)
       return a.api.json(family as Parameters<typeof a.api.json>[0], url.replace(/^(chatsvc|csa|mt):/, (_m, f: string) => a.api.base(f as 'chatsvc')), { method, body })
     },
@@ -383,7 +384,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
           firstError ??= e
         }
       }
-      if (!files.length) throw firstError ?? new Error('Keine Anhänge zum Speichern')
+      if (!files.length) throw firstError ?? new Error(t('Keine Anhänge zum Speichern'))
       const paths = await saveAttachmentsTo(folder, files)
       return { folder, inDownloads: folder === downloadsDir(), paths, skipped }
     },
@@ -420,6 +421,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     getCallDevices: () => calls.getDevices(),
     setCallDevice: (kind, did) => calls.setDevice(kind, did),
     getSettings: () => settings,
+    getLocale: () => ({ locale: getLocale(), system: systemLocale() }),
     setSettings: (patch) => {
       const prev = settings
       settings = { ...settings, ...patch }
@@ -429,6 +431,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
         analytics.track('account_switched', {}, { active: true })
       }
       if (patch.theme) nativeTheme.themeSource = settings.theme
+      if ('language' in patch) applyLocale()
       broadcast('settings', settings)
       pushPrefs()
       return settings
@@ -541,14 +544,31 @@ function setupIpc(): void {
   })
 }
 
+// Sprache der Oberfläche, wenn die Einstellung „Systemsprache“ ist
+function systemLocale(): Locale {
+  return resolveLocale('system', app.getPreferredSystemLanguages())
+}
+
+// Setzt die Sprache aus den Einstellungen und baut alles neu, was schon Text zeigt
+function applyLocale(): void {
+  const next = resolveLocale(settings.language, app.getPreferredSystemLanguages())
+  if (next === getLocale()) return
+  setLocale(next)
+  log.info(`Sprache: ${next}`)
+  buildMenu()
+  updater.localeChanged()
+  broadcast('locale', next)
+  for (const a of accounts.values()) a.localeChanged()
+}
+
 function buildMenu(): void {
   const template: Electron.MenuItemConstructorOptions[] = [
     {
       label: appName,
       submenu: [
-        { role: 'about', label: `Über ${appName}` },
+        { role: 'about', label: t('Über {app}', { app: appName }) },
         {
-          label: 'Nach Updates suchen …',
+          label: t('Nach Updates suchen …'),
           click: () => {
             showMain()
             broadcast('navigate', { accountId: settings.activeAccountId ?? '', view: 'settings', settingsPage: 'updates' })
@@ -557,7 +577,7 @@ function buildMenu(): void {
         },
         { type: 'separator' },
         {
-          label: 'Einstellungen …',
+          label: t('Einstellungen …'),
           accelerator: 'Cmd+,',
           click: () => {
             showMain()
@@ -565,46 +585,46 @@ function buildMenu(): void {
           }
         },
         { type: 'separator' },
-        { role: 'hide', label: `${appName} ausblenden` },
-        { role: 'hideOthers', label: 'Andere ausblenden' },
-        { role: 'unhide', label: 'Alle einblenden' },
+        { role: 'hide', label: t('{app} ausblenden', { app: appName }) },
+        { role: 'hideOthers', label: t('Andere ausblenden') },
+        { role: 'unhide', label: t('Alle einblenden') },
         { type: 'separator' },
-        { role: 'quit', label: `${appName} beenden` }
+        { role: 'quit', label: t('{app} beenden', { app: appName }) }
       ]
     },
     {
-      label: 'Bearbeiten',
+      label: t('Bearbeiten##Menü'),
       submenu: [
-        { role: 'undo', label: 'Widerrufen' },
-        { role: 'redo', label: 'Wiederholen' },
+        { role: 'undo', label: t('Widerrufen') },
+        { role: 'redo', label: t('Wiederholen##Menü') },
         { type: 'separator' },
-        { role: 'cut', label: 'Ausschneiden' },
-        { role: 'copy', label: 'Kopieren' },
-        { role: 'paste', label: 'Einsetzen' },
-        { role: 'selectAll', label: 'Alles auswählen' }
+        { role: 'cut', label: t('Ausschneiden') },
+        { role: 'copy', label: t('Kopieren') },
+        { role: 'paste', label: t('Einsetzen') },
+        { role: 'selectAll', label: t('Alles auswählen') }
       ]
     },
     {
-      label: 'Darstellung',
+      label: t('Darstellung##Menü'),
       submenu: [
-        { role: 'reload', label: 'Neu laden' },
-        { role: 'toggleDevTools', label: 'Entwicklerwerkzeuge' },
+        { role: 'reload', label: t('Neu laden##Menü') },
+        { role: 'toggleDevTools', label: t('Entwicklerwerkzeuge') },
         { type: 'separator' },
-        { role: 'resetZoom', label: 'Originalgröße' },
-        { role: 'zoomIn', label: 'Vergrößern' },
-        { role: 'zoomOut', label: 'Verkleinern' },
+        { role: 'resetZoom', label: t('Originalgröße') },
+        { role: 'zoomIn', label: t('Vergrößern##Menü') },
+        { role: 'zoomOut', label: t('Verkleinern##Menü') },
         { type: 'separator' },
-        { role: 'togglefullscreen', label: 'Vollbild' }
+        { role: 'togglefullscreen', label: t('Vollbild') }
       ]
     },
     {
-      label: 'Fenster',
+      label: t('Fenster##Menü'),
       submenu: [
-        { role: 'minimize', label: 'Im Dock ablegen' },
-        { role: 'zoom', label: 'Zoomen' },
+        { role: 'minimize', label: t('Im Dock ablegen') },
+        { role: 'zoom', label: t('Zoomen') },
         { label: appName, accelerator: 'Cmd+0', click: () => showMain() },
         { type: 'separator' },
-        { role: 'front', label: 'Alle nach vorne bringen' }
+        { role: 'front', label: t('Alle nach vorne bringen') }
       ]
     }
   ]
@@ -647,12 +667,17 @@ app.on('window-all-closed', () => {
 })
 
 void app.whenReady().then(() => {
+  settings = store.loadSettings()
+  setLocale(resolveLocale(settings.language, app.getPreferredSystemLanguages()))
   if (migration === 'legacy-running' && legacyDataDir) {
     const legacyName = basename(legacyDataDir)
     dialog.showMessageBoxSync({
       type: 'warning',
-      message: `Bitte beende zuerst „${legacyName}“`,
-      detail: `${appName} übernimmt beim ersten Start die Konten und Anmeldungen aus „${legacyName}“. Das geht nur, solange die alte App nicht läuft. Beende „${legacyName}“ und starte ${appName} dann erneut.`
+      message: t('Bitte beende zuerst „{name}“', { name: legacyName }),
+      detail: t('{app} übernimmt beim ersten Start die Konten und Anmeldungen aus „{name}“. Das geht nur, solange die alte App nicht läuft. Beende „{name}“ und starte {app} dann erneut.', {
+        app: appName,
+        name: legacyName
+      })
     })
     app.quit()
     return
@@ -663,7 +688,6 @@ void app.whenReady().then(() => {
   // PR-Builds bringen das Dev-Icon im Bundle mit.
   if (variant === 'dev' && !app.isPackaged) app.dock?.setIcon(join(app.getAppPath(), 'build/icon-dev.png'))
   refreshNotificationIcon()
-  settings = store.loadSettings()
   nativeTheme.themeSource = settings.theme
   const launch = analytics.init({ variant, dynamic: () => ({ account_count: accounts.size }) })
   setupCrashReporting(isUiContents)
@@ -694,7 +718,7 @@ void app.whenReady().then(() => {
   if (launch.updatedFrom) analytics.track('app_updated', { from_version: launch.updatedFrom })
   analytics.track(
     'app_started',
-    { launch_ms: Math.round(process.uptime() * 1000), first_launch: launch.firstLaunch, updated_from: launch.updatedFrom, notifications: settings.notifications },
+    { launch_ms: Math.round(process.uptime() * 1000), first_launch: launch.firstLaunch, updated_from: launch.updatedFrom, notifications: settings.notifications, language: getLocale(), language_setting: settings.language ?? 'system' },
     {
       active: true,
       set: { app_version: app.getVersion(), app_channel: variant, os_version: process.getSystemVersion(), arch: process.arch, account_count: accounts.size },

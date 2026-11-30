@@ -1,6 +1,7 @@
 import { Button, Popover, PopoverSurface, PopoverTrigger, Spinner, Tooltip } from '@fluentui/react-components'
 import { Call20Regular, Video20Regular, People20Regular, Edit16Regular, Dismiss16Regular, Eye12Regular, CheckmarkCircle12Regular } from '@fluentui/react-icons'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { t } from '@shared/i18n'
 import type { ChatSummary, Message } from '@shared/types'
 import { api, onEvent } from '../api'
 import { draftKey } from '../lib/drafts'
@@ -228,7 +229,7 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
   const send = async (p: SendPayload) => {
     if (editing) {
       // Teams hängt Dateien nur an neue Nachrichten
-      if (p.files.length) throw new Error('Beim Bearbeiten lassen sich keine Dateien anhängen. Schick sie in einer neuen Nachricht.')
+      if (p.files.length) throw new Error(t('Beim Bearbeiten lassen sich keine Dateien anhängen. Schick sie in einer neuen Nachricht.'))
       await api.editMessage(accountId, chat.id, editing.id, p.html)
       setEditing(null)
       void reload()
@@ -315,17 +316,17 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
               // Im Gruppenchat zeigt ein Klick, wer die Nachricht schon gesehen hat
               <Popover positioning="above-end" withArrow>
                 <PopoverTrigger disableButtonEnhancement>
-                  <button className="read-receipt-btn" title="Wer hat es gesehen?">
+                  <button className="read-receipt-btn" title={t('Wer hat es gesehen?')}>
                     {label}
                   </button>
                 </PopoverTrigger>
                 <PopoverSurface className="receipt-pop">
-                  <ReaderList title="Gesehen von" mris={receipt.seen} names={names} />
-                  <ReaderList title="Noch nicht gesehen" mris={receipt.unseen} names={names} />
+                  <ReaderList title={t('Gesehen von')} mris={receipt.seen} names={names} />
+                  <ReaderList title={t('Noch nicht gesehen')} mris={receipt.unseen} names={names} />
                 </PopoverSurface>
               </Popover>
             ) : (
-              <span className="read-receipt-label" title={anySeen ? 'Gelesen' : 'Zugestellt'}>
+              <span className="read-receipt-label" title={anySeen ? t('Gelesen') : t('Zugestellt')}>
                 {label}
               </span>
             )}
@@ -362,23 +363,23 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
             )}
           </div>
           <div className="tabs">
-            <button className="tab active">Chat</button>
+            <button className="tab active">{t('Chat')}</button>
           </div>
           <AccountChip />
         </div>
         {chat.kind === 'meeting' && chat.meeting?.joinUrl && (
           <Button appearance="primary" size="small" icon={<Video20Regular />} onClick={() => void api.joinMeeting(accountId, chat.meeting!.joinUrl!, { video: true, audio: true })}>
-            Teilnehmen
+            {t('Teilnehmen')}
           </Button>
         )}
         {chat.kind !== 'meeting' && chat.kind !== 'self' && (
           <>
-            <Tooltip content="Videoanruf" relationship="label">
+            <Tooltip content={t('Videoanruf')} relationship="label">
               <button className="icon-btn" disabled={inThisCall} onClick={() => void api.startCall(accountId, chat.kind === 'oneOnOne' ? { mris: chat.members } : { conversationId: chat.id }, true)}>
                 <Video20Regular />
               </button>
             </Tooltip>
-            <Tooltip content="Audioanruf" relationship="label">
+            <Tooltip content={t('Audioanruf')} relationship="label">
               <button className="icon-btn" disabled={inThisCall} onClick={() => void api.startCall(accountId, chat.kind === 'oneOnOne' ? { mris: chat.members } : { conversationId: chat.id }, false)}>
                 <Call20Regular />
               </button>
@@ -388,17 +389,17 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
         {chat.kind !== 'oneOnOne' && chat.members.length > 0 && (
           <Popover positioning="below-end" withArrow>
             <PopoverTrigger disableButtonEnhancement>
-              <button className="icon-btn" style={{ width: 'auto', padding: '0 8px', gap: 4 }} title="Teilnehmer">
+              <button className="icon-btn" style={{ width: 'auto', padding: '0 8px', gap: 4 }} title={t('Teilnehmer')}>
                 <People20Regular />
                 <span style={{ fontSize: 13 }}>{chat.memberCount ?? chat.members.length + 1}</span>
               </button>
             </PopoverTrigger>
             <PopoverSurface style={{ width: 300, maxHeight: 420, overflowY: 'auto', padding: 8 }}>
-              <div style={{ fontWeight: 600, padding: '4px 8px 8px' }}>Personen ({chat.members.length + 1})</div>
+              <div style={{ fontWeight: 600, padding: '4px 8px 8px' }}>{t('Personen ({n})', { n: chat.members.length + 1 })}</div>
               {me && (
                 <div className="person-row">
                   <PersonAvatar mri={me.mri} name={me.displayName} size={28} />
-                  <div className="p-name">{me.displayName} (du)</div>
+                  <div className="p-name">{t('{name} (du)', { name: me.displayName })}</div>
                 </div>
               )}
               {chat.members.map((m) => (
@@ -421,22 +422,22 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
               <Spinner size="small" />
             </div>
           )}
-          {error && msgs.length === 0 && <div className="empty-state">Nachrichten konnten nicht geladen werden: {error}</div>}
+          {error && msgs.length === 0 && <div className="empty-state">{t('Nachrichten konnten nicht geladen werden: {error}', { error })}</div>}
           {!loading && msgs.length === 0 && !error && (
             <div className="empty-state" style={{ paddingTop: 80 }}>
               <ChatAvatar chat={chat} size={48} />
               <h2>{chat.title}</h2>
-              <div>Noch keine Nachrichten. Schreib die erste.</div>
+              <div>{t('Noch keine Nachrichten. Schreib die erste.')}</div>
             </div>
           )}
           {rows}
         </div>
       </div>
-      <div className="typing">{typing && typing.until > Date.now() ? `${typing.name || 'Jemand'} schreibt …` : ''}</div>
+      <div className="typing">{typing && typing.until > Date.now() ? t('{name} schreibt …', { name: typing.name || t('Jemand') }) : ''}</div>
       {editing && (
         <div className="composer-wrap" style={{ paddingBottom: 0 }}>
           <div className="banner" style={{ borderRadius: 6 }}>
-            <Edit16Regular /> <span style={{ flex: 1 }}>Nachricht bearbeiten</span>
+            <Edit16Regular /> <span style={{ flex: 1 }}>{t('Nachricht bearbeiten')}</span>
             <button
               className="icon-btn"
               style={{ width: 24, height: 24 }}

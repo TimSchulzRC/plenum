@@ -5,6 +5,7 @@
 // Ohne Electron-Abhängigkeit, damit die Tests die Datei direkt laden.
 import type { MailAddress, MailAttachment, MailDraft, MailFile, MailFolder, MailFolderKind, MailMessage, MailSummary } from '@shared/types'
 import type { WriteTexts } from './events'
+import { compareText, msg, t } from '@shared/i18n'
 
 export type MailApi = 'graph' | 'outlook'
 
@@ -148,7 +149,7 @@ export function mapFolder(f: any, kind?: MailFolderKind): MailFolder {
 // Bekannte Ordner nach vorn, in fester Reihenfolge, der Rest alphabetisch
 export function sortFolders(list: MailFolder[]): MailFolder[] {
   const rank = (f: MailFolder) => (f.kind ? WELL_KNOWN.indexOf(f.kind) : WELL_KNOWN.length)
-  return [...list].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'de'))
+  return [...list].sort((a, b) => rank(a) - rank(b) || compareText(a.name, b.name))
 }
 
 export function mapSummary(m: any, accountId: string): MailSummary {
@@ -157,7 +158,7 @@ export function mapSummary(m: any, accountId: string): MailSummary {
     id: String(m.id),
     accountId,
     conversationId: m.conversationId || undefined,
-    subject: m.subject || '(Kein Betreff)',
+    subject: m.subject || t('(Kein Betreff)'),
     from: address(m.from),
     to: addresses(m.toRecipients),
     preview: String(m.bodyPreview ?? '').replace(/\s+/g, ' ').trim(),
@@ -227,13 +228,14 @@ export function attachmentBody(f: MailFile): Record<string, unknown> {
   return { '@odata.type': '#microsoft.graph.fileAttachment', name: f.name, contentType: f.contentType || 'application/octet-stream', contentBytes: f.data }
 }
 
-export const NO_MAIL_TOKEN =
+export const NO_MAIL_TOKEN = msg(
   'Die Teams-Web-App hat für dieses Konto noch keinen Zugriff auf E-Mails angefordert. Versuche es in ein paar Minuten erneut.'
+)
 
 export const MAIL_TEXTS: WriteTexts = {
-  noToken: 'Nicht gesendet: Die Teams-Web-App hat für dieses Konto noch keinen Zugriff zum Senden angefordert. Die Mail liegt unter „Entwürfe“.',
-  failed: 'Nicht gesendet, die Mail liegt unter „Entwürfe“',
-  unclear: 'Unklar, ob die Mail gesendet wurde ({errors}). Sieh unter „Gesendete Elemente“ nach, bevor du sie noch einmal schickst.'
+  noToken: msg('Nicht gesendet: Die Teams-Web-App hat für dieses Konto noch keinen Zugriff zum Senden angefordert. Die Mail liegt unter „Entwürfe“.'),
+  failed: msg('Nicht gesendet, die Mail liegt unter „Entwürfe“'),
+  unclear: msg('Unklar, ob die Mail gesendet wurde ({errors}). Sieh unter „Gesendete Elemente“ nach, bevor du sie noch einmal schickst.')
 }
 
 // Eigener Text aus dem Eingabefeld als HTML: Zeilenumbrüche bleiben, nichts wird als Markup gelesen

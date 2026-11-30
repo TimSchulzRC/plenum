@@ -1,3 +1,5 @@
+import { t } from '@shared/i18n'
+
 // Ganztägige Termine haben kein Zeitpunkt-Datum, sondern Kalendertage. Graph und Outlook liefern sie
 // mit outlook.timezone="UTC" als Mitternacht UTC. In Berlin wäre das 01:00 bis 01:00 am Folgetag,
 // der Termin stünde dann an zwei Tagen. Liegt der Wert genau auf Mitternacht UTC, zählt deshalb das
@@ -212,7 +214,7 @@ export function planEvents<E extends { attendees: string[]; teamsMeeting: boolea
   if (mode === 'invite') {
     const invite = others.map((id) => {
       const address = addressOf(id)
-      if (!address) throw new Error('Für ein Konto ist keine Adresse bekannt, es kann nicht eingeladen werden')
+      if (!address) throw new Error(t('Für ein Konto ist keine Adresse bekannt, es kann nicht eingeladen werden'))
       return address
     })
     const attendees = [...ev.attendees]
