@@ -177,15 +177,15 @@ function AccountsPage(): JSX.Element {
         .filter((a) => !a.parentId || !accounts.some((p) => p.id === a.parentId))
         .map((a) => (
           <Fragment key={a.id}>
-            <div className="row">
+            <div className="row acct-row">
               <PersonAvatar mri={a.mri} name={a.label} size={36} accountId={a.id} />
               <div className="grow">
                 <div style={{ fontWeight: 600 }}>{a.label}</div>
                 <div className="hint">
                   {a.upn} · <AccountStatusBadge account={a} />
                 </div>
+                <AccountButtons account={a} />
               </div>
-              <AccountButtons account={a} />
             </div>
             {!a.parentId && <Tenants account={a} />}
           </Fragment>
@@ -484,17 +484,19 @@ function FeedbackSection(): JSX.Element {
 function AccountStatusBadge({ account: a }: { account: AccountInfo }): JSX.Element {
   return (
     <>
-      <Badge appearance="tint" color={a.status === 'ready' ? 'success' : a.status === 'error' ? 'danger' : 'warning'} size="small">
+      <Badge appearance="tint" color={a.status === 'ready' ? 'success' : a.status === 'error' ? 'danger' : 'warning'} size="small" style={{ whiteSpace: 'nowrap' }}>
         {statusText(a.status)}
       </Badge>
-      {a.statusDetail ? ` ${a.statusDetail}` : ''}
+      {/* Nur Fehler erklären, „Anmeldung erforderlich“ steht schon im Badge */}
+      {a.status === 'error' && a.statusDetail ? ` ${a.statusDetail}` : ''}
     </>
   )
 }
 
+// Steht unter Name und Status statt daneben, sonst bleibt für den Namen kaum Breite
 function AccountButtons({ account: a }: { account: AccountInfo }): JSX.Element {
   return (
-    <>
+    <div className="acct-actions">
       {a.status === 'login-required' && (
         <Button size="small" appearance="primary" onClick={() => void api.showLogin(a.id)}>
           Anmelden
@@ -516,7 +518,7 @@ function AccountButtons({ account: a }: { account: AccountInfo }): JSX.Element {
           Entfernen
         </Button>
       )}
-    </>
+    </div>
   )
 }
 
@@ -563,7 +565,7 @@ function Tenants({ account }: { account: AccountInfo }): JSX.Element | null {
         const child = children.find((c) => sameTenant(c.tenantId, t.tenantId) || c.id === t.tenantId)
         const name = t.tenantName || t.tenantId
         return (
-          <div className="row" key={t.tenantId}>
+          <div className="row acct-row" key={t.tenantId}>
             <Avatar shape="square" size={24} name={name} color="colorful" />
             <div className="grow">
               <div>{name}</div>
@@ -576,8 +578,8 @@ function Tenants({ account }: { account: AccountInfo }): JSX.Element | null {
                   </>
                 )}
               </div>
+              {child && <AccountButtons account={child} />}
             </div>
-            {child && <AccountButtons account={child} />}
             <Switch
               label="In der Chatliste"
               labelPosition="before"

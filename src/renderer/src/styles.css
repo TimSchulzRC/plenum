@@ -568,7 +568,24 @@ button {
   border-left: 2px solid var(--border-strong);
 }
 .settings .tenant-list .row {
-  padding: 6px 0;
+  padding: 8px 0;
+}
+.settings .row.acct-row {
+  align-items: flex-start;
+}
+.settings .row.acct-row > .grow {
+  min-width: 0;
+}
+.settings .acct-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.settings .acct-actions .fui-Button,
+.settings .tenant-list .fui-Switch {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .acct-chip {
   flex-shrink: 0;
