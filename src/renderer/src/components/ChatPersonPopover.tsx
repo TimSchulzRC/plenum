@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX, type ReactElement } from 'react'
 import { Button, Popover, PopoverSurface, PopoverTrigger, type PositioningShorthand } from '@fluentui/react-components'
 import { Call20Regular, Chat20Regular } from '@fluentui/react-icons'
 import type { Person } from '@shared/types'
+import { t } from '@shared/i18n'
 import { track } from '../analytics'
 import { api } from '../api'
 import { useStore } from '../store'
@@ -56,7 +57,7 @@ function ChatPersonCard({ accountId, mri, name, onDone }: { accountId: string; m
               void api.openChatWith(accountId, mri, 'chat')
             }}
           >
-            Chat
+            {t('Chat')}
           </Button>
           <Button
             size="small"
@@ -66,7 +67,7 @@ function ChatPersonCard({ accountId, mri, name, onDone }: { accountId: string; m
               void api.startCall(accountId, { mris: [mri] }, false)
             }}
           >
-            Anrufen
+            {t('Anrufen')}
           </Button>
         </>
       }

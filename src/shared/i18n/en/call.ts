@@ -92,6 +92,12 @@ export default {
   'Adresse kopieren': 'Copy address',
   'E-Mail##Profilkarte': 'Email',
 
+  // renderer/src/components/PersonCard.tsx, ChatPersonPopover.tsx, MessageItem.tsx
+  'Zu dieser Person gibt es keine Profilangaben.': 'No profile details for this person.',
+  'Profil wird geladen …': 'Loading profile…',
+  'Anrufen': 'Call',
+  'Profil von {name}': 'Profile of {name}',
+
   // renderer/src/call/IncomingApp.tsx
   'Eingehender Anruf …': 'Incoming call…',
   'Eingehender Videoanruf': 'Incoming video call',

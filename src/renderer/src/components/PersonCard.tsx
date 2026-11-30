@@ -2,6 +2,7 @@ import { useState, type JSX, type ReactNode } from 'react'
 import { Avatar, Button, Spinner, Tooltip } from '@fluentui/react-components'
 import { Checkmark20Regular, Copy20Regular, Mail20Regular } from '@fluentui/react-icons'
 import type { Person, Presence } from '@shared/types'
+import { t } from '@shared/i18n'
 import { track } from '../analytics'
 import { api } from '../api'
 import { avatarUrl } from '../lib/media'
@@ -35,7 +36,7 @@ export function PersonCard({
   external,
   presence,
   actions,
-  noneText = 'Zu dieser Person gibt es keine Profilangaben.'
+  noneText = t('Zu dieser Person gibt es keine Profilangaben.')
 }: {
   accountId: string
   name: string
@@ -83,19 +84,19 @@ export function PersonCard({
           {person?.jobTitle && <div className="pcard-sub">{person.jobTitle}</div>}
           {person?.department && <div className="pcard-sub">{person.department}</div>}
           {status && <div className="pcard-sub">{presenceLabel(presence)}</div>}
-          {external && <span className="pcard-badge">Extern</span>}
+          {external && <span className="pcard-badge">{t('Extern')}</span>}
         </div>
       </div>
-      {state === 'loading' && !email && <Spinner size="tiny" label="Profil wird geladen …" />}
+      {state === 'loading' && !email && <Spinner size="tiny" label={t('Profil wird geladen …')} />}
       {state === 'none' && !email && <p className="pcard-note">{noneText}</p>}
       {email && (
         <div className="pcard-row">
           <Mail20Regular />
-          <button className="pcard-link" onClick={mail} title="E-Mail schreiben">
+          <button className="pcard-link" onClick={mail} title={t('E-Mail schreiben')}>
             {breakableAddress(email)}
           </button>
-          <Tooltip content={copied ? 'Kopiert' : 'Adresse kopieren'} relationship="label" withArrow>
-            <Button appearance="subtle" size="small" icon={copied ? <Checkmark20Regular /> : <Copy20Regular />} onClick={copy} aria-label="Adresse kopieren" />
+          <Tooltip content={copied ? t('Kopiert') : t('Adresse kopieren')} relationship="label" withArrow>
+            <Button appearance="subtle" size="small" icon={copied ? <Checkmark20Regular /> : <Copy20Regular />} onClick={copy} aria-label={t('Adresse kopieren')} />
           </Tooltip>
         </div>
       )}
@@ -104,7 +105,7 @@ export function PersonCard({
           {actions}
           {email && (
             <Button size="small" icon={<Mail20Regular />} onClick={mail}>
-              E-Mail
+              {t('E-Mail##Profilkarte')}
             </Button>
           )}
         </div>
