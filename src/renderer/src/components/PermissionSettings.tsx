@@ -2,12 +2,13 @@ import { Badge, Button } from '@fluentui/react-components'
 import { Alert20Regular, Mic20Regular, ShareScreenStart20Regular, Video20Regular } from '@fluentui/react-icons'
 import { useEffect, useState, type ComponentType } from 'react'
 import type { MediaPermission, PermissionState, PermissionsInfo } from '@shared/types'
+import { msg, t, type Msg } from '@shared/i18n'
 import { api } from '../api'
 
-const MEDIA: { kind: MediaPermission; label: string; use: string; icon: ComponentType }[] = [
-  { kind: 'microphone', label: 'Mikrofon', use: 'Für Anrufe und Besprechungen.', icon: Mic20Regular },
-  { kind: 'camera', label: 'Kamera', use: 'Für Video in Anrufen und Besprechungen.', icon: Video20Regular },
-  { kind: 'screen', label: 'Bildschirmaufnahme', use: 'Zum Teilen von Bildschirm oder Fenster.', icon: ShareScreenStart20Regular }
+const MEDIA: { kind: MediaPermission; label: Msg; use: Msg; icon: ComponentType }[] = [
+  { kind: 'microphone', label: msg('Mikrofon##Gerät'), use: msg('Für Anrufe und Besprechungen.'), icon: Mic20Regular },
+  { kind: 'camera', label: msg('Kamera'), use: msg('Für Video in Anrufen und Besprechungen.'), icon: Video20Regular },
+  { kind: 'screen', label: msg('Bildschirmaufnahme'), use: msg('Zum Teilen von Bildschirm oder Fenster.'), icon: ShareScreenStart20Regular }
 ]
 
 // Fehlt eine Freigabe, die macOS kennt? Dann markiert die Seitenleiste den Bereich.
@@ -40,37 +41,37 @@ function stateBadge(kind: MediaPermission, state: PermissionState): JSX.Element 
   if (state === 'granted')
     return (
       <Badge appearance="tint" color="success" size="small">
-        Erlaubt
+        {t('Erlaubt')}
       </Badge>
     )
   if (state === 'not-determined')
     return (
       <Badge appearance="tint" color="warning" size="small">
-        Noch nicht gefragt
+        {t('Noch nicht gefragt')}
       </Badge>
     )
   if (state === 'unsupported')
     return (
       <Badge appearance="tint" color="informative" size="small">
-        Keine Freigabe nötig
+        {t('Keine Freigabe nötig')}
       </Badge>
     )
   return (
     <Badge appearance="tint" color="danger" size="small">
-      {state === 'restricted' ? 'Gesperrt' : kind === 'screen' ? 'Nicht erlaubt' : 'Abgelehnt'}
+      {state === 'restricted' ? t('Gesperrt') : kind === 'screen' ? t('Nicht erlaubt') : t('Abgelehnt')}
     </Badge>
   )
 }
 
 function stateHint(kind: MediaPermission, state: PermissionState, asked: boolean): string | undefined {
-  if (state === 'restricted') return 'Eine Geräteverwaltung oder die Bildschirmzeit sperrt den Zugriff. Nur deren Verwaltung kann ihn freigeben.'
+  if (state === 'restricted') return t('Eine Geräteverwaltung oder die Bildschirmzeit sperrt den Zugriff. Nur deren Verwaltung kann ihn freigeben.')
   if (kind === 'screen' && state === 'denied') {
     // macOS meldet hier „nicht erlaubt“, auch wenn es noch nie gefragt hat
     return asked
-      ? 'Kam keine Rückfrage, hat macOS schon einmal gefragt. Schalte Plenum in den Systemeinstellungen unter Bildschirmaufnahme ein. macOS bietet danach an, die App neu zu starten, erst dann greift die Freigabe.'
-      : '„Anfragen“ trägt Plenum in die Systemeinstellungen ein und fragt beim ersten Mal nach.'
+      ? t('Kam keine Rückfrage, hat macOS schon einmal gefragt. Schalte Plenum in den Systemeinstellungen unter Bildschirmaufnahme ein. macOS bietet danach an, die App neu zu starten, erst dann greift die Freigabe.')
+      : t('„Anfragen“ trägt Plenum in die Systemeinstellungen ein und fragt beim ersten Mal nach.')
   }
-  if (state === 'denied') return 'macOS fragt nicht noch einmal. Schalte Plenum in den Systemeinstellungen ein.'
+  if (state === 'denied') return t('macOS fragt nicht noch einmal. Schalte Plenum in den Systemeinstellungen ein.')
 }
 
 export function PermissionSettings({ perms, onChange }: { perms: PermissionsInfo | null; onChange: (p: PermissionsInfo) => void }): JSX.Element {
@@ -102,7 +103,7 @@ export function PermissionSettings({ perms, onChange }: { perms: PermissionsInfo
   return (
     <>
       <section>
-        <h2>Anrufe</h2>
+        <h2>{t('Anrufe')}</h2>
         {MEDIA.map(({ kind, label, use, icon: Icon }) => {
           const state = perms?.[kind]
           const hint = state && stateHint(kind, state, !!asked[kind])
@@ -117,18 +118,18 @@ export function PermissionSettings({ perms, onChange }: { perms: PermissionsInfo
               </span>
               <div className="grow">
                 <div className="permission-title">
-                  {label} {state && stateBadge(kind, state)}
+                  {t(label)} {state && stateBadge(kind, state)}
                 </div>
-                <div className="hint">{hint ?? use}</div>
+                <div className="hint">{hint ?? t(use)}</div>
               </div>
               {canAsk && (
                 <Button size="small" appearance="primary" disabled={busy === kind} onClick={() => void request(kind)}>
-                  {busy === kind ? 'Wird angefragt …' : kind === 'screen' ? 'Anfragen' : 'Erlauben'}
+                  {busy === kind ? t('Wird angefragt …') : kind === 'screen' ? t('Anfragen') : t('Erlauben')}
                 </Button>
               )}
               {toSettings && (
                 <Button size="small" appearance={canAsk ? 'secondary' : 'primary'} onClick={() => void api.openPermissionSettings(kind)}>
-                  Systemeinstellungen
+                  {t('Systemeinstellungen')}
                 </Button>
               )}
             </div>
@@ -137,35 +138,37 @@ export function PermissionSettings({ perms, onChange }: { perms: PermissionsInfo
       </section>
 
       <section>
-        <h2>Mitteilungen</h2>
+        <h2>{t('Mitteilungen')}</h2>
         <div className="row permission">
           <span className="permission-icon">
             <Alert20Regular />
           </span>
           <div className="grow">
             <div className="permission-title">
-              Mitteilungen von macOS{' '}
+              {t('Mitteilungen von macOS')}{' '}
               {notifyState.ok === false && !notifyState.testing && (
                 <Badge appearance="tint" color="danger" size="small">
-                  Abgelehnt
+                  {t('Abgelehnt')}
                 </Badge>
               )}
             </div>
             <div className="hint">
               {notifyState.testing
-                ? 'Testmitteilung wird gesendet …'
+                ? t('Testmitteilung wird gesendet …')
                 : notifyState.ok === false
-                  ? `macOS zeigt keine Mitteilungen dieser App an${notifyState.error ? ` (${notifyState.error})` : ''}. Erlaube sie in den Systemeinstellungen unter Mitteilungen.`
+                  ? notifyState.error
+                    ? t('macOS zeigt keine Mitteilungen dieser App an ({error}). Erlaube sie in den Systemeinstellungen unter Mitteilungen.', { error: notifyState.error })
+                    : t('macOS zeigt keine Mitteilungen dieser App an. Erlaube sie in den Systemeinstellungen unter Mitteilungen.')
                   : notifyState.ok
-                    ? 'Testmitteilung gesendet. Kam kein Banner, sind Mitteilungen für diese App in den Systemeinstellungen aus oder ein Fokus ist aktiv.'
-                    : 'macOS meldet nicht, ob Mitteilungen erlaubt sind. „Testen“ fragt beim ersten Mal nach und zeigt ein Banner.'}
+                    ? t('Testmitteilung gesendet. Kam kein Banner, sind Mitteilungen für diese App in den Systemeinstellungen aus oder ein Fokus ist aktiv.')
+                    : t('macOS meldet nicht, ob Mitteilungen erlaubt sind. „Testen“ fragt beim ersten Mal nach und zeigt ein Banner.')}
             </div>
           </div>
           <Button size="small" disabled={notifyState.testing} onClick={() => void testNotification()}>
-            Testen
+            {t('Testen')}
           </Button>
           <Button size="small" appearance={notifyState.ok === false ? 'primary' : 'secondary'} onClick={() => void api.openNotificationSettings()}>
-            Systemeinstellungen
+            {t('Systemeinstellungen')}
           </Button>
         </div>
       </section>

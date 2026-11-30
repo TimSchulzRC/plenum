@@ -1,5 +1,6 @@
 import { BrowserWindow, nativeTheme, screen, shell } from 'electron'
 import { join } from 'node:path'
+import { t } from '@shared/i18n'
 
 export const uiWindows = new Set<BrowserWindow>()
 
@@ -71,7 +72,7 @@ export function createCallWindow(): BrowserWindow {
     height: Math.min(820, Math.round(height * 0.8)),
     minWidth: 320,
     minHeight: 200,
-    title: 'Besprechung',
+    title: t('Besprechung'),
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 14, y: 18 },
     backgroundColor: '#141414'
@@ -110,6 +111,6 @@ export function createIncomingWindow(): BrowserWindow {
     hasShadow: true,
     transparent: true,
     backgroundColor: '#00000000',
-    title: 'Eingehender Anruf'
+    title: t('Eingehender Anruf')
   })
 }

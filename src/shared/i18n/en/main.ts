@@ -1,1 +1,194 @@
-export default {} satisfies Record<string, string>
+// Hauptprozess: Menü, Mitteilungen, Dialoge, Fehlermeldungen und Texte aus der Teams-Verbindung
+export default {
+  // main/index.ts
+  'Neue Nachricht': 'New message',
+  'So sehen Mitteilungen von neuen Nachrichten aus.': 'This is what notifications for new messages look like.',
+  'keine Rückmeldung von macOS': 'no response from macOS',
+  'Konto nicht gefunden': 'Account not found',
+  'Mandanten gehören zum Hauptkonto': 'Organizations belong to the main account',
+  'Das ist der eigene Mandant des Kontos': 'This is the account’s own organization',
+  'Nur im Entwicklungsmodus': 'Only in development mode',
+  'Keine Anhänge zum Speichern': 'No attachments to save',
+  'Über {app}': 'About {app}',
+  'Nach Updates suchen …': 'Check for updates…',
+  'Einstellungen …': 'Settings…',
+  '{app} ausblenden': 'Hide {app}',
+  'Andere ausblenden': 'Hide others',
+  'Alle einblenden': 'Show all',
+  '{app} beenden': 'Quit {app}',
+  'Bearbeiten##Menü': 'Edit',
+  'Widerrufen': 'Undo',
+  'Wiederholen##Menü': 'Redo',
+  'Ausschneiden': 'Cut',
+  'Kopieren': 'Copy',
+  'Einsetzen': 'Paste',
+  'Alles auswählen': 'Select all',
+  'Darstellung##Menü': 'View',
+  'Neu laden##Menü': 'Reload',
+  'Entwicklerwerkzeuge': 'Developer tools',
+  'Originalgröße': 'Actual size',
+  'Vergrößern##Menü': 'Zoom in',
+  'Verkleinern##Menü': 'Zoom out',
+  'Vollbild': 'Full screen',
+  'Fenster##Menü': 'Window',
+  'Im Dock ablegen': 'Minimize',
+  'Zoomen': 'Zoom',
+  'Alle nach vorne bringen': 'Bring all to front',
+  'Bitte beende zuerst „{name}“': 'Please quit “{name}” first',
+  '{app} übernimmt beim ersten Start die Konten und Anmeldungen aus „{name}“. Das geht nur, solange die alte App nicht läuft. Beende „{name}“ und starte {app} dann erneut.':
+    'On first launch, {app} takes over the accounts and sign-ins from “{name}”. This only works while the old app is not running. Quit “{name}” and then start {app} again.',
+
+  // main/account.ts
+  'Das ist der Mandant des Hauptkontos. In den Einstellungen entfernen.': 'This is the organization of the main account. Remove it in Settings.',
+  'Neues Konto': 'New account',
+  'Teams hat {tenant} nicht geöffnet.': 'Teams did not open {tenant}.',
+  'Teams hat den Mandanten nicht geöffnet.': 'Teams did not open the organization.',
+  'Teams hat das Konto in einem fremden Mandanten geöffnet.': 'Teams opened the account in another organization.',
+  'Neuer Beitrag': 'New post',
+  'Gruppenchat': 'Group chat',
+  '{name} (Du)': '{name} (You)',
+  'Notizen (Du)': 'Notes (You)',
+  '{name} (du)': '{name} (you)',
+  'Unbekannt': 'Unknown',
+  'Für diesen Kanal kennt Teams keinen Dateiordner.': 'Teams has no files folder for this channel.',
+  'Dieses Konto hat kein OneDrive, darum lassen sich hier keine Dateien senden.': 'This account has no OneDrive, so you cannot send files here.',
+  'Die Mitglieder dieses Chats ließen sich nicht ermitteln, die Datei wurde nicht gesendet.':
+    'Could not determine the members of this chat. The file was not sent.',
+  '{name} liegt in deinem OneDrive, ließ sich aber nicht für die Chatmitglieder freigeben.':
+    '{name} is in your OneDrive but could not be shared with the chat members.',
+  'Eigenes Konto noch nicht bekannt': 'Your account is not known yet',
+  'Chat konnte nicht erstellt werden ({status})': 'Could not create the chat ({status})',
+  'Chat-ID unbekannt': 'Unknown chat ID',
+  '(Kein Titel)': '(No title)',
+  'Titel fehlt': 'Add a title',
+  'Das Ende muss nach dem Beginn liegen': 'The end must be after the start',
+  'Diesen Anhang kann die App nicht öffnen (keine Datei, z. B. eine angehängte Mail oder ein Link)':
+    'The app cannot open this attachment (not a file, e.g. an attached email or a link)',
+  'Mindestens ein Empfänger fehlt': 'Add at least one recipient',
+  '{name} ist größer als 3 MB': '{name} is larger than 3 MB',
+  'Jemand': 'Someone',
+
+  // main/updater.ts
+  'PR-Builds aktualisieren sich nicht selbst. Den neuesten Build gibt es im Pull Request.':
+    'PR builds do not update themselves. Get the latest build from the pull request.',
+  'Updates gibt es nur in der installierten App für macOS.': 'Updates are only available in the installed macOS app.',
+  'GitHub antwortet mit {status}': 'GitHub responded with {status}',
+  'Prüfung fehlgeschlagen: {error}': 'Check failed: {error}',
+  'Der Release enthält keine SHA256SUMS.txt': 'The release has no SHA256SUMS.txt',
+  'Prüfsummen nicht ladbar ({status})': 'Could not load checksums ({status})',
+  'Download fehlgeschlagen: {error}': 'Download failed: {error}',
+  'Keine Prüfsumme für {file}': 'No checksum for {file}',
+  'Prüfsumme stimmt nicht, Download verworfen': 'Checksum mismatch, download discarded',
+  'Kein App-Bundle in der ZIP': 'No app bundle in the ZIP',
+  'Verschiebe {app} in den Ordner Programme und starte die App von dort, dann klappt das Update.':
+    'Move {app} to the Applications folder and start it from there to install the update.',
+  'Keine Schreibrechte für {path}. Bitte die neue Version von GitHub laden und von Hand installieren.':
+    'No write access to {path}. Download the new version from GitHub and install it manually.',
+  'seit {seconds} s kommen keine Daten': 'no data received for {seconds} s',
+  'Download antwortet mit {status}': 'Download responded with {status}',
+  'Falsche App im Download ({id})': 'Wrong app in the download ({id})',
+
+  // main/update/releases.ts
+  'Ungültige Version: {version}': 'Invalid version: {version}',
+
+  // main/engine/parse.ts
+  '{name} hat {who} zum Chat hinzugefügt.': '{name} added {who} to the chat.',
+  '{who} wurde hinzugefügt.': '{who} was added.',
+  '{who} hat den Chat verlassen.': '{who} left the chat.',
+  '{name} hat {who} aus dem Chat entfernt.': '{name} removed {who} from the chat.',
+  '{who} ist beigetreten.': '{who} joined.',
+  '{name} hat den Chatnamen in „{topic}“ geändert.': '{name} changed the chat name to “{topic}”.',
+  '{name} hat das Gruppenbild geändert.': '{name} changed the group picture.',
+  '{name} hat den Chatverlauf freigegeben.': '{name} shared the chat history.',
+  'Eine Registerkarte wurde geändert.': 'A tab was changed.',
+  'Aufzeichnung verfügbar': 'Recording available',
+  'Transkript verfügbar': 'Transcript available',
+  'Anruf beendet · {duration}': 'Call ended · {duration}',
+  'Anruf beendet': 'Call ended',
+  'Verpasster Anruf': 'Missed call',
+  'Besprechung gestartet': 'Meeting started',
+  'Anruf': 'Call',
+  'Datei': 'File',
+  'Karte': 'Card',
+  'Karte gesendet': 'Sent a card',
+  'Bild': 'Image',
+  'hat einen Kanal erwähnt': 'mentioned a channel',
+  'hat ein Team erwähnt': 'mentioned a team',
+  'hat ein Tag erwähnt': 'mentioned a tag',
+  'hat dich erwähnt': 'mentioned you',
+  'hat auf deinen Beitrag geantwortet': 'replied to your post',
+  'hat in einer Unterhaltung geantwortet': 'replied in a conversation',
+  'hat in einem Kanal gepostet, dem du folgst': 'posted in a channel you follow',
+  'hat in einer gefolgten Unterhaltung geschrieben': 'wrote in a conversation you follow',
+  'hat mit {emoji} reagiert': 'reacted with {emoji}',
+  'hat eine Besprechung aktualisiert': 'updated a meeting',
+  'über {app}': 'via {app}',
+  'Benachrichtigung': 'Notification',
+  'hat dich zu einem Team hinzugefügt': 'added you to a team',
+  'Neue Aktivität': 'New activity',
+
+  // main/engine/api.ts
+  'Teams läuft für dieses Konto gerade in einem anderen Mandanten. Die Mails sind gleich wieder da.':
+    'Teams is currently running in another organization for this account. Your mail will be back shortly.',
+  'Endpunkt {family} noch nicht bekannt': 'Endpoint {family} not known yet',
+  'Teams ist noch nicht verbunden, das Bild kann noch nicht hochgeladen werden': 'Teams is not connected yet, so the image cannot be uploaded yet',
+  'OneDrive ist noch nicht bereit. Versuch es in einer Minute noch einmal.': 'OneDrive is not ready yet. Try again in a minute.',
+  'Kalender nicht abrufbar ({errors})': 'Could not load the calendar ({errors})',
+  'kein Token': 'no token',
+  'Ungültige Folgeseite': 'Invalid next page',
+  'Kein Entwurf angelegt': 'No draft was created',
+
+  // main/engine/events.ts
+  'Termin nicht angelegt: Die Teams-Web-App hat für dieses Konto noch keinen Kalenderzugriff angefordert. Versuche es in ein paar Minuten erneut.':
+    'Event not created: The Teams web app has not requested calendar access for this account yet. Try again in a few minutes.',
+  'Termin nicht angelegt': 'Event not created',
+  'Unklar, ob der Termin angelegt wurde ({errors}). Sieh im Kalender nach, bevor du es noch einmal versuchst.':
+    'Not sure whether the event was created ({errors}). Check your calendar before you try again.',
+
+  // main/engine/mail.ts
+  '(Kein Betreff)': '(No subject)',
+  'Die Teams-Web-App hat für dieses Konto noch keinen Zugriff auf E-Mails angefordert. Versuche es in ein paar Minuten erneut.':
+    'The Teams web app has not requested email access for this account yet. Try again in a few minutes.',
+  'Nicht gesendet: Die Teams-Web-App hat für dieses Konto noch keinen Zugriff zum Senden angefordert. Die Mail liegt unter „Entwürfe“.':
+    'Not sent: The Teams web app has not requested permission to send for this account yet. The email is in “Drafts”.',
+  'Nicht gesendet, die Mail liegt unter „Entwürfe“': 'Not sent, the email is in “Drafts”',
+  'Unklar, ob die Mail gesendet wurde ({errors}). Sieh unter „Gesendete Elemente“ nach, bevor du sie noch einmal schickst.':
+    'Not sure whether the email was sent ({errors}). Check “Sent Items” before you send it again.',
+
+  // main/engine/ams.ts
+  'Teams hat für das Bild keine ID vergeben': 'Teams did not assign an ID to the image',
+  'Bildformat {type} wird nicht unterstützt': 'Image format {type} is not supported',
+  'Das Bild ist leer': 'The image is empty',
+  'Das Bild ist größer als 25 MB': 'The image is larger than 25 MB',
+
+  // main/engine/chat-files.ts
+  'Teams hat für diesen Kanal keinen Dateiordner geliefert': 'Teams did not return a files folder for this channel',
+  'OneDrive hat keine Upload-Adresse geliefert': 'OneDrive did not return an upload URL',
+  'OneDrive hat den Upload nicht bestätigt': 'OneDrive did not confirm the upload',
+  'Freigabe fehlgeschlagen': 'Sharing failed',
+
+  // main/engine/engine.ts
+  'Teams konnte nicht geladen werden ({error}).': 'Could not load Teams ({error}).',
+  'Die Teams-Web-App ist abgestürzt, sie wird neu geladen.': 'The Teams web app crashed and is reloading.',
+  'Anmeldung bei Microsoft erforderlich': 'Microsoft sign-in required',
+  '{account} – Anmeldung': '{account} – Sign in',
+
+  // main/mail-files.ts
+  'Anhänge speichern in': 'Save attachments to',
+  'Hier speichern': 'Save here',
+
+  // main/image-actions.ts
+  'Unbekannte Bildquelle': 'Unknown image source',
+  'Bild nicht abrufbar ({status})': 'Could not load the image ({status})',
+  'Das Bild konnte nicht kopiert werden.': 'The image could not be copied.',
+  'Das Bild konnte nicht gespeichert werden.': 'The image could not be saved.',
+  'Bild herunterladen …': 'Download image…',
+  'Bild kopieren': 'Copy image',
+
+  // main/image-file.ts (Dateiname)
+  'Bild {date} {time}': 'Image {date} {time}',
+
+  // main/windows.ts
+  'Besprechung': 'Meeting',
+  'Eingehender Anruf': 'Incoming call'
+} satisfies Record<string, string>

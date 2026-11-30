@@ -1,6 +1,7 @@
 import { Button, Spinner } from '@fluentui/react-components'
 import { Video20Filled, Warning20Regular } from '@fluentui/react-icons'
 import { useEffect, useState } from 'react'
+import { t } from '@shared/i18n'
 import { api } from './api'
 import { track } from './analytics'
 import { ImageViewer } from './components/ImageViewer'
@@ -78,19 +79,19 @@ export default function MainApp(): JSX.Element {
           <div className="banner warn">
             <Warning20Regular />
             <span style={{ flex: 1 }}>
-              {account.mri ? `Die Anmeldung für ${account.label} ist abgelaufen.` : 'Bitte melde dich im Microsoft-Fenster an, um Teams zu verbinden.'}
+              {account.mri ? t('Die Anmeldung für {account} ist abgelaufen.', { account: account.label }) : t('Bitte melde dich im Microsoft-Fenster an, um Teams zu verbinden.')}
             </span>
             <Button size="small" appearance="primary" onClick={() => void api.showLogin(account.id)}>
-              Anmelden
+              {t('Anmelden')}
             </Button>
           </div>
         )}
         {account && account.status === 'error' && (
           <div className="banner warn">
             <Warning20Regular />
-            <span style={{ flex: 1 }}>{account.statusDetail ?? 'Verbindung zu Teams unterbrochen.'}</span>
+            <span style={{ flex: 1 }}>{account.statusDetail ?? t('Verbindung zu Teams unterbrochen.')}</span>
             <Button size="small" onClick={() => void api.reloadAccount(account.id)}>
-              Neu verbinden
+              {t('Neu verbinden')}
             </Button>
           </div>
         )}
@@ -110,10 +111,10 @@ function Loading(): JSX.Element {
     <div className="main-pane">
       <div className="empty-state">
         {account?.status !== 'login-required' && <Spinner />}
-        <div>{account?.status === 'ready' ? 'Daten werden synchronisiert …' : statusText(account?.status ?? 'starting')}</div>
+        <div>{account?.status === 'ready' ? t('Daten werden synchronisiert …') : statusText(account?.status ?? 'starting')}</div>
         {account?.status === 'login-required' && (
           <Button appearance="primary" onClick={() => void api.showLogin(account.id)}>
-            Anmeldefenster öffnen
+            {t('Anmeldefenster öffnen')}
           </Button>
         )}
       </div>
@@ -130,12 +131,12 @@ function Welcome(): JSX.Element {
       </div>
       <div style={{ textAlign: 'center', maxWidth: 440, display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center' }}>
         <div style={{ width: 72, height: 72, borderRadius: 18, background: 'var(--brand)', color: 'white', fontSize: 38, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>T</div>
-        <h1 style={{ margin: 0, fontSize: 26 }}>Willkommen bei Teams</h1>
+        <h1 style={{ margin: 0, fontSize: 26 }}>{t('Willkommen bei Teams')}</h1>
         <div style={{ color: 'var(--fg-3)', lineHeight: '20px' }}>
-          Melde dich mit deinem Geschäfts- oder Schulkonto an. Die Anmeldung läuft direkt bei Microsoft, die App nutzt danach die Teams-Web-App im Hintergrund.
+          {t('Melde dich mit deinem Geschäfts- oder Schulkonto an. Die Anmeldung läuft direkt bei Microsoft, die App nutzt danach die Teams-Web-App im Hintergrund.')}
         </div>
         <Button appearance="primary" size="large" onClick={() => void api.addAccount()}>
-          Anmelden
+          {t('Anmelden')}
         </Button>
       </div>
       <SettingsDialog />
@@ -159,15 +160,15 @@ function CallBanner(): JSX.Element | null {
   const [, tick] = useState(0)
   useEffect(() => {
     if (!call) return
-    const t = setInterval(() => tick((x) => x + 1), 1000)
-    return () => clearInterval(t)
+    const timer = setInterval(() => tick((x) => x + 1), 1000)
+    return () => clearInterval(timer)
   }, [call])
   if (!call) return null
   return (
     <div className="call-banner" onClick={() => void api.openCallWindow()}>
       <Video20Filled />
       <span className="grow">
-        {call.title || 'Anruf'} {call.startedAt ? `· ${duration((Date.now() - call.startedAt) / 1000)}` : ''}
+        {call.title || t('Anruf')} {call.startedAt ? `· ${duration((Date.now() - call.startedAt) / 1000)}` : ''}
       </span>
       <Button
         size="small"
@@ -178,7 +179,7 @@ function CallBanner(): JSX.Element | null {
           void api.callAction('toggleMute')
         }}
       >
-        {call.muted ? 'Stummschaltung aufheben' : 'Stummschalten'}
+        {call.muted ? t('Stummschaltung aufheben') : t('Stummschalten')}
       </Button>
       <Button
         size="small"
@@ -188,7 +189,7 @@ function CallBanner(): JSX.Element | null {
           void api.callAction('hangup')
         }}
       >
-        Verlassen
+        {t('Verlassen')}
       </Button>
     </div>
   )

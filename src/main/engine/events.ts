@@ -1,5 +1,6 @@
 // Anfragen zum Anlegen eines Termins. Ohne Electron-Abhängigkeit, damit die Tests sie direkt laden.
 import type { NewCalendarEvent } from '@shared/types'
+import { msg, t, type Msg } from '@shared/i18n'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -54,20 +55,22 @@ export function mayTryNextWriter(status: number): boolean {
   return status === 0 || status === 401 || status === 403 || status === 404 || status === 405
 }
 
-export const NO_CALENDAR_TOKEN =
+export const NO_CALENDAR_TOKEN = msg(
   'Termin nicht angelegt: Die Teams-Web-App hat für dieses Konto noch keinen Kalenderzugriff angefordert. Versuche es in ein paar Minuten erneut.'
+)
 
-// Texte für die Fehlermeldungen von firstWriter, je nachdem, was angelegt oder verschickt wird
+// Texte für die Fehlermeldungen von firstWriter, je nachdem, was angelegt oder verschickt wird.
+// unclear enthält den Platzhalter {errors}.
 export interface WriteTexts {
-  noToken: string
-  failed: string
-  unclear: string
+  noToken: Msg
+  failed: Msg
+  unclear: Msg
 }
 
 export const EVENT_TEXTS: WriteTexts = {
   noToken: NO_CALENDAR_TOKEN,
-  failed: 'Termin nicht angelegt',
-  unclear: 'Unklar, ob der Termin angelegt wurde ({errors}). Sieh im Kalender nach, bevor du es noch einmal versuchst.'
+  failed: msg('Termin nicht angelegt'),
+  unclear: msg('Unklar, ob der Termin angelegt wurde ({errors}). Sieh im Kalender nach, bevor du es noch einmal versuchst.')
 }
 
 // Die Wege der Reihe nach versuchen. Fehler ohne HTTP-Status (Netz, Zeitüberschreitung) beenden die Reihe.
@@ -87,6 +90,6 @@ export async function firstWriter<T>(tries: [string, () => Promise<T>][], texts:
   // Netzfehler, Zeitüberschreitung, Serverfehler: Der Schreibvorgang kann trotzdem geklappt haben
   const unclear = status === -1 || status === 408 || status >= 500
   const list = errors.join('; ')
-  const message = !errors.length ? texts.noToken : unclear ? texts.unclear.replace('{errors}', list) : `${texts.failed} (${list})`
+  const message = !errors.length ? t(texts.noToken) : unclear ? t(texts.unclear, { errors: list }) : `${t(texts.failed)} (${list})`
   throw Object.assign(new Error(message), { status })
 }

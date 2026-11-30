@@ -3,6 +3,7 @@ import { Call20Regular, Video20Regular, CallInbound16Regular, CallOutbound16Regu
 import { useEffect, useMemo, useState } from 'react'
 import { mergeByTime, type FromAccount } from '@shared/accounts'
 import type { CallLogEntry, Person } from '@shared/types'
+import { t } from '@shared/i18n'
 import { api } from '../api'
 import { AccountGroups, AccountTag, GroupToggle, NotLoaded, useAccounts, useGrouped } from '../components/AccountGroups'
 import { PersonAvatar } from '../components/Avatars'
@@ -44,7 +45,7 @@ export function CallsView(): JSX.Element {
     const ids = readyKey.split(',').filter(Boolean)
     if (q.trim().length < 2 || !ids.length) return setPeople([])
     let alive = true
-    const t = setTimeout(
+    const timer = setTimeout(
       () =>
         void Promise.all(
           ids.map((id) =>
@@ -58,7 +59,7 @@ export function CallsView(): JSX.Element {
     )
     return () => {
       alive = false
-      clearTimeout(t)
+      clearTimeout(timer)
     }
   }, [q, readyKey])
 
@@ -72,10 +73,10 @@ export function CallsView(): JSX.Element {
     <>
       <div className="list-pane">
         <div className="list-header">
-          <h1>Anrufe</h1>
+          <h1>{t('Anrufe')}</h1>
         </div>
         <div style={{ padding: '0 16px 8px' }}>
-          <Input contentBefore={<Search20Regular />} placeholder="Name eingeben" value={q} onChange={(_e, d) => setQ(d.value)} style={{ width: '100%' }} />
+          <Input contentBefore={<Search20Regular />} placeholder={t('Name eingeben')} value={q} onChange={(_e, d) => setQ(d.value)} style={{ width: '100%' }} />
         </div>
         <div className="list-scroll">
           {people.map(({ accountId, item: p }) => (
@@ -89,24 +90,24 @@ export function CallsView(): JSX.Element {
                   {p.jobTitle}
                 </div>
               </div>
-              <Tooltip content="Videoanruf" relationship="label">
+              <Tooltip content={t('Videoanruf')} relationship="label">
                 <button className="icon-btn" onClick={() => call(accountId, p.mri, true)}>
                   <Video20Regular />
                 </button>
               </Tooltip>
-              <Tooltip content="Audioanruf" relationship="label">
+              <Tooltip content={t('Audioanruf')} relationship="label">
                 <button className="icon-btn" onClick={() => call(accountId, p.mri, false)}>
                   <Call20Regular />
                 </button>
               </Tooltip>
             </div>
           ))}
-          {q.trim().length < 2 && <div style={{ padding: '8px 12px', color: 'var(--fg-3)', fontSize: 13 }}>Suche eine Person, um sie anzurufen.</div>}
+          {q.trim().length < 2 && <div style={{ padding: '8px 12px', color: 'var(--fg-3)', fontSize: 13 }}>{t('Suche eine Person, um sie anzurufen.')}</div>}
         </div>
       </div>
       <div className="main-pane">
         <div className="pane-header">
-          <div className="title grow">Verlauf</div>
+          <div className="title grow">{t('Verlauf')}</div>
           <GroupToggle setting="groupCallsByAccount" />
         </div>
         <div className={`calls-scroll ${grouped ? 'multi' : ''}`}>
@@ -117,24 +118,24 @@ export function CallsView(): JSX.Element {
                 const items = entries.filter((e) => e.accountId === a.id)
                 return (
                   <>
-                    {l?.error && <div className="group-note">Anrufverlauf nicht verfügbar: {l.error}</div>}
+                    {l?.error && <div className="group-note">{t('Anrufverlauf nicht verfügbar: {error}', { error: l.error })}</div>}
                     {items.map((e) => (
                       <CallRow key={`${e.accountId}|${e.item.id}`} entry={e} />
                     ))}
-                    {!l?.error && !items.length && a.status === 'ready' && <div className="group-note">{l ? 'Noch keine Anrufe.' : 'Wird geladen …'}</div>}
+                    {!l?.error && !items.length && a.status === 'ready' && <div className="group-note">{l ? t('Noch keine Anrufe.') : t('Wird geladen …')}</div>}
                   </>
                 )
               }}
             </AccountGroups>
           ) : (
             <>
-              {missing.length > 0 && !loading && <NotLoaded accounts={missing} lists={lists} what="Anrufverlauf nicht verfügbar" />}
+              {missing.length > 0 && !loading && <NotLoaded accounts={missing} lists={lists} what={t('Anrufverlauf nicht verfügbar')} />}
               {loading && (
                 <div style={{ padding: 40, display: 'flex', justifyContent: 'center' }}>
                   <Spinner size="small" />
                 </div>
               )}
-              {!loading && entries.length === 0 && missing.length < accounts.length && <div className="empty-state">Noch keine Anrufe.</div>}
+              {!loading && entries.length === 0 && missing.length < accounts.length && <div className="empty-state">{t('Noch keine Anrufe.')}</div>}
               {entries.map((e) => (
                 <CallRow key={`${e.accountId}|${e.item.id}`} entry={e} tag={multi ? tagFor(e.accountId) : undefined} />
               ))}
@@ -151,14 +152,14 @@ function CallRow({ entry, tag }: { entry: Entry; tag?: JSX.Element }): JSX.Eleme
   const missed = h.state === 'missed' || h.state === 'declined'
   return (
     <div className="person-row" style={{ padding: '8px 12px' }}>
-      <PersonAvatar mri={h.peerMri} name={h.peerName || 'Unbekannt'} size={32} accountId={accountId} />
+      <PersonAvatar mri={h.peerMri} name={h.peerName || t('Unbekannt')} size={32} accountId={accountId} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div className="p-name" style={{ color: missed ? 'var(--danger-fg)' : undefined }}>
-          {h.peerName || 'Unbekannt'}
+          {h.peerName || t('Unbekannt')}
         </div>
         <div className="p-sub" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           {missed ? <CallMissed16Regular /> : h.direction === 'incoming' ? <CallInbound16Regular /> : <CallOutbound16Regular />}
-          {missed ? 'Verpasst' : h.direction === 'incoming' ? 'Eingehend' : 'Ausgehend'}
+          {missed ? t('Verpasst') : h.direction === 'incoming' ? t('Eingehend') : t('Ausgehend')}
           {h.durationSec ? ` · ${duration(h.durationSec)}` : ''}
         </div>
       </div>
@@ -168,10 +169,10 @@ function CallRow({ entry, tag }: { entry: Entry; tag?: JSX.Element }): JSX.Eleme
       </span>
       {h.peerMri && (
         <>
-          <button className="icon-btn" title="Videoanruf" onClick={() => call(accountId, h.peerMri!, true)}>
+          <button className="icon-btn" title={t('Videoanruf')} onClick={() => call(accountId, h.peerMri!, true)}>
             <Video20Regular />
           </button>
-          <button className="icon-btn" title="Audioanruf" onClick={() => call(accountId, h.peerMri!, false)}>
+          <button className="icon-btn" title={t('Audioanruf')} onClick={() => call(accountId, h.peerMri!, false)}>
             <Call20Regular />
           </button>
         </>

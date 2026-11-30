@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, shell } from 'electron'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
+import { t } from '@shared/i18n'
 
 export type AttachmentFile = { name: string; data: Uint8Array }
 
@@ -55,8 +56,8 @@ export async function deliverAttachment(win: BrowserWindow | null, file: Attachm
 // Ordner für „Alle speichern unter …“ wählen, Vorschlag ist der Download-Ordner.
 export async function chooseFolder(win: BrowserWindow | null): Promise<string | null> {
   const opts = {
-    title: 'Anhänge speichern in',
-    buttonLabel: 'Hier speichern',
+    title: t('Anhänge speichern in'),
+    buttonLabel: t('Hier speichern'),
     defaultPath: app.getPath('downloads'),
     properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'>
   }

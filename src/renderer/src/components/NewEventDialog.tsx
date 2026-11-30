@@ -17,6 +17,7 @@ import {
 } from '@fluentui/react-components'
 import { useState, type CSSProperties } from 'react'
 import type { AccountInfo } from '@shared/types'
+import { t, tn } from '@shared/i18n'
 import { api } from '../api'
 import { accountTitle } from '@shared/accounts'
 import { ipcErrorText, localTime as toMs, parseAttendees, planEvents, type OtherAccountsMode } from '../lib/calendar'
@@ -36,7 +37,7 @@ const timeValue = (ms: number) => {
   const d = new Date(ms)
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
-const name = (a?: AccountInfo) => (a ? accountTitle(a).name : 'Konto')
+const name = (a?: AccountInfo) => (a ? accountTitle(a).name : t('Konto'))
 const names = (list: (AccountInfo | undefined)[]) => list.map(name).join(', ')
 
 // Neuer Termin. Mit mehreren Konten wählt man oben, in welchen Kalendern er landet. Das zuerst gewählte
@@ -82,20 +83,20 @@ export function NewEventDialog({
   const start = allDay ? toMs(date) : toMs(date, startTime)
   // Ganztägig: Ende ist Mitternacht nach dem letzten Tag
   // Ende 00:00 heißt Mitternacht am Ende des Tages, etwa nach Ziehen bis zum unteren Rand
-  const endAt = (t: string) => toMs(date, t, t === '00:00' ? 1 : 0)
+  const endAt = (time: string) => toMs(date, time, time === '00:00' ? 1 : 0)
   const end = allDay ? toMs(endDate, '00:00', 1) : endAt(endTime)
   const problem = !subject.trim()
-    ? 'Titel fehlt'
+    ? t('Titel fehlt')
     : !(end > start)
-      ? 'Das Ende muss nach dem Beginn liegen'
+      ? t('Das Ende muss nach dem Beginn liegen')
       : parsed.invalid.length
-        ? `Keine E-Mail-Adresse: ${parsed.invalid.join(', ')}`
+        ? t('Keine E-Mail-Adresse: {list}', { list: parsed.invalid.join(', ') })
         : !account
-          ? 'Kein Kalender gewählt'
+          ? t('Kein Kalender gewählt')
           : notReady.length
-            ? `${names(notReady)} ${notReady.length === 1 ? 'ist' : 'sind'} nicht verbunden`
+            ? tn(notReady.length, '{name} ist nicht verbunden', '{name} sind nicht verbunden', { name: names(notReady) })
             : noAddress.length
-              ? `Für ${names(noAddress)} ist keine Adresse bekannt, nur ein Blocker ist möglich`
+              ? t('Für {names} ist keine Adresse bekannt, nur ein Blocker ist möglich', { names: names(noAddress) })
               : undefined
 
   const onStartTime = (v: string) => {
@@ -142,7 +143,7 @@ export function NewEventDialog({
     } catch (e) {
       setDone(created)
       const ok = created.map((id) => accounts.find((a) => a.id === id))
-      setError(ok.length ? `In ${names(ok)} angelegt. ${ipcErrorText(e)}` : ipcErrorText(e))
+      setError(ok.length ? t('In {names} angelegt. {error}', { names: names(ok), error: ipcErrorText(e) }) : ipcErrorText(e))
       setBusy(false)
     }
   }
@@ -162,17 +163,22 @@ export function NewEventDialog({
           }}
         >
           <DialogBody>
-            <DialogTitle>Neuer Termin</DialogTitle>
+            <DialogTitle>{t('Neuer Termin')}</DialogTitle>
             <DialogContent className="new-event">
               {accounts.length > 1 && (
                 <Field
-                  label="Kalender"
+                  label={t('Kalender')}
                   hint={
                     extra.length
                       ? others === 'invite'
-                        ? `${name(account)} legt den Termin an und lädt ${names(extra)} ein.`
-                        : `${name(account)} legt den Termin an. ${names(extra)} ${extra.length === 1 ? 'bekommt' : 'bekommen'} einen Blocker ohne Teilnehmer.`
-                      : 'Mehrere Kalender möglich.'
+                        ? t('{account} legt den Termin an und lädt {others} ein.', { account: name(account), others: names(extra) })
+                        : tn(
+                            extra.length,
+                            '{account} legt den Termin an. {others} bekommt einen Blocker ohne Teilnehmer.',
+                            '{account} legt den Termin an. {others} bekommen einen Blocker ohne Teilnehmer.',
+                            { account: name(account), others: names(extra) }
+                          )
+                      : t('Mehrere Kalender möglich.')
                   }
                 >
                   <Dropdown
@@ -192,33 +198,33 @@ export function NewEventDialog({
                 </Field>
               )}
               {extra.length > 0 && (
-                <Field label={extra.length === 1 ? `Im Kalender von ${name(extra[0])}` : 'In den weiteren Kalendern'}>
+                <Field label={extra.length === 1 ? t('Im Kalender von {name}', { name: name(extra[0]) }) : t('In den weiteren Kalendern')}>
                   <RadioGroup layout="horizontal" value={others} disabled={locked} onChange={(_e, d) => setOthers(d.value as OtherAccountsMode)}>
-                    <Radio value="block" label="Nur blocken" />
-                    <Radio value="invite" label="Einladen" />
+                    <Radio value="block" label={t('Nur blocken')} />
+                    <Radio value="invite" label={t('Einladen')} />
                   </RadioGroup>
                 </Field>
               )}
-              <Field label="Titel" required>
-                <Input disabled={locked} autoFocus value={subject} onChange={(_e, d) => setSubject(d.value)} placeholder="Titel hinzufügen" />
+              <Field label={t('Titel')} required>
+                <Input disabled={locked} autoFocus value={subject} onChange={(_e, d) => setSubject(d.value)} placeholder={t('Titel hinzufügen')} />
               </Field>
               <div className="new-event-row">
-                <Field label={allDay ? 'Von' : 'Datum'}>
+                <Field label={allDay ? t('Von') : t('Datum')}>
                   <Input disabled={locked} type="date" value={date} onChange={(_e, d) => {
                     setDate(d.value)
                     if (d.value > endDate) setEndDate(d.value)
                   }} />
                 </Field>
                 {allDay ? (
-                  <Field label="Bis">
+                  <Field label={t('Bis')}>
                     <Input disabled={locked} type="date" value={endDate} min={date} onChange={(_e, d) => setEndDate(d.value)} />
                   </Field>
                 ) : (
                   <>
-                    <Field label="Beginn">
+                    <Field label={t('Beginn')}>
                       <Input disabled={locked} type="time" step={300} value={startTime} onChange={(_e, d) => onStartTime(d.value)} />
                     </Field>
-                    <Field label="Ende">
+                    <Field label={t('Ende')}>
                       <Input disabled={locked} type="time" step={300} value={endTime} onChange={(_e, d) => setEndTime(d.value)} />
                     </Field>
                   </>
@@ -227,7 +233,7 @@ export function NewEventDialog({
               <div className="new-event-row">
                 <Switch
                   disabled={locked}
-                  label="Ganztägig"
+                  label={t('Ganztägig')}
                   checked={allDay}
                   onChange={(_e, d) => {
                     setAllDay(d.checked)
@@ -235,25 +241,34 @@ export function NewEventDialog({
                     if (d.checked) setTeams(false)
                   }}
                 />
-                <Switch disabled={locked} label="Teams-Besprechung" checked={teams} onChange={(_e, d) => setTeams(d.checked)} />
+                <Switch disabled={locked} label={t('Teams-Besprechung')} checked={teams} onChange={(_e, d) => setTeams(d.checked)} />
               </div>
-              <Field label="Teilnehmer" hint={parsed.valid.length ? `${account ? accountTitle(account).name : 'Das Konto'} verschickt Einladungen an ${parsed.valid.length === 1 ? '1 Person' : `${parsed.valid.length} Personen`}.` : 'E-Mail-Adressen, durch Komma getrennt. Leer lassen für einen Termin nur für dich.'}>
-                <Input disabled={locked} value={attendees} onChange={(_e, d) => setAttendees(d.value)} placeholder="name@firma.de, …" />
+              <Field
+                label={t('Teilnehmer##Termin')}
+                hint={
+                  parsed.valid.length
+                    ? tn(parsed.valid.length, '{account} verschickt Einladungen an {n} Person.', '{account} verschickt Einladungen an {n} Personen.', {
+                        account: account ? accountTitle(account).name : t('Das Konto')
+                      })
+                    : t('E-Mail-Adressen, durch Komma getrennt. Leer lassen für einen Termin nur für dich.')
+                }
+              >
+                <Input disabled={locked} value={attendees} onChange={(_e, d) => setAttendees(d.value)} placeholder={t('name@firma.de, …')} />
               </Field>
-              <Field label="Ort">
-                <Input disabled={locked} value={location} onChange={(_e, d) => setLocation(d.value)} placeholder="Ort hinzufügen" />
+              <Field label={t('Ort')}>
+                <Input disabled={locked} value={location} onChange={(_e, d) => setLocation(d.value)} placeholder={t('Ort hinzufügen')} />
               </Field>
-              <Field label="Beschreibung">
+              <Field label={t('Beschreibung')}>
                 <Textarea disabled={locked} value={body} onChange={(_e, d) => setBody(d.value)} resize="vertical" />
               </Field>
               {error && <div className="new-event-error">{error}</div>}
             </DialogContent>
             <DialogActions>
               <Button disabled={busy} onClick={close}>
-                Abbrechen
+                {t('Abbrechen')}
               </Button>
               <Button type="submit" appearance="primary" disabled={!!problem || busy} title={problem} style={{ whiteSpace: 'nowrap' }}>
-                {busy ? 'Wird gespeichert …' : done.length ? 'Erneut versuchen' : invites ? 'Senden' : 'Speichern'}
+                {busy ? t('Wird gespeichert …') : done.length ? t('Erneut versuchen') : invites ? t('Senden') : t('Speichern')}
               </Button>
             </DialogActions>
           </DialogBody>
@@ -264,7 +279,7 @@ export function NewEventDialog({
 }
 
 function AccountLabel({ a, color }: { a?: AccountInfo; color: (id: string) => string }): JSX.Element {
-  if (!a) return <span>Konto wählen</span>
+  if (!a) return <span>{t('Konto wählen')}</span>
   return (
     <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', minWidth: 0 }}>
       <span className="acct-dot" style={{ background: color(a.id) } as CSSProperties} />

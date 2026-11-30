@@ -1,4 +1,8 @@
 import type { MailAddress, MailMessage, MailReplyKind, MailSummary } from '@shared/types'
+import { intlLocale, t } from '@shared/i18n'
+
+// Platzhalter des Hauptprozesses für Mails ohne Betreff, in beiden Sprachen
+const NO_SUBJECT = ['(Kein Betreff)', '(No subject)']
 
 // Empfänger und Betreff für Antworten und Weiterleitungen, wie Outlook sie vorschlägt.
 // me: eigene Adressen des Kontos, die bei „Allen antworten“ wegfallen.
@@ -15,9 +19,10 @@ export function replyDraft(m: Pick<MailMessage, 'from' | 'to' | 'cc' | 'subject'
     }
     return out
   }
-  const subject = m.subject === '(Kein Betreff)' ? '' : m.subject
-  if (kind === 'forward') return { to: [], cc: [], subject: /^(wg|fw|fwd):/i.test(subject) ? subject : `WG: ${subject}` }
-  const re = /^(aw|re):/i.test(subject) ? subject : `AW: ${subject}`
+  const subject = NO_SUBJECT.includes(m.subject) ? '' : m.subject
+  // Präfix in der Sprache der App, wie Outlook (AW/WG auf Deutsch, RE/FW auf Englisch)
+  if (kind === 'forward') return { to: [], cc: [], subject: /^(wg|fw|fwd):/i.test(subject) ? subject : t('WG: {subject}', { subject }) }
+  const re = /^(aw|re):/i.test(subject) ? subject : t('AW: {subject}', { subject })
   // Gibt die Mail eine Antwortadresse an, geht die Antwort dorthin statt an den Absender
   const sender = m.replyTo?.length ? m.replyTo : [m.from]
   if (kind === 'reply') {
@@ -37,7 +42,7 @@ export function mergeMail(lists: MailSummary[][]): MailSummary[] {
 export function fileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`
+  return `${(bytes / 1024 / 1024).toLocaleString(intlLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`
 }
 
 export function addressLabel(a?: MailAddress): string {

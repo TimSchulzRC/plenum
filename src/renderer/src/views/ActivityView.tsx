@@ -1,6 +1,7 @@
 import { Spinner } from '@fluentui/react-components'
 import { useEffect, useMemo, useState } from 'react'
 import { mergeByTime, type FromAccount } from '@shared/accounts'
+import { t } from '@shared/i18n'
 import type { ActivityItem } from '@shared/types'
 import { api, onEvent } from '../api'
 import { AccountGroups, AccountTag, GroupToggle, NotLoaded, useAccounts, useGrouped } from '../components/AccountGroups'
@@ -99,7 +100,7 @@ export function ActivityView(): JSX.Element {
     <>
       <div className="list-pane">
         <div className="list-header">
-          <h1>Aktivität</h1>
+          <h1>{t('Aktivität')}</h1>
           <GroupToggle setting="groupActivityByAccount" />
         </div>
         <div className={`list-scroll ${grouped ? 'multi' : ''}`}>
@@ -110,22 +111,22 @@ export function ActivityView(): JSX.Element {
                 const items = entries.filter((e) => e.accountId === a.id)
                 return (
                   <>
-                    {l?.error && <div className="group-note">Nicht geladen: {l.error}</div>}
+                    {l?.error && <div className="group-note">{t('Nicht geladen: {error}', { error: l.error })}</div>}
                     {items.map((e) => row(e, false))}
-                    {!l?.error && !items.length && a.status === 'ready' && <div className="group-note">{l ? 'Keine neuen Aktivitäten.' : 'Wird geladen …'}</div>}
+                    {!l?.error && !items.length && a.status === 'ready' && <div className="group-note">{l ? t('Keine neuen Aktivitäten.') : t('Wird geladen …')}</div>}
                   </>
                 )
               }}
             </AccountGroups>
           ) : (
             <>
-              {missing.length > 0 && !loading && <NotLoaded accounts={missing} lists={lists} what="Aktivitäten nicht geladen" />}
+              {missing.length > 0 && !loading && <NotLoaded accounts={missing} lists={lists} what={t('Aktivitäten nicht geladen')} />}
               {loading && (
                 <div style={{ padding: 30, display: 'flex', justifyContent: 'center' }}>
                   <Spinner size="small" />
                 </div>
               )}
-              {!loading && entries.length === 0 && missing.length < accounts.length && <div className="group-note">Keine neuen Aktivitäten.</div>}
+              {!loading && entries.length === 0 && missing.length < accounts.length && <div className="group-note">{t('Keine neuen Aktivitäten.')}</div>}
               {entries.map((e) => row(e, multi))}
             </>
           )}
@@ -136,7 +137,7 @@ export function ActivityView(): JSX.Element {
       ) : (
         <div className="main-pane">
           <div className="empty-state">
-            {selected && channelTeam ? <div>Wird im Kanal geöffnet …</div> : selected ? <div>{selected.item.preview}</div> : <div>Wähle eine Aktivität aus.</div>}
+            {selected && channelTeam ? <div>{t('Wird im Kanal geöffnet …')}</div> : selected ? <div>{selected.item.preview}</div> : <div>{t('Wähle eine Aktivität aus.')}</div>}
           </div>
         </div>
       )}

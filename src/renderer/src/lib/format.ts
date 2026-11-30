@@ -16,7 +16,9 @@ const PATTERNS = {
   dayMonthLong: { de: 'd. MMMM', en: 'MMMM d' },
   dayMonthLongYear: { de: 'd. MMMM yyyy', en: 'MMMM d, yyyy' },
   mailDate: { de: 'EEE dd.MM.yyyy HH:mm', en: 'EEE, MMM d, yyyy h:mm a' },
-  mailQuoteDate: { de: 'dd.MM.yyyy HH:mm', en: 'MMM d, yyyy h:mm a' }
+  mailQuoteDate: { de: 'dd.MM.yyyy HH:mm', en: 'MMM d, yyyy h:mm a' },
+  // Stundenbeschriftung im Kalender: „08:00“ oder „8 AM“
+  hour: { de: 'HH:mm', en: 'h a' }
 } satisfies Record<string, { de: string; en: string }>
 
 export type DatePattern = keyof typeof PATTERNS

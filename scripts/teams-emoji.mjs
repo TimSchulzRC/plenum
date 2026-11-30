@@ -1,4 +1,4 @@
-// Holt den Emoji-Katalog von Teams und schreibt ihn kompakt nach
+// Holt den Emoji-Katalog von Teams auf Deutsch und Englisch und schreibt ihn kompakt nach
 // src/renderer/src/lib/teams-emoji.json. Die ID eines Eintrags ist zugleich der Schlüssel,
 // den Teams für eine Reaktion speichert (like, cwl, 1f389_partypopper …). Nur mit diesen IDs
 // zeigen der offizielle Client und wir dieselbe Reaktion.
@@ -38,9 +38,13 @@ for (const cat of de) {
     seen.add(e.unicode)
     const en = english.get(e.id)
     const search = [...new Set([...words(e.description?.split(/\s+/)), ...words(e.keywords), ...words(en?.description?.split(/\s+/)), ...words(en?.keywords)])]
-    items.push([e.id, e.unicode, e.description ?? en?.description ?? e.id, search.join(' ')])
+    const name = e.description ?? en?.description ?? e.id
+    const nameEn = en?.description ?? name
+    // Englischer Name nur, wenn er sich vom deutschen unterscheidet
+    items.push(nameEn === name ? [e.id, e.unicode, name, search.join(' ')] : [e.id, e.unicode, name, search.join(' '), nameEn])
   }
-  categories.push({ title: cat.title, items })
+  const titleEn = en.find((c) => c.id === cat.id)?.title ?? cat.title
+  categories.push({ title: cat.title, titleEn, items })
 }
 
 const out = join(root, 'src/renderer/src/lib/teams-emoji.json')

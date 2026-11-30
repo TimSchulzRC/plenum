@@ -1,9 +1,23 @@
 // Was das Anruffenster zeigt. Ohne React, damit es sich testen lässt.
 import type { CallParticipant, CallState } from '@shared/types'
+import { t } from '@shared/i18n'
 import type { BridgeStream } from './bridge'
 
 // Die Engine benennt die eigene Bildschirmfreigabe so (siehe engine-main.ts).
 export const OWN_SCREEN_LABEL = 'Deine Bildschirmfreigabe'
+
+// Eigene und unbekannte Streams benennt die Engine auf Deutsch, Freigaben bekommen " (Bildschirm)".
+// Diese Namen bleiben Kennungen für die Logik und werden erst beim Anzeigen übersetzt.
+export function tileLabel(label: string): string {
+  if (label === OWN_SCREEN_LABEL) return t('Deine Bildschirmfreigabe')
+  if (label === 'Du') return t('Du')
+  if (label === 'Teilnehmer') return t('Teilnehmer##Stream')
+  const numbered = label.match(/^Teilnehmer (\d+)$/)
+  if (numbered) return t('Teilnehmer {n}', { n: numbered[1] })
+  const screen = label.match(/^(.+) \(Bildschirm\)$/)
+  if (screen) return t('{name} (Bildschirm)', { name: screen[1] })
+  return label
+}
 
 export interface TileModel {
   key: string

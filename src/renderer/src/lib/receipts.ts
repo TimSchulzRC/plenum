@@ -1,3 +1,5 @@
+import { t } from '@shared/i18n'
+
 // Lesebestätigung für die eigene letzte Nachricht. Wer einen Lesestand (consumption horizon)
 // auf oder hinter der Nachrichten-ID hat, hat sie gesehen.
 export interface Receipt {
@@ -10,6 +12,6 @@ export function readReceipt(members: string[], horizons: Record<string, number>,
   const id = Number(messageId)
   const seen = members.filter((m) => (horizons[m] ?? 0) >= id)
   const unseen = members.filter((m) => (horizons[m] ?? 0) < id)
-  const text = seen.length === 0 ? 'Gesendet' : members.length === 1 || unseen.length === 0 ? 'Gesehen' : `Gesehen von ${seen.length}`
+  const text = seen.length === 0 ? t('Gesendet') : members.length === 1 || unseen.length === 0 ? t('Gesehen') : t('Gesehen von {n}', { n: seen.length })
   return { seen, unseen, text }
 }

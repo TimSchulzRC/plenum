@@ -13,6 +13,7 @@ import {
   ChatMultiple20Regular
 } from '@fluentui/react-icons'
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { intlLocale, t } from '@shared/i18n'
 import type { Message } from '@shared/types'
 import { api } from '../api'
 import { clock, messageTime } from '../lib/format'
@@ -52,13 +53,13 @@ export const MessageBody = memo(function MessageBody({ msg, accountId, myName }:
     el.addEventListener('load', onLoad, true)
     return () => el.removeEventListener('load', onLoad, true)
   }, [html])
-  if (msg.kind === 'deleted') return <div className="msg-deleted">Diese Nachricht wurde gelöscht.</div>
+  if (msg.kind === 'deleted') return <div className="msg-deleted">{t('Diese Nachricht wurde gelöscht.')}</div>
   return (
     <>
       {msg.subject && <div className="subject">{msg.subject}</div>}
       {msg.importance && (
         <div style={{ color: 'var(--danger-fg)', fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4, marginBottom: 2 }}>
-          <Important16Filled /> {msg.importance === 'urgent' ? 'DRINGEND' : 'WICHTIG'}
+          <Important16Filled /> {msg.importance === 'urgent' ? t('DRINGEND') : t('WICHTIG')}
         </div>
       )}
       {html ? (
@@ -95,9 +96,9 @@ export const MessageBody = memo(function MessageBody({ msg, accountId, myName }:
           }}
         />
       ) : msg.kind === 'card' ? (
-        <div style={{ color: 'var(--fg-3)', fontStyle: 'italic' }}>Karte (in Teams anzeigen)</div>
+        <div style={{ color: 'var(--fg-3)', fontStyle: 'italic' }}>{t('Karte (in Teams anzeigen)')}</div>
       ) : msg.kind === 'unknown' ? (
-        <div style={{ color: 'var(--fg-3)', fontStyle: 'italic' }}>Nicht unterstützter Inhalt ({msg.type})</div>
+        <div style={{ color: 'var(--fg-3)', fontStyle: 'italic' }}>{t('Nicht unterstützter Inhalt ({type})', { type: msg.type })}</div>
       ) : null}
       {msg.attachments.length > 0 && (
         <div className="attachments">
@@ -119,7 +120,7 @@ export function Reactions({ msg, accountId, myMri, names, onChanged }: { msg: Me
     <div className="reactions">
       {msg.reactions.map((r) => {
         const mine = !!myMri && r.users.some((u) => u.mri === myMri)
-        const who = r.users.map((u) => (u.mri === myMri ? 'Du' : names(u.mri))).join(', ')
+        const who = r.users.map((u) => (u.mri === myMri ? t('Du') : names(u.mri))).join(', ')
         return (
           <Tooltip key={r.key} content={who} relationship="description">
             <button
@@ -224,24 +225,24 @@ export const MessageItem = memo(function MessageItem({ msg, accountId, myMri, my
         {showHeader && (
           <div className="msg-meta">
             {!mine && <b>{msg.fromName || names(msg.from)}</b>}
-            <span title={new Date(msg.time).toLocaleString('de-DE')}>{messageTime(msg.time)}</span>
-            {msg.pending && <span>Wird gesendet …</span>}
-            {msg.failed && <span style={{ color: 'var(--danger-fg)' }}>Fehler beim Senden</span>}
+            <span title={new Date(msg.time).toLocaleString(intlLocale())}>{messageTime(msg.time)}</span>
+            {msg.pending && <span>{t('Wird gesendet …')}</span>}
+            {msg.failed && <span style={{ color: 'var(--danger-fg)' }}>{t('Fehler beim Senden')}</span>}
           </div>
         )}
         <div className={`bubble ${msg.importance ? 'important' : ''} ${msg.reactions.length ? 'has-reactions' : ''} ${isEmojiOnly(msg) ? 'emoji-only' : ''} ${imageOnly ? 'image-only' : ''}`} style={msg.pending ? { opacity: 0.6 } : undefined}>
           <MessageBody msg={msg} accountId={accountId} myName={myName} />
-          {msg.editedTime && msg.kind !== 'deleted' && <span className="edited">Bearbeitet</span>}
+          {msg.editedTime && msg.kind !== 'deleted' && <span className="edited">{t('Bearbeitet')}</span>}
           {showToolbar && (
             <HoverToolbar>
               {REACTIONS.map((r) => (
-                <button key={r.key} title={r.label} onClick={() => react(r.key)}>
+                <button key={r.key} title={t(r.label)} onClick={() => react(r.key)}>
                   {r.emoji}
                 </button>
               ))}
               <Popover open={pickerOpen} onOpenChange={(_e, d) => setPickerOpen(d.open)} positioning="below-end" trapFocus>
                 <PopoverTrigger disableButtonEnhancement>
-                  <button className="tool" title="Weitere Reaktionen">
+                  <button className="tool" title={t('Weitere Reaktionen')}>
                     <EmojiAdd20Regular />
                   </button>
                 </PopoverTrigger>
@@ -256,21 +257,21 @@ export const MessageItem = memo(function MessageItem({ msg, accountId, myMri, my
               </Popover>
               <span className="sep" />
               {onThread && (
-                <Tooltip content="Im Thread antworten" relationship="label">
+                <Tooltip content={t('Im Thread antworten')} relationship="label">
                   <button className="tool" onClick={() => onThread(msg)}>
                     <ChatMultiple20Regular />
                   </button>
                 </Tooltip>
               )}
               {canEdit && (
-                <Tooltip content="Bearbeiten" relationship="label">
+                <Tooltip content={t('Bearbeiten')} relationship="label">
                   <button className="tool" onClick={() => onEdit(msg)}>
                     <Edit20Regular />
                   </button>
                 </Tooltip>
               )}
               {onReply && (
-                <Tooltip content="Zitieren" relationship="label">
+                <Tooltip content={t('Zitieren')} relationship="label">
                   <button className="tool" onClick={() => onReply(msg)}>
                     <TextQuote20Regular />
                   </button>
@@ -278,7 +279,7 @@ export const MessageItem = memo(function MessageItem({ msg, accountId, myMri, my
               )}
               <Menu positioning="below-end" open={menuOpen} onOpenChange={(_e, d) => setMenuOpen(d.open)}>
                 <MenuTrigger disableButtonEnhancement>
-                  <button className="tool" title="Weitere Optionen">
+                  <button className="tool" title={t('Weitere Optionen')}>
                     <MoreHorizontal20Regular />
                   </button>
                 </MenuTrigger>
@@ -286,25 +287,25 @@ export const MessageItem = memo(function MessageItem({ msg, accountId, myMri, my
                   <MenuList>
                     {onReply && (
                       <MenuItem icon={<TextQuote20Regular />} onClick={() => onReply(msg)}>
-                        Zitieren
+                        {t('Zitieren')}
                       </MenuItem>
                     )}
                     <MenuItem icon={<Copy20Regular />} onClick={() => void navigator.clipboard.writeText(msg.text)}>
-                      Text kopieren
+                      {t('Text kopieren')}
                     </MenuItem>
                     {canEdit && (
                       <MenuItem icon={<Edit20Regular />} onClick={() => onEdit(msg)}>
-                        Bearbeiten
+                        {t('Bearbeiten')}
                       </MenuItem>
                     )}
                     {mine && (
                       <MenuItem
                         icon={<Delete20Regular />}
                         onClick={() => {
-                          if (confirm('Nachricht löschen?')) void api.deleteMessage(accountId, msg.conversationId, msg.id).then(() => onChanged?.())
+                          if (confirm(t('Nachricht löschen?'))) void api.deleteMessage(accountId, msg.conversationId, msg.id).then(() => onChanged?.())
                         }}
                       >
-                        Löschen
+                        {t('Löschen')}
                       </MenuItem>
                     )}
                   </MenuList>

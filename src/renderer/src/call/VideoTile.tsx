@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { Avatar, Tooltip } from '@fluentui/react-components'
 import { MicOff16Filled, HandRight16Filled, Pin20Regular, PinOff20Regular, WindowNew20Regular } from '@fluentui/react-icons'
+import { t } from '@shared/i18n'
 import { api } from '../api'
 import { PersonPopover } from './PersonCard'
+import { tileLabel } from './layout'
 
 export type VideoFit = 'contain' | 'cover'
 
@@ -93,11 +95,12 @@ export function VideoTile(props: VideoTileProps): JSX.Element {
   const showVideo = !!media && hasFrames
   const fit = props.fit ?? (kind === 'screen' ? 'contain' : 'cover')
   const avatarSize = small ? 40 : 96
+  const shown = tileLabel(label)
   const labelContent = (
     <>
       {handRaised && <HandRight16Filled className="cw-hand" />}
       {muted && <MicOff16Filled />}
-      <span>{label}</span>
+      <span>{shown}</span>
     </>
   )
 
@@ -106,12 +109,12 @@ export function VideoTile(props: VideoTileProps): JSX.Element {
       {media && <StreamVideo media={media} fit={fit} mirror={kind === 'self'} onVideo={setVideo} />}
       {!showVideo && (
         <div className="cw-tile-fallback">
-          <Avatar name={label} size={avatarSize} color="colorful" idForColor={label} />
+          <Avatar name={shown} size={avatarSize} color="colorful" idForColor={label} />
         </div>
       )}
       {person ? (
         <PersonPopover accountId={person.accountId} name={person.name} external={person.external}>
-          <button className="cw-tile-label clickable" title="Profil anzeigen">
+          <button className="cw-tile-label clickable" title={t('Profil anzeigen')}>
             {labelContent}
           </button>
         </PersonPopover>
@@ -121,14 +124,14 @@ export function VideoTile(props: VideoTileProps): JSX.Element {
       {!hideActions && (
         <div className="cw-tile-actions">
           {streamId && media && (
-            <Tooltip content="In eigenem Fenster öffnen" relationship="label" withArrow>
-              <button className="cw-tile-btn" onClick={() => void api.popoutStream(streamId, label)}>
+            <Tooltip content={t('In eigenem Fenster öffnen')} relationship="label" withArrow>
+              <button className="cw-tile-btn" onClick={() => void api.popoutStream(streamId, shown)}>
                 <WindowNew20Regular />
               </button>
             </Tooltip>
           )}
           {onPin && (
-            <Tooltip content={pinned ? 'Lösen' : 'Für mich anheften'} relationship="label" withArrow>
+            <Tooltip content={pinned ? t('Lösen') : t('Für mich anheften')} relationship="label" withArrow>
               <button className="cw-tile-btn" onClick={onPin}>
                 {pinned ? <PinOff20Regular /> : <Pin20Regular />}
               </button>

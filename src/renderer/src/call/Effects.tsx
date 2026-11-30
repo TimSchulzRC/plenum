@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX } from 'react'
 import { Menu, MenuDivider, MenuGroup, MenuGroupHeader, MenuItemCheckbox, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, MenuItem, Spinner } from '@fluentui/react-components'
 import { Add20Regular, Checkmark16Filled, ChevronDown16Regular, Dismiss20Regular, Prohibited24Regular, BlurRegular, ImageEdit20Regular } from '@fluentui/react-icons'
 import type { BackgroundList, CallDevices } from '@shared/types'
+import { t } from '@shared/i18n'
 import { api } from '../api'
 
 // Seitenleiste mit den Hintergrundeffekten aus Teams
@@ -53,8 +54,8 @@ export function EffectsPanel({ onClose }: { onClose: () => void }): JSX.Element 
   return (
     <aside className="cw-panel cw-effects">
       <div className="cw-panel-head">
-        <h2>Hintergrundeffekte</h2>
-        <button className="cw-icon-btn" onClick={onClose} aria-label="Schließen">
+        <h2>{t('Hintergrundeffekte')}</h2>
+        <button className="cw-icon-btn" onClick={onClose} aria-label={t('Schließen')}>
           <Dismiss20Regular />
         </button>
       </div>
@@ -70,7 +71,7 @@ export function EffectsPanel({ onClose }: { onClose: () => void }): JSX.Element 
             {list.canUpload && (
               <button className="cw-add-bg" onClick={() => void upload()} disabled={busy === 'upload'}>
                 {busy === 'upload' ? <Spinner size="tiny" /> : <Add20Regular />}
-                <span>Eigenes Bild hinzufügen</span>
+                <span>{t('Eigenes Bild hinzufügen')}</span>
               </button>
             )}
             <div className="cw-bg-grid">
@@ -131,7 +132,7 @@ export function DeviceChevron({ kind, onEffects, disabled }: { kind: 'video' | '
   return (
     <Menu open={open} onOpenChange={(_e, d) => setOpen(d.open)} checkedValues={checked} positioning="below-end">
       <MenuTrigger disableButtonEnhancement>
-        <button className="cw-chevron" disabled={disabled} aria-label={kind === 'video' ? 'Videooptionen' : 'Audiooptionen'}>
+        <button className="cw-chevron" disabled={disabled} aria-label={kind === 'video' ? t('Videooptionen') : t('Audiooptionen')}>
           <ChevronDown16Regular />
         </button>
       </MenuTrigger>
@@ -145,8 +146,8 @@ export function DeviceChevron({ kind, onEffects, disabled }: { kind: 'video' | '
           {devices && kind === 'video' && (
             <>
               <MenuGroup>
-                <MenuGroupHeader>Kamera</MenuGroupHeader>
-                {devices.cameras.length === 0 && <MenuItem disabled>Keine Kamera gefunden</MenuItem>}
+                <MenuGroupHeader>{t('Kamera')}</MenuGroupHeader>
+                {devices.cameras.length === 0 && <MenuItem disabled>{t('Keine Kamera gefunden')}</MenuItem>}
                 {devices.cameras.map((c) => (
                   <MenuItemRadio key={c.id} name="camera" value={c.id} onClick={() => select('camera', c.id)}>
                     {c.label}
@@ -157,7 +158,7 @@ export function DeviceChevron({ kind, onEffects, disabled }: { kind: 'video' | '
                 <>
                   <MenuDivider />
                   <MenuItem icon={<ImageEdit20Regular />} onClick={onEffects}>
-                    Hintergrundeffekte …
+                    {t('Hintergrundeffekte …')}
                   </MenuItem>
                 </>
               )}
@@ -166,7 +167,7 @@ export function DeviceChevron({ kind, onEffects, disabled }: { kind: 'video' | '
           {devices && kind === 'audio' && (
             <>
               <MenuGroup>
-                <MenuGroupHeader>Lautsprecher</MenuGroupHeader>
+                <MenuGroupHeader>{t('Lautsprecher')}</MenuGroupHeader>
                 {devices.speakers.map((c) => (
                   <MenuItemRadio key={c.id} name="speaker" value={c.id} onClick={() => select('speaker', c.id)}>
                     {c.label}
@@ -175,7 +176,7 @@ export function DeviceChevron({ kind, onEffects, disabled }: { kind: 'video' | '
               </MenuGroup>
               <MenuDivider />
               <MenuGroup>
-                <MenuGroupHeader>Mikrofon</MenuGroupHeader>
+                <MenuGroupHeader>{t('Mikrofon')}</MenuGroupHeader>
                 {devices.mics.map((c) => (
                   <MenuItemRadio key={c.id} name="mic" value={c.id} onClick={() => select('mic', c.id)}>
                     {c.label}
@@ -186,7 +187,7 @@ export function DeviceChevron({ kind, onEffects, disabled }: { kind: 'video' | '
                 <>
                   <MenuDivider />
                   <MenuItemCheckbox name="noise" value="on" onClick={() => select('noise', 'toggle')}>
-                    Rauschunterdrückung
+                    {t('Rauschunterdrückung')}
                   </MenuItemCheckbox>
                 </>
               )}

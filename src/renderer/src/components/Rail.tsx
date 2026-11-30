@@ -15,24 +15,25 @@ import {
 import { Tooltip } from '@fluentui/react-components'
 import type { ComponentType } from 'react'
 import { chatBadge } from '@shared/badge'
+import { msg, t, type Msg } from '@shared/i18n'
 import { useStore, type View } from '../store'
 import { UpdateButton } from './UpdateButton'
 import { useMailUnread, useMailUnreadPolling } from '../lib/mail-unread'
 
 interface Item {
   view: View
-  label: string
+  label: Msg
   shortcut: string
   icon: ComponentType
   active: ComponentType
 }
 
 const ITEMS: Item[] = [
-  { view: 'activity', label: 'Aktivität', shortcut: '⌘ 1', icon: Alert24Regular, active: Alert24Filled },
-  { view: 'chat', label: 'Chat', shortcut: '⌘ 2', icon: Chat24Regular, active: Chat24Filled },
-  { view: 'mail', label: 'E-Mail', shortcut: '⌘ 3', icon: Mail24Regular, active: Mail24Filled },
-  { view: 'calendar', label: 'Kalender', shortcut: '⌘ 4', icon: CalendarLtr24Regular, active: CalendarLtr24Filled },
-  { view: 'calls', label: 'Anrufe', shortcut: '⌘ 5', icon: Call24Regular, active: Call24Filled }
+  { view: 'activity', label: msg('Aktivität'), shortcut: '⌘ 1', icon: Alert24Regular, active: Alert24Filled },
+  { view: 'chat', label: msg('Chat'), shortcut: '⌘ 2', icon: Chat24Regular, active: Chat24Filled },
+  { view: 'mail', label: msg('E-Mail'), shortcut: '⌘ 3', icon: Mail24Regular, active: Mail24Filled },
+  { view: 'calendar', label: msg('Kalender'), shortcut: '⌘ 4', icon: CalendarLtr24Regular, active: CalendarLtr24Filled },
+  { view: 'calls', label: msg('Anrufe'), shortcut: '⌘ 5', icon: Call24Regular, active: Call24Filled }
 ]
 
 export function Rail(): JSX.Element {
@@ -53,12 +54,12 @@ export function Rail(): JSX.Element {
         const active = view === it.view && !settingsOpen
         const Icon = active ? it.active : it.icon
         const badge = badges[it.view] ?? 0
-        const name = `${it.label} (${it.shortcut})`
+        const name = `${t(it.label)} (${it.shortcut})`
         return (
           <Tooltip key={it.view} content={name} relationship="inaccessible" positioning="after">
             <button
               className={`rail-item ${active ? 'active' : ''}`}
-              aria-label={badge > 0 ? `${name}, ${badge} ungelesen` : name}
+              aria-label={badge > 0 ? t('{name}, {count} ungelesen', { name, count: badge }) : name}
               onClick={() => useStore.getState().setView(it.view)}
             >
               <Icon />
@@ -69,7 +70,7 @@ export function Rail(): JSX.Element {
       })}
       <div className="rail-spacer" />
       <UpdateButton />
-      <Tooltip content="Einstellungen (⌘ ,)" relationship="label" positioning="after">
+      <Tooltip content={t('Einstellungen (⌘ ,)')} relationship="label" positioning="after">
         <button
           className={`rail-item ${settingsOpen ? 'active' : ''}`}
           onClick={() => (settingsOpen ? useStore.getState().closeSettings() : useStore.getState().openSettings())}

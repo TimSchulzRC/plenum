@@ -2,6 +2,7 @@ import { Avatar, AvatarGroup, AvatarGroupItem, type PresenceBadgeStatus } from '
 import { CalendarLtr20Regular, PeopleTeam20Regular } from '@fluentui/react-icons'
 import { accountTitle } from '@shared/accounts'
 import type { Availability, ChatSummary, MailAddress, Presence, Team } from '@shared/types'
+import { t, type Msg } from '@shared/i18n'
 import { avatarUrl, mailAvatarUrl, teamPictureUrl } from '../lib/media'
 import { useScopedAccountId, useStore } from '../store'
 
@@ -24,7 +25,7 @@ export function presenceStatus(p?: Presence): PresenceBadgeStatus | undefined {
 
 export function presenceLabel(p?: Presence): string {
   if (!p) return ''
-  const map: Record<string, string> = {
+  const map: Record<string, Msg> = {
     Available: 'Verfügbar',
     AvailableIdle: 'Verfügbar, untätig',
     Busy: 'Beschäftigt',
@@ -35,7 +36,7 @@ export function presenceLabel(p?: Presence): string {
     Offline: 'Offline',
     PresenceUnknown: 'Status unbekannt'
   }
-  const activity: Record<string, string> = {
+  const activity: Record<string, Msg> = {
     InACall: 'In einem Anruf',
     InAConferenceCall: 'In einer Telefonkonferenz',
     InAMeeting: 'In einer Besprechung',
@@ -43,9 +44,9 @@ export function presenceLabel(p?: Presence): string {
     UrgentInterruptionsOnly: 'Nur dringende Unterbrechungen',
     OutOfOffice: 'Nicht im Büro'
   }
-  if (p.activity && activity[p.activity]) return activity[p.activity]
-  if (p.outOfOffice) return 'Nicht im Büro'
-  return map[p.availability] ?? p.availability
+  if (p.activity && activity[p.activity]) return t(activity[p.activity])
+  if (p.outOfOffice) return t('Nicht im Büro')
+  return map[p.availability] ? t(map[p.availability]) : p.availability
 }
 
 export function PersonAvatar({
@@ -122,10 +123,10 @@ export function AccountChip(): JSX.Element | null {
   if (!account) return null
   const { name } = accountTitle(account)
   return (
-    <span className="acct-chip" title={`Du schreibst als ${account.upn ?? account.label}${account.parentId ? ` (Gast bei ${name})` : ''}`}>
+    <span className="acct-chip" title={account.parentId ? t('Du schreibst als {account} (Gast bei {tenant})', { account: account.upn ?? account.label, tenant: name }) : t('Du schreibst als {account}', { account: account.upn ?? account.label })}>
       {account.parentId ? <Avatar shape="square" size={16} name={name} color="colorful" /> : <PersonAvatar mri={account.mri} name={account.label} size={16} accountId={account.id} showPresence={false} />}
       <span>{name}</span>
-      {account.parentId && <span className="acct-chip-sub">Gast</span>}
+      {account.parentId && <span className="acct-chip-sub">{t('Gast')}</span>}
     </span>
   )
 }

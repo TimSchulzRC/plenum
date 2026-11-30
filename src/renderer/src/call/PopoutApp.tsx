@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { Tooltip } from '@fluentui/react-components'
 import { Pin20Filled, Pin20Regular, VideoOff24Regular } from '@fluentui/react-icons'
+import { t } from '@shared/i18n'
 import { api, routeInfo } from '../api'
 import { useBridge } from './bridge'
+import { tileLabel } from './layout'
 import { StreamVideo } from './VideoTile'
 import './call.css'
 
@@ -10,10 +12,11 @@ import './call.css'
 export default function PopoutApp(): JSX.Element {
   const { params } = routeInfo()
   const streamId = params.get('stream') ?? ''
-  const initialLabel = params.get('label') ?? 'Video'
+  // Den Namen aus dem Link hat das Anruffenster schon übersetzt
+  const initialLabel = params.get('label') ?? t('Video')
   const { streams } = useBridge([streamId])
   const stream = streams.find((s) => s.streamId === streamId)
-  const label = stream?.label || initialLabel
+  const label = stream?.label ? tileLabel(stream.label) : initialLabel
   const [pinned, setPinned] = useState(false)
   const [everSeen, setEverSeen] = useState(false)
   const [gone, setGone] = useState(false)
@@ -30,8 +33,8 @@ export default function PopoutApp(): JSX.Element {
       return
     }
     // Kurze Gnadenfrist: beim Start oder nach Neuaushandlung fehlt der Stream kurz.
-    const t = setTimeout(() => setGone(true), everSeen ? 2500 : 6000)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => setGone(true), everSeen ? 2500 : 6000)
+    return () => clearTimeout(timer)
   }, [stream, everSeen])
 
   const togglePin = () => {
@@ -54,16 +57,16 @@ export default function PopoutApp(): JSX.Element {
           {gone ? (
             <>
               <VideoOff24Regular />
-              <span>Video nicht mehr verfügbar</span>
+              <span>{t('Video nicht mehr verfügbar')}</span>
             </>
           ) : (
-            <span className="cw-muted">Video wird geladen …</span>
+            <span className="cw-muted">{t('Video wird geladen …')}</span>
           )}
         </div>
       )}
       <div className="cw-popout-bar">
         <span className="cw-popout-label">{label}</span>
-        <Tooltip content={pinned ? 'Nicht mehr im Vordergrund halten' : 'Immer im Vordergrund'} relationship="label" withArrow>
+        <Tooltip content={pinned ? t('Nicht mehr im Vordergrund halten') : t('Immer im Vordergrund')} relationship="label" withArrow>
           <button className={`cw-icon-btn${pinned ? ' active' : ''}`} onClick={togglePin} onDoubleClick={(e) => e.stopPropagation()}>
             {pinned ? <Pin20Filled /> : <Pin20Regular />}
           </button>

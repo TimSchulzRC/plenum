@@ -10,6 +10,7 @@ import type {
   MessageKind,
   Reaction
 } from '@shared/types'
+import { intlLocale, t } from '@shared/i18n'
 
 export function mriFromLink(from: string | undefined): string {
   if (!from) return ''
@@ -73,39 +74,39 @@ export function messageKind(type: string, deleted: boolean): MessageKind {
 export type NameLookup = (mri: string) => string | undefined
 
 export function systemText(type: string, content: string, names: NameLookup): string {
-  const name = (m?: string) => (m ? names(m.trim()) || 'Jemand' : 'Jemand')
+  const name = (m?: string) => (m ? names(m.trim()) || t('Jemand') : t('Jemand'))
   const initiator = xmlValue(content, 'initiator')
   const targets = [...content.matchAll(/<target>([\s\S]*?)<\/target>/gi)].map((m) => m[1])
   switch (type) {
     case 'ThreadActivity/AddMember': {
-      const who = targets.map((t) => name(t)).join(', ')
-      return initiator ? `${name(initiator)} hat ${who} zum Chat hinzugefügt.` : `${who} wurde hinzugefügt.`
+      const who = targets.map((m) => name(m)).join(', ')
+      return initiator ? t('{name} hat {who} zum Chat hinzugefügt.', { name: name(initiator), who }) : t('{who} wurde hinzugefügt.', { who })
     }
     case 'ThreadActivity/DeleteMember': {
-      const who = targets.map((t) => name(t)).join(', ')
-      if (initiator && targets.length === 1 && targets[0] === initiator) return `${who} hat den Chat verlassen.`
-      return `${name(initiator)} hat ${who} aus dem Chat entfernt.`
+      const who = targets.map((m) => name(m)).join(', ')
+      if (initiator && targets.length === 1 && targets[0] === initiator) return t('{who} hat den Chat verlassen.', { who })
+      return t('{name} hat {who} aus dem Chat entfernt.', { name: name(initiator), who })
     }
     case 'ThreadActivity/MemberJoined':
-      return `${targets.map((t) => name(t)).join(', ') || 'Jemand'} ist beigetreten.`
+      return t('{who} ist beigetreten.', { who: targets.map((m) => name(m)).join(', ') || t('Jemand') })
     case 'ThreadActivity/MemberLeft':
-      return `${targets.map((t) => name(t)).join(', ') || 'Jemand'} hat den Chat verlassen.`
+      return t('{who} hat den Chat verlassen.', { who: targets.map((m) => name(m)).join(', ') || t('Jemand') })
     case 'ThreadActivity/TopicUpdate':
-      return `${name(initiator)} hat den Chatnamen in „${htmlToText(xmlValue(content, 'value') ?? '')}“ geändert.`
+      return t('{name} hat den Chatnamen in „{topic}“ geändert.', { name: name(initiator), topic: htmlToText(xmlValue(content, 'value') ?? '') })
     case 'ThreadActivity/PictureUpdate':
-      return `${name(initiator)} hat das Gruppenbild geändert.`
+      return t('{name} hat das Gruppenbild geändert.', { name: name(initiator) })
     case 'ThreadActivity/HistoryDisclosedUpdate':
-      return `${name(initiator)} hat den Chatverlauf freigegeben.`
+      return t('{name} hat den Chatverlauf freigegeben.', { name: name(initiator) })
     case 'ThreadActivity/TabUpdated':
-      return 'Eine Registerkarte wurde geändert.'
+      return t('Eine Registerkarte wurde geändert.')
     default:
       return ''
   }
 }
 
 function callText(type: string, content: string): string {
-  if (/CallRecording/i.test(type)) return 'Aufzeichnung verfügbar'
-  if (/CallTranscript/i.test(type)) return 'Transkript verfügbar'
+  if (/CallRecording/i.test(type)) return t('Aufzeichnung verfügbar')
+  if (/CallTranscript/i.test(type)) return t('Transkript verfügbar')
   if (/<ended\/?>|type="ended"/i.test(content)) {
     const d = xmlValue(content, 'duration')
     const sec = d ? Number(d) : NaN
@@ -113,13 +114,13 @@ function callText(type: string, content: string): string {
       const h = Math.floor(sec / 3600)
       const m = Math.floor((sec % 3600) / 60)
       const s = Math.floor(sec % 60)
-      return `Anruf beendet · ${h ? h + ' h ' : ''}${m ? m + ' min ' : ''}${s} s`
+      return t('Anruf beendet · {duration}', { duration: `${h ? h + ' h ' : ''}${m ? m + ' min ' : ''}${s} s` })
     }
-    return 'Anruf beendet'
+    return t('Anruf beendet')
   }
-  if (/missed|verpasst/i.test(content)) return 'Verpasster Anruf'
-  if (/type="started"|<started/i.test(content)) return 'Besprechung gestartet'
-  return 'Anruf'
+  if (/missed|verpasst/i.test(content)) return t('Verpasster Anruf')
+  if (/type="started"|<started/i.test(content)) return t('Besprechung gestartet')
+  return t('Anruf')
 }
 
 function parseReactions(props: any): Reaction[] {
@@ -140,7 +141,7 @@ function parseAttachments(props: any): Attachment[] {
     for (const f of files) {
       out.push({
         kind: 'file',
-        name: f.fileName || f.title || f.fileInfo?.fileName || 'Datei',
+        name: f.fileName || f.title || f.fileInfo?.fileName || t('Datei'),
         url: f.fileInfo?.fileUrl || f.objectUrl || f.fileInfo?.shareUrl || f.baseUrl,
         fileType: f.fileType || f.type,
         size: f.fileInfo?.fileSize
@@ -188,7 +189,7 @@ export function mapChatsvcMessage(raw: any, myMri: string, names: NameLookup): M
   if (kind === 'call') msg.systemText = callText(type, content)
   if (kind === 'card') {
     const cards = parseJsonProp(props.cards)
-    if (Array.isArray(cards) && cards.length > 0 && !msg.text) msg.text = 'Karte'
+    if (Array.isArray(cards) && cards.length > 0 && !msg.text) msg.text = t('Karte')
   }
   return msg
 }
@@ -203,10 +204,10 @@ export function previewText(raw: any): string {
   const content: string = raw.content || ''
   if (/^ThreadActivity/i.test(type)) return ''
   if (/^Event\/Call/i.test(type)) return callText(type, content)
-  if (/Media_Card/i.test(type)) return 'Karte gesendet'
-  const t = htmlToText(content)
-  if (!t && /<img/i.test(content)) return 'Bild'
-  return t.replace(/\s+/g, ' ').slice(0, 200)
+  if (/Media_Card/i.test(type)) return t('Karte gesendet')
+  const text = htmlToText(content)
+  if (!text && /<img/i.test(content)) return t('Bild')
+  return text.replace(/\s+/g, ' ').slice(0, 200)
 }
 
 export function conversationKind(id: string, tp: any, csa?: any): ConversationKind {
@@ -267,36 +268,41 @@ export function mapActivity(raw: any, names: NameLookup): ActivityItem | null {
   switch (rawType) {
     case 'mention':
     case 'mentionInChat':
-      title = sub === 'channel' ? 'hat einen Kanal erwähnt' : sub === 'team' ? 'hat ein Team erwähnt' : sub === 'tag' ? 'hat ein Tag erwähnt' : 'hat dich erwähnt'
+      title =
+        sub === 'channel' ? t('hat einen Kanal erwähnt') : sub === 'team' ? t('hat ein Team erwähnt') : sub === 'tag' ? t('hat ein Tag erwähnt') : t('hat dich erwähnt')
       break
     case 'reply':
     case 'threadReply':
-      title = 'hat auf deinen Beitrag geantwortet'
+      title = t('hat auf deinen Beitrag geantwortet')
       break
     case 'replyToReply':
-      title = 'hat in einer Unterhaltung geantwortet'
+      title = t('hat in einer Unterhaltung geantwortet')
       break
     case 'follow':
-      title = sub === 'channelNewMessage' ? 'hat in einem Kanal gepostet, dem du folgst' : 'hat in einer gefolgten Unterhaltung geschrieben'
+      title = sub === 'channelNewMessage' ? t('hat in einem Kanal gepostet, dem du folgst') : t('hat in einer gefolgten Unterhaltung geschrieben')
       break
     case 'reaction':
     case 'reactionInChat':
-      title = `hat mit ${reactionEmoji[sub] ?? '👍'} reagiert`
+      title = t('hat mit {emoji} reagiert', { emoji: reactionEmoji[sub] ?? '👍' })
       break
     case 'call':
     case 'missedCall':
-      title = sub === 'missedCall' || rawType === 'missedCall' ? 'Verpasster Anruf' : 'Anruf'
+      title = sub === 'missedCall' || rawType === 'missedCall' ? t('Verpasster Anruf') : t('Anruf')
       break
     case 'msGraph':
-      title = /meeting/i.test(sub) ? 'hat eine Besprechung aktualisiert' : act.sourceAppDisplayName ? `über ${act.sourceAppDisplayName}` : 'Benachrichtigung'
+      title = /meeting/i.test(sub)
+        ? t('hat eine Besprechung aktualisiert')
+        : act.sourceAppDisplayName
+          ? t('über {app}', { app: act.sourceAppDisplayName })
+          : t('Benachrichtigung')
       break
     case 'teamMembershipChange':
     case 'memberAdded':
     case 'addedToTeam':
-      title = 'hat dich zu einem Team hinzugefügt'
+      title = t('hat dich zu einem Team hinzugefügt')
       break
     default:
-      title = 'Neue Aktivität'
+      title = t('Neue Aktivität')
   }
   const ctx = act.activityContext || {}
   return {
@@ -325,9 +331,9 @@ function formatLocation(v: unknown): string | undefined {
   if (start) {
     const s = new Date(start[1])
     const e = end ? new Date(end[1]) : undefined
-    const day = s.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' })
-    const t = (d: Date) => d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
-    return e ? `${day}, ${t(s)} – ${t(e)}` : `${day}, ${t(s)}`
+    const day = s.toLocaleDateString(intlLocale(), { weekday: 'short', day: 'numeric', month: 'short' })
+    const time = (d: Date) => d.toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' })
+    return e ? `${day}, ${time(s)} – ${time(e)}` : `${day}, ${time(s)}`
   }
   if (/^[{[]/.test(str.trim())) return undefined
   return str

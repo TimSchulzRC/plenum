@@ -1,6 +1,7 @@
 import { Spinner, Tooltip } from '@fluentui/react-components'
 import { ChevronDown16Regular, ChevronRight16Regular, Dismiss20Regular, LockClosed12Regular } from '@fluentui/react-icons'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type UIEvent } from 'react'
+import { t, tn } from '@shared/i18n'
 import type { Channel, ChannelThread, Message, Team } from '@shared/types'
 import { api, onEvent } from '../api'
 import { AccountChip, PersonAvatar, TeamAvatar } from '../components/Avatars'
@@ -23,8 +24,8 @@ export function TeamsView(): JSX.Element {
       ) : (
         <div className="main-pane">
           <div className="empty-state">
-            <h2>Teams</h2>
-            <div>Wähle links einen Kanal aus.</div>
+            <h2>{t('Teams')}</h2>
+            <div>{t('Wähle links einen Kanal aus.')}</div>
           </div>
         </div>
       )}
@@ -67,13 +68,13 @@ function TeamsList(): JSX.Element {
   return (
     <div className="list-pane">
       <div className="list-header">
-        <h1>Teams</h1>
+        <h1>{t('Teams')}</h1>
       </div>
       <div className="list-scroll">
-        {!snapshot && <div style={{ padding: 20, color: 'var(--fg-3)' }}>Teams werden geladen …</div>}
-        {snapshot && teams.length === 0 && <div style={{ padding: 20, color: 'var(--fg-3)', fontSize: 13 }}>Du bist in keinem Team.</div>}
+        {!snapshot && <div style={{ padding: 20, color: 'var(--fg-3)' }}>{t('Teams werden geladen …')}</div>}
+        {snapshot && teams.length === 0 && <div style={{ padding: 20, color: 'var(--fg-3)', fontSize: 13 }}>{t('Du bist in keinem Team.')}</div>}
         {teams.map(renderTeam)}
-        {archived.length > 0 && <div className="section-title">Archiviert</div>}
+        {archived.length > 0 && <div className="section-title">{t('Archiviert')}</div>}
         {archived.map(renderTeam)}
       </div>
     </div>
@@ -86,7 +87,7 @@ function HiddenChannels({ team, selected }: { team: Team; selected?: string }): 
   if (!show)
     return (
       <div className="channel-row" style={{ color: 'var(--fg-3)', fontSize: 13 }} onClick={() => setShow(true)}>
-        {hidden.length} ausgeblendete Kanäle
+        {tn(hidden.length, '{n} ausgeblendeter Kanal', '{n} ausgeblendete Kanäle')}
       </div>
     )
   return (
@@ -198,7 +199,7 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
               <div className="subtitle">{team.displayName}</div>
             </div>
             <div className="tabs">
-              <button className="tab active">Beiträge</button>
+              <button className="tab active">{t('Beiträge')}</button>
             </div>
             <AccountChip />
           </div>
@@ -210,14 +211,14 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
                 <Spinner size="small" />
               </div>
             )}
-            {error && threads.length === 0 && <div className="empty-state">Beiträge konnten nicht geladen werden: {error}</div>}
-            {!loading && !error && threads.length === 0 && <div className="empty-state">Noch keine Beiträge in diesem Kanal.</div>}
+            {error && threads.length === 0 && <div className="empty-state">{t('Beiträge konnten nicht geladen werden: {error}', { error })}</div>}
+            {!loading && !error && threads.length === 0 && <div className="empty-state">{t('Noch keine Beiträge in diesem Kanal.')}</div>}
             {rows}
           </div>
         </div>
         <Composer
           withSubject
-          placeholder={`Nachricht in ${channel.displayName}`}
+          placeholder={t('Nachricht in {channel}', { channel: channel.displayName })}
           draftKey={draftKey(accountId, channel.id)}
           onSend={async (p) => {
             await api.sendMessage(accountId, channel.id, p.html, { subject: p.subject, importance: p.importance, files: p.files })
@@ -275,10 +276,8 @@ function ChannelPost({ thread, accountId, channelId, myMri, myName, names, open,
                 ))}
               </span>
             )}
-            <span className="thread-count">
-              {count} {count === 1 ? 'Antwort' : 'Antworten'}
-            </span>
-            <span>Letzte Antwort {listTime(lastReply)}</span>
+            <span className="thread-count">{tn(count, '{n} Antwort', '{n} Antworten')}</span>
+            <span>{t('Letzte Antwort {time}', { time: listTime(lastReply) })}</span>
           </button>
         </div>
       )}
@@ -329,11 +328,11 @@ function ThreadPane({ thread, accountId, channelId, myMri, myName, names, compos
     <div className="thread-pane">
       <div className="pane-header">
         <div className="grow thread-title">
-          <span>Thread</span>
+          <span>{t('Thread')}</span>
           <ChevronRight16Regular />
-          <b>{root.subject || root.text || 'Beitrag'}</b>
+          <b>{root.subject || root.text || t('Beitrag')}</b>
         </div>
-        <Tooltip content="Thread schließen" relationship="label">
+        <Tooltip content={t('Thread schließen')} relationship="label">
           <button className="icon-btn" onClick={onClose}>
             <Dismiss20Regular />
           </button>
@@ -343,9 +342,7 @@ function ThreadPane({ thread, accountId, channelId, myMri, myName, names, compos
         <div className="messages-inner">
           <MessageItem msg={root} accountId={accountId} myMri={myMri} myName={myName} showHeader names={names} onChanged={onChanged} />
           {count > 0 && (
-            <div className="thread-divider">
-              {count} {count === 1 ? 'Antwort' : 'Antworten'}
-            </div>
+            <div className="thread-divider">{tn(count, '{n} Antwort', '{n} Antworten')}</div>
           )}
           {!fetched && count > replies.length && (
             <div style={{ padding: 12, display: 'flex', justifyContent: 'center' }}>
@@ -357,7 +354,7 @@ function ThreadPane({ thread, accountId, channelId, myMri, myName, names, compos
       </div>
       <Composer
         ref={composer}
-        placeholder="Im Thread antworten"
+        placeholder={t('Im Thread antworten')}
         draftKey={draftKey(accountId, `${channelId};${thread.id}`)}
         onSend={async (p) => {
           const msg = await api.sendMessage(accountId, channelId, p.html, { replyToId: thread.id, importance: p.importance, files: p.files })

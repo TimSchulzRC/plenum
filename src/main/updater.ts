@@ -12,6 +12,7 @@ import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { promisify } from 'node:util'
 import type { UpdateState } from '@shared/types'
+import { t } from '@shared/i18n'
 import { log } from './log'
 import { appVariant, BASE_NAME } from './variant'
 import { checksumFor, pickUpdate, type GithubAsset, type GithubRelease, type UpdateCandidate } from './update/releases'
@@ -142,13 +143,14 @@ export class Updater {
       releaseUrl: null,
       downloadPercent: null,
       errorContext: null,
-      message: supported
-        ? null
-        : app.isPackaged && variant === 'dev'
-          ? 'PR-Builds aktualisieren sich nicht selbst. Den neuesten Build gibt es im Pull Request.'
-          : 'Updates gibt es nur in der installierten App für macOS.',
+      message: supported ? null : disabledReason(variant),
       lastChecked: null
     }
+  }
+
+  // Die Begründung bleibt dauerhaft stehen und folgt deshalb einem Sprachwechsel
+  localeChanged(): void {
+    if (this.state.status === 'disabled') this.set({ message: disabledReason(this.state.channel) })
   }
 
   start(): void {
@@ -178,7 +180,7 @@ export class Updater {
       const url = `https://api.github.com/repos/${REPOSITORY}/releases${stable ? '/latest' : '?per_page=50'}`
       // Ohne Frist bliebe eine hängende Anfrage für immer in „checking“.
       const res = await net.fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(CHECK_TIMEOUT) })
-      if (!res.ok && !(stable && res.status === 404)) throw new Error(`GitHub antwortet mit ${res.status}`)
+      if (!res.ok && !(stable && res.status === 404)) throw new Error(t('GitHub antwortet mit {status}', { status: res.status }))
       const releases: GithubRelease[] = !res.ok ? [] : stable ? [(await res.json()) as GithubRelease] : ((await res.json()) as GithubRelease[])
       this.candidate = pickUpdate(releases, this.state.currentVersion, process.arch)
       if (this.candidate) {
@@ -189,7 +191,7 @@ export class Updater {
       }
     } catch (err) {
       log.warn('Update-Prüfung fehlgeschlagen', (err as Error).message)
-      this.set({ status: 'error', errorContext: 'check', message: `Prüfung fehlgeschlagen: ${(err as Error).message}`, lastChecked: Date.now() })
+      this.set({ status: 'error', errorContext: 'check', message: t('Prüfung fehlgeschlagen: {error}', { error: (err as Error).message }), lastChecked: Date.now() })
     }
     return this.state
   }
@@ -210,9 +212,9 @@ export class Updater {
       const dir = mkdtempSync(join(app.getPath('temp'), WORKDIR_PREFIX))
       this.workdir = dir
 
-      if (!c.checksums) throw new Error('Der Release enthält keine SHA256SUMS.txt')
+      if (!c.checksums) throw new Error(t('Der Release enthält keine SHA256SUMS.txt'))
       const sumsRes = await net.fetch(c.checksums.browser_download_url, { headers: { 'User-Agent': HEADERS['User-Agent'] }, signal: AbortSignal.timeout(CHECK_TIMEOUT) })
-      if (!sumsRes.ok) throw new Error(`Prüfsummen nicht ladbar (${sumsRes.status})`)
+      if (!sumsRes.ok) throw new Error(t('Prüfsummen nicht ladbar ({status})', { status: sumsRes.status }))
       const sums = await sumsRes.text()
 
       // Erst das kleine Patch-ZIP mit den Frameworks der installierten App. Passen die nicht
@@ -244,23 +246,23 @@ export class Updater {
     } catch (err) {
       log.warn('Update-Download fehlgeschlagen', (err as Error).message)
       this.cleanup()
-      this.set({ status: 'error', errorContext: 'download', downloadPercent: null, message: `Download fehlgeschlagen: ${(err as Error).message}` })
+      this.set({ status: 'error', errorContext: 'download', downloadPercent: null, message: t('Download fehlgeschlagen: {error}', { error: (err as Error).message }) })
     }
   }
 
   // Lädt ein ZIP, gleicht es mit SHA256SUMS.txt ab, entpackt es und liefert den Pfad zum App-Bundle.
   private async stage(asset: GithubAsset, sums: string, into: string): Promise<string> {
     const expected = checksumFor(sums, asset.name)
-    if (!expected) throw new Error(`Keine Prüfsumme für ${asset.name}`)
+    if (!expected) throw new Error(t('Keine Prüfsumme für {file}', { file: asset.name }))
     mkdirSync(into)
     const zipPath = join(into, asset.name)
     const hash = await this.fetchToFile(asset.browser_download_url, zipPath, asset.size)
-    if (expected !== hash) throw new Error('Prüfsumme stimmt nicht, Download verworfen')
+    if (expected !== hash) throw new Error(t('Prüfsumme stimmt nicht, Download verworfen'))
     const extracted = join(into, 'app')
     await execFileAsync('/usr/bin/ditto', ['-x', '-k', zipPath, extracted])
     rmSync(zipPath, { force: true })
     const bundle = readdirSync(extracted).find((n) => n.endsWith('.app'))
-    if (!bundle) throw new Error('Kein App-Bundle in der ZIP')
+    if (!bundle) throw new Error(t('Kein App-Bundle in der ZIP'))
     return join(extracted, bundle)
   }
 
@@ -286,13 +288,13 @@ export class Updater {
   private installBlocker(): string | null {
     const bundle = currentBundlePath()
     if (bundle.includes('/AppTranslocation/') || bundle.startsWith('/Volumes/')) {
-      return `Verschiebe ${BASE_NAME} in den Ordner Programme und starte die App von dort, dann klappt das Update.`
+      return t('Verschiebe {app} in den Ordner Programme und starte die App von dort, dann klappt das Update.', { app: BASE_NAME })
     }
     try {
       accessSync(resolve(bundle, '..'), constants.W_OK)
       accessSync(bundle, constants.W_OK)
     } catch {
-      return `Keine Schreibrechte für ${bundle}. Bitte die neue Version von GitHub laden und von Hand installieren.`
+      return t('Keine Schreibrechte für {path}. Bitte die neue Version von GitHub laden und von Hand installieren.', { path: bundle })
     }
     return null
   }
@@ -309,7 +311,7 @@ export class Updater {
     try {
       return await this.fetchToFileWith(url, file, size, stall.signal, alive)
     } catch (err) {
-      if (stall.signal.aborted) throw new Error(`seit ${DOWNLOAD_IDLE_TIMEOUT / 1000} s kommen keine Daten`)
+      if (stall.signal.aborted) throw new Error(t('seit {seconds} s kommen keine Daten', { seconds: DOWNLOAD_IDLE_TIMEOUT / 1000 }))
       throw err
     } finally {
       clearTimeout(idle)
@@ -318,7 +320,7 @@ export class Updater {
 
   private async fetchToFileWith(url: string, file: string, size: number, signal: AbortSignal, alive: () => void): Promise<string> {
     const res = await net.fetch(url, { headers: { 'User-Agent': HEADERS['User-Agent'] }, signal })
-    if (!res.ok || !res.body) throw new Error(`Download antwortet mit ${res.status}`)
+    if (!res.ok || !res.body) throw new Error(t('Download antwortet mit {status}', { status: res.status }))
     const total = Number(res.headers.get('content-length')) || size
     const hash = createHash('sha256')
     let received = 0
@@ -355,6 +357,13 @@ export class Updater {
   }
 }
 
+// Warum sich diese Installation nicht selbst aktualisiert
+function disabledReason(channel: UpdateState['channel']): string {
+  return app.isPackaged && channel === 'dev'
+    ? t('PR-Builds aktualisieren sich nicht selbst. Den neuesten Build gibt es im Pull Request.')
+    : t('Updates gibt es nur in der installierten App für macOS.')
+}
+
 // Downloads aus früheren Sitzungen, die nie installiert wurden.
 function removeStaleDownloads(): void {
   const temp = app.getPath('temp')
@@ -375,7 +384,7 @@ export function currentBundlePath(): string {
 // Gleiche Bundle-ID und eine gültige Signatur über das ganze Bundle, auch die Frameworks.
 async function verifyBundle(staged: string): Promise<void> {
   const [ownId, newId] = await Promise.all([bundleId(currentBundlePath()), bundleId(staged)])
-  if (ownId !== newId) throw new Error(`Falsche App im Download (${newId})`)
+  if (ownId !== newId) throw new Error(t('Falsche App im Download ({id})', { id: newId }))
   await execFileAsync('/usr/bin/codesign', ['--verify', '--deep', '--strict', staged])
 }
 

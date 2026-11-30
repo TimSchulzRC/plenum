@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import type { AccountInfo, AccountSnapshot, AppSettings, CallState, Presence, SettingsPage, UpdateState } from '@shared/types'
 import { api, onEvent } from './api'
 import { groupedByAccount } from '@shared/analytics'
+import { t } from '@shared/i18n'
 import { track } from './analytics'
 
 export type View = 'activity' | 'chat' | 'teams' | 'mail' | 'calendar' | 'calls'
@@ -170,7 +171,7 @@ export function usePresence(mri?: string): Presence | undefined {
 }
 
 export function personName(snapshot: AccountSnapshot | undefined, mri: string, fallback = ''): string {
-  return snapshot?.people[mri]?.displayName || fallback || 'Unbekannt'
+  return snapshot?.people[mri]?.displayName || fallback || t('Unbekannt')
 }
 
 // Welche Ansichten und Unterhaltungen geöffnet werden. Nur die Art, nie Namen oder IDs.
