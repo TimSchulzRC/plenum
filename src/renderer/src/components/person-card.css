@@ -46,27 +46,35 @@
 }
 .pcard-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   font-size: 13px;
 }
 .pcard-row > svg {
   flex-shrink: 0;
+  margin-top: 4px;
   color: var(--colorNeutralForeground3);
+}
+.pcard-row > button:last-child {
+  flex-shrink: 0;
 }
 .pcard-link {
   flex: 1;
   min-width: 0;
-  padding: 0;
   border: 0;
   background: transparent;
   color: var(--colorBrandForegroundLink);
   font: inherit;
+  /* Mittig zum Kopier-Knopf, solange die Adresse in eine Zeile passt */
+  padding: 4px 0;
+  line-height: 20px;
   text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   cursor: pointer;
+}
+.pcard-addr-part {
+  display: inline-block;
+  max-width: 100%;
 }
 .pcard-link:hover {
   text-decoration: underline;

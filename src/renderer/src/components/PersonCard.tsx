@@ -11,6 +11,19 @@ import './person-card.css'
 // Wo die Karte steht, für die Nutzungsdaten
 export type PersonCardContext = 'call' | 'chat'
 
+// Lange Adressen umbrechen statt kürzen. Name und Domain sind je ein Block, so bricht die
+// Zeile zuerst vor dem @ und erst dann innerhalb eines Teils.
+function breakableAddress(email: string): ReactNode {
+  const at = email.lastIndexOf('@')
+  if (at <= 0) return email
+  return (
+    <>
+      <span className="pcard-addr-part">{email.slice(0, at)}</span>
+      <span className="pcard-addr-part">{email.slice(at)}</span>
+    </>
+  )
+}
+
 // Profilkarte wie in Teams: Bild, Name, Position, Mailadresse zum Kopieren und Knöpfe.
 // Woher die Angaben kommen (Namenssuche im Anruf, MRI im Chat), entscheidet der Aufrufer.
 export function PersonCard({
@@ -79,7 +92,7 @@ export function PersonCard({
         <div className="pcard-row">
           <Mail20Regular />
           <button className="pcard-link" onClick={mail} title="E-Mail schreiben">
-            {email}
+            {breakableAddress(email)}
           </button>
           <Tooltip content={copied ? 'Kopiert' : 'Adresse kopieren'} relationship="label" withArrow>
             <Button appearance="subtle" size="small" icon={copied ? <Checkmark20Regular /> : <Copy20Regular />} onClick={copy} aria-label="Adresse kopieren" />
