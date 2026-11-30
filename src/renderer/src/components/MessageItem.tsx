@@ -10,7 +10,7 @@ import {
   Important16Filled,
   TextQuote20Regular,
   EmojiAdd20Regular,
-  ArrowReply20Regular
+  ChatMultiple20Regular
 } from '@fluentui/react-icons'
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Message } from '@shared/types'
@@ -258,7 +258,7 @@ export const MessageItem = memo(function MessageItem({ msg, accountId, myMri, my
               {onThread && (
                 <Tooltip content="Im Thread antworten" relationship="label">
                   <button className="tool" onClick={() => onThread(msg)}>
-                    <ArrowReply20Regular />
+                    <ChatMultiple20Regular />
                   </button>
                 </Tooltip>
               )}
