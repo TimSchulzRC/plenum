@@ -52,14 +52,14 @@ Das Update braucht Schreibrechte auf die App und ihren Ordner und klappt nicht, 
 Plenum bringt einen lokalen MCP-Server mit. Claude Code, Codex und andere MCP-Clients auf demselben Gerät können darüber deine Teams-Daten lesen, in allen angemeldeten Konten: Chats, Kanäle, Nachrichten, geteilte Dateien und Bilder, Anrufverlauf, Aktivität, Kalender, E-Mails mit Anhängen und das Personenverzeichnis. Senden, ändern oder als gelesen markieren kann der Server nichts.
 
 1. Einstellungen → Claude Code und Codex → MCP-Server einschalten.
-2. Bei Claude Code oder Codex auf „Eintragen“ klicken. Die App ruft dann `claude mcp add` bzw. `codex mcp add` auf und trägt den Server für alle Projekte ein. Alternativ den angezeigten Befehl kopieren und im Terminal ausführen. Für andere Clients stehen dort auch der JSON-Eintrag und der Abschnitt für `~/.codex/config.toml`.
+2. Den Befehl für Claude Code oder Codex kopieren (Symbol rechts oben in der Box) und im Terminal ausführen. Er trägt den Server für alle Projekte ein. Für andere Clients stehen dort auch der JSON-Eintrag und der Abschnitt für `~/.codex/config.toml`.
 3. Laufende Sitzungen von Claude Code oder Codex neu starten.
 
-Aus der Zeit als Teams Everywhere eingetragene Server (`teams-everywhere`) funktionieren weiter. „Eintragen“ ersetzt sie durch `plenum`.
+Aus der Zeit als Teams Everywhere eingetragene Server (`teams-everywhere`) funktionieren weiter. Wer auf `plenum` wechseln will, entfernt sie mit `claude mcp remove --scope user teams-everywhere` bzw. `codex mcp remove teams-everywhere` und führt dann den kopierten Befehl aus.
 
 Danach reicht eine Frage wie „Was gab es heute Neues in Teams?“, „Welche Anrufe habe ich verpasst?“ oder „Welcher Liefertermin steht in der letzten Mail von Fabrikam?“.
 
-Der Server lauscht nur auf `127.0.0.1`, Port 47311 (Dev: 47312), und läuft, solange die App offen ist. Die Adresse enthält einen geheimen Schlüssel. „Neuer Schlüssel“ in den Einstellungen macht alte Einträge ungültig, danach den Server neu eintragen. Ist der Port belegt, nimmt die App einen freien Port und zeigt die neue Adresse an.
+Der Server lauscht nur auf `127.0.0.1`, Port 47311 (Dev: 47312), und läuft, solange die App offen ist. Die Adresse enthält einen geheimen Schlüssel. „Neuer Schlüssel“ in den Einstellungen macht alte Einträge ungültig. Danach den alten Eintrag entfernen (`claude mcp remove --scope user plenum` bzw. `codex mcp remove plenum`) und den neuen Befehl ausführen. Ist der Port belegt, nimmt die App einen freien Port und zeigt die neue Adresse an.
 
 Werkzeuge: `list_accounts`, `list_conversations`, `list_teams`, `get_messages`, `search_messages`, `list_files`, `read_file`, `get_call_history`, `get_activity`, `get_calendar`, `search_people`, `list_mail_folders`, `list_mail`, `search_mail`, `get_mail`, `read_mail_attachment`. `search_messages` und `list_files` lesen die zuletzt aktiven Unterhaltungen ab einem Datum (Standard: 30 Tage) und durchsuchen sie lokal, eine Volltextsuche über das ganze Archiv ist das nicht. `read_file` legt jede Datei zusätzlich im Temp-Ordner unter „Plenum MCP“ ab, damit der Agent auch PDFs und Office-Dateien lesen kann. Dateien aus SharePoint und OneDrive holt die App über Microsoft Graph mit dem Token der Teams-Web-App.
 

@@ -114,11 +114,6 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
     }
   }),
   setMcpEnabled: ([on]) => ({ event: 'mcp_toggled', props: { on } }),
-  installMcp: ([client]) => ({
-    event: 'mcp_install_clicked',
-    props: { client },
-    resultProps: (r) => ({ ok: !!(r as { ok?: boolean } | undefined)?.ok })
-  }),
   resetMcpToken: () => ({ event: 'mcp_token_reset' }),
   imageAction: ([, action]) => (action === 'menu' ? null : { event: 'image_action', props: { action } }),
   openNotificationSettings: () => ({ event: 'notification_settings_opened' }),

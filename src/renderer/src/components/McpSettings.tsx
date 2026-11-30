@@ -1,6 +1,8 @@
-import { Button, Switch } from '@fluentui/react-components'
+import { Button, Switch, Tooltip } from '@fluentui/react-components'
+import { Checkmark16Regular, Copy16Regular } from '@fluentui/react-icons'
 import { useEffect, useState } from 'react'
 import { mcpCommand, mcpJsonConfig, mcpTomlConfig, type McpClient, type McpInfo } from '@shared/mcp'
+import { track } from '../analytics'
 import { api, onEvent } from '../api'
 
 const CLIENTS: { id: McpClient; label: string }[] = [
@@ -8,12 +10,32 @@ const CLIENTS: { id: McpClient; label: string }[] = [
   { id: 'codex', label: 'Codex' }
 ]
 
-// Einstellungen für den lokalen MCP-Server: an/aus, Befehle zum Kopieren, direkt eintragen.
+// Box mit Befehl oder Konfiguration in voller Breite, Kopieren-Symbol oben rechts.
+function CopyBox({ text, label, onCopy }: { text: string; label: string; onCopy: () => void }): JSX.Element {
+  const [copied, setCopied] = useState(false)
+  const copy = () => {
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopied(true)
+      onCopy()
+      setTimeout(() => setCopied(false), 1500)
+    })
+  }
+  return (
+    <div className="mcp-copybox">
+      <pre className="mcp-command selectable">{text}</pre>
+      <Tooltip content={copied ? 'Kopiert' : label} relationship="label" withArrow>
+        <button className="icon-btn mcp-copy" onClick={copy}>
+          {copied ? <Checkmark16Regular /> : <Copy16Regular />}
+        </button>
+      </Tooltip>
+    </div>
+  )
+}
+
+// Einstellungen für den lokalen MCP-Server: an/aus und Befehle zum Kopieren.
 // Was der Server liest, erklärt die Einleitung des Bereichs im Einstellungsfenster.
 export function McpSettings(): JSX.Element {
   const [info, setInfo] = useState<McpInfo | null>(null)
-  const [copied, setCopied] = useState<string>()
-  const [result, setResult] = useState<Partial<Record<McpClient, { busy?: boolean; ok?: boolean; message?: string }>>>({})
 
   useEffect(() => {
     void api.getMcpInfo().then(setInfo)
@@ -22,27 +44,15 @@ export function McpSettings(): JSX.Element {
 
   if (!info) return <section />
 
-  const copy = (key: string, text: string) => {
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(key)
-      setTimeout(() => setCopied((k) => (k === key ? undefined : k)), 1500)
-    })
-  }
-
-  const install = async (client: McpClient) => {
-    setResult((r) => ({ ...r, [client]: { busy: true } }))
-    const res = await api.installMcp(client).catch((e: Error) => ({ ok: false, message: e.message }))
-    setResult((r) => ({ ...r, [client]: res }))
-  }
-
   const resetToken = () => {
-    if (confirm('Neuen Schlüssel erzeugen? Bisherige Einträge in Claude Code und Codex funktionieren danach nicht mehr und müssen neu eingetragen werden.')) {
-      setResult({})
+    const msg = `Neuen Schlüssel erzeugen? Bisherige Einträge in Claude Code und Codex funktionieren danach nicht mehr. Entferne sie (claude mcp remove --scope user ${info.name} bzw. codex mcp remove ${info.name}) und führe den neuen Befehl aus.`
+    if (confirm(msg)) {
       void api.resetMcpToken().then(setInfo)
     }
   }
 
   const port = info.url ? new URL(info.url).port : undefined
+  const copied = (client: string) => () => track('mcp_command_copied', { client })
 
   return (
     <section>
@@ -61,44 +71,27 @@ export function McpSettings(): JSX.Element {
                   : 'Startet …'}
             </div>
           </div>
-          {CLIENTS.map((c) => {
-            const cmd = mcpCommand(c.id, info.name, info.url!)
-            const r = result[c.id]
-            return (
-              <div className="row mcp-client" key={c.id}>
-                <div className="grow">
-                  <div>{c.label}</div>
-                  <code className="mcp-command selectable">{cmd}</code>
-                  {r?.message && <div className={`hint ${r.ok ? 'mcp-ok' : 'mcp-error'}`}>{r.message}</div>}
-                </div>
-                <Button size="small" onClick={() => copy(c.id, cmd)}>
-                  {copied === c.id ? 'Kopiert' : 'Befehl kopieren'}
-                </Button>
-                <Button size="small" appearance="primary" disabled={r?.busy} onClick={() => void install(c.id)}>
-                  {r?.busy ? 'Trage ein …' : 'Eintragen'}
-                </Button>
+          {CLIENTS.map((c) => (
+            <div className="row" key={c.id}>
+              <div className="grow">
+                <div>{c.label}</div>
+                <CopyBox text={mcpCommand(c.id, info.name, info.url!)} label="Befehl kopieren" onCopy={copied(c.id)} />
               </div>
-            )
-          })}
+            </div>
+          ))}
           <details className="mcp-more">
             <summary className="hint">Andere Clients und Konfigurationsdateien</summary>
             <div className="row">
               <div className="grow">
                 <div className="hint">.mcp.json, ~/.claude.json und andere Clients mit JSON-Konfiguration</div>
-                <pre className="mcp-command selectable">{mcpJsonConfig(info.name, info.url)}</pre>
+                <CopyBox text={mcpJsonConfig(info.name, info.url)} label="Kopieren" onCopy={copied('json')} />
               </div>
-              <Button size="small" onClick={() => copy('json', mcpJsonConfig(info.name, info.url!))}>
-                {copied === 'json' ? 'Kopiert' : 'Kopieren'}
-              </Button>
             </div>
             <div className="row">
               <div className="grow">
                 <div className="hint">~/.codex/config.toml</div>
-                <pre className="mcp-command selectable">{mcpTomlConfig(info.name, info.url)}</pre>
+                <CopyBox text={mcpTomlConfig(info.name, info.url)} label="Kopieren" onCopy={copied('toml')} />
               </div>
-              <Button size="small" onClick={() => copy('toml', mcpTomlConfig(info.name, info.url!))}>
-                {copied === 'toml' ? 'Kopiert' : 'Kopieren'}
-              </Button>
             </div>
           </details>
           <div className="row">

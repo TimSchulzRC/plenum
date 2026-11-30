@@ -2486,13 +2486,14 @@ button {
 }
 
 /* MCP-Server */
-.settings .mcp-client {
-  align-items: flex-start;
+.settings .mcp-copybox {
+  position: relative;
+  margin-top: 6px;
 }
 .settings .mcp-command {
   display: block;
-  margin: 6px 0 0;
-  padding: 7px 9px;
+  margin: 0;
+  padding: 7px 36px 7px 9px;
   border-radius: var(--radius);
   background: var(--content);
   border: 1px solid var(--border);
@@ -2502,13 +2503,12 @@ button {
   white-space: pre-wrap;
   word-break: break-all;
 }
-.settings .mcp-ok {
-  margin-top: 6px;
-  color: var(--fg-2);
-}
-.settings .mcp-error {
-  margin-top: 6px;
-  color: var(--danger-fg);
+.settings .mcp-copy {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 26px;
+  height: 26px;
 }
 .settings .mcp-more {
   border-bottom: 1px solid var(--border);

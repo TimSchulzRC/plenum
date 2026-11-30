@@ -23,7 +23,6 @@ import { McpServer } from './mcp/server'
 import { McpProtocol } from './mcp/protocol'
 import { createTools, SERVER_INSTRUCTIONS } from './mcp/tools'
 import { mcpAccount } from './mcp/source'
-import { installMcp } from './mcp/install'
 import { saveMcpFile } from './mcp/files'
 import { openPermissionSettings, permissions, requestPermission } from './permissions'
 import { settingsChanges, updateEvents } from '@shared/analytics'
@@ -466,11 +465,6 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     getMcpInfo: () => mcp.info(),
     setMcpEnabled: (on) => mcp.setEnabled(on),
     resetMcpToken: () => mcp.resetToken(),
-    installMcp: (client) => {
-      const info = mcp.info()
-      if (!info.url) return { ok: false, message: 'Der MCP-Server ist aus.' }
-      return installMcp(client, info.name, info.url)
-    },
     getAnalyticsInfo: () => ({ available: analytics.available, installId: analytics.installId }),
     sendFeedback: (kind, message) => analytics.sendFeedback(kind, message)
   }

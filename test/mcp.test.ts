@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { createTools, decodeCursor, encodeCursor, imageUrls, localIso as localIsoOf, ToolError, type McpAccount, type McpMail } from '../src/main/mcp/tools.ts'
 import { McpProtocol } from '../src/main/mcp/protocol.ts'
 import { McpServer } from '../src/main/mcp/server.ts'
-import { mcpCommand, mcpJsonConfig, mcpReplaceCommand, mcpTomlConfig } from '../src/shared/mcp.ts'
+import { mcpCommand, mcpJsonConfig, mcpTomlConfig } from '../src/shared/mcp.ts'
 import type { AccountInfo, CallLogEntry, ChatSummary, MailFolder, Message, Team } from '../src/shared/types.ts'
 import type { MailQuery } from '../src/main/engine/mail.ts'
 
@@ -373,13 +373,6 @@ test('Befehle für Claude Code und Codex', () => {
   const url = 'http://127.0.0.1:47311/mcp/abc123'
   assert.equal(mcpCommand('claude', 'plenum', url), "claude mcp add --transport http --scope user plenum 'http://127.0.0.1:47311/mcp/abc123'")
   assert.equal(mcpCommand('codex', 'plenum', url), "codex mcp add plenum --url 'http://127.0.0.1:47311/mcp/abc123'")
-  assert.equal(
-    mcpReplaceCommand('claude', 'plenum', url),
-    "claude mcp remove --scope user plenum >/dev/null 2>&1; claude mcp remove --scope user teams-everywhere >/dev/null 2>&1; claude mcp add --transport http --scope user plenum 'http://127.0.0.1:47311/mcp/abc123'"
-  )
-  // Der alte Eintrag aus der Zeit als „Teams Everywhere“ verschwindet, sonst sähe der Agent jedes Werkzeug doppelt
-  assert.match(mcpReplaceCommand('codex', 'plenum-dev', url), /^codex mcp remove plenum-dev >\/dev\/null 2>&1; codex mcp remove teams-everywhere-dev >\/dev\/null 2>&1; codex mcp add plenum-dev /)
-  assert.match(mcpReplaceCommand('codex', 'anders', url), /^codex mcp remove anders >\/dev\/null 2>&1; codex mcp add anders /)
   assert.deepEqual(JSON.parse(mcpJsonConfig('plenum', url)), { mcpServers: { plenum: { type: 'http', url } } })
   assert.equal(mcpTomlConfig('plenum', url), `[mcp_servers.plenum]\nurl = "${url}"\n`)
 })
