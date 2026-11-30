@@ -62,7 +62,7 @@ export function Rail(): JSX.Element {
               onClick={() => useStore.getState().setView(it.view)}
             >
               <Icon />
-              {badge > 0 && <span className="rail-badge">{badge > 99 ? '99+' : badge}</span>}
+              {badge > 0 && <span className="rail-badge">{badge}</span>}
             </button>
           </Tooltip>
         )
