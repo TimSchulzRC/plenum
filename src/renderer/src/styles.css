@@ -313,7 +313,7 @@ button {
 .rail-badge {
   position: absolute;
   top: 0;
-  left: 24px;
+  right: 3px;
   min-width: 17px;
   height: 17px;
   padding: 0 5px;
@@ -325,7 +325,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 0 0 2px var(--frame-solid);
+  white-space: nowrap;
 }
 .rail-spacer {
   flex: 1;
