@@ -25,19 +25,6 @@ export function mcpCommand(client: McpClient, name: string, url: string): string
     : `codex mcp add ${name} --url ${shellQuote(url)}`
 }
 
-// Namen der Einträge aus der Zeit, als die App „Teams Everywhere“ hieß. Sie zeigen auf denselben
-// Server, und doppelt eingetragen sähe der Agent jedes Werkzeug zweimal.
-const LEGACY_NAMES: Record<string, string> = { plenum: 'teams-everywhere', 'plenum-dev': 'teams-everywhere-dev' }
-
-// Wie mcpCommand, entfernt aber zuerst ältere Einträge gleichen oder alten Namens (z. B. mit altem Schlüssel).
-export function mcpReplaceCommand(client: McpClient, name: string, url: string): string {
-  const names = LEGACY_NAMES[name] ? [name, LEGACY_NAMES[name]] : [name]
-  const remove = names
-    .map((n) => `${client === 'claude' ? `claude mcp remove --scope user ${n}` : `codex mcp remove ${n}`} >/dev/null 2>&1; `)
-    .join('')
-  return `${remove}${mcpCommand(client, name, url)}`
-}
-
 // Eintrag für .mcp.json, ~/.claude.json und andere Clients mit JSON-Konfiguration.
 export function mcpJsonConfig(name: string, url: string): string {
   return JSON.stringify({ mcpServers: { [name]: { type: 'http', url } } }, null, 2)

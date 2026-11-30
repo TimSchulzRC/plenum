@@ -31,7 +31,7 @@ import type {
   TenantInfo,
   UpdateState
 } from './types'
-import type { McpClient, McpInfo } from './mcp'
+import type { McpInfo } from './mcp'
 import type { AnalyticsProps, FeedbackKind, UiErrorReport } from './analytics'
 
 // Methoden, die die Oberfläche über ipcRenderer.invoke('api', name, ...args) aufruft.
@@ -143,7 +143,6 @@ export interface ApiMethods {
   getMcpInfo(): McpInfo
   setMcpEnabled(on: boolean): McpInfo
   resetMcpToken(): McpInfo
-  installMcp(client: McpClient): { ok: boolean; message: string }
 
   // Nutzungsdaten und Feedback (PostHog). available: die App wurde mit Projektschlüssel gebaut.
   getAnalyticsInfo(): { available: boolean; installId?: string }

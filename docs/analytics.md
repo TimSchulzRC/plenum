@@ -113,7 +113,7 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | Ereignis | Wann | Eigenschaften |
 | --- | --- | --- |
 | `mcp_toggled` | Server ein- oder ausgeschaltet | `on` |
-| `mcp_install_clicked` | Eintrag für Claude Code oder Codex angelegt | `client`, `ok` |
+| `mcp_command_copied` | Befehl oder Konfiguration kopiert | `client` (`claude`, `codex`, `json`, `toml`) |
 | `mcp_token_reset` | neuer Schlüssel | |
 | `mcp_tool_called` | ein Agent ruft ein Werkzeug auf, je Werkzeug höchstens alle 10 Minuten | `tool` (nur der Name, nie Argumente oder Ergebnisse) |
 
