@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mapChatsvcMessage } from '../src/main/engine/parse.ts'
-import { outgoingMentions } from '../src/main/engine/mentions.ts'
+import { editProperties, outgoingMentions } from '../src/main/engine/mentions.ts'
 import { editableMentions } from '../src/renderer/src/lib/mentions.ts'
 
 const raw = (props: Record<string, unknown>) => ({
@@ -80,4 +80,10 @@ test('Bearbeiten: vorhandene Erwähnungen kommen ins Eingabefeld und gehen neu n
       ['2', '8:orgid:a', 'person']
     ]
   )
+})
+
+test('Bearbeiten schickt Wichtigkeit, Betreff und Dateien wieder mit, nicht aber Reaktionen', () => {
+  const props = { importance: 'high', subject: 'Betreff', files: '[{"id":"f"}]', links: '[]', emotions: '[]', edittime: '1700000000000', mentions: '[]' }
+  assert.deepEqual(editProperties(props), { importance: 'high', subject: 'Betreff', files: '[{"id":"f"}]', links: '[]' })
+  assert.deepEqual(editProperties(undefined), {})
 })

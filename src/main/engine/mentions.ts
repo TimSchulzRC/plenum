@@ -10,6 +10,16 @@ export interface OutgoingMentions {
   mentions: MessageMention[]
 }
 
+// Teams ersetzt beim Bearbeiten (PUT) alle properties. Die Web-App schickt deshalb diese mit,
+// sonst gehen z. B. Wichtigkeit, Betreff oder Dateien der Nachricht verloren.
+const EDIT_PROPERTIES = ['importance', 'subject', 'title', 'cards', 'links', 'onbehalfof', 'files', 'formatVariant']
+
+export function editProperties(props: Record<string, unknown> | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const k of EDIT_PROPERTIES) if (props?.[k] != null) out[k] = props[k]
+  return out
+}
+
 // Das Eingabefeld markiert Erwähnungen als <span data-mri="8:orgid:…">Name</span>, beim Bearbeiten
 // übernommene Team- oder Kanal-Erwähnungen zusätzlich mit data-type. Teams braucht
 // sie als <span itemtype="…/Mention" itemid="N"> und dazu properties.mentions mit itemid → MRI,

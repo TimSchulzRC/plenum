@@ -88,8 +88,9 @@ function caretToEnd(el: HTMLElement): void {
 }
 
 // Text vor der Schreibmarke: @ am Anfang oder nach einem Leerzeichen, danach bis zu zwei Wörter
-// („@Anna B“), wie Teams es beim Tippen eines Namens zulässt
-const MENTION_QUERY = /(?:^|[\s\u00a0(])@([^\s\u00a0@]{0,40}(?:[ \u00a0][^\s\u00a0@]{0,40})?)$/
+// („@Anna B“), wie Teams es beim Tippen eines Namens zulässt. Direkt nach dem @ kein Leerzeichen,
+// sonst würde „Treffen @ 10“ die Liste öffnen.
+const MENTION_QUERY = /(?:^|[\s\u00a0(])@((?:[^\s\u00a0@]{1,40}(?:[ \u00a0][^\s\u00a0@]{0,40})?)?)$/
 
 const hasContent = (el: HTMLElement) => el.innerText.trim() !== '' || !!el.querySelector('img')
 
@@ -196,16 +197,20 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
 
   // @-Erwähnung: getippter Namensanfang, Treffer und wo im Text das @ steht
   const [mentionQ, setMentionQ] = useState<string | null>(null)
-  const [mentionResults, setMentionResults] = useState<Person[]>([])
+  // Treffer mit der Anfrage, zu der sie gehören. Solange die Suche zum aktuellen Text läuft,
+  // zeigt die Liste noch die alten, wählen lässt sich aber erst mit den neuen.
+  const [mentionHits, setMentionHits] = useState<{ q: string | null; people: Person[] }>({ q: null, people: [] })
   const [mentionActive, setMentionActive] = useState(0)
   const mentionAt = useRef<{ node: Text; start: number; end: number } | null>(null)
   const searchRef = useRef(mentionSearch)
   searchRef.current = mentionSearch
+  const mentionResults = mentionHits.people
   const mentionOpen = mentionQ !== null && mentionResults.length > 0
+  const mentionPending = mentionQ !== null && mentionHits.q !== mentionQ
   const closeMention = () => {
     mentionAt.current = null
     setMentionQ(null)
-    setMentionResults([])
+    setMentionHits({ q: null, people: [] })
   }
   const checkMention = () => {
     const el = editor.current
@@ -225,12 +230,12 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     let alive = true
     const timer = setTimeout(() => {
       void Promise.resolve(searchRef.current?.(mentionQ) ?? [])
+        .catch(() => [])
         .then((r) => {
           if (!alive) return
-          setMentionResults(r.slice(0, 8))
+          setMentionHits({ q: mentionQ, people: r.slice(0, 8) })
           setMentionActive(0)
         })
-        .catch(() => undefined)
     }, 120)
     return () => {
       alive = false
@@ -515,10 +520,11 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
               e.preventDefault()
               const n = mentionResults.length
               setMentionActive((i) => (i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n)
-            } else if (mentionOpen && (e.key === 'Enter' || e.key === 'Tab') && !e.nativeEvent.isComposing) {
+            } else if ((mentionOpen || mentionPending) && ((e.key === 'Enter' && !e.shiftKey && !e.altKey) || e.key === 'Tab') && !e.nativeEvent.isComposing) {
+              // Während die Suche zum getippten Namen läuft, weder senden noch einen alten Treffer nehmen
               e.preventDefault()
-              pickMention(mentionResults[mentionActive] ?? mentionResults[0])
-            } else if (mentionOpen && e.key === 'Escape') {
+              if (!mentionPending) pickMention(mentionResults[mentionActive] ?? mentionResults[0])
+            } else if ((mentionOpen || mentionPending) && e.key === 'Escape') {
               e.preventDefault()
               closeMention()
             } else if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing) {
