@@ -6,6 +6,7 @@ import type { ChatSummary, Message, Person } from '@shared/types'
 import { api, onEvent } from '../api'
 import { draftKey } from '../lib/drafts'
 import { dayLabel, sameDay } from '../lib/format'
+import { editableMentions } from '../lib/mentions'
 import { cacheKey, fetchHorizons, fetchMessages, horizonCache, messageCache, receiptsEnabled as hasReceipts } from '../lib/prefetch'
 import { readReceipt } from '../lib/receipts'
 import { conversationVisible, personName, setConversationFocus, useStore } from '../store'
@@ -307,7 +308,7 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
           }}
           onEdit={(x) => {
             setEditing(x)
-            composer.current?.setContent(x.html)
+            composer.current?.setContent(editableMentions(x.html, x.mentions))
           }}
           onChanged={() => void reload()}
         />

@@ -1341,13 +1341,16 @@ export class AccountService extends EventEmitter<AccountEvents> {
   }
 
   async editMessage(conversationId: string, messageId: string, html: string): Promise<void> {
-    const images = await replaceInlineImages(html, (data, mime) => this.api.uploadImage(conversationId, data, mime))
+    const mentions = outgoingMentions(html)
+    const images = await replaceInlineImages(mentions.html, (data, mime) => this.api.uploadImage(conversationId, data, mime))
     await this.api.editMessage(conversationId, messageId, {
       content: images.html,
       messagetype: 'RichText/Html',
       contenttype: 'text',
       amsreferences: amsImageIds(images.html),
-      imdisplayname: this.me?.displayName ?? ''
+      imdisplayname: this.me?.displayName ?? '',
+      // Teams schickt die Erwähnungen beim Bearbeiten neu mit, auch eine leere Liste
+      properties: { mentions: JSON.stringify(mentions.entries) }
     })
   }
 

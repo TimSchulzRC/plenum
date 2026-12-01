@@ -112,6 +112,8 @@ export type MessageKind = 'text' | 'system' | 'call' | 'deleted' | 'card' | 'unk
 export interface MessageMention {
   id: string
   mri: string
+  // person, team, channel, tag, everyone …, fehlt bei Personen aus dem Eingabefeld
+  type?: string
 }
 
 export interface Message {
