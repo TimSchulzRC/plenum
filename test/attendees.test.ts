@@ -64,7 +64,8 @@ test('Kopie des Organisators gewinnt, eigene Antwort kommt aus myResponse', () =
     ],
     addressOf
   )
-  assert.deepEqual(list, [kim('accepted'), me('tentative')])
+  assert.deepEqual(list?.attendees, [kim('accepted'), me('tentative')])
+  assert.equal(list?.source.accountId, 'b')
 })
 
 test('Ohne Organisator-Kopie zählt die Kopie mit den meisten Antworten', () => {
@@ -75,13 +76,13 @@ test('Ohne Organisator-Kopie zählt die Kopie mit den meisten Antworten', () => 
     ],
     () => undefined
   )
-  assert.deepEqual(list, [kim('declined')])
+  assert.deepEqual(list?.attendees, [kim('declined')])
 })
 
 test('Sortierung nach Antwort, Pflicht vor optional, ohne Räume', () => {
   const lou: EventAttendee = { name: 'Lou', email: 'lou@contoso.de', type: 'optional', response: 'accepted' }
   const room: EventAttendee = { name: 'Raum', email: 'raum@contoso.de', type: 'resource', response: 'accepted' }
-  const list = eventAttendees([{ accountId: 'x', event: { attendees: [kim('none'), lou, room, me('accepted')] } }], () => undefined)!
+  const list = eventAttendees([{ accountId: 'x', event: { attendees: [kim('none'), lou, room, me('accepted')] } }], () => undefined)!.attendees
   assert.deepEqual(
     list.map((a) => a.name),
     ['Ich', 'Lou', 'Kim']
@@ -91,6 +92,20 @@ test('Sortierung nach Antwort, Pflicht vor optional, ohne Räume', () => {
 
 test('Keine Quelle mit Teilnehmern: undefined', () => {
   assert.equal(eventAttendees([{ accountId: 'x', event: {} }], () => undefined), undefined)
+  assert.equal(eventAttendees([{ accountId: 'x', event: { attendees: [] } }], () => undefined), undefined)
+})
+
+test('Eigener Blocker ohne Eingeladene schlägt die Besprechung nicht', () => {
+  const found = eventAttendees(
+    [
+      // Blocker, den Konto a für sich angelegt hat: a ist Organisator, niemand eingeladen
+      { accountId: 'a', event: { attendees: [], organizerEmail: 'me@fabrikam.de' } },
+      { accountId: 'b', event: { attendees: [kim('accepted')], organizerEmail: 'robin@contoso.de' } }
+    ],
+    addressOf
+  )
+  assert.equal(found?.source.accountId, 'b')
+  assert.deepEqual(found?.attendees, [kim('accepted')])
 })
 
 test('mt: Adresse direkt am Eintrag, Organisator mit type "Organizer", Pflicht ohne type', () => {

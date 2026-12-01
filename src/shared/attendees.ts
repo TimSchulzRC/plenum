@@ -50,33 +50,36 @@ const ORDER: AttendeeResponse[] = ['accepted', 'tentative', 'declined', 'none']
 
 // Teilnehmer eines Termins, der in mehreren Kalendern stehen kann. Die Antworten der anderen kennt
 // verlässlich nur der Kalender des Organisators, also gilt dessen Kopie, wenn eins deiner Konten
-// den Termin angelegt hat. Sonst die Kopie mit den meisten Antworten. Deine eigene Antwort steht in
-// jeder Kopie (myResponse) und ersetzt den Eintrag in der Liste. Räume fehlen, sie stehen beim Ort.
-// Sortiert: zugesagt, mit Vorbehalt, abgelehnt, keine Antwort, darin Pflicht vor optional.
+// den Termin angelegt hat. Sonst die Kopie mit den meisten Antworten. Kopien ohne Eingeladene zählen
+// nicht, etwa ein Blocker, den eins deiner Konten für sich selbst angelegt hat. Deine eigene Antwort
+// steht in jeder Kopie (myResponse) und ersetzt den Eintrag in der Liste. Räume fehlen, sie stehen
+// beim Ort. Sortiert: zugesagt, mit Vorbehalt, abgelehnt, keine Antwort, darin Pflicht vor optional.
+// source ist die Kopie, aus der die Liste stammt, damit der Organisator dazu passt.
 export function eventAttendees<S extends { accountId: string; event: AttendeeEvent }>(
   sources: S[],
   addressOf: (accountId: string) => string | undefined
-): EventAttendee[] | undefined {
-  const withList = sources.filter((s) => s.event.attendees)
+): { attendees: EventAttendee[]; source: S } | undefined {
+  const people = (s: S) => (s.event.attendees ?? []).filter((a) => a.type !== 'resource')
+  const withList = sources.filter((s) => people(s).length)
   if (!withList.length) return undefined
-  const answered = (s: S) => s.event.attendees!.filter((a) => a.response !== 'none').length
+  const answered = (s: S) => people(s).filter((a) => a.response !== 'none').length
   const own = withList.find((s) => {
     const me = addressOf(s.accountId)?.toLowerCase()
     return !!me && s.event.organizerEmail?.toLowerCase() === me
   })
-  const best = own ?? [...withList].sort((a, b) => answered(b) - answered(a))[0]
+  const source = own ?? [...withList].sort((a, b) => answered(b) - answered(a))[0]
   const mine = new Map<string, AttendeeResponse>()
   for (const s of sources) {
     const me = addressOf(s.accountId)?.toLowerCase()
     if (me && s.event.myResponse) mine.set(me, attendeeResponse(s.event.myResponse))
   }
-  return best.event
-    .attendees!.filter((a) => a.type !== 'resource')
+  const attendees = people(source)
     .map((a) => {
       const r = a.email ? mine.get(a.email.toLowerCase()) : undefined
       return r && r !== 'none' ? { ...a, response: r } : a
     })
     .sort((a, b) => ORDER.indexOf(a.response) - ORDER.indexOf(b.response) || Number(a.type === 'optional') - Number(b.type === 'optional'))
+  return { attendees, source }
 }
 
 export function countResponses(list: EventAttendee[]): Record<AttendeeResponse, number> {

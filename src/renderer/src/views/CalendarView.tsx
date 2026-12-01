@@ -482,29 +482,29 @@ const RESPONSES: Record<AttendeeResponse, { label: Msg; icon: JSX.Element }> = {
 // Organisator und Eingeladene mit ihrer Antwort. Die Liste aus mt-v2.1 hat keine Teilnehmer, dann
 // lädt der Termin sie beim Öffnen je Konto nach. Ohne Teilnehmer steht nur der Organisator da.
 function Attendees({ m, accountId, addressOf }: { m: Merged; accountId: string; addressOf: (id: string) => string | undefined }): JSX.Element | null {
-  const missing = !m.sources.some((s) => s.event.attendees)
+  // Kopien ohne Liste nachladen, auch wenn eine andere eine hat: Die des Organisators kennt die Antworten
+  const missing = m.sources.filter((s) => !s.event.attendees)
   const [loaded, setLoaded] = useState<Record<string, EventAttendees>>({})
-  const [pending, setPending] = useState(missing)
+  const [pending, setPending] = useState(missing.length > 0)
   useEffect(() => {
-    if (!missing) return
+    if (!missing.length) return
     let alive = true
     void Promise.allSettled(
-      m.sources.map((s) =>
-        api.getEventAttendees(s.accountId, s.event.id).then((r) => alive && setLoaded((x) => ({ ...x, [s.accountId]: r })))
-      )
+      missing.map((s) => api.getEventAttendees(s.accountId, s.event.id).then((r) => alive && setLoaded((x) => ({ ...x, [s.accountId]: r }))))
     ).then(() => alive && setPending(false))
     return () => {
       alive = false
     }
-  }, [m.key, missing])
+    // Neu laden nur für einen anderen Termin (key), nicht bei jeder neuen Liste aus dem Kalender
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [m.key])
   const sources = m.sources.map((s) => {
     const r = loaded[s.accountId]
-    return r ? { ...s, event: { ...s.event, attendees: s.event.attendees ?? r.attendees, organizerEmail: s.event.organizerEmail ?? r.organizerEmail } } : s
+    return r && !s.event.attendees ? { ...s, event: { ...s.event, attendees: r.attendees, organizerEmail: s.event.organizerEmail ?? r.organizerEmail } } : s
   })
   const ev = m.event
-  const organizerEmail = sources.find((s) => s.event.organizerEmail)?.event.organizerEmail
-  const list = eventAttendees(sources, addressOf)
-  if (!list?.length) {
+  const found = eventAttendees(sources, addressOf)
+  if (!found) {
     if (!ev.organizer) return pending ? <Spinner size="extra-tiny" style={{ justifyContent: 'flex-start', marginBottom: 4 }} /> : null
     return (
       <div style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
@@ -513,6 +513,10 @@ function Attendees({ m, accountId, addressOf }: { m: Merged; accountId: string; 
       </div>
     )
   }
+  const list = found.attendees
+  // Organisator aus derselben Kopie wie die Liste, nicht aus einem Blocker
+  const organizer = found.source.event.organizer
+  const organizerEmail = found.source.event.organizerEmail
   const n = countResponses(list)
   const summary = [
     n.accepted && t('{n} zugesagt', { n: n.accepted }),
@@ -530,10 +534,10 @@ function Attendees({ m, accountId, addressOf }: { m: Merged; accountId: string; 
         </span>
       </div>
       <ul className="ev-people-list">
-        {(ev.organizer || organizerEmail) && (
+        {(organizer || organizerEmail) && (
           <li title={organizerEmail}>
-            <MailAvatar accountId={accountId} address={{ name: ev.organizer, address: organizerEmail ?? '' }} size={20} />
-            <span className="ev-person">{ev.organizer || organizerEmail}</span>
+            <MailAvatar accountId={accountId} address={{ name: organizer, address: organizerEmail ?? '' }} size={20} />
+            <span className="ev-person">{organizer || organizerEmail}</span>
             <span className="ev-person-note">{t('Organisator')}</span>
           </li>
         )}

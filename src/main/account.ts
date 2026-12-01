@@ -1446,7 +1446,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
             isOnlineMeeting: !!(e.isOnlineMeeting ?? e.IsOnlineMeeting),
             isCancelled: !!(e.isCancelled ?? e.IsCancelled),
             showAs: e.showAs ?? e.ShowAs,
-            myResponse: e.responseStatus?.response,
+            myResponse: e.responseStatus?.response ?? e.ResponseStatus?.Response,
             isPrivate: (e.sensitivity ?? '') === 'private',
             iCalUId: e.iCalUId ?? e.ICalUId ?? undefined,
             attendees: mapAttendees(e.attendees ?? e.Attendees, organizerEmail)
