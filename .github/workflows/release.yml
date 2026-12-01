@@ -174,15 +174,46 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm test
 
+      # Eigenes Zertifikat statt ad hoc: Mit gleicher Signatur behält macOS die Freigaben für
+      # Mikrofon, Kamera und Bildschirmaufnahme über Updates hinweg. Siehe docs/releasing.md.
+      - name: Signierzertifikat laden
+        env:
+          MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$MAC_CERT_P12" ]]; then
+            if [[ "$GITHUB_REPOSITORY" == "TimSchulzRC/plenum" ]]; then
+              echo "::error::Secret MAC_CERT_P12 fehlt. Ohne Zertifikat verlieren Nutzer beim Update ihre Freigaben."
+              exit 1
+            fi
+            echo "::warning::Kein Signierzertifikat, die App wird ad hoc signiert."
+            exit 0
+          fi
+          scripts/mac-keychain.sh >> "$GITHUB_ENV"
+
       - name: App bauen (arm64 und x64)
         env:
-          # Ohne Apple-Zertifikat signiert electron-builder ad hoc (mac.identity "-").
+          # Kein Apple-Zertifikat suchen. scripts/mac-sign.cjs signiert mit dem Zertifikat aus
+          # dem Schritt davor, ohne Zertifikat ad hoc (mac.identity "-").
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           # Nutzungsdaten (PostHog), siehe docs/analytics.md. Ohne die Variablen, etwa in
           # Forks, baut die App ohne Schlüssel und sendet nichts.
           POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
           POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
         run: pnpm run dist:release
+
+      - name: Signatur prüfen
+        if: env.MAC_SIGN_IDENTITY != ''
+        run: |
+          set -euo pipefail
+          app="$(node -p 'require("./package.json").build.productName').app"
+          for bundle in "release/mac-arm64/$app" "release/mac/$app"; do
+            codesign --verify --deep --strict "$bundle"
+            requirement="$(codesign -d -r- "$bundle" 2>&1 | grep '^designated =>')"
+            echo "$bundle: $requirement"
+            [[ "$requirement" == *certificate* ]] || { echo "::error::$bundle ist nicht mit dem Zertifikat signiert"; exit 1; }
+          done
 
       # Kleine Update-Pakete ohne Electron-Frameworks, siehe scripts/patch-zip.sh.
       - name: Patch-ZIPs

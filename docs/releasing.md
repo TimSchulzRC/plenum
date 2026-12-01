@@ -66,11 +66,49 @@ Pull Requests aus Forks und von Dependabot bekommen den Build als Artefakt am Wo
 
 ## Signierung
 
-Die Builds sind ad hoc signiert und nicht notarisiert. macOS blockiert sie deshalb nach dem Download, Nutzer entfernen die Quarantäne mit `xattr` (siehe README). Für eine echte Signierung braucht es ein Apple-Developer-Konto. Dann kommen das Zertifikat (`CSC_LINK`, `CSC_KEY_PASSWORD`) und die Notarisierungsdaten (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) als Secrets ins Repo, und `mac.identity` in `package.json` fällt weg.
+Nightly- und Stable-Builds sind mit dem eigenen Zertifikat „Plenum Code Signing“ signiert und nicht notarisiert. Apple kennt das Zertifikat nicht, macOS blockiert die Builds deshalb nach dem Download, Nutzer entfernen die Quarantäne mit `xattr` (siehe README).
+
+Das Zertifikat sorgt dafür, dass macOS die Freigaben für Mikrofon, Kamera und Bildschirmaufnahme nach einem Update behält. macOS speichert jede Freigabe zusammen mit der Designated Requirement der Signatur. Bei einer Ad-hoc-Signatur ist das nur der Hash des Codes (`cdhash H"…"`), jeder Build hat einen neuen, und nach jedem Update fragt macOS neu. Mit dem Zertifikat lautet sie `identifier "io.github.timschulzrc.teamseverywhere" and certificate root = H"…"` und bleibt gleich. Prüfen: `codesign -d -r- "/Applications/Plenum.app"`.
+
+So läuft das Signieren im Release-Workflow:
+
+- Die Secrets `MAC_CERT_P12` (PKCS#12 mit Zertifikat und Schlüssel, Base64) und `MAC_CERT_PASSWORD` enthalten das Zertifikat. Fehlen sie im Haupt-Repo, bricht der Release ab. In Forks baut er ad hoc.
+- `scripts/mac-keychain.sh` legt einen eigenen Schlüsselbund an und schreibt `MAC_SIGN_IDENTITY` und `MAC_SIGN_KEYCHAIN` in die Umgebung.
+- `scripts/mac-sign.cjs` ist die Signierfunktion von electron-builder (`mac.sign`). Mit `MAC_SIGN_IDENTITY` signiert sie mit dem Zertifikat, ohne ad hoc. electron-builder selbst nimmt nur Zertifikate an, denen der Mac vertraut, deshalb ruft sie `@electron/osx-sign` direkt auf. Die dylibs im Electron Framework und `ShipIt` in Squirrel lässt sie aus. Die Frameworks versiegeln diese Dateien samt Signatur, und eine Signatur mit Zertifikat enthält die Signierzeit. Die Frameworks hätten sonst bei jedem Build einen neuen cdhash, und das Patch-ZIP passte nie.
+- Der Schritt „Signatur prüfen“ bricht ab, wenn eine App nicht mit dem Zertifikat signiert ist.
+
+Lokale Builds (`pnpm run dist`) und PR-Builds bleiben ad hoc signiert.
+
+Die Freigaben der bisherigen Ad-hoc-Builds hängen am alten Hash. Nach dem ersten Update auf eine Version mit Zertifikat vergeben Nutzer sie deshalb noch einmal, danach bleiben sie erhalten. Das erste Update lädt außerdem die volle ZIP, weil die ad hoc signierten Frameworks der installierten App nicht zur neuen Signatur passen.
+
+Das Zertifikat gilt bis 2046. Der private Schlüssel darf nicht weitergegeben werden: Wer ihn hat, kann Apps bauen, denen macOS die Freigaben von Plenum gibt. Geht er verloren, braucht es ein neues Zertifikat, und alle Nutzer vergeben die Freigaben nach dem nächsten Update einmal neu. Ein neues Zertifikat erzeugen:
+
+```sh
+cat > cert.cnf <<'CNF'
+[req]
+distinguished_name = dn
+prompt = no
+x509_extensions = ext
+[dn]
+CN = Plenum Code Signing
+[ext]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature
+extendedKeyUsage = critical, codeSigning
+subjectKeyIdentifier = hash
+CNF
+openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 7300 -config cert.cnf
+openssl rand -hex 24 > password.txt
+openssl pkcs12 -export -legacy -inkey key.pem -in cert.pem -name "Plenum Code Signing" -passout file:password.txt -out cert.p12
+base64 -w0 cert.p12 | gh secret set MAC_CERT_P12
+gh secret set MAC_CERT_PASSWORD < password.txt
+```
+
+Für eine Signierung, die Gatekeeper ohne `xattr` akzeptiert, braucht es ein Apple-Developer-Konto. Dann kommen das Developer-ID-Zertifikat (`CSC_LINK`, `CSC_KEY_PASSWORD`) und die Notarisierungsdaten (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) als Secrets ins Repo, und `mac.identity` und `mac.sign` in `package.json` fallen weg. Nach dem Wechsel vergeben Nutzer die Freigaben einmal neu.
 
 `electron-updater` setzt auf macOS eine Apple-Signatur voraus und fällt deshalb aus. Die App hat einen eigenen Updater (`src/main/updater.ts`). Er liest die Releases über die GitHub-API, lädt die ZIP für die eigene Architektur, gleicht sie mit `SHA256SUMS.txt` ab und prüft Bundle-ID und Signatur des neuen Bundles. Nach dem Beenden der App ersetzt ein Shell-Skript das Bundle und startet die neue Version. Jeder Release braucht deshalb je Architektur eine ZIP mit genau dem Namen `Plenum-<Version>-mac-<Architektur>.zip` und eine `SHA256SUMS.txt` mit einem Eintrag für jede ZIP. Fehlt die ZIP für eine Architektur, sehen Apps auf dieser Architektur das Update nicht. Fehlt `SHA256SUMS.txt` oder der Eintrag darin, schlägt der Download fehl.
 
-Zusätzlich gibt es je Architektur ein Patch-ZIP `Plenum-<Version>-mac-<Architektur>-patch.zip`. Es enthält die App ohne `Contents/Frameworks/*.framework` und ist nur wenige MB groß (`scripts/patch-zip.sh`, im Release-Workflow nach dem Build). Der Updater lädt zuerst das Patch-ZIP und kopiert die Frameworks aus der installierten App dazu. Solange die Electron-Version gleich bleibt, sind sie bitgleich, und das Bundle besteht die Signaturprüfung. Nach einem Electron-Upgrade scheitert die Prüfung, dann lädt der Updater die volle ZIP. Fehlt das Patch-ZIP oder sein Eintrag in `SHA256SUMS.txt`, nimmt er ebenfalls die volle ZIP.
+Zusätzlich gibt es je Architektur ein Patch-ZIP `Plenum-<Version>-mac-<Architektur>-patch.zip`. Es enthält die App ohne `Contents/Frameworks/*.framework` und ist nur wenige MB groß (`scripts/patch-zip.sh`, im Release-Workflow nach dem Build). Der Updater lädt zuerst das Patch-ZIP und kopiert die Frameworks aus der installierten App dazu. Danach vergleicht er den cdhash jedes Frameworks mit dem, den die Signatur des neuen Bundles in `Contents/_CodeSignature/CodeResources` festhält (`src/main/update/frameworks.ts`), und prüft das ganze Bundle mit `codesign`. Der Vergleich ist nötig, weil `codesign` verschachtelten Code bei einer Signatur mit Zertifikat nur gegen Bundle-ID und Zertifikat prüft. Ein Framework einer älteren Electron-Version würde sonst durchgehen. Solange die Electron-Version gleich bleibt, passen die Hashes. Nach einem Electron-Upgrade scheitert der Vergleich, dann lädt der Updater die volle ZIP. Fehlt das Patch-ZIP oder sein Eintrag in `SHA256SUMS.txt`, nimmt er ebenfalls die volle ZIP.
 
 Nach dem Tausch setzt das Skript ein neues Änderungsdatum und registriert das Bundle neu (`lsregister -f`), damit Finder und Dock ein geändertes Icon zeigen. Notification Center lädt das Icon für Mitteilungen erst nach einem Neustart des Prozesses neu. Deshalb merkt sich die App die SHA256-Summe von `Contents/Resources/icon.icns` in `notification-icon.txt` im Datenordner. Weicht sie beim Start ab, beendet die App einmal `NotificationCenter`, launchd startet ihn sofort neu (`src/main/notification-icon.ts`).
 

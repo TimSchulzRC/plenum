@@ -87,6 +87,7 @@
         }
       ],
       "identity": "-",
+      "sign": "./scripts/mac-sign.cjs",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "extendInfo": {
