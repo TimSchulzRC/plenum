@@ -74,7 +74,7 @@ So läuft das Signieren im Release-Workflow:
 
 - Die Secrets `MAC_CERT_P12` (PKCS#12 mit Zertifikat und Schlüssel, Base64) und `MAC_CERT_PASSWORD` enthalten das Zertifikat. Fehlen sie im Haupt-Repo, bricht der Release ab. In Forks baut er ad hoc.
 - `scripts/mac-keychain.sh` legt einen eigenen Schlüsselbund an und schreibt `MAC_SIGN_IDENTITY` und `MAC_SIGN_KEYCHAIN` in die Umgebung.
-- `scripts/mac-sign.cjs` ist die Signierfunktion von electron-builder (`mac.sign`). Mit `MAC_SIGN_IDENTITY` signiert sie mit dem Zertifikat, ohne ad hoc. electron-builder selbst nimmt nur Zertifikate an, denen der Mac vertraut, deshalb ruft sie `@electron/osx-sign` direkt auf.
+- `scripts/mac-sign.cjs` ist die Signierfunktion von electron-builder (`mac.sign`). Mit `MAC_SIGN_IDENTITY` signiert sie mit dem Zertifikat, ohne ad hoc. electron-builder selbst nimmt nur Zertifikate an, denen der Mac vertraut, deshalb ruft sie `@electron/osx-sign` direkt auf. Die dylibs im Electron Framework und `ShipIt` in Squirrel lässt sie aus. Die Frameworks versiegeln diese Dateien samt Signatur, und eine Signatur mit Zertifikat enthält die Signierzeit. Die Frameworks hätten sonst bei jedem Build einen neuen cdhash, und das Patch-ZIP passte nie.
 - Der Schritt „Signatur prüfen“ bricht ab, wenn eine App nicht mit dem Zertifikat signiert ist.
 
 Lokale Builds (`pnpm run dist`) und PR-Builds bleiben ad hoc signiert.

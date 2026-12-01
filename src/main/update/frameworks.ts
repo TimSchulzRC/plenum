@@ -25,7 +25,8 @@ export async function frameworksMatchSeal(bundle: string): Promise<boolean> {
   const frameworks = join(bundle, 'Contents', 'Frameworks')
   for (const name of readdirSync(frameworks).filter((n) => n.endsWith('.framework'))) {
     const expected = sealedCdhash(seal, `Frameworks/${name}`)
-    const { stderr } = await execFileAsync('/usr/bin/codesign', ['-d', '-v', join(frameworks, name)])
+    const { stderr } = await execFileAsync('/usr/bin/codesign', ['-d', '-vvv', join(frameworks, name)])
+    // CDHash= steht erst ab -vvv in der Ausgabe.
     const actual = /^CDHash=([0-9a-f]+)$/m.exec(stderr)?.[1]
     if (!expected || expected !== actual) return false
   }
