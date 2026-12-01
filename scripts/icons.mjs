@@ -101,9 +101,11 @@ function png(svg, size) {
   return new Resvg(svg, { fitTo: { mode: 'width', value: size } }).render().asPng()
 }
 
-// ICNS mit PNG-Einträgen, wie iconutil sie schreibt: 16 bis 512 pt, jeweils in 1× und 2×.
+// ICNS mit PNG-Einträgen: 16 bis 512 pt in 2×, ab 128 pt auch in 1×. 16 und 32 pt in 1× fehlen
+// absichtlich. PNGs in icp4/icp5 zeigt der Finder als bunte Pixel, ARGB in ic04/ic05 (wie bei
+// iconutil) verkleinert und dunkel umrandet. Ohne die Einträge skaliert macOS sauber herunter.
 const ICNS_ENTRIES = [
-  ['icp4', 16], ['ic11', 32], ['icp5', 32], ['ic12', 64], ['ic07', 128],
+  ['ic11', 32], ['ic12', 64], ['ic07', 128],
   ['ic13', 256], ['ic08', 256], ['ic14', 512], ['ic09', 512], ['ic10', 1024],
 ]
 

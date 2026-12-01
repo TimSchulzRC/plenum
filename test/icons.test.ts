@@ -19,14 +19,16 @@ function entries(file: string): [string, number][] {
   return out
 }
 
+// Ohne icp4/icp5: PNGs darin zeigt der Finder bei 16 und 32 pt in 1× als bunte Pixel.
 const EXPECTED: [string, number][] = [
-  ['icp4', 16], ['ic11', 32], ['icp5', 32], ['ic12', 64], ['ic07', 128],
+  ['ic11', 32], ['ic12', 64], ['ic07', 128],
   ['ic13', 256], ['ic08', 256], ['ic14', 512], ['ic09', 512], ['ic10', 1024],
 ]
 
-test('Stable- und Nightly-Icon enthalten alle macOS-Größen als PNG in der richtigen Auflösung', () => {
+test('Alle App-Icons enthalten die macOS-Größen als PNG in der richtigen Auflösung', () => {
   assert.deepEqual(entries('build/icon.icns'), EXPECTED)
   assert.deepEqual(entries('build/icon-nightly.icns'), EXPECTED)
+  assert.deepEqual(entries('build/icon-dev.icns'), EXPECTED)
 })
 
 test('Das Dev-Icon für das Dock ist ein 1024er PNG', () => {
