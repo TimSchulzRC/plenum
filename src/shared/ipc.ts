@@ -5,6 +5,7 @@ import type {
   AppSettings,
   BridgeMessage,
   CalendarEvent,
+  EventAttendees,
   ChatFile,
   NewCalendarEvent,
   MailAttachmentsSaved,
@@ -78,6 +79,8 @@ export interface ApiMethods {
   addToFolder(accountId: string, folderId: string, itemId: string, index?: number): void
   removeFromFolder(accountId: string, folderId: string, itemId: string): void
   getCalendar(accountId: string, start: number, end: number): CalendarEvent[]
+  // Teilnehmer eines Termins, wenn die Liste aus getCalendar keine hatte
+  getEventAttendees(accountId: string, eventId: string): EventAttendees
   createEvent(accountId: string, event: NewCalendarEvent): void
   // E-Mail über Graph. Gastmandanten haben kein Postfach.
   getMailFolders(accountId: string): MailFolder[]

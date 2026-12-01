@@ -1789,6 +1789,65 @@ button {
 .acct-dots > span:only-child {
   display: none;
 }
+.ev-people {
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.ev-people-head {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+.ev-people-head > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.ev-people-sum {
+  color: var(--fg-3);
+}
+.ev-people-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0 0 0 22px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.ev-people-list li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+  min-width: 0;
+}
+.ev-person {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ev-person-note {
+  color: var(--fg-3);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.ev-resp {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-right: 4px;
+}
+.resp-accepted {
+  color: var(--success);
+}
+.resp-tentative {
+  color: #c87b00;
+}
+.resp-declined {
+  color: var(--danger-fg);
+}
+.resp-none {
+  color: var(--fg-3);
+}
 .new-event {
   display: flex;
   flex-direction: column;

@@ -27,6 +27,7 @@ import type {
   ActivityItem,
   Availability,
   CalendarEvent,
+  EventAttendees,
   NewCalendarEvent,
   MailDraft,
   MailFolder,
@@ -53,6 +54,7 @@ import { log } from './log'
 import { analytics } from './analytics'
 import { errorSummary } from '@shared/analytics'
 import { parseRealtimeFrame } from './engine/realtime'
+import { mapAttendees } from '@shared/attendees'
 import { OlderCursors } from './older-cursors'
 import { foreignHome, guestSession, parseTenants } from './tenants'
 import { compareText, msg, t } from '@shared/i18n'
@@ -1430,6 +1432,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
         if (source === 'graph' || source === 'outlook') {
           const s = e.start?.dateTime ?? e.Start?.DateTime
           const en = e.end?.dateTime ?? e.End?.DateTime
+          const organizerEmail: string | undefined = e.organizer?.emailAddress?.address ?? e.Organizer?.EmailAddress?.Address
           return {
             id: e.id ?? e.Id,
             subject: e.subject ?? e.Subject ?? t('(Kein Titel)'),
@@ -1438,14 +1441,15 @@ export class AccountService extends EventEmitter<AccountEvents> {
             isAllDay: !!(e.isAllDay ?? e.IsAllDay),
             location: e.location?.displayName ?? e.Location?.DisplayName,
             organizer: e.organizer?.emailAddress?.name ?? e.Organizer?.EmailAddress?.Name,
-            organizerEmail: e.organizer?.emailAddress?.address,
+            organizerEmail,
             joinUrl: e.onlineMeeting?.joinUrl ?? e.OnlineMeeting?.JoinUrl ?? e.onlineMeetingUrl ?? undefined,
             isOnlineMeeting: !!(e.isOnlineMeeting ?? e.IsOnlineMeeting),
             isCancelled: !!(e.isCancelled ?? e.IsCancelled),
             showAs: e.showAs ?? e.ShowAs,
-            myResponse: e.responseStatus?.response,
+            myResponse: e.responseStatus?.response ?? e.ResponseStatus?.Response,
             isPrivate: (e.sensitivity ?? '') === 'private',
-            iCalUId: e.iCalUId ?? e.ICalUId ?? undefined
+            iCalUId: e.iCalUId ?? e.ICalUId ?? undefined,
+            attendees: mapAttendees(e.attendees ?? e.Attendees, organizerEmail)
           }
         }
         return {
@@ -1464,11 +1468,20 @@ export class AccountService extends EventEmitter<AccountEvents> {
           myResponse: e.myResponseType ?? e.responseType,
           threadId: e.skypeTeamsData ? safeThreadId(e.skypeTeamsData) : undefined,
           isPrivate: !!e.isPrivate,
-          iCalUId: e.iCalUID ?? e.iCalUId ?? e.icalUid ?? undefined
+          iCalUId: e.iCalUID ?? e.iCalUId ?? e.icalUid ?? undefined,
+          // mt-beta liefert Teilnehmer mit, mt-v2.1 nicht (dann lädt getEventAttendees sie nach)
+          attendees: mapAttendees(e.attendees, e.organizerAddress)
         }
       })
       .filter((e) => e.start && e.end)
       .sort((a, b) => a.start - b.start)
+  }
+
+  async getEventAttendees(eventId: string): Promise<EventAttendees> {
+    const { data: e } = await this.api.eventDetails(eventId)
+    // mt: organizerAddress, Outlook: Organizer, Graph: organizer
+    const organizerEmail: string | undefined = e?.organizerAddress || e?.Organizer?.EmailAddress?.Address || e?.organizer?.emailAddress?.address || undefined
+    return { attendees: mapAttendees(e?.attendees ?? e?.Attendees, organizerEmail) ?? [], organizerEmail }
   }
 
   async createEvent(ev: NewCalendarEvent): Promise<void> {

@@ -134,6 +134,7 @@ export default {
   'Teams ist noch nicht verbunden, das Bild kann noch nicht hochgeladen werden': 'Teams is not connected yet, so the image cannot be uploaded yet',
   'OneDrive ist noch nicht bereit. Versuch es in einer Minute noch einmal.': 'OneDrive is not ready yet. Try again in a minute.',
   'Kalender nicht abrufbar ({errors})': 'Could not load the calendar ({errors})',
+  'Teilnehmer nicht abrufbar ({errors})': 'Could not load the attendees ({errors})',
   'kein Token': 'no token',
   'Ungültige Folgeseite': 'Invalid next page',
   'Kein Entwurf angelegt': 'No draft was created',
