@@ -1470,10 +1470,13 @@ export function engineMainWorld(): void {
     // Die Personenauswahl erkennt Treffer nur an der Adresse
     if (picker && !addresses.length) return finish({ ok: false, reason: 'no_result' }, 'no address for people picker')
     for (const query of addresses.length ? addresses : [name]) {
-      // Treffer der vorigen Suche zuerst wegräumen, damit nur Zeilen zu dieser Suche zählen
+      // Treffer der vorigen Suche zuerst wegräumen, damit nur Zeilen zu dieser Suche zählen.
+      // Bleiben Zeilen stehen, zählen genau diese nicht mit.
+      let stale = new Set<HTMLElement>()
       if (!picker && document.querySelector('[data-cid="calling-roster-search-list"]')) {
         typeInto(input, '')
-        await waitFor(() => (document.querySelector('[data-cid="calling-roster-search-list"]') ? null : true), 2000)
+        const cleared = await waitFor(() => (document.querySelector('[data-cid="calling-roster-search-list"]') ? null : true), 2000)
+        if (!cleared) stale = new Set(searchRows().map((r) => r.el))
       }
       typeInto(input, query)
       if (picker) {
@@ -1486,7 +1489,7 @@ export function engineMainWorld(): void {
       // vorigen Suche da, deshalb erst danach hinsehen.
       await sleep(700)
       const rows = await waitFor(() => {
-        const r = searchRows().filter((x) => norm(x.name) === wantedName)
+        const r = searchRows().filter((x) => !stale.has(x.el) && norm(x.name) === wantedName)
         return r.length ? r : null
       }, 6000)
       if (!rows) continue
