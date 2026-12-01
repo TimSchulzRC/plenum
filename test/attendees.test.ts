@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { attendeeResponse, countResponses, eventAttendees, mapAttendees } from '../src/shared/attendees.ts'
+import type { EventAttendee } from '../src/shared/types.ts'
+
+test('Antworten aus Graph, Outlook und Exchange', () => {
+  assert.equal(attendeeResponse('accepted'), 'accepted')
+  assert.equal(attendeeResponse('Accepted'), 'accepted')
+  assert.equal(attendeeResponse('tentativelyAccepted'), 'tentative')
+  assert.equal(attendeeResponse('TentativelyAccepted'), 'tentative')
+  assert.equal(attendeeResponse('Tentative'), 'tentative')
+  assert.equal(attendeeResponse('declined'), 'declined')
+  assert.equal(attendeeResponse('notResponded'), 'none')
+  assert.equal(attendeeResponse('organizer'), 'none')
+  assert.equal(attendeeResponse(undefined), 'none')
+})
+
+test('Graph-Teilnehmer ohne Organisator', () => {
+  const list = mapAttendees(
+    [
+      { type: 'required', status: { response: 'organizer' }, emailAddress: { name: 'Org', address: 'org@contoso.de' } },
+      { type: 'required', status: { response: 'accepted' }, emailAddress: { name: 'Kim', address: 'kim@contoso.de' } },
+      { type: 'optional', status: { response: 'none' }, emailAddress: { name: 'Lou', address: 'lou@contoso.de' } },
+      { type: 'resource', status: { response: 'accepted' }, emailAddress: { name: 'Raum 1', address: 'raum1@contoso.de' } },
+      { type: 'required', status: { response: 'none' }, emailAddress: {} }
+    ],
+    'org@contoso.de'
+  )
+  assert.deepEqual(list, [
+    { name: 'Kim', email: 'kim@contoso.de', type: 'required', response: 'accepted' },
+    { name: 'Lou', email: 'lou@contoso.de', type: 'optional', response: 'none' },
+    { name: 'Raum 1', email: 'raum1@contoso.de', type: 'resource', response: 'accepted' }
+  ])
+})
+
+test('Outlook REST in PascalCase, Organisator über die Adresse erkannt', () => {
+  const list = mapAttendees(
+    [
+      { Type: 'Required', Status: { Response: 'None' }, EmailAddress: { Name: 'Org', Address: 'ORG@contoso.de' } },
+      { Type: 'Required', Status: { Response: 'Declined' }, EmailAddress: { Name: 'Kim', Address: 'kim@contoso.de' } }
+    ],
+    'org@contoso.de'
+  )
+  assert.deepEqual(list, [{ name: 'Kim', email: 'kim@contoso.de', type: 'required', response: 'declined' }])
+})
+
+test('Ohne Liste in der Quelle: undefined, nicht leer', () => {
+  assert.equal(mapAttendees(undefined), undefined)
+  assert.deepEqual(mapAttendees([]), [])
+})
+
+const kim = (response: EventAttendee['response']): EventAttendee => ({ name: 'Kim', email: 'kim@contoso.de', type: 'required', response })
+const me = (response: EventAttendee['response']): EventAttendee => ({ name: 'Ich', email: 'me@fabrikam.de', type: 'required', response })
+const addresses: Record<string, string> = { a: 'me@fabrikam.de', b: 'org@contoso.de' }
+const addressOf = (id: string) => addresses[id]
+
+test('Kopie des Organisators gewinnt, eigene Antwort kommt aus myResponse', () => {
+  const list = eventAttendees(
+    [
+      // Kopie als Eingeladener: Antworten der anderen unbekannt
+      { accountId: 'a', event: { attendees: [kim('none'), me('none')], organizerEmail: 'org@contoso.de', myResponse: 'tentativelyAccepted' } },
+      // Kopie des Organisators (zweites eigenes Konto)
+      { accountId: 'b', event: { attendees: [kim('accepted'), me('none')], organizerEmail: 'org@contoso.de', myResponse: 'organizer' } }
+    ],
+    addressOf
+  )
+  assert.deepEqual(list, [kim('accepted'), me('tentative')])
+})
+
+test('Ohne Organisator-Kopie zählt die Kopie mit den meisten Antworten', () => {
+  const list = eventAttendees(
+    [
+      { accountId: 'x', event: { attendees: [kim('none')], organizerEmail: 'org@contoso.de' } },
+      { accountId: 'y', event: { attendees: [kim('declined')], organizerEmail: 'org@contoso.de' } }
+    ],
+    () => undefined
+  )
+  assert.deepEqual(list, [kim('declined')])
+})
+
+test('Sortierung nach Antwort, Pflicht vor optional, ohne Räume', () => {
+  const lou: EventAttendee = { name: 'Lou', email: 'lou@contoso.de', type: 'optional', response: 'accepted' }
+  const room: EventAttendee = { name: 'Raum', email: 'raum@contoso.de', type: 'resource', response: 'accepted' }
+  const list = eventAttendees([{ accountId: 'x', event: { attendees: [kim('none'), lou, room, me('accepted')] } }], () => undefined)!
+  assert.deepEqual(
+    list.map((a) => a.name),
+    ['Ich', 'Lou', 'Kim']
+  )
+  assert.deepEqual(countResponses(list), { accepted: 2, tentative: 0, declined: 0, none: 1 })
+})
+
+test('Keine Quelle mit Teilnehmern: undefined', () => {
+  assert.equal(eventAttendees([{ accountId: 'x', event: {} }], () => undefined), undefined)
+})

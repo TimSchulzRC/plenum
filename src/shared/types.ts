@@ -183,6 +183,18 @@ export interface CalendarEvent {
   isPrivate?: boolean
   // Gleich für alle Eingeladenen, damit der gemeinsame Kalender doppelte Termine aus mehreren Konten erkennt
   iCalUId?: string
+  // Eingeladene ohne den Organisator. Fehlt, wenn die Quelle keine Teilnehmer liefert.
+  attendees?: EventAttendee[]
+}
+
+export type AttendeeResponse = 'accepted' | 'tentative' | 'declined' | 'none'
+
+export interface EventAttendee {
+  name?: string
+  email?: string
+  // Räume und Geräte sind 'resource'
+  type: 'required' | 'optional' | 'resource'
+  response: AttendeeResponse
 }
 
 // Neuer Termin im Kalender eines Kontos. Mit Teilnehmern verschickt das Konto Einladungen.

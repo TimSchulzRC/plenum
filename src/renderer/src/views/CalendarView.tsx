@@ -8,18 +8,25 @@ import {
   Location16Regular,
   Person16Regular,
   CalendarToday20Regular,
-  CalendarLtr16Regular
+  CalendarLtr16Regular,
+  CheckmarkCircle16Filled,
+  DismissCircle16Filled,
+  QuestionCircle16Filled,
+  Circle16Regular,
+  People16Regular
 } from '@fluentui/react-icons'
 import { addDays, startOfWeek, isSameDay } from 'date-fns'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
-import type { AccountInfo, CalendarEvent } from '@shared/types'
-import { t } from '@shared/i18n'
+import type { AccountInfo, AttendeeResponse, CalendarEvent } from '@shared/types'
+import { t, tn, type Msg } from '@shared/i18n'
+import { countResponses, eventAttendees } from '@shared/attendees'
 import { api } from '../api'
 import { clock, fmt } from '../lib/format'
 import { accountTitle } from '@shared/accounts'
 import { accountColor, allDayOn, dragRange, findMeetingChat, ipcErrorText, joinSources, mergeCalendars, wallHours, type MergedEvent } from '../lib/calendar'
 import { useStore } from '../store'
 import { NewEventDialog, type EventDraft } from '../components/NewEventDialog'
+import { MailAvatar } from '../components/Avatars'
 
 const HOUR = 48
 const HIDDEN_KEY = 'calendar.hiddenAccounts'
@@ -384,7 +391,7 @@ export function CalendarView(): JSX.Element {
       {open && (
         <Popover open onOpenChange={(_e, d) => !d.open && setOpen(null)} positioning={{ target: open.el, position: 'after' }} withArrow>
           <PopoverSurface style={{ width: 360 }}>
-            <EventDetails m={open.m} multi={multi} byId={byId} color={color} />
+            <EventDetails m={open.m} multi={multi} byId={byId} color={color} accountId={preferred(open.m).accountId} />
             <div style={{ display: 'flex', gap: 8 }}>
               {open.m.sources.some((s) => s.event.joinUrl) && <JoinButton m={open.m} active={activeAccountId} byId={byId} onJoin={(id) => join(open.m, id)} />}
               <ChatButton m={open.m} preferred={preferred(open.m).accountId} onOpen={openChat} />
@@ -421,7 +428,19 @@ export function CalendarView(): JSX.Element {
   )
 }
 
-function EventDetails({ m, multi, byId, color }: { m: Merged; multi: boolean; byId: (id: string) => AccountInfo | undefined; color: (id: string) => string }): JSX.Element {
+function EventDetails({
+  m,
+  multi,
+  byId,
+  color,
+  accountId
+}: {
+  m: Merged
+  multi: boolean
+  byId: (id: string) => AccountInfo | undefined
+  color: (id: string) => string
+  accountId: string
+}): JSX.Element {
   const ev = m.event
   return (
     <>
@@ -434,11 +453,7 @@ function EventDetails({ m, multi, byId, color }: { m: Merged; multi: boolean; by
           <Location16Regular /> {ev.location}
         </div>
       )}
-      {ev.organizer && (
-        <div style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
-          <Person16Regular /> {ev.organizer}
-        </div>
-      )}
+      <Attendees m={m} accountId={accountId} addressOf={(id) => byId(id)?.upn} />
       {multi && (
         <div style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'flex-start', marginBottom: 4 }}>
           <CalendarLtr16Regular style={{ flexShrink: 0, marginTop: 2 }} />
@@ -454,6 +469,68 @@ function EventDetails({ m, multi, byId, color }: { m: Merged; multi: boolean; by
       )}
       <div style={{ height: 6 }} />
     </>
+  )
+}
+
+const RESPONSES: Record<AttendeeResponse, { label: Msg; icon: JSX.Element }> = {
+  accepted: { label: 'Zugesagt', icon: <CheckmarkCircle16Filled className="resp-accepted" /> },
+  tentative: { label: 'Mit Vorbehalt', icon: <QuestionCircle16Filled className="resp-tentative" /> },
+  declined: { label: 'Abgelehnt##Termin', icon: <DismissCircle16Filled className="resp-declined" /> },
+  none: { label: 'Keine Antwort', icon: <Circle16Regular className="resp-none" /> }
+}
+
+// Organisator und Eingeladene mit ihrer Antwort. Liefert die Quelle keine Teilnehmer, steht nur der
+// Organisator da wie bisher.
+function Attendees({ m, accountId, addressOf }: { m: Merged; accountId: string; addressOf: (id: string) => string | undefined }): JSX.Element | null {
+  const ev = m.event
+  const list = eventAttendees(m.sources, addressOf)
+  if (!list?.length) {
+    if (!ev.organizer) return null
+    return (
+      <div style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
+        <Person16Regular /> {ev.organizer}
+      </div>
+    )
+  }
+  const n = countResponses(list)
+  const summary = [
+    n.accepted && t('{n} zugesagt', { n: n.accepted }),
+    n.tentative && t('{n} mit Vorbehalt', { n: n.tentative }),
+    n.declined && t('{n} abgelehnt', { n: n.declined }),
+    n.none && t('{n} ohne Antwort', { n: n.none })
+  ].filter(Boolean)
+  return (
+    <div className="ev-people">
+      <div className="ev-people-head">
+        <People16Regular />
+        <span>
+          {tn(list.length, '{n} Person eingeladen', '{n} Personen eingeladen')}
+          {summary.length > 0 && <span className="ev-people-sum"> · {summary.join(', ')}</span>}
+        </span>
+      </div>
+      <ul className="ev-people-list">
+        {(ev.organizer || ev.organizerEmail) && (
+          <li>
+            <MailAvatar accountId={accountId} address={{ name: ev.organizer, address: ev.organizerEmail ?? '' }} size={20} />
+            <span className="ev-person">{ev.organizer || ev.organizerEmail}</span>
+            <span className="ev-person-note">{t('Organisator')}</span>
+          </li>
+        )}
+        {list.map((a, i) => {
+          const r = RESPONSES[a.response]
+          return (
+            <li key={`${a.email ?? a.name}|${i}`} title={a.email}>
+              <MailAvatar accountId={accountId} address={{ name: a.name, address: a.email ?? '' }} size={20} />
+              <span className="ev-person">{a.name || a.email}</span>
+              {a.type === 'optional' && <span className="ev-person-note">{t('Optional')}</span>}
+              <span className="ev-resp" role="img" aria-label={t(r.label)} title={t(r.label)}>
+                {r.icon}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }
 

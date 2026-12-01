@@ -53,6 +53,7 @@ import { log } from './log'
 import { analytics } from './analytics'
 import { errorSummary } from '@shared/analytics'
 import { parseRealtimeFrame } from './engine/realtime'
+import { mapAttendees } from '@shared/attendees'
 import { OlderCursors } from './older-cursors'
 import { foreignHome, guestSession, parseTenants } from './tenants'
 import { compareText, msg, t } from '@shared/i18n'
@@ -1430,6 +1431,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
         if (source === 'graph' || source === 'outlook') {
           const s = e.start?.dateTime ?? e.Start?.DateTime
           const en = e.end?.dateTime ?? e.End?.DateTime
+          const organizerEmail: string | undefined = e.organizer?.emailAddress?.address ?? e.Organizer?.EmailAddress?.Address
           return {
             id: e.id ?? e.Id,
             subject: e.subject ?? e.Subject ?? t('(Kein Titel)'),
@@ -1438,14 +1440,15 @@ export class AccountService extends EventEmitter<AccountEvents> {
             isAllDay: !!(e.isAllDay ?? e.IsAllDay),
             location: e.location?.displayName ?? e.Location?.DisplayName,
             organizer: e.organizer?.emailAddress?.name ?? e.Organizer?.EmailAddress?.Name,
-            organizerEmail: e.organizer?.emailAddress?.address,
+            organizerEmail,
             joinUrl: e.onlineMeeting?.joinUrl ?? e.OnlineMeeting?.JoinUrl ?? e.onlineMeetingUrl ?? undefined,
             isOnlineMeeting: !!(e.isOnlineMeeting ?? e.IsOnlineMeeting),
             isCancelled: !!(e.isCancelled ?? e.IsCancelled),
             showAs: e.showAs ?? e.ShowAs,
             myResponse: e.responseStatus?.response,
             isPrivate: (e.sensitivity ?? '') === 'private',
-            iCalUId: e.iCalUId ?? e.ICalUId ?? undefined
+            iCalUId: e.iCalUId ?? e.ICalUId ?? undefined,
+            attendees: mapAttendees(e.attendees ?? e.Attendees, organizerEmail)
           }
         }
         return {
