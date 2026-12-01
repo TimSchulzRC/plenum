@@ -698,7 +698,11 @@ function MailReader({
         <div style={{ flex: 1 }} />
         {doc.headers > 0 && (
           <Tooltip
-            content={`Kopfzeilen der zitierten Nachrichten (Von, Gesendet, An, Betreff) ${hideHead ? 'ausgeblendet. Klicken zeigt sie.' : 'sichtbar. Klicken blendet sie aus.'}`}
+            content={
+              hideHead
+                ? t('Kopfzeilen der zitierten Nachrichten (Von, Gesendet, An, Betreff) ausgeblendet. Klicken zeigt sie.')
+                : t('Kopfzeilen der zitierten Nachrichten (Von, Gesendet, An, Betreff) sichtbar. Klicken blendet sie aus.')
+            }
             relationship="label"
           >
             <ToggleButton size="small" appearance="subtle" icon={<DocumentHeader20Regular />} checked={hideHead} onClick={toggleHeaders} />
@@ -706,7 +710,11 @@ function MailReader({
         )}
         {doc.signatures > 0 && (
           <Tooltip
-            content={`${doc.signatures === 1 ? '1 Signatur' : `${doc.signatures} Signaturen`} ${hideSig ? 'ausgeblendet. Klicken zeigt sie.' : 'sichtbar. Klicken blendet sie aus.'}`}
+            content={
+              hideSig
+                ? tn(doc.signatures, '{n} Signatur ausgeblendet. Klicken zeigt sie.', '{n} Signaturen ausgeblendet. Klicken zeigt sie.')
+                : tn(doc.signatures, '{n} Signatur sichtbar. Klicken blendet sie aus.', '{n} Signaturen sichtbar. Klicken blendet sie aus.')
+            }
             relationship="label"
           >
             <ToggleButton size="small" appearance="subtle" icon={<Signature20Regular />} checked={hideSig} onClick={toggleSignatures}>

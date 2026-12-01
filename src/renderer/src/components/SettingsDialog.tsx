@@ -275,11 +275,11 @@ function MailPage(): JSX.Element | null {
     <section>
       <div className="row">
         <div className="grow">
-          Signaturen auch mit Apple Intelligence erkennen
+          {t('Signaturen auch mit Apple Intelligence erkennen')}
           <div className="hint">
             {sigModel === false
-              ? 'Auf diesem Mac nicht verfügbar (macOS 26 oder neuer mit eingeschaltetem Apple Intelligence). Signaturen erkennt die App dann nur mit festen Regeln.'
-              : 'Findet Signaturen, die die festen Regeln nicht erkennen. Das Modell läuft auf dem Mac, die Mail verlässt das Gerät nicht. Ausblenden lassen sich Signaturen im Lesebereich.'}
+              ? t('Auf diesem Mac nicht verfügbar (macOS 26 oder neuer mit eingeschaltetem Apple Intelligence). Signaturen erkennt die App dann nur mit festen Regeln.')
+              : t('Findet Signaturen, die die festen Regeln nicht erkennen. Das Modell läuft auf dem Mac, die Mail verlässt das Gerät nicht. Ausblenden lassen sich Signaturen im Lesebereich.')}
           </div>
         </div>
         <Switch

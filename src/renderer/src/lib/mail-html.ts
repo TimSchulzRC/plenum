@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify'
+import { t } from '@shared/i18n'
 import type { MailMessage } from '@shared/types'
 import { darkColor, darkCss } from './mail-dark'
 import { bodyStart, findHeaders, findSignatures, partStarts, type OpenPart, type SigLine, type SigRange } from './mail-signature'
@@ -172,6 +173,8 @@ interface Fold {
   start: number
   end: number
   label: string
+  // Text der aufgeklappten Zeile, sonst bleibt label
+  openLabel?: string
   cls: 'te-sig' | 'te-head'
 }
 
@@ -199,7 +202,15 @@ function wrapFolds(root: Element, lines: DomLine[], folds: Fold[]): void {
     const details = doc.createElement('details')
     details.className = r.cls
     const summary = doc.createElement('summary')
-    summary.textContent = r.label
+    if (r.openLabel) {
+      const shown = doc.createElement('span')
+      shown.className = 'te-closed'
+      shown.textContent = r.label
+      const open = doc.createElement('span')
+      open.className = 'te-open'
+      open.textContent = r.openLabel
+      summary.append(shown, open)
+    } else summary.textContent = r.label
     details.append(summary, frag)
     mark.replaceWith(details)
   }
@@ -209,7 +220,7 @@ function wrapFolds(root: Element, lines: DomLine[], folds: Fold[]): void {
 const foldCss = (dark: boolean) => {
   const fg = dark ? '#adadad' : '#707070'
   const line = dark ? '#4a4a4a' : '#e0e0e0'
-  return `details.te-sig{margin:4px 0 10px}details.te-sig>summary{display:inline-block;list-style:none;cursor:pointer;font-size:12px;color:${fg};padding:1px 9px;border:1px solid ${line};border-radius:10px;user-select:none}details.te-sig>summary::-webkit-details-marker,details.te-head>summary::-webkit-details-marker{display:none}details.te-sig>summary::after{content:" anzeigen"}details.te-sig[open]>summary::after{content:" ausblenden"}details.te-sig[open]>summary{margin-bottom:6px}details.te-head{margin:12px 0 6px}details.te-head>summary{list-style:none;cursor:pointer;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif;font-size:12px;font-weight:600;color:${fg};user-select:none}details.te-head>summary::before{content:"▸ "}details.te-head[open]>summary::before{content:"▾ "}details.te-head[open]>summary{margin-bottom:4px}`
+  return `details.te-sig{margin:4px 0 10px}details.te-sig>summary{display:inline-block;list-style:none;cursor:pointer;font-size:12px;color:${fg};padding:1px 9px;border:1px solid ${line};border-radius:10px;user-select:none}details.te-sig>summary::-webkit-details-marker,details.te-head>summary::-webkit-details-marker{display:none}details>summary .te-open,details[open]>summary .te-closed{display:none}details[open]>summary .te-open{display:inline}details.te-sig[open]>summary{margin-bottom:6px}details.te-head{margin:12px 0 6px}details.te-head>summary{list-style:none;cursor:pointer;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif;font-size:12px;font-weight:600;color:${fg};user-select:none}details.te-head>summary::before{content:"▸ "}details.te-head[open]>summary::before{content:"▾ "}details.te-head[open]>summary{margin-bottom:4px}`
 }
 
 // Dokument für das iframe im Lesebereich. Drei Schichten Schutz:
@@ -306,7 +317,7 @@ export function mailDocument(
   const all = [...found, ...extra]
   const headers = findHeaders(lines)
   const folds: Fold[] = [
-    ...(sig.hide ? all.map((r): Fold => ({ start: r.start, end: r.end, label: 'Signatur', cls: 'te-sig' })) : []),
+    ...(sig.hide ? all.map((r): Fold => ({ start: r.start, end: r.end, label: t('Signatur anzeigen'), openLabel: t('Signatur ausblenden'), cls: 'te-sig' })) : []),
     ...(sig.hideHeaders ? headers.map((r): Fold => ({ ...r, cls: 'te-head' })) : [])
   ]
   if (folds.length) wrapFolds(root, lines, folds)

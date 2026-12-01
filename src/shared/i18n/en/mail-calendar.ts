@@ -148,5 +148,16 @@ export default {
   'Unbekannt': 'Unknown',
   'Verpasst': 'Missed',
   'Eingehend': 'Incoming',
-  'Ausgehend': 'Outgoing'
+  'Ausgehend': 'Outgoing',
+  'Kopfzeilen der zitierten Nachrichten (Von, Gesendet, An, Betreff) ausgeblendet. Klicken zeigt sie.': 'Headers of quoted messages (From, Sent, To, Subject) are hidden. Click to show them.',
+  'Kopfzeilen der zitierten Nachrichten (Von, Gesendet, An, Betreff) sichtbar. Klicken blendet sie aus.': 'Headers of quoted messages (From, Sent, To, Subject) are visible. Click to hide them.',
+  '{n} Signatur ausgeblendet. Klicken zeigt sie.': '{n} signature hidden. Click to show it.',
+  '{n} Signaturen ausgeblendet. Klicken zeigt sie.': '{n} signatures hidden. Click to show them.',
+  '{n} Signatur sichtbar. Klicken blendet sie aus.': '{n} signature visible. Click to hide it.',
+  '{n} Signaturen sichtbar. Klicken blendet sie aus.': '{n} signatures visible. Click to hide them.',
+
+  // lib/mail-html.ts, lib/mail-signature.ts (im Lesebereich)
+  'Signatur anzeigen': 'Show signature',
+  'Signatur ausblenden': 'Hide signature',
+  'Kopfzeilen': 'Headers'
 } satisfies Record<string, string>

@@ -45,6 +45,11 @@ export default {
     'Each account and guest organization runs in its own separate session of the Teams web app.',
   'Darstellung': 'Appearance',
   'Benachrichtigungen': 'Notifications',
+  'Signaturen auch mit Apple Intelligence erkennen': 'Also detect signatures with Apple Intelligence',
+  'Auf diesem Mac nicht verfügbar (macOS 26 oder neuer mit eingeschaltetem Apple Intelligence). Signaturen erkennt die App dann nur mit festen Regeln.':
+    'Not available on this Mac (requires macOS 26 or later with Apple Intelligence turned on). The app then detects signatures with fixed rules only.',
+  'Findet Signaturen, die die festen Regeln nicht erkennen. Das Modell läuft auf dem Mac, die Mail verlässt das Gerät nicht. Ausblenden lassen sich Signaturen im Lesebereich.':
+    'Finds signatures the fixed rules miss. The model runs on your Mac, and the email never leaves the device. You can hide signatures in the reading pane.',
   'Anrufe': 'Calls',
   'Geräte': 'Devices',
   'Diese Auswahl gilt für Anrufe und Besprechungen. „Standard“ übernimmt die Einstellung aus Teams.':

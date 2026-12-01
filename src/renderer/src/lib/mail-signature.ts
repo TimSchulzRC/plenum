@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import type { MailSignaturePart } from '@shared/types'
 
 // Signaturen in Mails finden, ohne DOM, damit die Tests es direkt laden.
@@ -465,7 +466,7 @@ export function findHeaders(lines: SigLine[]): HeaderRange[] {
     // Anzeigename, sonst die Adresse („From: <kim@example.com>“)
     const name = sender.replace(/<[^>]*>|\[[^\]]*\]/g, ' ').replace(/["']/g, '').replace(/\s+/g, ' ').replace(/\s*(?:im auftrag von|on behalf of)\b.*$/i, '').replace(/[\s;,]+$/, '').trim() || (sender.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/)?.[0] ?? '')
     const label = [name, date?.replace(HEADER_DATE, '').trim()].filter(Boolean).join(' · ')
-    out.push({ start: from, end, label: label || 'Kopfzeilen' })
+    out.push({ start: from, end, label: label || t('Kopfzeilen') })
   })
   return out
 }
