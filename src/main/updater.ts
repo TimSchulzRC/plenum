@@ -1,5 +1,5 @@
 // Updates aus den GitHub-Releases. electron-updater setzt auf macOS eine Apple-Signatur
-// voraus, die Builds sind aber nur ad hoc signiert. Deshalb lädt der Updater die ZIP selbst,
+// voraus, die Builds haben aber nur ein eigenes Zertifikat. Deshalb lädt der Updater die ZIP selbst,
 // prüft die SHA256-Summe und tauscht das App-Bundle nach dem Beenden per Shell-Skript aus.
 // Bleibt die Electron-Version gleich, reicht das Patch-ZIP ohne Frameworks (wenige MB statt >100).
 import { app, net } from 'electron'
@@ -15,6 +15,7 @@ import type { UpdateState } from '@shared/types'
 import { t } from '@shared/i18n'
 import { log } from './log'
 import { appVariant, BASE_NAME } from './variant'
+import { frameworksMatchSeal } from './update/frameworks'
 import { checksumFor, pickUpdate, type GithubAsset, type GithubRelease, type UpdateCandidate } from './update/releases'
 
 const execFileAsync = promisify(execFile)
@@ -218,12 +219,13 @@ export class Updater {
       const sums = await sumsRes.text()
 
       // Erst das kleine Patch-ZIP mit den Frameworks der installierten App. Passen die nicht
-      // mehr (neue Electron-Version), scheitert die Signaturprüfung und es kommt die volle ZIP.
+      // mehr (neue Electron-Version), scheitert die Prüfung und es kommt die volle ZIP.
       let staged: string | null = null
       if (c.patch) {
         try {
           staged = await this.stage(c.patch, sums, join(dir, 'patch'))
           await addFrameworks(currentBundlePath(), staged)
+          if (!(await frameworksMatchSeal(staged))) throw new Error(t('Frameworks der installierten App passen nicht zum Update'))
           await verifyBundle(staged)
         } catch (err) {
           log.info(`Patch-Update nicht nutzbar, lade die ganze App: ${(err as Error).message}`)

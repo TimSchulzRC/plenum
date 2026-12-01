@@ -79,6 +79,7 @@ export default {
   'Download fehlgeschlagen: {error}': 'Download failed: {error}',
   'Keine Prüfsumme für {file}': 'No checksum for {file}',
   'Prüfsumme stimmt nicht, Download verworfen': 'Checksum mismatch, download discarded',
+  'Frameworks der installierten App passen nicht zum Update': 'The frameworks of the installed app do not match the update',
   'Kein App-Bundle in der ZIP': 'No app bundle in the ZIP',
   'Verschiebe {app} in den Ordner Programme und starte die App von dort, dann klappt das Update.':
     'Move {app} to the Applications folder and start it from there to install the update.',
