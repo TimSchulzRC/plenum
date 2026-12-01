@@ -17,7 +17,7 @@ import {
 } from '@fluentui/react-icons'
 import { addDays, startOfWeek, isSameDay } from 'date-fns'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
-import type { AccountInfo, AttendeeResponse, CalendarEvent } from '@shared/types'
+import type { AccountInfo, AttendeeResponse, CalendarEvent, EventAttendees } from '@shared/types'
 import { t, tn, type Msg } from '@shared/i18n'
 import { countResponses, eventAttendees } from '@shared/attendees'
 import { api } from '../api'
@@ -453,7 +453,7 @@ function EventDetails({
           <Location16Regular /> {ev.location}
         </div>
       )}
-      <Attendees m={m} accountId={accountId} addressOf={(id) => byId(id)?.upn} />
+      <Attendees key={m.key} m={m} accountId={accountId} addressOf={(id) => byId(id)?.upn} />
       {multi && (
         <div style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'flex-start', marginBottom: 4 }}>
           <CalendarLtr16Regular style={{ flexShrink: 0, marginTop: 2 }} />
@@ -479,16 +479,37 @@ const RESPONSES: Record<AttendeeResponse, { label: Msg; icon: JSX.Element }> = {
   none: { label: 'Keine Antwort', icon: <Circle16Regular className="resp-none" /> }
 }
 
-// Organisator und Eingeladene mit ihrer Antwort. Liefert die Quelle keine Teilnehmer, steht nur der
-// Organisator da wie bisher.
+// Organisator und Eingeladene mit ihrer Antwort. Die Liste aus mt-v2.1 hat keine Teilnehmer, dann
+// lädt der Termin sie beim Öffnen je Konto nach. Ohne Teilnehmer steht nur der Organisator da.
 function Attendees({ m, accountId, addressOf }: { m: Merged; accountId: string; addressOf: (id: string) => string | undefined }): JSX.Element | null {
+  const missing = !m.sources.some((s) => s.event.attendees)
+  const [loaded, setLoaded] = useState<Record<string, EventAttendees>>({})
+  const [pending, setPending] = useState(missing)
+  useEffect(() => {
+    if (!missing) return
+    let alive = true
+    void Promise.allSettled(
+      m.sources.map((s) =>
+        api.getEventAttendees(s.accountId, s.event.id).then((r) => alive && setLoaded((x) => ({ ...x, [s.accountId]: r })))
+      )
+    ).then(() => alive && setPending(false))
+    return () => {
+      alive = false
+    }
+  }, [m.key, missing])
+  const sources = m.sources.map((s) => {
+    const r = loaded[s.accountId]
+    return r ? { ...s, event: { ...s.event, attendees: s.event.attendees ?? r.attendees, organizerEmail: s.event.organizerEmail ?? r.organizerEmail } } : s
+  })
   const ev = m.event
-  const list = eventAttendees(m.sources, addressOf)
+  const organizerEmail = sources.find((s) => s.event.organizerEmail)?.event.organizerEmail
+  const list = eventAttendees(sources, addressOf)
   if (!list?.length) {
-    if (!ev.organizer) return null
+    if (!ev.organizer) return pending ? <Spinner size="extra-tiny" style={{ justifyContent: 'flex-start', marginBottom: 4 }} /> : null
     return (
       <div style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
         <Person16Regular /> {ev.organizer}
+        {pending && <Spinner size="extra-tiny" aria-label={t('Teilnehmer werden geladen')} />}
       </div>
     )
   }
@@ -509,10 +530,10 @@ function Attendees({ m, accountId, addressOf }: { m: Merged; accountId: string; 
         </span>
       </div>
       <ul className="ev-people-list">
-        {(ev.organizer || ev.organizerEmail) && (
-          <li>
-            <MailAvatar accountId={accountId} address={{ name: ev.organizer, address: ev.organizerEmail ?? '' }} size={20} />
-            <span className="ev-person">{ev.organizer || ev.organizerEmail}</span>
+        {(ev.organizer || organizerEmail) && (
+          <li title={organizerEmail}>
+            <MailAvatar accountId={accountId} address={{ name: ev.organizer, address: organizerEmail ?? '' }} size={20} />
+            <span className="ev-person">{ev.organizer || organizerEmail}</span>
             <span className="ev-person-note">{t('Organisator')}</span>
           </li>
         )}

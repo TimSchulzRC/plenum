@@ -92,3 +92,20 @@ test('Sortierung nach Antwort, Pflicht vor optional, ohne Räume', () => {
 test('Keine Quelle mit Teilnehmern: undefined', () => {
   assert.equal(eventAttendees([{ accountId: 'x', event: {} }], () => undefined), undefined)
 })
+
+test('mt: Adresse direkt am Eintrag, Organisator mit type "Organizer", Pflicht ohne type', () => {
+  const list = mapAttendees(
+    [
+      { address: 'org@contoso.de', name: 'Org', role: 'User', type: 'Organizer', status: { response: 'None' } },
+      { address: 'kim@contoso.de', name: 'Kim', role: 'User', status: { response: 'Tentative', time: '2026-11-30T10:00:00Z' } },
+      { address: 'lou@contoso.de', name: 'Lou', role: 'User', type: 'Optional', status: { response: 'NotResponded' } },
+      { address: 'raum@contoso.de', name: 'Raum', role: 'User', type: 'Resource', status: { response: 'Accepted' } }
+    ],
+    undefined
+  )
+  assert.deepEqual(list, [
+    { name: 'Kim', email: 'kim@contoso.de', type: 'required', response: 'tentative' },
+    { name: 'Lou', email: 'lou@contoso.de', type: 'optional', response: 'none' },
+    { name: 'Raum', email: 'raum@contoso.de', type: 'resource', response: 'accepted' }
+  ])
+})

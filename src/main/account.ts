@@ -27,6 +27,7 @@ import type {
   ActivityItem,
   Availability,
   CalendarEvent,
+  EventAttendees,
   NewCalendarEvent,
   MailDraft,
   MailFolder,
@@ -1467,11 +1468,20 @@ export class AccountService extends EventEmitter<AccountEvents> {
           myResponse: e.myResponseType ?? e.responseType,
           threadId: e.skypeTeamsData ? safeThreadId(e.skypeTeamsData) : undefined,
           isPrivate: !!e.isPrivate,
-          iCalUId: e.iCalUID ?? e.iCalUId ?? e.icalUid ?? undefined
+          iCalUId: e.iCalUID ?? e.iCalUId ?? e.icalUid ?? undefined,
+          // mt-beta liefert Teilnehmer mit, mt-v2.1 nicht (dann lädt getEventAttendees sie nach)
+          attendees: mapAttendees(e.attendees, e.organizerAddress)
         }
       })
       .filter((e) => e.start && e.end)
       .sort((a, b) => a.start - b.start)
+  }
+
+  async getEventAttendees(eventId: string): Promise<EventAttendees> {
+    const { data: e } = await this.api.eventDetails(eventId)
+    // mt: organizerAddress, Outlook: Organizer, Graph: organizer
+    const organizerEmail: string | undefined = e?.organizerAddress || e?.Organizer?.EmailAddress?.Address || e?.organizer?.emailAddress?.address || undefined
+    return { attendees: mapAttendees(e?.attendees ?? e?.Attendees, organizerEmail) ?? [], organizerEmail }
   }
 
   async createEvent(ev: NewCalendarEvent): Promise<void> {

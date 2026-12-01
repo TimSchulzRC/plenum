@@ -17,23 +17,25 @@ function attendeeType(value: unknown): EventAttendee['type'] {
   return v === 'optional' ? 'optional' : v === 'resource' ? 'resource' : 'required'
 }
 
-// Teilnehmerliste aus Graph (attendees) oder Outlook REST (Attendees). Den Organisator zeigt der
-// Kalender getrennt, er fehlt deshalb hier, auch wenn die Quelle ihn mitliefert.
+// Teilnehmerliste aus mt (attendees mit address, name), Graph (attendees mit emailAddress) oder
+// Outlook REST (Attendees). Den Organisator zeigt der Kalender getrennt, er fehlt deshalb hier.
+// mt führt ihn mit type "Organizer" in der Liste, Graph manchmal mit der Antwort "organizer".
 export function mapAttendees(list: unknown, organizerEmail?: string): EventAttendee[] | undefined {
   if (!Array.isArray(list)) return undefined
   const organizer = organizerEmail?.toLowerCase()
   const out: EventAttendee[] = []
   for (const a of list as any[]) {
     if (!a || typeof a !== 'object') continue
-    const addr = a.emailAddress ?? a.EmailAddress ?? {}
+    const addr = a.emailAddress ?? a.EmailAddress ?? a
     const email: string | undefined = addr.address || addr.Address || undefined
     const name: string | undefined = addr.name || addr.Name || undefined
     if (!email && !name) continue
     const status = a.status ?? a.Status ?? {}
     const raw = status.response ?? status.Response
-    if (String(raw ?? '').toLowerCase() === 'organizer') continue
+    const type = a.type ?? a.Type
+    if (String(raw ?? '').toLowerCase() === 'organizer' || String(type ?? '').toLowerCase() === 'organizer') continue
     if (organizer && email?.toLowerCase() === organizer) continue
-    out.push({ name, email, type: attendeeType(a.type ?? a.Type), response: attendeeResponse(raw) })
+    out.push({ name, email, type: attendeeType(type), response: attendeeResponse(raw) })
   }
   return out
 }

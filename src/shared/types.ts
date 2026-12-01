@@ -187,6 +187,11 @@ export interface CalendarEvent {
   attendees?: EventAttendee[]
 }
 
+export interface EventAttendees {
+  attendees: EventAttendee[]
+  organizerEmail?: string
+}
+
 export type AttendeeResponse = 'accepted' | 'tentative' | 'declined' | 'none'
 
 export interface EventAttendee {

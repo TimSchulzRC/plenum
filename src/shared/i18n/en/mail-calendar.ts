@@ -110,6 +110,7 @@ export default {
   '{n} ohne Antwort': '{n} no response',
   '{n} Person eingeladen': '{n} person invited',
   '{n} Personen eingeladen': '{n} people invited',
+  'Teilnehmer werden geladen': 'Loading attendees',
 
   // components/NewEventDialog.tsx
   'Titel fehlt': 'Add a title',

@@ -363,6 +363,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     addToFolder: (id, folderId, itemId, index) => get(id).folderActions([{ action: 'AddItem', folderId, itemId, itemIndex: index ?? 0 }]),
     removeFromFolder: (id, folderId, itemId) => get(id).folderActions([{ action: 'RemoveItem', folderId, itemId }]),
     getCalendar: (id, s, e) => get(id).getCalendar(s, e),
+    getEventAttendees: (id, eventId) => get(id).getEventAttendees(eventId),
     createEvent: (id, ev) => get(id).createEvent(ev),
     getMailFolders: (id) => get(id).getMailFolders(),
     getMailUnread: (id) => get(id).getMailUnread(),
