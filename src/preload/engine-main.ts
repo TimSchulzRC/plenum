@@ -1383,20 +1383,17 @@ export function engineMainWorld(): void {
   }
 
   // ---------- Person zum Anruf hinzufügen ----------
-  // Teams hat dafür nur seinen Personen-Bereich. Je nach Anrufart zeigt er eine von zwei Suchen:
-  // In 1:1-Anrufen die alte Personenauswahl (#people-picker-input), deren Treffer die Person sofort
-  // anruft. In Besprechungen und Gruppenanrufen die Teilnehmersuche (#roster-participants-search-input),
-  // dort ruft "Teilnahme anfragen" in der Zeile der Person sie an. Kein Bestätigungsdialog.
+  // Teams hat dafür nur seinen Personen-Bereich (#roster-button, offen: aria-expanded="true"). Je nach
+  // Anrufart zeigt er eine von zwei Suchen: In 1:1-Anrufen die alte Personenauswahl (#people-picker-input),
+  // deren Treffer die Person sofort anruft. In Besprechungen und Gruppenanrufen die Teilnehmersuche
+  // (#roster-participants-search-input), dort ruft "Teilnahme anfragen" in der Zeile der Person sie an.
+  // Kein Bestätigungsdialog. Deshalb nur klicken, wenn genau eine Zeile genau zu dieser Person passt.
   const ROSTER_INPUT = ['#roster-participants-search-input', '[data-tid="roster-participants-search-input"]']
   const PICKER_INPUT = ['#people-picker-input', 'input[data-tid="people-picker-search"]', '[data-tid="people-picker-search"] input']
-  // Reihenfolge: einfacher Knopf vor dem Hauptteil des Referenten-Knopfs in Besprechungen mit Rollen
-  const ADD_BUTTONS = [
-    '[data-cid="roster-add-participant-from-search"]',
-    '[data-cid="roster-add-participant"]',
-    '[data-cid="roster-add-participant-as-presenter-from-search"]',
-    '[data-cid="roster-add-participant-as-presenter"]'
-  ]
+  const ADD_BUTTON = '[data-cid="roster-add-participant-from-search"],[data-cid="roster-add-participant"]'
+  const CONSULT = '[data-tid="ts-participant-nudge-consult-dropdown"]'
   const norm = (v: string) => v.trim().toLowerCase()
+  const sleep = (ms: number) => new Promise((r) => ownTimeout(r, ms))
 
   // React übernimmt den Wert nur über den Setter des Prototyps und ein echtes input-Ereignis
   function typeInto(input: HTMLInputElement, value: string): void {
@@ -1405,44 +1402,46 @@ export function engineMainWorld(): void {
     if (setter) setter.call(input, value)
     else input.value = value
     input.dispatchEvent(new Event('input', { bubbles: true }))
-    input.dispatchEvent(new Event('change', { bubbles: true }))
   }
 
-  // Treffer der alten Personenauswahl: data-tid = people-picker-entry-<UPN, sonst Mail, sonst Name>, Leerzeichen als "-"
-  function pickerEntry(keys: string[], name: string): HTMLElement | null {
-    const entries = Array.from(document.querySelectorAll<HTMLElement>('[data-tid^="people-picker-entry-"]')).filter(visible)
+  // Treffer der alten Personenauswahl: data-tid = people-picker-entry-<UPN, sonst Mail, sonst Name>, Leerzeichen als "-".
+  // Nur der genaue Schlüssel zählt, ein ähnlicher Name nie.
+  function pickerEntry(keys: string[]): HTMLElement | null {
     const wanted = keys.map((k) => 'people-picker-entry-' + norm(k).replace(/ /g, '-'))
-    const exact = entries.find((e) => wanted.includes(norm(e.getAttribute('data-tid') || '')))
-    if (exact) return exact
-    // Nur ein Treffer mit genau diesem Namen: sicher genug. Bei mehreren lieber nichts anrufen.
-    const named = entries.filter((e) => norm(labelOf(e)).includes(norm(name)))
-    return named.length === 1 ? named[0] : null
+    const hits = Array.from(document.querySelectorAll<HTMLElement>('[data-tid^="people-picker-entry-"]')).filter((e) => visible(e) && wanted.includes(norm(e.getAttribute('data-tid') || '')))
+    return hits.length === 1 ? hits[0] : null
   }
 
-  // Zeile der Teilnehmersuche: data-tid = <Abschnitt>-<Anzeigename>
-  function rosterRows(name: string): HTMLElement[] {
-    const n = norm(name)
-    return Array.from(document.querySelectorAll<HTMLElement>('[data-cid="roster-participant"],[data-cid="roster-participant-plaza"]')).filter((r) => {
-      const tid = norm(r.getAttribute('data-tid') || '')
-      return tid.endsWith('-' + n)
+  // Zeilen der Teilnehmersuche: data-tid = <Abschnitt>-<Anzeigename>, der Abschnitt hat keinen Bindestrich
+  type RosterRow = { el: HTMLElement; section: string; name: string }
+  function searchRows(): RosterRow[] {
+    const list = document.querySelector('[data-cid="calling-roster-search-list"]')
+    if (!list) return []
+    return Array.from(list.querySelectorAll<HTMLElement>('[data-cid="roster-participant"],[data-cid="roster-participant-plaza"]')).map((el) => {
+      const tid = el.getAttribute('data-tid') || ''
+      const i = tid.indexOf('-')
+      return { el, section: tid.slice(0, i), name: tid.slice(i + 1) }
     })
   }
-  const inCallRow = (r: Element) => /^(participantsincall|attendeesinmeeting)-/i.test(r.getAttribute('data-tid') || '')
+  const inCallSection = (r: RosterRow) => /^(participantsInCall|attendeesInMeeting)$/i.test(r.section)
 
-  // Den Knopf blendet Teams nur beim Überfahren ein (aria-hidden), click() geht trotzdem
-  function addButtonIn(row: Element): HTMLElement | null {
-    for (const s of ADD_BUTTONS) {
-      const b = row.querySelector<HTMLElement>(s)
-      if (b) return b
+  // Die Knöpfe einer Zeile baut Teams erst, wenn die Maus darüber steht
+  function hover(row: HTMLElement): void {
+    const el = row.closest<HTMLElement>('[role="treeitem"]') ?? row
+    const r = el.getBoundingClientRect()
+    const at = { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }
+    for (const type of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove']) {
+      el.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, at) : new MouseEvent(type, at))
     }
-    return null
   }
+  const rowOf = (row: HTMLElement) => row.closest<HTMLElement>('[role="treeitem"]') ?? row
 
   async function addParticipant(queries: string[], name: string): Promise<{ ok: boolean; reason?: string }> {
     const t0 = Date.now()
     const step = (what: string) => log(`add participant: ${what} after ${Date.now() - t0} ms`)
     if (!q(SEL.hangup)) return { ok: false, reason: 'no_call' }
-    const rosterBtn = () => q(['[data-tid="roster-button-active"]', ...SEL.roster])
+    const rosterBtn = () => q(SEL.roster)
+    const rosterOpen = () => rosterBtn()?.getAttribute('aria-expanded') === 'true' || !!q(['[data-tid="roster-button-active"]'])
     const findInput = () => (q(ROSTER_INPUT) || q(PICKER_INPUT)) as HTMLInputElement | null
     let opened = false
     let input = findInput()
@@ -1456,77 +1455,60 @@ export function engineMainWorld(): void {
       opened = true
       input = await waitFor(findInput, 5000)
     }
-    const close = async () => {
+    const finish = async (res: { ok: boolean; reason?: string }, what: string) => {
+      step(what)
       if (input && input.isConnected) typeInto(input, '')
       // Den Bereich nur schließen, wenn wir ihn geöffnet haben
-      if (opened && q(['[data-tid="roster-button-active"]'])) click(rosterBtn())
-      await new Promise((r) => ownTimeout(r, 150))
+      if (opened && rosterOpen()) click(rosterBtn())
+      await sleep(150)
+      return res
     }
-    if (!input) {
-      step('no search input')
-      await close()
-      return { ok: false, reason: 'no_entry' }
-    }
+    if (!input) return finish({ ok: false, reason: 'no_entry' }, 'no search input')
     const picker = !input.matches(ROSTER_INPUT.join(','))
     step(picker ? 'people picker' : 'roster search')
     const keys = queries.filter((k) => k.includes('@'))
+    const wantedName = norm(name)
     for (const query of queries) {
       typeInto(input, query)
       if (picker) {
-        // Die Suche fragt den Server, das dauert meist unter einer Sekunde
-        const entry = await waitFor(() => pickerEntry(keys, name), 6000)
+        if (!keys.length) continue
+        const entry = await waitFor(() => pickerEntry(keys), 6000)
         if (!entry) continue
-        step('picker entry')
         click(entry)
-        await close()
-        return { ok: true }
+        return finish({ ok: true }, 'picker entry')
       }
-      // Die Teilnehmersuche wartet 500 ms nach dem letzten Tastendruck, dann fragt sie den Server
-      const addable = (r: Element) => !!(addButtonIn(r) || r.querySelector('[data-tid="ts-participant-nudge-consult-dropdown"]'))
-      const row = await waitFor(() => {
-        const rows = rosterRows(name)
-        if (rows.some(inCallRow)) return rows.find(inCallRow)!
-        const named = rows.find(addable)
-        if (named) return named
-        // Teams schreibt den Namen manchmal anders als das Verzeichnis (z. B. mit Firmenzusatz). Nach einer
-        // Adresse gesucht und genau ein Treffer zum Anfragen: Das ist die Person.
-        if (!query.includes('@')) return null
-        const list = document.querySelector('[data-cid="calling-roster-search-list"]')
-        const hits = list ? Array.from(list.querySelectorAll<HTMLElement>('[data-cid="roster-participant"]')).filter((r) => !inCallRow(r) && addable(r)) : []
-        return hits.length === 1 ? hits[0] : null
-      }, 7000)
-      if (!row) continue
-      if (inCallRow(row)) {
-        step('already in call')
-        await close()
-        return { ok: false, reason: 'already_in_call' }
-      }
-      const btn = addButtonIn(row)
-      if (btn) {
-        step(`add button ${btn.getAttribute('data-cid')}`)
-        click(btn)
+      // Die Teilnehmersuche wartet 500 ms nach der letzten Eingabe. Vorher stehen noch die Treffer der
+      // vorigen Suche da, deshalb erst danach hinsehen.
+      await sleep(700)
+      const rows = await waitFor(() => {
+        const r = searchRows().filter((x) => norm(x.name) === wantedName)
+        return r.length ? r : null
+      }, 6000)
+      if (!rows) continue
+      // Gleichnamige Personen: Teams zeigt in der Zeile nur den Namen. Lieber niemanden anrufen.
+      if (rows.length > 1) return finish({ ok: false, reason: 'ambiguous' }, `${rows.length} rows with this name`)
+      const row = rows[0]
+      if (inCallSection(row)) return finish({ ok: false, reason: 'already_in_call' }, 'already in call')
+      hover(row.el)
+      const target = await waitFor(() => rowOf(row.el).querySelector<HTMLElement>(ADD_BUTTON) ?? rowOf(row.el).querySelector<HTMLElement>(CONSULT), 2000)
+      if (!target || disabled(target)) return finish({ ok: false, reason: 'no_entry' }, target ? 'add button disabled' : 'no add button')
+      if (target.matches(ADD_BUTTON)) {
+        click(target)
       } else {
         // Mit "Rückfrage und Zusammenführen" steckt "Teilnahme anfragen" in einem Menü
-        click(row.querySelector<HTMLElement>('[data-tid="ts-participant-nudge-consult-dropdown"]'))
+        click(target)
         const item = await waitFor(() => q(['[data-tid="ts-participant-nudge-menu-item"]']), 3000)
-        if (!item) {
-          step('no nudge menu item')
+        if (!item || disabled(item)) {
           await closeFlyouts()
-          await close()
-          return { ok: false, reason: 'unknown' }
+          return finish({ ok: false, reason: 'no_entry' }, 'no nudge menu item')
         }
-        step('nudge menu item')
         click(item)
       }
-      // Nur fürs Log: Teams macht aus dem Knopf "Abbrechen", solange es klingelt
-      const ringing = await waitFor(() => document.querySelector('[data-cid^="roster-cancel-nudge"],[data-tid^="roster-cancel-nudge"]'), 3000)
-      step(ringing ? 'ringing' : 'no cancel button after click')
-      await close()
-      return { ok: true }
+      // Nur fürs Log: Teams macht aus dem Knopf in dieser Zeile "Abbrechen", solange es klingelt
+      const ringing = await waitFor(() => rowOf(row.el).querySelector('[data-cid^="roster-cancel-nudge"],[data-tid^="roster-cancel-nudge"]'), 3000)
+      return finish({ ok: true }, `${target.matches(ADD_BUTTON) ? 'add button' : 'nudge menu item'}, ${ringing ? 'ringing' : 'no cancel button'}`)
     }
-    step('person not found')
-    await close()
-    return { ok: false, reason: 'no_result' }
+    return finish({ ok: false, reason: 'no_result' }, 'person not found')
   }
 
   const RPC: Record<string, (a: any) => Promise<any>> = {

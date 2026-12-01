@@ -383,7 +383,8 @@ function AddPeople({ state, onAdded }: { state: CallState; onAdded: (text: strin
     }
   }, [q, state.accountId])
 
-  const found = q.trim().length >= 2 && result ? result.people : []
+  // Nur Treffer zur aktuellen Eingabe anklickbar, sonst riefe ein Klick beim Tippen die vorige Person an
+  const found = result?.q === q ? result.people : []
 
   const add = async (p: Person) => {
     setBusy(p.mri)

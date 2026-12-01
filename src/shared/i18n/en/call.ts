@@ -125,6 +125,8 @@ export default {
   'Teams bietet in diesem Anruf kein Hinzufügen an.': 'Teams doesn’t offer adding people in this call.',
   'Teams hat die Person in seiner Suche nicht gefunden.': 'Teams couldn’t find this person in its search.',
   'Die Person ist schon im Anruf.': 'This person is already in the call.',
+  'Teams findet mehrere Personen mit diesem Namen. Füge sie in der Teams-Webansicht hinzu.': 'Teams found several people with this name. Add them in the Teams web view.',
+  'Teams fügt gerade schon jemanden hinzu.': 'Teams is already adding someone.',
   'Teams hat das Teilen-Menü nicht geöffnet. Versuch es gleich noch einmal.': 'Teams didn’t open the share menu. Try again in a moment.',
   'Diese Quelle ließ sich nicht teilen. Nimm ein anderes Fenster oder den ganzen Bildschirm.':
     'This source couldn’t be shared. Pick another window or the whole screen.',

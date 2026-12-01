@@ -49,6 +49,8 @@ const ADD_FAILED: Record<string, Msg> = {
   no_entry: msg('Teams bietet in diesem Anruf kein Hinzufügen an.'),
   no_result: msg('Teams hat die Person in seiner Suche nicht gefunden.'),
   already_in_call: msg('Die Person ist schon im Anruf.'),
+  ambiguous: msg('Teams findet mehrere Personen mit diesem Namen. Füge sie in der Teams-Webansicht hinzu.'),
+  busy: msg('Teams fügt gerade schon jemanden hinzu.'),
   unknown: msg('Teams hat die Person nicht hinzugefügt.')
 }
 
@@ -669,16 +671,23 @@ export class CallManager {
     await this.rpc('selectDevice', { kind, id })
   }
 
+  private addingParticipant = false
+
   // Teams sucht die Person in seiner eigenen Auswahl. Adresse zuerst: Sie ist eindeutig, Namen nicht.
   async addParticipant(person: Pick<Person, 'mri' | 'displayName' | 'email' | 'upn'>): Promise<{ ok: boolean; reason?: string; error?: string }> {
     if (this.state?.phase !== 'in-call') return { ok: false, reason: 'no_call', error: t(ADD_FAILED.no_call) }
+    // Zwei Aufträge gleichzeitig würden in dasselbe Suchfeld von Teams tippen
+    if (this.addingParticipant) return { ok: false, reason: 'busy', error: t(ADD_FAILED.busy) }
     const queries = [person.upn, person.email, person.displayName].filter((v, i, all): v is string => !!v && all.indexOf(v) === i)
     let res: { ok: boolean; reason?: string }
+    this.addingParticipant = true
     try {
-      res = await this.rpc<{ ok: boolean; reason?: string }>('addParticipant', { queries, name: person.displayName }, 30000)
+      res = await this.rpc<{ ok: boolean; reason?: string }>('addParticipant', { queries, name: person.displayName }, 45000)
     } catch (e) {
       log.warn('add participant failed', e instanceof Error ? e.message : String(e))
       res = { ok: false, reason: 'error' }
+    } finally {
+      this.addingParticipant = false
     }
     log.info('add participant', res.ok ? 'ok' : res.reason)
     if (res.ok) return { ok: true }
