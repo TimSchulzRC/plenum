@@ -5,6 +5,7 @@ import {
   ArrowSync20Regular,
   Headset20Regular,
   LockClosed20Regular,
+  Mail20Regular,
   PaintBrush20Regular,
   PersonCircle20Regular,
   PersonFeedback20Regular,
@@ -23,7 +24,11 @@ import { PermissionSettings, permissionMissing, usePermissions } from './Permiss
 import { statusText } from './TitleBar'
 import { confirmInstall, resolveUpdateAction, updateLastChecked, updateStatusText } from '../update'
 import { useStore } from '../store'
-import { LOCALES, intlLocale, msg, t, type LanguageSetting, type Locale, type Msg } from '@shared/i18n'
+import { cleanSignature } from '../lib/mail-html'
+import { defaultSignature, useMailSignatures } from '../lib/mail-signatures'
+import { SignaturePreview } from './SignaturePreview'
+import { accountTitle } from '@shared/accounts'
+import { LOCALES, intlLocale, msg, t, tn, type LanguageSetting, type Locale, type Msg } from '@shared/i18n'
 
 interface PageInfo {
   id: SettingsPage
@@ -39,6 +44,7 @@ const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
     pages: [
       { id: 'accounts', label: msg('Konten'), icon: PersonCircle20Regular, intro: msg('Jedes Konto und jeder Gastmandant läuft in einer eigenen, getrennten Sitzung der Teams-Web-App.') },
       { id: 'appearance', label: msg('Darstellung'), icon: PaintBrush20Regular },
+      { id: 'mail', label: msg('E-Mail'), icon: Mail20Regular },
       { id: 'notifications', label: msg('Benachrichtigungen'), icon: Alert20Regular }
     ]
   },
@@ -152,6 +158,7 @@ export function SettingsDialog(): JSX.Element | null {
           {current.intro && <p className="settings-intro">{t(current.intro)}</p>}
           {current.id === 'accounts' && <AccountsPage />}
           {current.id === 'appearance' && <AppearancePage />}
+          {current.id === 'mail' && <MailPage />}
           {current.id === 'notifications' && <NotificationsPage />}
           {current.id === 'devices' && <DevicesPage />}
           {current.id === 'permissions' && <PermissionSettings perms={perms} onChange={setPerms} />}
@@ -252,6 +259,78 @@ function LanguageRow({ value, onChange }: { value: LanguageSetting; onChange: (v
           </Option>
         ))}
       </Dropdown>
+    </div>
+  )
+}
+
+function MailPage(): JSX.Element | null {
+  const settings = useStore((s) => s.settings)
+  const accounts = useStore((s) => s.accounts)
+  const set = useSet()
+  // Apple Intelligence für Signaturen: null, solange die App noch nachsieht
+  const [sigModel, setSigModel] = useState<boolean | null>(null)
+  useEffect(() => {
+    void api
+      .signatureModelAvailable()
+      .then(setSigModel)
+      .catch(() => setSigModel(false))
+  }, [])
+  if (!settings) return null
+  const main = accounts.filter((a) => !a.parentId)
+  return (
+    <section>
+      {main.map((a) => (
+        <SignatureRow key={a.id} account={a} multi={main.length > 1} />
+      ))}
+      <div className="hint">
+        {t('Die Signaturen kommen aus Outlook, mit Formatierung und Logo. Neue Mails und Antworten bekommen den Standard, den du dort eingestellt hast. Beim Schreiben wählst du eine andere, änderst sie für diese Mail oder lässt sie weg. Die Signaturen selbst bearbeitest du in Outlook unter Einstellungen › Konten › Signaturen.')}
+      </div>
+      <div className="row">
+        <div className="grow">
+          {t('Signaturen auch mit Apple Intelligence erkennen')}
+          <div className="hint">
+            {sigModel === false
+              ? t('Auf diesem Mac nicht verfügbar (macOS 26 oder neuer mit eingeschaltetem Apple Intelligence). Signaturen erkennt die App dann nur mit festen Regeln.')
+              : t('Findet Signaturen, die die festen Regeln nicht erkennen. Das Modell läuft auf dem Mac, die Mail verlässt das Gerät nicht. Ausblenden lassen sich Signaturen im Lesebereich.')}
+          </div>
+        </div>
+        <Switch
+          checked={sigModel === true && settings.mailSignatureModel !== false}
+          disabled={sigModel !== true}
+          onChange={(_e, d) => set({ mailSignatureModel: d.checked })}
+        />
+      </div>
+    </section>
+  )
+}
+
+// Eigene Signatur eines Kontos: Vorschau, neu einlesen, abschalten
+function SignatureRow({ account, multi }: { account: AccountInfo; multi: boolean }): JSX.Element {
+  const { sigs, status, retry } = useMailSignatures(account.id, account.status === 'ready')
+  const loading = status === 'loading' && account.status === 'ready'
+  const def = defaultSignature(sigs, false)
+  const reply = sigs?.replyDefault
+  const q = (n?: string) => (n ? t('„{name}“', { name: n }) : t('keine##Signatur'))
+  const text = !sigs
+    ? loading
+      ? t('Wird aus Outlook geladen …')
+      : t('Aus Outlook nicht erreichbar.')
+    : !sigs.list.length
+      ? t('In Outlook ist keine Signatur hinterlegt.')
+      : tn(sigs.list.length, '{n} Signatur in Outlook. Neue Mails: {forNew}, Antworten: {forReply}.', '{n} Signaturen in Outlook. Neue Mails: {forNew}, Antworten: {forReply}.', {
+          forNew: q(sigs.newDefault),
+          forReply: q(reply)
+        })
+  return (
+    <div className="row own-signature">
+      <div className="grow">
+        <div>{multi ? t('Signatur · {account}', { account: accountTitle(account).name }) : t('Signatur')}</div>
+        <div className="hint">{text}</div>
+        {def && <SignaturePreview html={cleanSignature(def)} />}
+      </div>
+      <Button size="small" disabled={loading || account.status !== 'ready'} onClick={retry}>
+        {t('Neu laden')}
+      </Button>
     </div>
   )
 }

@@ -26,6 +26,14 @@ export const folderName = (api: MailApi, folder: string) => (api === 'outlook' &
 const folderRef = (api: MailApi, folder: string) => encodeURIComponent(folderName(api, folder))
 const folders = (api: MailApi) => (api === 'graph' ? 'mailFolders' : 'MailFolders')
 
+// Token gilt noch mindestens eine Minute (Ablauf unbekannt: gilt)
+export const tokenValid = (exp: number | undefined, now = Date.now()): boolean => exp === undefined || exp > now + 60_000
+
+// Dienste mit gültigem Token zuerst, die Reihenfolge sonst wie übergeben
+export function validFirst<T>(apis: T[], valid: (a: T) => boolean): T[] {
+  return [...apis.filter(valid), ...apis.filter((a) => !valid(a))]
+}
+
 export function folderListUrl(api: MailApi): string {
   return `${MAIL_BASE[api]}/${folders(api)}?$top=100&$select=${select(api, FOLDER)}`
 }
@@ -81,6 +89,14 @@ export function mailQueryUrl(api: MailApi, q: MailQuery): string {
 
 export function messageUrl(api: MailApi, id: string): string {
   return `${MAIL_BASE[api]}/messages/${encodeURIComponent(id)}?$select=${select(api, [...SUMMARY, 'ccRecipients', 'replyTo', 'body'])}`
+}
+
+// Alle Mails eines Verlaufs, über alle Ordner, mit Absender und Zeit. Für die Anhänge je Nachricht in der
+// Chat-Ansicht. Ohne $orderby: Exchange lehnt den Filter auf die Verlaufs-ID sonst als ineffizient ab.
+export function conversationUrl(api: MailApi, conversationId: string): string {
+  const p = (k: string) => (api === 'graph' ? k : pascal(k))
+  const filter = `${p('conversationId')} eq '${conversationId.replace(/'/g, "''")}'`
+  return `${MAIL_BASE[api]}/messages?$top=50&$select=${select(api, ['id', 'from', 'sentDateTime', 'receivedDateTime', 'hasAttachments'])}&$filter=${encodeURIComponent(filter)}`
 }
 
 export function attachmentsUrl(api: MailApi, id: string): string {
@@ -202,8 +218,11 @@ const recipients = (list: string[]) => list.map((address) => ({ emailAddress: { 
 // die Mail unter „Entwürfe“.
 
 // POST /me/messages: neue Mail als Entwurf
+// Eigene Signatur unter dem Text, mit einer Leerzeile dazwischen
+const withSignature = (d: MailDraft) => textToHtml(d.text) + (d.signature ? `<div><br></div><div class="te-signature">${d.signature}</div>` : '')
+
 export function newDraftBody(d: MailDraft): Record<string, unknown> {
-  return { subject: d.subject, body: { contentType: 'HTML', content: textToHtml(d.text) }, toRecipients: recipients(d.to), ccRecipients: recipients(d.cc) }
+  return { subject: d.subject, body: { contentType: 'HTML', content: withSignature(d) }, toRecipients: recipients(d.to), ccRecipients: recipients(d.cc) }
 }
 
 // POST …/messages/{id}/createReply | createReplyAll | createForward. Graph und Outlook setzen comment
@@ -211,7 +230,7 @@ export function newDraftBody(d: MailDraft): Record<string, unknown> {
 // so wie die Oberfläche sie zeigt: Antworten legt Outlook nur mit dem Kommentar an. Weiterleiten
 // braucht die Empfänger schon beim Anlegen (Graph antwortet sonst mit 400).
 export function replyDraftBody(d: MailDraft, kind: 'reply' | 'replyAll' | 'forward'): Record<string, unknown> {
-  return { comment: textToHtml(d.text), ...(kind === 'forward' ? { toRecipients: recipients(d.to) } : {}) }
+  return { comment: withSignature(d), ...(kind === 'forward' ? { toRecipients: recipients(d.to) } : {}) }
 }
 
 export function recipientsPatch(d: MailDraft): Record<string, unknown> {
@@ -225,7 +244,14 @@ export const CREATE_REPLY: Record<MailApi, Record<'reply' | 'replyAll' | 'forwar
 
 // POST /me/messages/{id}/attachments
 export function attachmentBody(f: MailFile): Record<string, unknown> {
-  return { '@odata.type': '#microsoft.graph.fileAttachment', name: f.name, contentType: f.contentType || 'application/octet-stream', contentBytes: f.data }
+  return {
+    '@odata.type': '#microsoft.graph.fileAttachment',
+    name: f.name,
+    contentType: f.contentType || 'application/octet-stream',
+    contentBytes: f.data,
+    // Logo der Signatur: eingebettet, nicht als Anhang sichtbar
+    ...(f.contentId ? { isInline: true, contentId: f.contentId } : {})
+  }
 }
 
 export const NO_MAIL_TOKEN = msg(

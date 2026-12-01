@@ -8,6 +8,7 @@ import { CallManager } from './calls'
 import { handleMediaProtocol, registerMediaScheme } from './media-protocol'
 import { imageAction } from './image-actions'
 import { chooseFolder, deliverAttachment, downloadsDir, saveAttachmentsTo, showSavedFile, type AttachmentFile } from './mail-files'
+import { SignatureModel } from './signature-model'
 import { store } from './store'
 import { createMainWindow, uiWindows } from './windows'
 import { currentBundlePath, renameBundleAfterQuit, Updater } from './updater'
@@ -365,10 +366,14 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     getCalendar: (id, s, e) => get(id).getCalendar(s, e),
     getEventAttendees: (id, eventId) => get(id).getEventAttendees(eventId),
     createEvent: (id, ev) => get(id).createEvent(ev),
-    getMailFolders: (id) => get(id).getMailFolders(),
+    getMailFolders: (id, background) => get(id).getMailFolders(background),
     getMailUnread: (id) => get(id).getMailUnread(),
-    listMail: (id, folderId, next) => get(id).listMail(folderId, next),
-    getMail: (id, mid) => get(id).getMail(mid),
+    listMail: (id, folderId, next, background) => get(id).listMail(folderId, next, background),
+    promoteMailList: (id, folderId) => get(id).promoteMailList(folderId),
+    getMail: (id, mid, background) => get(id).getMail(mid, background),
+    getMailImageIndex: (id, mid) => get(id).getMailImageIndex(mid),
+    getMailThreadFiles: (id, cid, background) => get(id).getMailThreadFiles(cid, background),
+    prefetchMailImages: (id, mid) => get(id).prefetchMailImages(mid),
     openMailAttachment: async (id, mid, aid, mode) => deliverAttachment(sender(), await get(id).getMailAttachment(mid, aid), mode),
     saveMailAttachments: async (id, mid, aids, target) => {
       const folder = target === 'choose' ? await chooseFolder(sender()) : downloadsDir()
@@ -390,9 +395,19 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       return { folder, inDownloads: folder === downloadsDir(), paths, skipped }
     },
     showSavedFile: (path) => showSavedFile(path),
+    // Signaturen aus Outlook laden und als zuletzt geladene Fassung des Kontos speichern
+    loadMailSignatures: async (id) => {
+      const sigs = await get(id).getMailSignatures()
+      settings = { ...settings, mailSignatures: { ...settings.mailSignatures, [id]: sigs } }
+      store.saveSettings(settings)
+      broadcast('settings', settings)
+      return sigs
+    },
     setMailRead: (id, mid, isRead) => get(id).setMailRead(mid, isRead),
     deleteMail: (id, mid) => get(id).deleteMail(mid),
     sendMail: (id, draft, reply) => get(id).sendMail(draft, reply),
+    findSignaturesWithModel: (parts) => (settings.mailSignatureModel === false ? null : signatureModel.find(parts)),
+    signatureModelAvailable: () => signatureModel.available(),
     getActivity: (id) => get(id).getActivity(),
     markActivityRead: (id) => get(id).markActivityRead(),
     getCallHistory: (id) => get(id).getCallHistory(),
@@ -635,6 +650,12 @@ function buildMenu(): void {
 app.on('second-instance', () => showMain())
 app.on('activate', () => showMain())
 app.on('browser-window-focus', (_e, win) => trackFocus(win, isUiContents))
+// Signaturen mit Apple Intelligence (native/mail-signatures.swift), gebaut von scripts/native.mjs
+const signatureModel = new SignatureModel(
+  app.isPackaged ? join(process.resourcesPath, 'native', 'mail-signatures') : join(app.getAppPath(), 'out', 'native', 'mail-signatures'),
+  { log }
+)
+
 // Bei SIGTERM sauber beenden, damit Cookies und Speicher geschrieben werden
 process.on('SIGTERM', () => app.quit())
 process.on('SIGINT', () => app.quit())
@@ -646,6 +667,7 @@ app.on('before-quit', () => {
   for (const a of accounts.values()) void a.engine.ses.cookies.flushStore().catch(() => undefined)
   for (const a of accounts.values()) a.stop()
   void mcp?.stop()
+  signatureModel.stop()
 })
 // Wartende Nutzungsdaten noch senden, höchstens zwei Sekunden lang. Ohne PostHog-Client
 // (kein Schlüssel) beendet sich die App wie bisher in einem Durchgang.

@@ -275,8 +275,30 @@ export interface MailMessage extends MailSummary {
   bodyType: 'html' | 'text'
   body: string
   attachments: MailAttachment[]
-  // Eingebettete Bilder (cid:…) als data:-URL, Schlüssel ist die Content-ID ohne spitze Klammern
+  // Eingebettete Bilder (cid:…) als data:-URL, Schlüssel ist die Content-ID ohne spitze Klammern.
+  // getMail liefert sie leer, damit die Mail sofort steht, getMailImages lädt sie nach.
   inlineImages: Record<string, string>
+}
+
+// Anhänge einer Mail im selben Verlauf, damit die Chat-Ansicht sie an die Blase hängt, mit der sie kamen
+export interface MailThreadFiles {
+  id: string
+  from?: MailAddress
+  // Gesendet, wie es im zitierten Kopf späterer Antworten steht
+  sent: number
+  attachments: MailAttachment[]
+}
+
+// Link auf einen Anhang in der Chat-Ansicht der Mail. Das iframe öffnet ihn als Pop-up, der
+// Hauptprozess reicht ihn an die Oberfläche weiter. Die Domain .invalid gibt es nie wirklich.
+export const MAIL_FILE_LINK = 'https://plenum.invalid/mail-file/'
+
+// Nachgeladene eingebettete Bilder einer Mail
+export interface MailImages {
+  // Content-ID (ohne spitze Klammern) → data:-URL
+  images: Record<string, string>
+  // Anhang-ID → Content-ID, damit die Oberfläche eingebettete Anhänge aus der Liste nimmt
+  cids: Record<string, string>
 }
 
 export interface MailPage {
@@ -297,6 +319,8 @@ export interface MailFile {
   contentType: string
   // Base64
   data: string
+  // Eingebettetes Bild (Logo der Signatur), im HTML als cid:<contentId>
+  contentId?: string
 }
 
 // Neue Mail, Antwort oder Weiterleitung. text ist der eigene Text (Klartext), bei Antworten hängt
@@ -307,9 +331,17 @@ export interface MailDraft {
   subject: string
   text: string
   attachments: MailFile[]
+  // Eigene Signatur als HTML, kommt unter den Text. Bilder darin als cid: mit Anhang in attachments.
+  signature?: string
 }
 
 export type MailReplyKind = 'reply' | 'replyAll' | 'forward'
+
+// Teil einer Mail für das Sprachmodell: Zeilen ab Nummer first (1-basiert)
+export interface MailSignaturePart {
+  first: number
+  lines: string[]
+}
 
 export type ActivityType = 'mention' | 'reply' | 'reaction' | 'call' | 'meeting' | 'membership' | 'like' | 'other'
 
@@ -487,10 +519,29 @@ export interface AppSettings {
   // Aktivität und Anrufe zeigen alle Konten in einer Liste, auf Wunsch je Konto eine
   groupActivityByAccount?: boolean
   groupCallsByAccount?: boolean
+  // Signaturen in Mails zusätzlich mit Apple Intelligence (auf dem Gerät) suchen. Fehlt: an.
+  mailSignatureModel?: boolean
+  // Signaturen je Konto aus Outlook, die zuletzt geladene Fassung. Fehlt ein Konto: noch nie geladen.
+  mailSignatures?: Record<string, MailSignatures>
+}
+
+// Eine Signatur, wie sie in Outlook hinterlegt ist. html mit eingebetteten Bildern (data:), text ohne Formatierung.
+export interface OutlookSignature {
+  name: string
+  html: string
+  text: string
+}
+
+export interface MailSignatures {
+  list: OutlookSignature[]
+  // Standard für neue Mails und für Antworten und Weiterleitungen (Name aus list). Fehlt: keine Signatur.
+  newDefault?: string
+  replyDefault?: string
+  at: number
 }
 
 // Bereiche im Einstellungsfenster
-export type SettingsPage = 'accounts' | 'appearance' | 'notifications' | 'devices' | 'permissions' | 'updates' | 'mcp' | 'privacy' | 'feedback' | 'diagnostics'
+export type SettingsPage = 'accounts' | 'appearance' | 'mail' | 'notifications' | 'devices' | 'permissions' | 'updates' | 'mcp' | 'privacy' | 'feedback' | 'diagnostics'
 
 // Freigaben des Systems, die Anrufe brauchen (macOS: Datenschutz & Sicherheit)
 export type MediaPermission = 'microphone' | 'camera' | 'screen'

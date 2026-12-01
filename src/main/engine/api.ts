@@ -9,6 +9,7 @@ import {
   attachmentBody,
   attachmentUrl,
   attachmentsUrl,
+  conversationUrl,
   camelize,
   CREATE_REPLY,
   folderListUrl,
@@ -25,6 +26,8 @@ import {
   pascalize,
   recipientsPatch,
   replyDraftBody,
+  tokenValid,
+  validFirst,
   wellKnownUrl,
   type MailApi,
   type MailQuery
@@ -59,7 +62,7 @@ export class TeamsApi {
   async json<T = any>(
     family: Family,
     url: string,
-    init: { method?: string; body?: unknown; headers?: Record<string, string>; raw?: boolean; omitCookies?: boolean } = {}
+    init: { method?: string; body?: unknown; headers?: Record<string, string>; raw?: boolean; omitCookies?: boolean; bare?: boolean; timeout?: number } = {}
   ): Promise<T> {
     let res = await this.engine.request(family, url, init)
     if (res.status === 401) {
@@ -353,10 +356,16 @@ export class TeamsApi {
   }
 
   // ---------- E-Mail: Graph, sonst Outlook (siehe mail.ts) ----------
+  // Dienste mit Token, solche mit gültigem Token zuerst. Die Web-App erneuert den Graph-Token oft lange
+  // nicht: Mit abgelaufenem Token kostete jede Anfrage erst 401, 1,5 s Warten und einen zweiten Versuch.
   private mailApis(order: MailApi[]): MailApi[] {
     const t = this.engine.tokens
     // Nur mit einem Token des eigenen Mandanten (siehe TokenStore.pick), eine Vorlage allein reicht nicht
-    return order.filter((a) => (a === 'graph' ? !!t.graphBearer() : !!t.bearerFor(OUTLOOK_AUDIENCES)))
+    const bearer = (a: MailApi) => (a === 'graph' ? t.graphBearer() : t.bearerFor(OUTLOOK_AUDIENCES))
+    return validFirst(
+      order.filter((a) => !!bearer(a)),
+      (a) => tokenValid(t.bearerExpiry(bearer(a)))
+    )
   }
 
   hasMailToken(): boolean {
@@ -387,6 +396,32 @@ export class TeamsApi {
       if (!(e instanceof ApiError && e.status === 401)) throw e
       const fresh = current()
       if (!fresh || fresh === token) throw e
+      return send(fresh)
+    }
+  }
+
+  // Outlook-Einstellungen (OWS) mit dem Mail-Token, nur lesen. Ohne Origin von Teams (bare): Den lässt OWS
+  // nicht zu, Chromium bricht dann mit net::ERR_FAILED ab. large: Signaturtexte liegen bei den großen
+  // Einstellungen, ohne den Header antwortet OWS mit 404.
+  async outlookSettings(url: string, large = false): Promise<unknown> {
+    const send = (token: string) =>
+      this.json('outlook', url, {
+        bare: true,
+        timeout: 15_000,
+        headers: { authorization: `Bearer ${token}`, 'x-outlook-client': 'owa', ...(large ? { 'x-islargesetting': 'true' } : {}) }
+      })
+    // Wie bei mailRequest: Läuft die Sitzung gerade als Gast, nicht das fremde Postfach fragen
+    const current = () => {
+      if (guestSession(this.engine.tokens.me)) throw new ApiError(0, t(FOREIGN_MAIL))
+      return this.engine.tokens.bearerFor(OUTLOOK_AUDIENCES)
+    }
+    const token = current()
+    if (!token) throw new ApiError(0, t(NO_MAIL_TOKEN))
+    try {
+      return await send(token)
+    } catch (e) {
+      const fresh = current()
+      if (!(e instanceof ApiError && e.status === 401) || !fresh || fresh === token) throw e
       return send(fresh)
     }
   }
@@ -436,6 +471,10 @@ export class TeamsApi {
 
   mailMessage(id: string): Promise<any> {
     return this.mail((api) => [messageUrl(api, id)])
+  }
+
+  mailConversation(conversationId: string): Promise<any> {
+    return this.mail((api) => [conversationUrl(api, conversationId)])
   }
 
   mailAttachments(id: string): Promise<any> {

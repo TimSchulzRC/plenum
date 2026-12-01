@@ -45,6 +45,20 @@ export default {
     'Each account and guest organization runs in its own separate session of the Teams web app.',
   'Darstellung': 'Appearance',
   'Benachrichtigungen': 'Notifications',
+  'Die Signaturen kommen aus Outlook, mit Formatierung und Logo. Neue Mails und Antworten bekommen den Standard, den du dort eingestellt hast. Beim Schreiben wählst du eine andere, änderst sie für diese Mail oder lässt sie weg. Die Signaturen selbst bearbeitest du in Outlook unter Einstellungen › Konten › Signaturen.':
+    'Signatures come from Outlook, with formatting and logo. New emails and replies get the default you set there. While writing, you can pick another one, change it for this email or leave it out. You edit the signatures themselves in Outlook under Settings › Accounts › Signatures.',
+  '„{name}“': '“{name}”',
+  'keine##Signatur': 'none',
+  'Wird aus Outlook geladen …': 'Loading from Outlook …',
+  'Aus Outlook nicht erreichbar.': 'Could not reach Outlook.',
+  '{n} Signatur in Outlook. Neue Mails: {forNew}, Antworten: {forReply}.': '{n} signature in Outlook. New emails: {forNew}, replies: {forReply}.',
+  '{n} Signaturen in Outlook. Neue Mails: {forNew}, Antworten: {forReply}.': '{n} signatures in Outlook. New emails: {forNew}, replies: {forReply}.',
+  'Signatur · {account}': 'Signature · {account}',
+  'Signaturen auch mit Apple Intelligence erkennen': 'Also detect signatures with Apple Intelligence',
+  'Auf diesem Mac nicht verfügbar (macOS 26 oder neuer mit eingeschaltetem Apple Intelligence). Signaturen erkennt die App dann nur mit festen Regeln.':
+    'Not available on this Mac (requires macOS 26 or later with Apple Intelligence turned on). The app then detects signatures with fixed rules only.',
+  'Findet Signaturen, die die festen Regeln nicht erkennen. Das Modell läuft auf dem Mac, die Mail verlässt das Gerät nicht. Ausblenden lassen sich Signaturen im Lesebereich.':
+    'Finds signatures the fixed rules miss. The model runs on your Mac, and the email never leaves the device. You can hide signatures in the reading pane.',
   'Anrufe': 'Calls',
   'Geräte': 'Devices',
   'Diese Auswahl gilt für Anrufe und Besprechungen. „Standard“ übernimmt die Einstellung aus Teams.':

@@ -11,9 +11,12 @@ import type {
   MailAttachmentsSaved,
   MailDraft,
   MailFolder,
+  MailSignatures,
   MailMessage,
   MailPage,
   MailReplyKind,
+  MailSignaturePart,
+  MailThreadFiles,
   CallAction,
   CallLogEntry,
   CallState,
@@ -83,19 +86,34 @@ export interface ApiMethods {
   getEventAttendees(accountId: string, eventId: string): EventAttendees
   createEvent(accountId: string, event: NewCalendarEvent): void
   // E-Mail über Graph. Gastmandanten haben kein Postfach.
-  getMailFolders(accountId: string): MailFolder[]
+  // background: vorgeladen, Geöffnetes geht vor
+  getMailFolders(accountId: string, background?: boolean): MailFolder[]
   getMailUnread(accountId: string): number | null
-  listMail(accountId: string, folderId: string, next?: string): MailPage
-  getMail(accountId: string, messageId: string): MailMessage
+  listMail(accountId: string, folderId: string, next?: string, background?: boolean): MailPage
+  // Vorgeladene Liste nach vorn holen, weil man den Ordner jetzt öffnet
+  promoteMailList(accountId: string, folderId: string): void
+  // background: nur vorgeladen, geöffnete Mails gehen vor
+  getMail(accountId: string, messageId: string, background?: boolean): MailMessage
+  // Anhänge der übrigen Mails im Verlauf (eingebettete Bilder nicht), für die Chat-Ansicht
+  getMailThreadFiles(accountId: string, conversationId: string, background?: boolean): MailThreadFiles[]
+  // Anhang-ID → Content-ID der eingebetteten Bilder, nach dem Laden
+  getMailImageIndex(accountId: string, messageId: string): Record<string, string>
+  // Eingebettete Bilder schon laden, hinter geöffneten Mails
+  prefetchMailImages(accountId: string, messageId: string): void
   // Öffnen, in den Download-Ordner laden oder „Speichern unter …“. Gibt den gespeicherten Pfad zurück.
   openMailAttachment(accountId: string, messageId: string, attachmentId: string, mode: 'open' | 'download' | 'saveAs'): string | null
   // Mehrere Anhänge in den Download-Ordner oder einen gewählten Ordner (null bei Abbruch)
   saveMailAttachments(accountId: string, messageId: string, attachmentIds: string[], target: 'downloads' | 'choose'): MailAttachmentsSaved | null
   // Von der App gespeicherte Datei im Dateimanager zeigen
   showSavedFile(path: string): void
+  // Signaturen aus Outlook laden, speichert sie auch als settings.mailSignatures[accountId]
+  loadMailSignatures(accountId: string): MailSignatures
   setMailRead(accountId: string, messageId: string, isRead: boolean): void
   deleteMail(accountId: string, messageId: string): void
   sendMail(accountId: string, draft: MailDraft, reply?: { id: string; kind: MailReplyKind }): void
+  // Signaturen mit Apple Intelligence: erste Signaturzeile je Teil, null wenn das Modell fehlt oder aus ist
+  findSignaturesWithModel(parts: MailSignaturePart[]): (number | null)[] | null
+  signatureModelAvailable(): boolean
   getActivity(accountId: string): ActivityItem[]
   markActivityRead(accountId: string): void
   getCallHistory(accountId: string): CallLogEntry[]
@@ -179,6 +197,8 @@ export interface EventMap {
   'activity-updated': { accountId: string }
   'update-state': UpdateState
   mcp: McpInfo
+  // Klick auf einen Anhang in der Chat-Ansicht einer Mail (MAIL_FILE_LINK)
+  'mail-file-link': string
 }
 
 export type EventName = keyof EventMap

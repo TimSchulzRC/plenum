@@ -1,6 +1,7 @@
 import { BrowserWindow, nativeTheme, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { t } from '@shared/i18n'
+import { MAIL_FILE_LINK } from '@shared/types'
 
 export const uiWindows = new Set<BrowserWindow>()
 
@@ -32,7 +33,9 @@ export function createUiWindow(route: string, opts: Electron.BrowserWindowConstr
   uiWindows.add(win)
   win.on('closed', () => uiWindows.delete(win))
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/.test(url)) void shell.openExternal(url)
+    // Anhang in der Chat-Ansicht einer Mail: öffnet die Oberfläche selbst
+    if (url.startsWith(MAIL_FILE_LINK)) win.webContents.send('event', 'mail-file-link', url)
+    else if (/^https?:/.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (e, url) => {

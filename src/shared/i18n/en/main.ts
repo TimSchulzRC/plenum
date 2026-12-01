@@ -191,5 +191,8 @@ export default {
 
   // main/windows.ts
   'Besprechung': 'Meeting',
-  'Eingehender Anruf': 'Incoming call'
+  'Eingehender Anruf': 'Incoming call',
+
+  // main/engine/outlook-signatures.ts
+  'Unerwartete Antwort von Outlook': 'Unexpected response from Outlook'
 } satisfies Record<string, string>

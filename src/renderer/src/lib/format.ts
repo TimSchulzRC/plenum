@@ -17,6 +17,8 @@ const PATTERNS = {
   dayMonthLongYear: { de: 'd. MMMM yyyy', en: 'MMMM d, yyyy' },
   mailDate: { de: 'EEE dd.MM.yyyy HH:mm', en: 'EEE, MMM d, yyyy h:mm a' },
   mailQuoteDate: { de: 'dd.MM.yyyy HH:mm', en: 'MMM d, yyyy h:mm a' },
+  // Kopfzeilen im Verlauf: „Dienstag, 24. November 2026 11:03“
+  longDateTime: { de: 'EEEE, d. MMMM yyyy HH:mm', en: 'EEEE, MMMM d, yyyy h:mm a' },
   // Stundenbeschriftung im Kalender: „08:00“ oder „8 AM“
   hour: { de: 'HH:mm', en: 'h a' }
 } satisfies Record<string, { de: string; en: string }>
