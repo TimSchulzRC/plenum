@@ -2,7 +2,7 @@ import { Button, Popover, PopoverSurface, PopoverTrigger, Spinner, Tooltip } fro
 import { Call20Regular, Video20Regular, People20Regular, Edit16Regular, Dismiss16Regular, Eye12Regular, CheckmarkCircle12Regular } from '@fluentui/react-icons'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
-import type { ChatSummary, Message } from '@shared/types'
+import type { ChatSummary, Message, Person } from '@shared/types'
 import { api, onEvent } from '../api'
 import { draftKey } from '../lib/drafts'
 import { dayLabel, sameDay } from '../lib/format'
@@ -131,6 +131,16 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
   const [, force] = useState(0)
 
   const names = useCallback((mri: string) => personName(snapshot, mri), [snapshot])
+  // Erwähnen lassen sich die Mitglieder des Chats, gesucht wird in jedem Wort des Namens
+  const mentionMembers = useCallback(
+    (q: string): Person[] => {
+      const query = q.trim().toLowerCase()
+      return chat.members
+        .map((m) => snapshot?.people[m] ?? { mri: m, displayName: names(m) })
+        .filter((p) => p.displayName && (!query || p.displayName.toLowerCase().startsWith(query) || p.displayName.toLowerCase().split(/[\s,]+/).some((w) => w.startsWith(query))))
+    },
+    [chat.members, snapshot, names]
+  )
   const [horizons, setHorizons] = useState<Record<string, number> | null>(() => horizonCache.peek(cacheKey(accountId, chat.id)) ?? null)
   const receiptsEnabled = hasReceipts(chat)
 
@@ -458,6 +468,7 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
         replyTo={replyTo}
         onCancelReply={() => setReplyTo(null)}
         draftKey={editing ? undefined : draftKey(accountId, chat.id)}
+        mentionSearch={mentionMembers}
       />
     </div>
   )

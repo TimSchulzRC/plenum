@@ -120,6 +120,7 @@ export default {
   'Aufzählung': 'Bulleted list',
   'Emoji': 'Emoji',
   'Datei anhängen': 'Attach file',
+  'Person erwähnen': 'Mention someone',
   'Als wichtig markieren': 'Mark as important',
   'Verwerfen': 'Discard',
   'Senden (Eingabetaste)': 'Send (Enter)',

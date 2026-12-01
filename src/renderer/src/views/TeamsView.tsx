@@ -2,7 +2,7 @@ import { Spinner, Tooltip } from '@fluentui/react-components'
 import { ChevronDown16Regular, ChevronRight16Regular, Dismiss20Regular, LockClosed12Regular } from '@fluentui/react-icons'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type UIEvent } from 'react'
 import { t, tn } from '@shared/i18n'
-import type { Channel, ChannelThread, Message, Team } from '@shared/types'
+import type { Channel, ChannelThread, Message, Person, Team } from '@shared/types'
 import { api, onEvent } from '../api'
 import { AccountChip, PersonAvatar, TeamAvatar } from '../components/Avatars'
 import { Composer, type ComposerHandle } from '../components/Composer'
@@ -220,6 +220,7 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
           withSubject
           placeholder={t('Nachricht in {channel}', { channel: channel.displayName })}
           draftKey={draftKey(accountId, channel.id)}
+          mentionSearch={(q) => searchMentions(accountId, q)}
           onSend={async (p) => {
             await api.sendMessage(accountId, channel.id, p.html, { subject: p.subject, importance: p.importance, files: p.files })
             stick.current = true
@@ -356,6 +357,7 @@ function ThreadPane({ thread, accountId, channelId, myMri, myName, names, compos
         ref={composer}
         placeholder={t('Im Thread antworten')}
         draftKey={draftKey(accountId, `${channelId};${thread.id}`)}
+        mentionSearch={(q) => searchMentions(accountId, q)}
         onSend={async (p) => {
           const msg = await api.sendMessage(accountId, channelId, p.html, { replyToId: thread.id, importance: p.importance, files: p.files })
           stick.current = true
@@ -365,6 +367,11 @@ function ThreadPane({ thread, accountId, channelId, myMri, myName, names, compos
       />
     </div>
   )
+}
+
+// Im Kanal kann jede Person erwähnt werden, die das Verzeichnis findet
+function searchMentions(accountId: string, q: string): Promise<Person[]> | Person[] {
+  return q.trim().length < 2 ? [] : api.searchPeople(accountId, q.trim())
 }
 
 // Hält eine Liste unten, solange niemand hochgescrollt hat. Auch wenn sie schmaler wird

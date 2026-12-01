@@ -23,6 +23,7 @@ import {
   sortChats,
   toMs
 } from './engine/parse'
+import { outgoingMentions } from './engine/mentions'
 import type {
   AccountInfo,
   AccountSnapshot,
@@ -1285,6 +1286,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
   ): Promise<Message> {
     const cmid = clientMessageId()
     const target = opts.replyToId ? `${conversationId};messageid=${opts.replyToId}` : conversationId
+    const mentions = outgoingMentions(html)
+    html = mentions.html
     // Eingefügte Bilder kommen als data:-URL aus dem Eingabefeld und gehen vorher zu Teams
     const images = await replaceInlineImages(html, (data, mime) => this.api.uploadImage(conversationId, data, mime))
     html = images.html
@@ -1300,7 +1303,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
       properties: {
         importance: opts.importance && opts.importance !== 'normal' ? opts.importance : '',
         subject: opts.subject ?? '',
-        ...(files.length ? { files: JSON.stringify(files) } : {})
+        ...(files.length ? { files: JSON.stringify(files) } : {}),
+        ...(mentions.entries.length ? { mentions: JSON.stringify(mentions.entries) } : {})
       }
     }
     const res = await this.api.sendMessage(target, body)
@@ -1322,6 +1326,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       importance: opts.importance === 'normal' ? undefined : opts.importance,
       reactions: [],
       attachments: files.map((f) => ({ kind: 'file' as const, name: String(f.fileName), url: String(f.objectUrl), fileType: String(f.fileType) })),
+      ...(mentions.mentions.length ? { mentions: mentions.mentions } : {}),
       parentId: opts.replyToId
     }
     if (chat) {
