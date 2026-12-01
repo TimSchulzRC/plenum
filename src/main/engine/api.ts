@@ -384,12 +384,17 @@ export class TeamsApi {
         timeout: 15_000,
         headers: { authorization: `Bearer ${token}`, 'x-outlook-client': 'owa', ...(large ? { 'x-islargesetting': 'true' } : {}) }
       })
-    const token = this.engine.tokens.bearerFor(OUTLOOK_AUDIENCES)
+    // Wie bei mailRequest: Läuft die Sitzung gerade als Gast, nicht das fremde Postfach fragen
+    const current = () => {
+      if (guestSession(this.engine.tokens.me)) throw new ApiError(0, t(FOREIGN_MAIL))
+      return this.engine.tokens.bearerFor(OUTLOOK_AUDIENCES)
+    }
+    const token = current()
     if (!token) throw new ApiError(0, t(NO_MAIL_TOKEN))
     try {
       return await send(token)
     } catch (e) {
-      const fresh = this.engine.tokens.bearerFor(OUTLOOK_AUDIENCES)
+      const fresh = current()
       if (!(e instanceof ApiError && e.status === 401) || !fresh || fresh === token) throw e
       return send(fresh)
     }
