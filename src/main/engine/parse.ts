@@ -8,6 +8,7 @@ import type {
   ConversationKind,
   Message,
   MessageKind,
+  MessageMention,
   Reaction
 } from '@shared/types'
 import { intlLocale, t } from '@shared/i18n'
@@ -134,6 +135,16 @@ function parseReactions(props: any): Reaction[] {
     .filter((r: Reaction) => r.users.length > 0)
 }
 
+// properties.mentions: [{ itemid, mri, mentionType, displayName }], itemid passt zum
+// itemid-Attribut des Erwähnungs-Elements im HTML
+function parseMentions(props: any): MessageMention[] {
+  const list = parseJsonProp(props?.mentions)
+  if (!Array.isArray(list)) return []
+  return list
+    .filter((m: any) => m?.itemid != null && typeof m?.mri === 'string' && m.mri)
+    .map((m: any) => ({ id: String(m.itemid), mri: m.mri }))
+}
+
 function parseAttachments(props: any): Attachment[] {
   const out: Attachment[] = []
   const files = parseJsonProp(props?.files)
@@ -185,6 +196,8 @@ export function mapChatsvcMessage(raw: any, myMri: string, names: NameLookup): M
     attachments: parseAttachments(props),
     parentId
   }
+  const mentions = parseMentions(props)
+  if (mentions.length) msg.mentions = mentions
   if (kind === 'system') msg.systemText = systemText(type, content, names)
   if (kind === 'call') msg.systemText = callText(type, content)
   if (kind === 'card') {

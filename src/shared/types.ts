@@ -109,6 +109,11 @@ export interface Attachment {
 
 export type MessageKind = 'text' | 'system' | 'call' | 'deleted' | 'card' | 'unknown'
 
+export interface MessageMention {
+  id: string
+  mri: string
+}
+
 export interface Message {
   id: string
   conversationId: string
@@ -126,6 +131,8 @@ export interface Message {
   importance?: 'normal' | 'high' | 'urgent'
   reactions: Reaction[]
   attachments: Attachment[]
+  // Erwähnte Personen: itemid des Markups im HTML → MRI
+  mentions?: MessageMention[]
   parentId?: string
   systemText?: string
   pending?: boolean

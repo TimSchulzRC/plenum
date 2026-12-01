@@ -37,8 +37,11 @@ interface Props {
   onChanged?: () => void
 }
 
-export const MessageBody = memo(function MessageBody({ msg, accountId, myName }: { msg: Message; accountId: string; myName?: string }) {
-  const html = useMemo(() => renderMessageHtml(msg.html, accountId, myName), [msg.html, accountId, myName])
+export const MessageBody = memo(function MessageBody({ msg, accountId, myMri, myName }: { msg: Message; accountId: string; myMri?: string; myName?: string }) {
+  const html = useMemo(
+    () => renderMessageHtml(msg.html, accountId, { myMri, myName, mentions: msg.mentions }),
+    [msg.html, msg.mentions, accountId, myMri, myName]
+  )
   const body = useRef<HTMLDivElement>(null)
   // Bilder ohne Größenangabe bekommen sie nach dem Laden (siehe fitImage), auch solche aus
   // dem Cache, die schon vor dem Effekt fertig waren
@@ -257,7 +260,7 @@ export const MessageItem = memo(function MessageItem({ msg, accountId, myMri, my
           </div>
         )}
         <div className={`bubble ${msg.importance ? 'important' : ''} ${msg.reactions.length ? 'has-reactions' : ''} ${isEmojiOnly(msg) ? 'emoji-only' : ''} ${imageOnly ? 'image-only' : ''}`} style={msg.pending ? { opacity: 0.6 } : undefined}>
-          <MessageBody msg={msg} accountId={accountId} myName={myName} />
+          <MessageBody msg={msg} accountId={accountId} myMri={myMri} myName={myName} />
           {msg.editedTime && msg.kind !== 'deleted' && <span className="edited">{t('Bearbeitet')}</span>}
           {showToolbar && (
             <HoverToolbar>
