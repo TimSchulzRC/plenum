@@ -91,6 +91,14 @@ export function messageUrl(api: MailApi, id: string): string {
   return `${MAIL_BASE[api]}/messages/${encodeURIComponent(id)}?$select=${select(api, [...SUMMARY, 'ccRecipients', 'replyTo', 'body'])}`
 }
 
+// Alle Mails eines Verlaufs, über alle Ordner, mit Absender und Zeit. Für die Anhänge je Nachricht in der
+// Chat-Ansicht. Ohne $orderby: Exchange lehnt den Filter auf die Verlaufs-ID sonst als ineffizient ab.
+export function conversationUrl(api: MailApi, conversationId: string): string {
+  const p = (k: string) => (api === 'graph' ? k : pascal(k))
+  const filter = `${p('conversationId')} eq '${conversationId.replace(/'/g, "''")}'`
+  return `${MAIL_BASE[api]}/messages?$top=50&$select=${select(api, ['id', 'from', 'sentDateTime', 'receivedDateTime', 'hasAttachments'])}&$filter=${encodeURIComponent(filter)}`
+}
+
 export function attachmentsUrl(api: MailApi, id: string): string {
   return `${MAIL_BASE[api]}/messages/${encodeURIComponent(id)}/attachments?$select=${select(api, ['id', 'name', 'contentType', 'size', 'isInline'])}`
 }

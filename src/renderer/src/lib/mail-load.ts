@@ -1,4 +1,4 @@
-import type { MailImages, MailMessage } from '@shared/types'
+import type { MailImages, MailMessage, MailThreadFiles } from '@shared/types'
 import { api } from '../api'
 import { PrefetchCache } from './cache'
 
@@ -9,6 +9,18 @@ const messages = new PrefetchCache<MailMessage>({ maxEntries: 40, freshMs: 30 * 
 const key = (accountId: string, id: string) => `${accountId}|${id}`
 
 export const cachedMail = (accountId: string, id: string): MailMessage | undefined => messages.peek(key(accountId, id))
+
+// Anhänge der Mails eines Verlaufs (Chat-Ansicht). Neue Antworten kommen dazu, deshalb nur kurz frisch.
+const threadFiles = new PrefetchCache<MailThreadFiles[]>({ maxEntries: 40, freshMs: 5 * 60_000 })
+
+export const cachedThreadFiles = (accountId: string, conversationId: string): MailThreadFiles[] | undefined => threadFiles.peek(key(accountId, conversationId))
+
+export function loadThreadFiles(accountId: string, conversationId: string, background = false): Promise<MailThreadFiles[]> {
+  const k = key(accountId, conversationId)
+  const hit = threadFiles.peek(k)
+  if (hit && threadFiles.isFresh(k)) return Promise.resolve(hit)
+  return threadFiles.load(k, () => api.getMailThreadFiles(accountId, conversationId, background))
+}
 
 // background: nur vorgeladen, die geöffnete Mail geht im Postfach vor. fresh: nicht aus dem Speicher
 // und nicht hinein (Entwürfe).
@@ -26,10 +38,11 @@ export async function loadImageIndex(m: MailMessage): Promise<MailImages> {
   return { images: {}, cids: await api.getMailImageIndex(m.accountId, m.id) }
 }
 
-// Beim Überfahren in der Liste: Mail und Bilder schon laden, hinter geöffneten Mails. Fehler zeigt
-// erst das Öffnen. Entwürfe nicht.
-export function prefetchMail(m: { accountId: string; id: string; isDraft: boolean }): void {
+// Beim Überfahren in der Liste: Mail und Bilder schon laden, hinter geöffneten Mails, in der Chat-Ansicht
+// (thread) auch die Anhänge des Verlaufs. Fehler zeigt erst das Öffnen. Entwürfe nicht.
+export function prefetchMail(m: { accountId: string; id: string; isDraft: boolean; conversationId?: string }, thread = false): void {
   if (m.isDraft) return
+  if (thread && m.conversationId) void loadThreadFiles(m.accountId, m.conversationId, true).catch(() => undefined)
   void loadMail(m.accountId, m.id, { background: true })
     .then((x) => {
       if (x.attachments.some((a) => a.isInline)) void api.prefetchMailImages(x.accountId, x.id)

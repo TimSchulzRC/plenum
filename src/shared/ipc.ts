@@ -15,6 +15,7 @@ import type {
   MailPage,
   MailReplyKind,
   MailSignaturePart,
+  MailThreadFiles,
   CallAction,
   CallLogEntry,
   CallState,
@@ -90,6 +91,8 @@ export interface ApiMethods {
   promoteMailList(accountId: string, folderId: string): void
   // background: nur vorgeladen, geöffnete Mails gehen vor
   getMail(accountId: string, messageId: string, background?: boolean): MailMessage
+  // Anhänge der übrigen Mails im Verlauf (eingebettete Bilder nicht), für die Chat-Ansicht
+  getMailThreadFiles(accountId: string, conversationId: string, background?: boolean): MailThreadFiles[]
   // Anhang-ID → Content-ID der eingebetteten Bilder, nach dem Laden
   getMailImageIndex(accountId: string, messageId: string): Record<string, string>
   // Eingebettete Bilder schon laden, hinter geöffneten Mails
@@ -191,6 +194,8 @@ export interface EventMap {
   'activity-updated': { accountId: string }
   'update-state': UpdateState
   mcp: McpInfo
+  // Klick auf einen Anhang in der Chat-Ansicht einer Mail (MAIL_FILE_LINK)
+  'mail-file-link': string
 }
 
 export type EventName = keyof EventMap

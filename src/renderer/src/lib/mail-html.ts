@@ -1,8 +1,9 @@
 import DOMPurify from 'dompurify'
 import { t, tn } from '@shared/i18n'
-import type { MailFile, MailMessage } from '@shared/types'
+import type { MailFile, MailMessage, MailThreadFiles } from '@shared/types'
 import { darkColor, darkCss, lightColor, lightCss } from './mail-dark'
 import { bodyStart, findHeaders, findSignatures, isMe, parseMailDate, partStarts, shortDate, threadParts, type OpenPart, type Person, type SigLine, type SigRange, type ThreadPart } from './mail-signature'
+import { matchThreadFiles, type QuotedPart } from './thread-files'
 
 export interface MailDoc {
   html: string
@@ -30,6 +31,17 @@ export interface ChatOptions {
   // In dieser Sitzung gesendete Antworten, älteste zuerst. Sie stehen noch nicht in der Mail und
   // kommen als eigene Blasen unter den Verlauf.
   sent?: { name: string; text: string; time: string; header: string[]; files: number; signature?: string }[]
+  // Anhänge je Nachricht: top kam mit dieser Mail, thread mit den übrigen Mails des Verlaufs. Die
+  // zitierten Nachrichten bekommen sie über Absender und Sendezeit (matchThreadFiles).
+  files?: { top: ChatFile[]; thread: { mail: MailThreadFiles; files: ChatFile[] }[] }
+}
+
+// Anhang an einer Blase. href öffnet ihn über die Oberfläche (MAIL_FILE_LINK), size ist schon lesbar.
+export interface ChatFile {
+  name: string
+  size: string
+  href: string
+  image: boolean
 }
 
 export interface SignatureOptions {
@@ -332,6 +344,11 @@ function chatBody(root: Element, lines: DomLine[], parts: ThreadPart[], chat: Ch
     return div.innerHTML
   }
 
+  // Anhänge der zitierten Nachrichten aus den übrigen Mails des Verlaufs
+  const quoted = parts.map((p, k): QuotedPart | undefined => (k === 0 ? undefined : { sender: p.sender, at: p.date ? parseMailDate(p.date) : undefined }))
+  const matched = chat.files ? matchThreadFiles(quoted, chat.files.thread.map((x) => x.mail)) : []
+  const filesOf = (k: number) => (k === 0 ? chat.files?.top : chat.files?.thread.find((x) => x.mail === matched[k])?.files) ?? []
+
   const out: string[] = []
   parts.forEach((p, k) => {
     // Alles vor der ersten Zeile gehört zur obersten Nachricht
@@ -360,7 +377,7 @@ function chatBody(root: Element, lines: DomLine[], parts: ThreadPart[], chat: Ch
       name ? popTrigger('who', esc(name), who) : '',
       time || header.length ? popTrigger('when', esc(time || t('Details')), headLines(header).join('')) : ''
     ].join('')
-    out.push(`<div class="msg ${mine ? 'mine' : 'other'}">${meta ? `<div class="meta">${meta}</div>` : ''}<div class="bubble">${body || `<span class="empty">${esc(t('(ohne Text)'))}</span>`}</div></div>`)
+    out.push(`<div class="msg ${mine ? 'mine' : 'other'}">${meta ? `<div class="meta">${meta}</div>` : ''}<div class="bubble">${body || `<span class="empty">${esc(t('(ohne Text)'))}</span>`}</div>${filesHtml(filesOf(k))}</div>`)
   })
   // Gesendete Antworten: Klartext, Zeilenumbrüche bleiben
   const sent = (chat.sent ?? []).map((x) => {
@@ -372,14 +389,34 @@ function chatBody(root: Element, lines: DomLine[], parts: ThreadPart[], chat: Ch
   return `<div class="thread">${[...out.reverse(), ...sent].join('')}</div>`
 }
 
+// Symbole für die Anhänge, inline: Das Dokument lädt nichts von außen
+const svg = (size: number, body: string, box = 16, stroke = 1.1) =>
+  `<svg viewBox="0 0 ${box} ${box}" width="${size}" height="${size}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
+const CLIP_ICON = svg(13, '<path d="m21.4 11-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>', 24, 2)
+const FILE_ICON = svg(15, '<path d="M4.5 1.5h4.75L12.5 4.75v9.25a.5.5 0 0 1-.5.5H4.5a.5.5 0 0 1-.5-.5V2a.5.5 0 0 1 .5-.5Z"/><path d="M9 1.5v3.5h3.5"/>')
+const IMAGE_ICON = svg(15, '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="m3 12 3.5-3.5L9 11l1.5-1.5L13 12"/><circle cx="10.5" cy="6.2" r=".9"/>')
+
+// Anhänge unter einer Blase: zugeklappt nur ein kleiner Knopf mit der Zahl, aufgeklappt die Dateien.
+// Ein Klick auf eine Datei öffnet sie wie in der Liste oben (über MAIL_FILE_LINK und die Oberfläche).
+function filesHtml(files: ChatFile[]): string {
+  if (!files.length) return ''
+  const list = files
+    .map(
+      (f) =>
+        `<a class="file" href="${esc(f.href)}" target="_blank" rel="noopener noreferrer" title="${esc(t('{name} öffnen', { name: f.name }))}">${f.image ? IMAGE_ICON : FILE_ICON}<span class="name">${esc(f.name)}</span><span class="size">${esc(f.size)}</span></a>`
+    )
+    .join('')
+  return `<details class="att"><summary>${CLIP_ICON}<span>${esc(tn(files.length, '{n} Anhang', '{n} Anhänge'))}</span></summary><div class="list">${list}</div></details>`
+}
+
 // Chat-Ansicht: Hintergrund, Blasen, Name und Uhrzeit mit Pop-up beim Überfahren (ohne Skript)
 const chatCss = (dark: boolean) => {
   const c = dark
-    ? { bg: '#1f1f1f', other: '#292929', mine: '#2b2b40', fg: '#dbdbdb', name: '#d6d6d6', meta: '#999999', card: '#2e2e2e', line: '#3d3d3d', shadow: 'rgba(0,0,0,.5)' }
-    : { bg: '#f5f5f5', other: '#ffffff', mine: '#e8ebfa', fg: '#242424', name: '#424242', meta: '#707070', card: '#ffffff', line: '#e0e0e0', shadow: 'rgba(0,0,0,.16)' }
+    ? { bg: '#1f1f1f', other: '#292929', mine: '#2b2b40', fg: '#dbdbdb', name: '#d6d6d6', meta: '#999999', card: '#2e2e2e', line: '#3d3d3d', shadow: 'rgba(0,0,0,.5)', hover: 'rgba(255,255,255,.07)' }
+    : { bg: '#f5f5f5', other: '#ffffff', mine: '#e8ebfa', fg: '#242424', name: '#424242', meta: '#707070', card: '#ffffff', line: '#e0e0e0', shadow: 'rgba(0,0,0,.16)', hover: 'rgba(0,0,0,.05)' }
   // html ohne overflow gäbe das overflow von body ans Fenster weiter. Dann wüchse der Verlauf nach
   // oben aus dem Bild (umgekehrte Spalte), und dorthin scrollt kein Fenster.
-  return `html{height:100%;overflow:hidden;background:${c.bg}}body.chat{height:100%;margin:0;display:flex;flex-direction:column-reverse;overflow-y:auto;overflow-x:hidden}.thread{margin-bottom:auto;padding:18px 24px 22px;display:flex;flex-direction:column;gap:18px}.msg{display:flex;flex-direction:column;align-items:flex-start;max-width:min(86%,780px);min-width:0}.msg.mine{align-self:flex-end;align-items:flex-end}.meta{position:relative;display:flex;gap:8px;align-items:baseline;margin:0 4px 4px;font-size:11.5px;color:${c.meta};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif}.who{font-weight:600;font-size:12.5px;color:${c.name}}.has-pop{cursor:default;outline:none}.has-pop:hover,.has-pop:focus{text-decoration:underline dotted;text-underline-offset:3px}.pop{display:none;position:fixed;z-index:10;position-area:block-end span-inline-end;position-try:most-height flip-block,flip-inline,flip-block flip-inline;max-height:100%;max-width:100%;padding:6px 0;box-sizing:border-box;flex-direction:column;font-weight:400;cursor:auto}.mine .pop{position-area:block-end span-inline-start}.has-pop:hover>.pop,.has-pop:focus-within>.pop{display:flex}.card{box-sizing:border-box;max-width:440px;max-height:380px;min-height:0;flex:0 1 auto;overflow:auto;overflow-wrap:anywhere;padding:10px 12px;border-radius:10px;background:${c.card};color:${c.fg};border:1px solid ${c.line};box-shadow:0 8px 24px ${c.shadow};font-size:12.5px;line-height:1.45;text-decoration:none}.card .addr{color:${c.meta};margin-bottom:6px}.card .addr:last-child{margin-bottom:0}.card .sig{border-top:1px solid ${c.line};padding-top:8px}.card .addr+.sig{margin-top:2px}.card .sig:first-child{border-top:0;padding-top:0}.card .hl{margin:1px 0}.bubble{min-width:0;max-width:100%;overflow-x:auto;padding:8px 13px 9px;border-radius:16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif;font-size:14px;line-height:20px;background:${c.other};color:${c.fg}}.mine .bubble{background:${c.mine}}.card{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif}.bubble :not(pre,code,pre *,code *,tt,kbd,samp),.card :not(pre,code,pre *,code *,tt,kbd,samp){font-family:inherit!important}.bubble>:first-child,.bubble>:first-child>:first-child{margin-top:0}.bubble>:last-child,.bubble>:last-child>:last-child{margin-bottom:0}.bubble .files{margin-top:6px;font-size:12px;color:${c.meta}}.bubble .empty{color:${c.meta};font-style:italic}.bubble blockquote[type=cite],.bubble .gmail_quote,.bubble blockquote.gmail_quote{margin:0!important;padding:0!important;border:0!important}`
+  return `html{height:100%;overflow:hidden;background:${c.bg}}body.chat{height:100%;margin:0;display:flex;flex-direction:column-reverse;overflow-y:auto;overflow-x:hidden}.thread{margin-bottom:auto;padding:18px 24px 22px;display:flex;flex-direction:column;gap:18px}.msg{display:flex;flex-direction:column;align-items:flex-start;max-width:min(86%,780px);min-width:0}.msg.mine{align-self:flex-end;align-items:flex-end}.meta{position:relative;display:flex;gap:8px;align-items:baseline;margin:0 4px 4px;font-size:11.5px;color:${c.meta};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif}.who{font-weight:600;font-size:12.5px;color:${c.name}}.has-pop{cursor:default;outline:none}.has-pop:hover,.has-pop:focus{text-decoration:underline dotted;text-underline-offset:3px}.pop{display:none;position:fixed;z-index:10;position-area:block-end span-inline-end;position-try:most-height flip-block,flip-inline,flip-block flip-inline;max-height:100%;max-width:100%;padding:6px 0;box-sizing:border-box;flex-direction:column;font-weight:400;cursor:auto}.mine .pop{position-area:block-end span-inline-start}.has-pop:hover>.pop,.has-pop:focus-within>.pop{display:flex}.card{box-sizing:border-box;max-width:440px;max-height:380px;min-height:0;flex:0 1 auto;overflow:auto;overflow-wrap:anywhere;padding:10px 12px;border-radius:10px;background:${c.card};color:${c.fg};border:1px solid ${c.line};box-shadow:0 8px 24px ${c.shadow};font-size:12.5px;line-height:1.45;text-decoration:none}.card .addr{color:${c.meta};margin-bottom:6px}.card .addr:last-child{margin-bottom:0}.card .sig{border-top:1px solid ${c.line};padding-top:8px}.card .addr+.sig{margin-top:2px}.card .sig:first-child{border-top:0;padding-top:0}.card .hl{margin:1px 0}.bubble{min-width:0;max-width:100%;overflow-x:auto;padding:8px 13px 9px;border-radius:16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif;font-size:14px;line-height:20px;background:${c.other};color:${c.fg}}.mine .bubble{background:${c.mine}}.card{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif}.bubble :not(pre,code,pre *,code *,tt,kbd,samp),.card :not(pre,code,pre *,code *,tt,kbd,samp){font-family:inherit!important}.bubble>:first-child,.bubble>:first-child>:first-child{margin-top:0}.bubble>:last-child,.bubble>:last-child>:last-child{margin-bottom:0}.bubble .files{margin-top:6px;font-size:12px;color:${c.meta}}.bubble .empty{color:${c.meta};font-style:italic}.att{margin:3px 2px 0;max-width:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif;font-size:12px;line-height:16px}.att>summary{display:inline-flex;align-items:center;gap:4px;list-style:none;cursor:pointer;color:${c.meta};padding:2px 7px;border-radius:10px;user-select:none}.att>summary::-webkit-details-marker{display:none}.att>summary:hover,.att[open]>summary{background:${c.hover};color:${c.fg}}.att .list{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin-top:4px}.mine .att .list{align-items:flex-end}.att .file{display:flex;align-items:center;gap:7px;max-width:min(340px,100%);box-sizing:border-box;padding:5px 10px;border-radius:8px;background:${c.other};border:1px solid ${c.line};color:${c.fg};text-decoration:none}.att .file:hover{background:${c.card};border-color:${c.meta}}.att svg{flex-shrink:0;color:${c.meta}}.att .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.att .size{flex-shrink:0;color:${c.meta}}.bubble blockquote[type=cite],.bubble .gmail_quote,.bubble blockquote.gmail_quote{margin:0!important;padding:0!important;border:0!important}`
 }
 
 // „Signatur anzeigen“ und die Kurzform der Kopfzeilen im Dokument, hell oder dunkel

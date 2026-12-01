@@ -371,6 +371,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     promoteMailList: (id, folderId) => get(id).promoteMailList(folderId),
     getMail: (id, mid, background) => get(id).getMail(mid, background),
     getMailImageIndex: (id, mid) => get(id).getMailImageIndex(mid),
+    getMailThreadFiles: (id, cid, background) => get(id).getMailThreadFiles(cid, background),
     prefetchMailImages: (id, mid) => get(id).prefetchMailImages(mid),
     openMailAttachment: async (id, mid, aid, mode) => deliverAttachment(sender(), await get(id).getMailAttachment(mid, aid), mode),
     saveMailAttachments: async (id, mid, aids, target) => {

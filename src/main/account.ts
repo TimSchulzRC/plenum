@@ -37,6 +37,7 @@ import type {
   MailMessage,
   MailPage,
   MailSummary,
+  MailThreadFiles,
   MailReplyKind,
   CallLogEntry,
   Channel,
@@ -1596,6 +1597,20 @@ export class AccountService extends EventEmitter<AccountEvents> {
     void this.mailImages.load(id, false).catch(() => undefined)
   }
 
+  // Anhänge der Mails im selben Verlauf, über alle Ordner, damit die Chat-Ansicht sie an die Blase hängt,
+  // mit der sie kamen. Eingebettete Bilder zählen nicht. Mails ohne Anhang fragt die App nicht weiter ab.
+  async getMailThreadFiles(conversationId: string, background = false): Promise<MailThreadFiles[]> {
+    const high = !background
+    const res = await this.mailLimit.run(() => this.api.mailConversation(conversationId), high)
+    const found = ((res?.value ?? []) as any[]).filter((m) => m?.id && m.hasAttachments).slice(0, THREAD_FILE_MAILS)
+    const lists = await Promise.all(found.map((m) => this.mailLimit.run(() => listAttachments(this.api, String(m.id)), high)))
+    return found.flatMap((m, i): MailThreadFiles[] => {
+      const attachments = lists[i].map(mapAttachment).filter((a) => !a.isInline)
+      if (!attachments.length) return []
+      return [{ id: String(m.id), from: mapSummary(m, this.id).from, sent: Date.parse(m.sentDateTime) || Date.parse(m.receivedDateTime) || 0, attachments }]
+    })
+  }
+
   // Welcher Inline-Anhang welches Bild ist, damit die Liste eingebettete Anhänge weglässt
   getMailImageIndex(id: string): Promise<Record<string, string>> {
     return this.mailImages.index(id)
@@ -1730,6 +1745,9 @@ function safeThreadId(data: unknown): string | undefined {
     return undefined
   }
 }
+
+// Höchstens so viele Mails eines Verlaufs nach ihren Anhängen fragen
+const THREAD_FILE_MAILS = 20
 
 async function listAttachments(api: TeamsApi, id: string): Promise<any[]> {
   try {

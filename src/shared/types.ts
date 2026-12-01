@@ -263,6 +263,19 @@ export interface MailMessage extends MailSummary {
   inlineImages: Record<string, string>
 }
 
+// Anhänge einer Mail im selben Verlauf, damit die Chat-Ansicht sie an die Blase hängt, mit der sie kamen
+export interface MailThreadFiles {
+  id: string
+  from?: MailAddress
+  // Gesendet, wie es im zitierten Kopf späterer Antworten steht
+  sent: number
+  attachments: MailAttachment[]
+}
+
+// Link auf einen Anhang in der Chat-Ansicht der Mail. Das iframe öffnet ihn als Pop-up, der
+// Hauptprozess reicht ihn an die Oberfläche weiter. Die Domain .invalid gibt es nie wirklich.
+export const MAIL_FILE_LINK = 'https://plenum.invalid/mail-file/'
+
 // Nachgeladene eingebettete Bilder einer Mail
 export interface MailImages {
   // Content-ID (ohne spitze Klammern) → data:-URL

@@ -37,17 +37,17 @@ import {
   DocumentText20Regular
 } from '@fluentui/react-icons'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import type { AccountInfo, MailAddress, MailAttachment, MailFolder, MailFolderKind, MailImages, MailMessage, MailReplyKind, MailSummary } from '@shared/types'
+import { MAIL_FILE_LINK, type AccountInfo, type MailAddress, type MailAttachment, type MailFolder, type MailFolderKind, type MailImages, type MailMessage, type MailReplyKind, type MailSummary } from '@shared/types'
 import { t, tn } from '@shared/i18n'
-import { api } from '../api'
+import { api, onEvent } from '../api'
 import { fmt, listTime, messageTime } from '../lib/format'
 import { accountTitle } from '@shared/accounts'
 import { accountColor, ipcErrorText } from '../lib/calendar'
 import { addressLabel, fileSize, mergeMail, withImages } from '../lib/mail'
-import { cachedMail, loadImageIndex, loadMail, prefetchMail, prefetchTop } from '../lib/mail-load'
+import { cachedMail, cachedThreadFiles, loadImageIndex, loadMail, loadThreadFiles, prefetchMail, prefetchTop } from '../lib/mail-load'
 import { cachedFolders, cachedList, foldersAfterWrite, loadFolders as loadFolderList, loadList, noteMailChange, noteUnreadBump, prefetchList, staleFolder } from '../lib/mail-lists'
 import { HOVER_DELAY } from '../lib/prefetch'
-import { mailDocument, type ChatOptions } from '../lib/mail-html'
+import { mailDocument, type ChatFile, type ChatOptions } from '../lib/mail-html'
 import { modelRanges, modelRequest, type SigRange } from '../lib/mail-signature'
 import { setMailUnread } from '../lib/mail-unread'
 import { useStore } from '../store'
@@ -59,7 +59,8 @@ type Sel = { kind: 'all' } | { kind: 'folder'; accountId: string; folderId: stri
 // older: über „mehr laden“ geholte ältere Zeilen. Nur die bleiben beim Abgleich der ersten Seite stehen.
 type Source = { accountId: string; folderId: string; items: MailSummary[]; next?: string; error?: string; older?: MailSummary[] }
 // draft: Entwurf, immer frisch laden
-type Open = { accountId: string; id: string; draft?: boolean }
+// conversationId aus der Liste: Die Anhänge des Verlaufs laden dann gleichzeitig mit der Mail
+type Open = { accountId: string; id: string; draft?: boolean; conversationId?: string }
 
 const ICONS: Record<MailFolderKind, JSX.Element> = {
   inbox: <MailInbox20Regular />,
@@ -277,13 +278,13 @@ export function MailView(): JSX.Element {
   const hoverProps = (x: MailSummary) => ({
     onMouseEnter: () => {
       clearTimeout(hoverTimer.current)
-      hoverTimer.current = setTimeout(() => prefetchMail(x), HOVER_DELAY)
+      hoverTimer.current = setTimeout(() => prefetchMail(x, loadHidden(CHAT_KEY)), HOVER_DELAY)
     },
     onMouseLeave: () => clearTimeout(hoverTimer.current),
     onMouseDown: (e: { button: number }) => {
       if (e.button !== 0) return
       clearTimeout(hoverTimer.current)
-      prefetchMail(x)
+      prefetchMail(x, loadHidden(CHAT_KEY))
     }
   })
   const errors = (sources ?? []).filter((s) => s.error)
@@ -363,7 +364,7 @@ export function MailView(): JSX.Element {
 
   const openMail = (m: MailSummary) => {
     setCompose(null)
-    setOpen({ accountId: m.accountId, id: m.id, draft: m.isDraft || undefined })
+    setOpen({ accountId: m.accountId, id: m.id, draft: m.isDraft || undefined, conversationId: m.conversationId })
     if (!m.isRead && !m.isDraft) {
       const done = [patchItem(m, { isRead: true }, true), bumpUnread(m.accountId, -1, true)]
       void api
@@ -829,6 +830,50 @@ function MailReader({
   const modelKey = `${target.accountId}|${target.id}|${remote ? 'remote' : 'local'}`
   const [, setModelTick] = useState(0)
   const modelSig = modelOn ? modelCache.get(modelKey) : undefined
+  // Anhänge der übrigen Mails im Verlauf, für die Blasen der zitierten Nachrichten (nur Chat-Ansicht)
+  // Schon geladen: gleich im ersten Dokument, sonst lüde das iframe kurz nach dem Öffnen noch einmal
+  const conversationId = target.conversationId ?? base?.conversationId
+  const [threadFiles, setThreadFiles] = useState(() => (conversationId ? cachedThreadFiles(target.accountId, conversationId) : undefined))
+  useEffect(() => {
+    if (!chat || !conversationId) return
+    let alive = true
+    loadThreadFiles(target.accountId, conversationId).then(
+      (f) => alive && setThreadFiles(f),
+      () => undefined
+    )
+    return () => {
+      alive = false
+    }
+  }, [chat, conversationId, target.accountId])
+
+  // Anhänge an den Blasen. Ihre Links tragen ein Geheimnis je Mail und eine Nummer: Nur so geöffnete
+  // Links öffnen einen Anhang, keine, die in einer Mail selbst stehen. Die oberste Blase bekommt die
+  // Anhänge dieser Mail ohne die eingebetteten (wie die Liste, bevor die Bilder geladen sind), damit das
+  // Dokument beim Nachladen der Bilder gleich bleibt.
+  const secret = useMemo(() => crypto.randomUUID(), [target.accountId, target.id])
+  const bubbleFiles = useMemo(() => {
+    if (!base || !chat) return undefined
+    const links: { messageId: string; attachmentId: string }[] = []
+    const file = (messageId: string, a: MailAttachment): ChatFile => {
+      links.push({ messageId, attachmentId: a.id })
+      return { name: a.name, size: fileSize(a.size), image: /^image\//.test(a.contentType ?? ''), href: `${MAIL_FILE_LINK}${secret}/${links.length - 1}` }
+    }
+    const top = base.attachments.filter((a) => !a.isInline).map((a) => file(base.id, a))
+    const thread = (threadFiles ?? []).filter((x) => x.id !== base.id).map((mail) => ({ mail, files: mail.attachments.map((a) => file(mail.id, a)) }))
+    return { top, thread, links }
+  }, [base, chat, threadFiles, secret])
+  const fileLinks = useRef(bubbleFiles?.links)
+  fileLinks.current = bubbleFiles?.links
+  useEffect(
+    () =>
+      onEvent('mail-file-link', (url) => {
+        const [key, n] = url.slice(MAIL_FILE_LINK.length).split('/')
+        const link = key === secret ? fileLinks.current?.[Number(n)] : undefined
+        if (link) void api.openMailAttachment(target.accountId, link.messageId, link.attachmentId, 'open').catch((e) => setError(ipcErrorText(e)))
+      }),
+    [secret, target.accountId]
+  )
+
   // Eigene Nachrichten erkennt die Chat-Ansicht an Adresse oder Name eines der Konten
   const chatOptions = useMemo((): ChatOptions | undefined => {
     if (!base || !chat) return undefined
@@ -859,9 +904,10 @@ function MailReader({
             `${t('Gesendet:')} ${fmt(x.at, 'longDateTime')}`
           ]
         }
-      })
+      }),
+      files: bubbleFiles && { top: bubbleFiles.top, thread: bubbleFiles.thread }
     }
-  }, [m, chat, accounts, sent])
+  }, [m, chat, accounts, sent, bubbleFiles])
   const doc = useMemo(
     // Mit der Mail ohne Bilder: Sie stehen als tmimg-Adressen im Dokument, die Anhangsliste ändert es nicht
     () => (base ? mailDocument(base, remote, dark, { hide: hideSig, hideHeaders: hideHead, extra: modelSig, chat: chatOptions }) : null),

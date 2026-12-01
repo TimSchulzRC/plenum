@@ -9,6 +9,7 @@ import {
   attachmentBody,
   attachmentUrl,
   attachmentsUrl,
+  conversationUrl,
   camelize,
   CREATE_REPLY,
   folderListUrl,
@@ -445,6 +446,10 @@ export class TeamsApi {
 
   mailMessage(id: string): Promise<any> {
     return this.mail((api) => [messageUrl(api, id)])
+  }
+
+  mailConversation(conversationId: string): Promise<any> {
+    return this.mail((api) => [conversationUrl(api, conversationId)])
   }
 
   mailAttachments(id: string): Promise<any> {
