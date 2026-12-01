@@ -14,11 +14,17 @@ module.exports = async function sign(opts) {
   const identity = process.env.MAC_SIGN_IDENTITY
   if (!identity) return signAsync(opts)
   const forFile = opts.optionsForFile
+  const ignore = opts.ignore
   return signAsync({
     ...opts,
     identity,
     identityValidation: false,
     keychain: process.env.MAC_SIGN_KEYCHAIN || opts.keychain,
+    // Die dylibs im Electron Framework versiegelt das Framework wie Dateien, samt Signatur. Eine
+    // Signatur mit Zertifikat enthält die Signierzeit, das Framework bekäme so bei jedem Build
+    // einen neuen cdhash, und der Updater könnte die Frameworks der installierten App nie
+    // übernehmen (src/main/update/frameworks.ts). Die dylibs behalten ihre Signatur aus Electron.
+    ignore: (file) => /\/Electron Framework\.framework\/.*\.dylib$/.test(file) || (typeof ignore === 'function' ? ignore(file) : false),
     // Ein Zeitstempel von Apple hilft einem eigenen Zertifikat nicht und kostet je Datei eine Anfrage.
     optionsForFile: (file) => ({ ...(forFile ? forFile(file) : {}), timestamp: 'none' }),
   })
