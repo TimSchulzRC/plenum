@@ -436,6 +436,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     closeBackgrounds: () => calls.closeBackgrounds(),
     getCallDevices: () => calls.getDevices(),
     setCallDevice: (kind, did) => calls.setDevice(kind, did),
+    addCallParticipant: (person) => calls.addParticipant(person),
     getSettings: () => settings,
     getLocale: () => ({ locale: getLocale(), system: systemLocale() }),
     setSettings: (patch) => {

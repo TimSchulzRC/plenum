@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ComponentProps, type JSX, type ReactNode } from 'react'
-import { Avatar, Button, Menu, MenuDivider, MenuGroup, MenuGroupHeader, MenuItemRadio, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner, Tooltip } from '@fluentui/react-components'
+import { Avatar, Button, Input, Menu, MenuDivider, MenuGroup, MenuGroupHeader, MenuItemRadio, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner, Tooltip } from '@fluentui/react-components'
 import {
   ArrowMaximize20Regular,
   ArrowMinimize24Regular,
@@ -18,6 +18,8 @@ import {
   MoreHorizontal24Regular,
   Open24Regular,
   People24Regular,
+  PersonAdd20Regular,
+  Search20Regular,
   PersonBoard24Regular,
   ShareScreenStart24Regular,
   ShareScreenStop24Regular,
@@ -31,10 +33,11 @@ import {
   ScaleFill24Regular,
   ScaleFit24Regular
 } from '@fluentui/react-icons'
-import type { CallAction, CallState } from '@shared/types'
+import type { CallAction, CallState, Person } from '@shared/types'
 import { compareText, msg, t, type Msg } from '@shared/i18n'
 import { api, onEvent } from '../api'
 import { duration } from '../lib/format'
+import { PersonAvatar } from '../components/Avatars'
 import { useBridge, type BridgeStream } from './bridge'
 import { StreamVideo, VideoTile, type VideoFit, type VideoTileProps } from './VideoTile'
 import { PersonPopover } from './PersonCard'
@@ -357,17 +360,100 @@ function Stage({
   )
 }
 
-function PeoplePanel({ state, onClose }: { state: CallState; onClose: () => void }): JSX.Element {
+// Personensuche im Personen-Bereich: Treffer anklicken holt die Person über Teams in den Anruf
+function AddPeople({ state, onAdded }: { state: CallState; onAdded: (text: string) => void }): JSX.Element {
+  const [q, setQ] = useState('')
+  // Treffer gelten für genau diese Eingabe, sonst stünde beim Tippen kurz „Keine Treffer“ da
+  const [result, setResult] = useState<{ q: string; people: Person[] } | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (q.trim().length < 2) return
+    let alive = true
+    const timer = setTimeout(() => {
+      api
+        .searchPeople(state.accountId, q)
+        .then((r) => alive && setResult({ q, people: r.filter((p) => p.type !== 'bot').slice(0, 8) }))
+        .catch(() => alive && setResult({ q, people: [] }))
+    }, 220)
+    return () => {
+      alive = false
+      clearTimeout(timer)
+    }
+  }, [q, state.accountId])
+
+  // Nur Treffer zur aktuellen Eingabe anklickbar, sonst riefe ein Klick beim Tippen die vorige Person an
+  const found = result?.q === q ? result.people : []
+
+  const add = async (p: Person) => {
+    setBusy(p.mri)
+    setError(null)
+    try {
+      const res = await api.addCallParticipant({ mri: p.mri, displayName: p.displayName, email: p.email, upn: p.upn })
+      if (res.ok) onAdded(t('Teams lädt {name} in den Anruf ein.', { name: p.displayName }))
+      else setError(res.error ?? t('Teams hat die Person nicht hinzugefügt.'))
+    } catch {
+      setError(t('Teams hat die Person nicht hinzugefügt.'))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <div className="cw-add">
+      <Input
+        autoFocus
+        contentBefore={<Search20Regular />}
+        placeholder={t('Name oder E-Mail-Adresse')}
+        value={q}
+        disabled={!!busy}
+        onChange={(_e, d) => setQ(d.value)}
+        style={{ width: '100%' }}
+      />
+      {error && <p className="cw-add-error">{error}</p>}
+      {found.map((p) => (
+        <button key={p.mri} className="cw-person" disabled={!!busy} onClick={() => void add(p)} title={t('In den Anruf holen')}>
+          <PersonAvatar mri={p.mri} name={p.displayName} size={32} accountId={state.accountId} showPresence={false} />
+          <span className="cw-person-name">
+            {p.displayName}
+            {p.jobTitle && <span className="cw-person-sub">{p.jobTitle}</span>}
+          </span>
+          {busy === p.mri && <Spinner size="tiny" />}
+        </button>
+      ))}
+      {result?.q === q && q.trim().length >= 2 && !found.length && <p className="cw-muted">{t('Niemand gefunden.')}</p>}
+    </div>
+  )
+}
+
+function PeoplePanel({ state, onClose, onNotice }: { state: CallState; onClose: () => void; onNotice: (text: string) => void }): JSX.Element {
   const list = [...state.participants].sort((a, b) => Number(!!b.handRaised) - Number(!!a.handRaised) || compareText(a.name, b.name))
+  const [adding, setAdding] = useState(false)
+  const canAdd = state.phase === 'in-call'
   return (
     <aside className="cw-panel">
       <div className="cw-panel-head">
         <h2>{t('Personen ({n})', { n: list.length })}</h2>
+        <Tooltip content={t('Personen hinzufügen')} relationship="label">
+          <button className={`cw-icon-btn${adding ? ' active' : ''}`} disabled={!canAdd} onClick={() => setAdding((v) => !v)}>
+            <PersonAdd20Regular />
+          </button>
+        </Tooltip>
         <button className="cw-icon-btn" onClick={onClose} aria-label={t('Schließen')}>
           <Dismiss20Regular />
         </button>
       </div>
       <div className="cw-panel-body">
+        {adding && canAdd && (
+          <AddPeople
+            state={state}
+            onAdded={(text) => {
+              setAdding(false)
+              onNotice(text)
+            }}
+          />
+        )}
         {list.length === 0 && <p className="cw-muted">{t('Die Teilnehmerliste ist noch nicht verfügbar.')}</p>}
         {list.map((p) => {
           const row = (
@@ -704,7 +790,7 @@ export default function CallApp(): JSX.Element {
       )}
       <main className="cw-main">
         {body}
-        {showPeople && state && <PeoplePanel state={state} onClose={() => setShowPeople(false)} />}
+        {showPeople && state && <PeoplePanel state={state} onClose={() => setShowPeople(false)} onNotice={setNotice} />}
         {showEffects && state && <EffectsPanel onClose={() => setShowEffects(false)} />}
       </main>
       {sources && <ScreenPicker key={sources === 'loading' ? 'loading' : 'list'} sources={sources} onDone={pickSource} />}

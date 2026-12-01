@@ -109,6 +109,7 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `permission_requested` | Freigabe unter Einstellungen › Berechtigungen vorab angefragt | `kind` (`microphone`, `camera`, `screen`), `state` (Zustand danach: `granted`, `denied`, `not-determined`, `restricted`, `unsupported`) |
 | `permission_settings_opened` | Systemeinstellungen für eine Freigabe aus Einstellungen › Berechtigungen geöffnet | `kind` |
 | `call_background_changed`, `call_background_uploaded`, `call_device_changed` | Hintergrund und Geräte | `kind` |
+| `call_participant_added` | Person im Personen-Bereich des Anrufs hinzugefügt | `ok`, `reason` bei Fehlschlag: `no_call` (Anruf nicht verbunden), `no_entry` (Teams bietet kein Hinzufügen an), `no_result` (Teams findet die Person nicht), `already_in_call`, `ambiguous` (mehrere Treffer mit diesem Namen), `busy` (ein anderes Hinzufügen läuft), `unknown`, `error` (keine Antwort der Web-App) |
 | `call_video_popped_out`, `call_compact_view`, `call_opened_in_web_view`, `call_window_close_prompt` | Fenster des Anrufs | `on`, `choice` |
 
 ### MCP-Server für Claude Code und Codex

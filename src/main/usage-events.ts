@@ -110,6 +110,14 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   setBackground: () => ({ event: 'call_background_changed' }),
   addBackground: () => ({ event: 'call_background_uploaded', onlyWithResult: true }),
   setCallDevice: ([kind]) => ({ event: 'call_device_changed', props: { kind } }),
+  // Ergebnis: ob Teams die Person angerufen hat, sonst der Schritt, an dem es scheiterte
+  addCallParticipant: () => ({
+    event: 'call_participant_added',
+    resultProps: (r) => {
+      const res = r as { ok?: boolean; reason?: string } | undefined
+      return { ok: !!res?.ok, reason: res?.reason }
+    }
+  }),
 
   testNotification: () => ({
     event: 'notification_tested',

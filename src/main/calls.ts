@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { BrowserWindow, desktopCapturer, dialog, ipcMain, screen, shell, systemPreferences, webContents, type DesktopCapturerSource } from 'electron'
 import type { AccountService } from './account'
-import type { BackgroundList, BridgeMessage, CallAction, CallDevices, CallParticipant, CallState, IncomingCall, MediaStreamInfo } from '@shared/types'
+import type { BackgroundList, BridgeMessage, CallAction, CallDevices, CallParticipant, CallState, IncomingCall, MediaStreamInfo, Person } from '@shared/types'
 import { createCallWindow, createIncomingWindow, createPopoutWindow, uiWindows } from './windows'
 import { log } from './log'
 import { analytics } from './analytics'
@@ -41,6 +41,17 @@ const SHARE_FAILED: Record<string, Msg> = {
   no_tray: msg('Teams hat das Teilen-Menü nicht geöffnet. Versuch es gleich noch einmal.'),
   source: msg('Diese Quelle ließ sich nicht teilen. Nimm ein anderes Fenster oder den ganzen Bildschirm.'),
   unknown: msg('Teams hat das Teilen nicht gestartet. Versuch es gleich noch einmal.')
+}
+
+// Hinweise, wenn Teams eine Person nicht in den Anruf holt. Schlüssel: Schritt, an dem es scheiterte.
+const ADD_FAILED: Record<string, Msg> = {
+  no_call: msg('Personen lassen sich erst hinzufügen, wenn der Anruf verbunden ist.'),
+  no_entry: msg('Teams bietet in diesem Anruf kein Hinzufügen an.'),
+  no_result: msg('Teams hat die Person in seiner Suche nicht gefunden.'),
+  already_in_call: msg('Die Person ist schon im Anruf.'),
+  ambiguous: msg('Teams findet mehrere Personen mit diesem Namen. Füge sie in der Teams-Webansicht hinzu.'),
+  busy: msg('Teams fügt gerade schon jemanden hinzu.'),
+  unknown: msg('Teams hat die Person nicht hinzugefügt.')
 }
 
 type CallOrigin = 'meeting' | 'call' | 'incoming' | 'web_view'
@@ -658,6 +669,31 @@ export class CallManager {
 
   async setDevice(kind: string, id: string): Promise<void> {
     await this.rpc('selectDevice', { kind, id })
+  }
+
+  private addingParticipant = false
+
+  // Teams sucht die Person in seiner eigenen Auswahl, per Adresse: Sie ist eindeutig, Namen nicht.
+  async addParticipant(person: Pick<Person, 'mri' | 'displayName' | 'email' | 'upn'>): Promise<{ ok: boolean; reason?: string; error?: string }> {
+    if (this.state?.phase !== 'in-call') return { ok: false, reason: 'no_call', error: t(ADD_FAILED.no_call) }
+    // Zwei Aufträge gleichzeitig würden in dasselbe Suchfeld von Teams tippen
+    if (this.addingParticipant) return { ok: false, reason: 'busy', error: t(ADD_FAILED.busy) }
+    // Nach dem Namen nur suchen, wenn es keine Adresse gibt: Sonst fände Teams womöglich eine gleichnamige andere Person
+    const addresses = [person.upn, person.email].filter((v, i, all): v is string => !!v && all.indexOf(v) === i)
+    let res: { ok: boolean; reason?: string }
+    this.addingParticipant = true
+    try {
+      res = await this.rpc<{ ok: boolean; reason?: string }>('addParticipant', { addresses, name: person.displayName }, 45000)
+    } catch (e) {
+      log.warn('add participant failed', e instanceof Error ? e.message : String(e))
+      res = { ok: false, reason: 'error' }
+    } finally {
+      this.addingParticipant = false
+    }
+    log.info('add participant', res.ok ? 'ok' : res.reason)
+    if (res.ok) return { ok: true }
+    const reason = res.reason ?? 'unknown'
+    return { ok: false, reason, error: t(ADD_FAILED[reason] ?? ADD_FAILED.unknown) }
   }
 
   probe(acct: AccountService): Promise<unknown> {

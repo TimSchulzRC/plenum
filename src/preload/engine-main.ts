@@ -1382,13 +1382,151 @@ export function engineMainWorld(): void {
     })
   }
 
+  // ---------- Person zum Anruf hinzufügen ----------
+  // Teams hat dafür nur seinen Personen-Bereich (#roster-button, offen: aria-expanded="true"). Je nach
+  // Anrufart zeigt er eine von zwei Suchen: In 1:1-Anrufen die alte Personenauswahl (#people-picker-input),
+  // deren Treffer die Person sofort anruft. In Besprechungen und Gruppenanrufen die Teilnehmersuche
+  // (#roster-participants-search-input), dort ruft "Teilnahme anfragen" in der Zeile der Person sie an.
+  // Kein Bestätigungsdialog. Deshalb nur klicken, wenn genau eine Zeile genau zu dieser Person passt.
+  const ROSTER_INPUT = ['#roster-participants-search-input', '[data-tid="roster-participants-search-input"]']
+  const PICKER_INPUT = ['#people-picker-input', 'input[data-tid="people-picker-search"]', '[data-tid="people-picker-search"] input']
+  const ADD_BUTTON = '[data-cid="roster-add-participant-from-search"],[data-cid="roster-add-participant"]'
+  const CONSULT = '[data-tid="ts-participant-nudge-consult-dropdown"]'
+  const norm = (v: string) => v.trim().toLowerCase()
+  const sleep = (ms: number) => new Promise((r) => ownTimeout(r, ms))
+
+  // React übernimmt den Wert nur über den Setter des Prototyps und ein echtes input-Ereignis
+  function typeInto(input: HTMLInputElement, value: string): void {
+    input.focus()
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    if (setter) setter.call(input, value)
+    else input.value = value
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+
+  // Treffer der alten Personenauswahl: data-tid = people-picker-entry-<UPN, sonst Mail, sonst Name>, Leerzeichen als "-".
+  // Nur der genaue Schlüssel zählt, ein ähnlicher Name nie.
+  function pickerEntry(keys: string[]): HTMLElement | null {
+    const wanted = keys.map((k) => 'people-picker-entry-' + norm(k).replace(/ /g, '-'))
+    const hits = Array.from(document.querySelectorAll<HTMLElement>('[data-tid^="people-picker-entry-"]')).filter((e) => visible(e) && wanted.includes(norm(e.getAttribute('data-tid') || '')))
+    return hits.length === 1 ? hits[0] : null
+  }
+
+  // Zeilen der Teilnehmersuche: data-tid = <Abschnitt>-<Anzeigename>, der Abschnitt hat keinen Bindestrich
+  type RosterRow = { el: HTMLElement; section: string; name: string }
+  function searchRows(): RosterRow[] {
+    const list = document.querySelector('[data-cid="calling-roster-search-list"]')
+    if (!list) return []
+    return Array.from(list.querySelectorAll<HTMLElement>('[data-cid="roster-participant"],[data-cid="roster-participant-plaza"]')).map((el) => {
+      const tid = el.getAttribute('data-tid') || ''
+      const i = tid.indexOf('-')
+      return { el, section: tid.slice(0, i), name: tid.slice(i + 1) }
+    })
+  }
+  const inCallSection = (r: RosterRow) => /^(participantsInCall|attendeesInMeeting)$/i.test(r.section)
+
+  // Die Knöpfe einer Zeile baut Teams erst, wenn die Maus darüber steht
+  function hover(row: HTMLElement): void {
+    const el = row.closest<HTMLElement>('[role="treeitem"]') ?? row
+    const r = el.getBoundingClientRect()
+    const at = { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }
+    for (const type of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove']) {
+      el.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, at) : new MouseEvent(type, at))
+    }
+  }
+  const rowOf = (row: HTMLElement) => row.closest<HTMLElement>('[role="treeitem"]') ?? row
+
+  async function addParticipant(addresses: string[], name: string): Promise<{ ok: boolean; reason?: string }> {
+    const t0 = Date.now()
+    const step = (what: string) => log(`add participant: ${what} after ${Date.now() - t0} ms`)
+    if (!q(SEL.hangup)) return { ok: false, reason: 'no_call' }
+    const rosterBtn = () => q(SEL.roster)
+    const rosterOpen = () => rosterBtn()?.getAttribute('aria-expanded') === 'true' || !!q(['[data-tid="roster-button-active"]'])
+    const findInput = () => (q(ROSTER_INPUT) || q(PICKER_INPUT)) as HTMLInputElement | null
+    let opened = false
+    let input = findInput()
+    if (!input) {
+      const btn = rosterBtn()
+      if (!btn) {
+        step('no roster button')
+        return { ok: false, reason: 'no_entry' }
+      }
+      click(btn)
+      opened = true
+      input = await waitFor(findInput, 5000)
+    }
+    const finish = async (res: { ok: boolean; reason?: string }, what: string) => {
+      step(what)
+      if (input && input.isConnected) typeInto(input, '')
+      // Den Bereich nur schließen, wenn wir ihn geöffnet haben
+      if (opened && rosterOpen()) click(rosterBtn())
+      await sleep(150)
+      return res
+    }
+    if (!input) return finish({ ok: false, reason: 'no_entry' }, 'no search input')
+    const picker = !input.matches(ROSTER_INPUT.join(','))
+    step(picker ? 'people picker' : 'roster search')
+    const wantedName = norm(name)
+    // Die Personenauswahl erkennt Treffer nur an der Adresse
+    if (picker && !addresses.length) return finish({ ok: false, reason: 'no_result' }, 'no address for people picker')
+    for (const query of addresses.length ? addresses : [name]) {
+      // Treffer der vorigen Suche zuerst wegräumen, damit nur Zeilen zu dieser Suche zählen.
+      // Bleiben Zeilen stehen, zählen genau diese nicht mit.
+      let stale = new Set<HTMLElement>()
+      if (!picker && document.querySelector('[data-cid="calling-roster-search-list"]')) {
+        typeInto(input, '')
+        const cleared = await waitFor(() => (document.querySelector('[data-cid="calling-roster-search-list"]') ? null : true), 2000)
+        if (!cleared) stale = new Set(searchRows().map((r) => r.el))
+      }
+      typeInto(input, query)
+      if (picker) {
+        const entry = await waitFor(() => pickerEntry(addresses), 6000)
+        if (!entry) continue
+        click(entry)
+        return finish({ ok: true }, 'picker entry')
+      }
+      // Die Teilnehmersuche wartet 500 ms nach der letzten Eingabe. Vorher stehen noch die Treffer der
+      // vorigen Suche da, deshalb erst danach hinsehen.
+      await sleep(700)
+      const rows = await waitFor(() => {
+        const r = searchRows().filter((x) => !stale.has(x.el) && norm(x.name) === wantedName)
+        return r.length ? r : null
+      }, 6000)
+      if (!rows) continue
+      // Gleichnamige Personen: Teams zeigt in der Zeile nur den Namen. Lieber niemanden anrufen.
+      if (rows.length > 1) return finish({ ok: false, reason: 'ambiguous' }, `${rows.length} rows with this name`)
+      const row = rows[0]
+      if (inCallSection(row)) return finish({ ok: false, reason: 'already_in_call' }, 'already in call')
+      hover(row.el)
+      const target = await waitFor(() => rowOf(row.el).querySelector<HTMLElement>(ADD_BUTTON) ?? rowOf(row.el).querySelector<HTMLElement>(CONSULT), 2000)
+      if (!target || disabled(target)) return finish({ ok: false, reason: 'no_entry' }, target ? 'add button disabled' : 'no add button')
+      if (target.matches(ADD_BUTTON)) {
+        click(target)
+      } else {
+        // Mit "Rückfrage und Zusammenführen" steckt "Teilnahme anfragen" in einem Menü
+        click(target)
+        const item = await waitFor(() => q(['[data-tid="ts-participant-nudge-menu-item"]']), 3000)
+        if (!item || disabled(item)) {
+          await closeFlyouts()
+          return finish({ ok: false, reason: 'no_entry' }, 'no nudge menu item')
+        }
+        click(item)
+      }
+      // Nur fürs Log: Teams macht aus dem Knopf in dieser Zeile "Abbrechen", solange es klingelt
+      const ringing = await waitFor(() => rowOf(row.el).querySelector('[data-cid^="roster-cancel-nudge"],[data-tid^="roster-cancel-nudge"]'), 3000)
+      return finish({ ok: true }, `${target.matches(ADD_BUTTON) ? 'add button' : 'nudge menu item'}, ${ringing ? 'ringing' : 'no cancel button'}`)
+    }
+    return finish({ ok: false, reason: 'no_result' }, 'person not found')
+  }
+
   const RPC: Record<string, (a: any) => Promise<any>> = {
     listBackgrounds: () => listBackgrounds(),
     setBackground: (a) => setBackground(a.id),
     closeBackgrounds: () => closeBackgrounds(),
     openBackgrounds: async () => !!(await openEffectsPanel()),
     listDevices: () => listDevices(),
-    selectDevice: (a) => selectDevice(a.kind, a.id)
+    selectDevice: (a) => selectDevice(a.kind, a.id),
+    addParticipant: (a) => addParticipant(Array.isArray(a.addresses) ? a.addresses.filter((v: unknown) => typeof v === 'string' && v) : [], String(a.name || ''))
   }
 
   // Diagnose für die Entwicklung: Struktur der Anruf-Oberfläche
