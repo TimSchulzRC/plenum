@@ -1,5 +1,5 @@
 import DOMPurify from 'dompurify'
-import { t } from '@shared/i18n'
+import { t, tn } from '@shared/i18n'
 import type { MailFile, MailMessage } from '@shared/types'
 import { darkColor, darkCss, lightColor, lightCss } from './mail-dark'
 import { bodyStart, findHeaders, findSignatures, isMe, parseMailDate, partStarts, shortDate, threadParts, type OpenPart, type Person, type SigLine, type SigRange, type ThreadPart } from './mail-signature'
@@ -351,22 +351,22 @@ function chatBody(root: Element, lines: DomLine[], parts: ThreadPart[], chat: Ch
     } else body = html(cut(p.body, to))
 
     const mine = isMe(p.sender, chat.me)
-    const name = p.sender?.name || p.sender?.address || (k === 0 ? '' : 'Zitat')
+    const name = p.sender?.name || p.sender?.address || (k === 0 ? '' : t('Zitat'))
     const ms = p.date ? parseMailDate(p.date) : undefined
     const time = k === 0 && p.body === p.start ? chat.topTime : ms !== undefined ? chat.formatTime(ms) : p.date ? shortDate(p.date) : ''
     const header = k === 0 && p.body === p.start ? chat.topHeader : head
     const who = [p.sender?.name && p.sender.address ? `<div class="addr">${esc(p.sender.address)}</div>` : '', signature ? `<div class="sig">${signature}</div>` : ''].join('')
     const meta = [
       name ? popTrigger('who', esc(name), who) : '',
-      time || header.length ? popTrigger('when', esc(time || 'Details'), headLines(header).join('')) : ''
+      time || header.length ? popTrigger('when', esc(time || t('Details')), headLines(header).join('')) : ''
     ].join('')
-    out.push(`<div class="msg ${mine ? 'mine' : 'other'}">${meta ? `<div class="meta">${meta}</div>` : ''}<div class="bubble">${body || '<span class="empty">(ohne Text)</span>'}</div></div>`)
+    out.push(`<div class="msg ${mine ? 'mine' : 'other'}">${meta ? `<div class="meta">${meta}</div>` : ''}<div class="bubble">${body || `<span class="empty">${esc(t('(ohne Text)'))}</span>`}</div></div>`)
   })
   // Gesendete Antworten: Klartext, Zeilenumbrüche bleiben
   const sent = (chat.sent ?? []).map((x) => {
     const text = esc(x.text.trim()).replace(/\r?\n/g, '<br>')
-    const files = x.files ? `<div class="files">${x.files === 1 ? '1 Anhang' : `${x.files} Anhänge`}</div>` : ''
-    return `<div class="msg mine sent"><div class="meta">${popTrigger('who', esc(x.name), x.signature ? `<div class="sig">${x.signature}</div>` : '')}${popTrigger('when', `${esc(x.time)} · gesendet`, headLines(x.header).join(''))}</div><div class="bubble">${text || '<span class="empty">(ohne Text)</span>'}${files}</div></div>`
+    const files = x.files ? `<div class="files">${esc(tn(x.files, '{n} Anhang', '{n} Anhänge'))}</div>` : ''
+    return `<div class="msg mine sent"><div class="meta">${popTrigger('who', esc(x.name), x.signature ? `<div class="sig">${x.signature}</div>` : '')}${popTrigger('when', esc(t('{time} · gesendet', { time: x.time })), headLines(x.header).join(''))}</div><div class="bubble">${text || `<span class="empty">${esc(t('(ohne Text)'))}</span>`}${files}</div></div>`
   })
   // Älteste oben, neueste unten
   return `<div class="thread">${[...out.reverse(), ...sent].join('')}</div>`

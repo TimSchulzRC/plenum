@@ -28,7 +28,7 @@ import { cleanSignature } from '../lib/mail-html'
 import { defaultSignature, useMailSignatures } from '../lib/mail-signatures'
 import { SignaturePreview } from './SignaturePreview'
 import { accountTitle } from '@shared/accounts'
-import { LOCALES, intlLocale, msg, t, type LanguageSetting, type Locale, type Msg } from '@shared/i18n'
+import { LOCALES, intlLocale, msg, t, tn, type LanguageSetting, type Locale, type Msg } from '@shared/i18n'
 
 interface PageInfo {
   id: SettingsPage
@@ -283,7 +283,7 @@ function MailPage(): JSX.Element | null {
         <SignatureRow key={a.id} account={a} multi={main.length > 1} />
       ))}
       <div className="hint">
-        Die Signaturen kommen aus Outlook, mit Formatierung und Logo. Neue Mails und Antworten bekommen den Standard, den du dort eingestellt hast. Beim Schreiben wählst du eine andere, änderst sie für diese Mail oder lässt sie weg. Die Signaturen selbst bearbeitest du in Outlook unter Einstellungen › Konten › Signaturen.
+        {t('Die Signaturen kommen aus Outlook, mit Formatierung und Logo. Neue Mails und Antworten bekommen den Standard, den du dort eingestellt hast. Beim Schreiben wählst du eine andere, änderst sie für diese Mail oder lässt sie weg. Die Signaturen selbst bearbeitest du in Outlook unter Einstellungen › Konten › Signaturen.')}
       </div>
       <div className="row">
         <div className="grow">
@@ -310,23 +310,26 @@ function SignatureRow({ account, multi }: { account: AccountInfo; multi: boolean
   const loading = status === 'loading' && account.status === 'ready'
   const def = defaultSignature(sigs, false)
   const reply = sigs?.replyDefault
-  const q = (n?: string) => (n ? `„${n}“` : 'keine')
+  const q = (n?: string) => (n ? t('„{name}“', { name: n }) : t('keine##Signatur'))
   const text = !sigs
     ? loading
-      ? 'Wird aus Outlook geladen …'
-      : 'Aus Outlook nicht erreichbar.'
+      ? t('Wird aus Outlook geladen …')
+      : t('Aus Outlook nicht erreichbar.')
     : !sigs.list.length
-      ? 'In Outlook ist keine Signatur hinterlegt.'
-      : `${sigs.list.length === 1 ? '1 Signatur' : `${sigs.list.length} Signaturen`} in Outlook. Neue Mails: ${q(sigs.newDefault)}, Antworten: ${q(reply)}.`
+      ? t('In Outlook ist keine Signatur hinterlegt.')
+      : tn(sigs.list.length, '{n} Signatur in Outlook. Neue Mails: {forNew}, Antworten: {forReply}.', '{n} Signaturen in Outlook. Neue Mails: {forNew}, Antworten: {forReply}.', {
+          forNew: q(sigs.newDefault),
+          forReply: q(reply)
+        })
   return (
     <div className="row own-signature">
       <div className="grow">
-        <div>{multi ? `Signatur · ${accountTitle(account).name}` : 'Signatur'}</div>
+        <div>{multi ? t('Signatur · {account}', { account: accountTitle(account).name }) : t('Signatur')}</div>
         <div className="hint">{text}</div>
         {def && <SignaturePreview html={cleanSignature(def)} />}
       </div>
       <Button size="small" disabled={loading || account.status !== 'ready'} onClick={retry}>
-        Neu laden
+        {t('Neu laden')}
       </Button>
     </div>
   )

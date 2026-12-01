@@ -385,7 +385,7 @@ export class TeamsApi {
         headers: { authorization: `Bearer ${token}`, 'x-outlook-client': 'owa', ...(large ? { 'x-islargesetting': 'true' } : {}) }
       })
     const token = this.engine.tokens.bearerFor(OUTLOOK_AUDIENCES)
-    if (!token) throw new ApiError(0, NO_MAIL_TOKEN)
+    if (!token) throw new ApiError(0, t(NO_MAIL_TOKEN))
     try {
       return await send(token)
     } catch (e) {

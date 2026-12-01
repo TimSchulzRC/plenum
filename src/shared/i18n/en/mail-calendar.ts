@@ -159,5 +159,40 @@ export default {
   // lib/mail-html.ts, lib/mail-signature.ts (im Lesebereich)
   'Signatur anzeigen': 'Show signature',
   'Signatur ausblenden': 'Hide signature',
-  'Kopfzeilen': 'Headers'
+  'Kopfzeilen': 'Headers',
+
+  // Verlauf als Chat (views/MailView.tsx, lib/mail-html.ts)
+  'Als Mail anzeigen': 'Show as email',
+  'Als Chat anzeigen': 'Show as chat',
+  '{n} Nachrichten': '{n} messages',
+  'Antworten an {name} …': 'Reply to {name} …',
+  'Absender': 'sender',
+  'Gesendet:': 'Sent:',
+  'Cc:': 'Cc:',
+  'Zitat': 'Quote',
+  'Details': 'Details',
+  '{n} Anhang': '{n} attachment',
+  '{n} Anhänge': '{n} attachments',
+  '{time} · gesendet': '{time} · sent',
+  '(ohne Text)': '(no text)',
+  'Deine Antwort. Der bisherige Verlauf kommt automatisch darunter.': 'Your reply. The conversation so far is added below it automatically.',
+
+  // Eigene Signatur aus Outlook (components/ComposeSignature.tsx, MailCompose.tsx)
+  'Signatur': 'Signature',
+  'Standard##Signatur': 'default',
+  'für neue Mails': 'for new emails',
+  'für Antworten': 'for replies',
+  'Signatur wird aus Outlook geladen …': 'Loading signature from Outlook …',
+  'Signaturen aus Outlook nicht erreichbar.': 'Could not reach signatures in Outlook.',
+  'In Outlook ist keine Signatur hinterlegt.': 'No signature is set up in Outlook.',
+  'Keine##Signatur': 'None',
+  'Keine Signatur': 'No signature',
+  'Wird mit Outlook abgeglichen': 'Syncing with Outlook',
+  'Zurücksetzen': 'Reset',
+  'Ohne Signatur senden': 'Send without signature',
+  'Bild nicht lesbar': 'Image could not be read',
+  'Signatur dieser Mail': 'Signature of this email',
+  'Für diese Mail ändern': 'Change for this email',
+  'Signatur wird noch geladen': 'Signature is still loading',
+  'Vorschau der Signatur': 'Signature preview'
 } satisfies Record<string, string>

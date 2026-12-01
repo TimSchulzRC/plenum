@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import type { MailSignatures, OutlookSignature } from '@shared/types'
 
 // Signaturen aus Outlook (Roaming-Signaturen). Eine offizielle API gibt es dafür nicht, auch nicht in Graph.
@@ -20,7 +21,7 @@ interface Setting {
 // OWS antwortet mit einem Array. Alles andere (Anmeldeseite, Fehlerobjekt) ist keine leere Liste, sonst
 // überschriebe es die zuletzt geladene Fassung.
 function settings(res: unknown): Setting[] {
-  if (!Array.isArray(res)) throw new Error('Unerwartete Antwort von Outlook')
+  if (!Array.isArray(res)) throw new Error(t('Unerwartete Antwort von Outlook'))
   return res.filter((x): x is Setting => !!x && typeof x === 'object')
 }
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')

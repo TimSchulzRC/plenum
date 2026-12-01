@@ -143,10 +143,10 @@ export function MailView(): JSX.Element {
     const all = (force: boolean) => readyKey.split(',').filter(Boolean).forEach((id) => loadOne(id, force))
     folderLoads.current = all
     all(false)
-    const t = setInterval(() => all(true), 120_000)
+    const timer = setInterval(() => all(true), 120_000)
     return () => {
       alive = false
-      clearInterval(t)
+      clearInterval(timer)
       timers.forEach(clearTimeout)
     }
   }, [readyKey])
@@ -200,7 +200,7 @@ export function MailView(): JSX.Element {
     const timers = new Map<string, ReturnType<typeof setTimeout>>()
     const loadOne = async (w: (typeof wanted)[number], force: boolean, initial: boolean) => {
       if (!ready.has(w.accountId)) {
-        if (!stored.some((x) => same(x, w))) put({ ...w, items: [], error: 'Nicht verbunden' })
+        if (!stored.some((x) => same(x, w))) put({ ...w, items: [], error: t('Nicht verbunden') })
         return
       }
       const k = `${w.accountId}|${w.folderId}`
@@ -832,31 +832,31 @@ function MailReader({
   // Eigene Nachrichten erkennt die Chat-Ansicht an Adresse oder Name eines der Konten
   const chatOptions = useMemo((): ChatOptions | undefined => {
     if (!base || !chat) return undefined
-    const who = (a?: MailAddress) => (a ? addressLabel(a) + (a.name ? ` <${a.address}>` : '') : '(Unbekannt)')
+    const who = (a?: MailAddress) => (a ? addressLabel(a) + (a.name ? ` <${a.address}>` : '') : t('(Unbekannt)'))
     return {
       me: accounts.map((a) => ({ name: a.displayName, address: a.upn })),
       topTime: messageTime(base.received),
       formatTime: messageTime,
       topHeader: [
-        `Von: ${who(base.from)}`,
-        ...(base.to.length ? [`An: ${base.to.map(who).join('; ')}`] : []),
-        ...(base.cc.length ? [`Cc: ${base.cc.map(who).join('; ')}`] : []),
-        `Gesendet: ${fmt(base.received, 'longDateTime')}`,
-        `Betreff: ${base.subject}`
+        `${t('Von:')} ${who(base.from)}`,
+        ...(base.to.length ? [`${t('An:')} ${base.to.map(who).join('; ')}`] : []),
+        ...(base.cc.length ? [`${t('Cc:')} ${base.cc.map(who).join('; ')}`] : []),
+        `${t('Gesendet:')} ${fmt(base.received, 'longDateTime')}`,
+        `${t('Betreff:')} ${base.subject}`
       ],
       sent: sent.map((x) => {
         const from = accounts.find((a) => a.id === x.accountId)
         return {
-          name: from?.displayName || from?.upn || 'Du',
+          name: from?.displayName || from?.upn || t('Du'),
           text: x.text,
           time: messageTime(x.at),
           files: x.files,
           signature: x.signature,
           header: [
-            `Von: ${from?.upn ?? ''}`,
-            `An: ${x.to.join('; ')}`,
-            ...(x.cc.length ? [`Cc: ${x.cc.join('; ')}`] : []),
-            `Gesendet: ${fmt(x.at, 'longDateTime')}`
+            `${t('Von:')} ${from?.upn ?? ''}`,
+            `${t('An:')} ${x.to.join('; ')}`,
+            ...(x.cc.length ? [`${t('Cc:')} ${x.cc.join('; ')}`] : []),
+            `${t('Gesendet:')} ${fmt(x.at, 'longDateTime')}`
           ]
         }
       })
@@ -942,7 +942,7 @@ function MailReader({
           {t('Weiterleiten')}
         </Button>
         <div style={{ flex: 1 }} />
-        <Tooltip content={chat ? 'Als Mail anzeigen' : 'Als Chat anzeigen'} relationship="label">
+        <Tooltip content={chat ? t('Als Mail anzeigen') : t('Als Chat anzeigen')} relationship="label">
           <Button size="small" appearance="subtle" icon={chat ? <DocumentText20Regular /> : <Chat20Regular />} onClick={toggleChat} />
         </Tooltip>
         {!chat && doc.headers > 0 && (
@@ -994,7 +994,7 @@ function MailReader({
                 </span>
               )}
               {multi && account && doc.messages > 1 && <span> · </span>}
-              {doc.messages > 1 && <span>{doc.messages} Nachrichten</span>}
+              {doc.messages > 1 && <span>{t('{n} Nachrichten', { n: doc.messages })}</span>}
             </div>
           ) : null
         ) : (
@@ -1054,10 +1054,10 @@ function MailReader({
         <div className="reply-bar">
           <button className="reply-start" disabled={busy} onClick={() => startReply('reply')}>
             <ArrowReply20Regular />
-            <span>{`Antworten an ${m.from ? addressLabel(m.from) : 'Absender'} …`}</span>
+            <span>{t('Antworten an {name} …', { name: m.from ? addressLabel(m.from) : t('Absender') })}</span>
           </button>
           {m.to.length + m.cc.length > 1 && (
-            <Tooltip content="Allen antworten" relationship="label">
+            <Tooltip content={t('Allen antworten')} relationship="label">
               <Button appearance="subtle" icon={<ArrowReplyAll20Regular />} disabled={busy} onClick={() => startReply('replyAll')} />
             </Tooltip>
           )}

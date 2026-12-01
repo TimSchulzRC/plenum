@@ -121,7 +121,7 @@ export function MailCompose({
         : reading
           ? t('Dateien werden noch gelesen')
           : sigPending
-            ? 'Signatur wird noch geladen'
+            ? t('Signatur wird noch geladen')
           : account && account.status !== 'ready'
           ? t('{name} ist nicht verbunden', { name: accountTitle(account).name })
           : undefined
@@ -275,7 +275,7 @@ export function MailCompose({
           autoFocus={state.kind === 'reply' || state.kind === 'replyAll'}
           value={text}
           onChange={(_e, d) => setText(d.value)}
-          placeholder={source ? (docked ? 'Deine Antwort. Der bisherige Verlauf kommt automatisch darunter.' : t('Deine Nachricht. Die ursprüngliche Mail hängt die App darunter.')) : t('Deine Nachricht')}
+          placeholder={source ? (docked ? t('Deine Antwort. Der bisherige Verlauf kommt automatisch darunter.') : t('Deine Nachricht. Die ursprüngliche Mail hängt die App darunter.')) : t('Deine Nachricht')}
           resize="none"
         />
       </div>

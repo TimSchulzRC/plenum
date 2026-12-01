@@ -1,6 +1,7 @@
 import { Button, Menu, MenuButton, MenuDivider, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Spinner, Tooltip } from '@fluentui/react-components'
 import { Dismiss16Regular } from '@fluentui/react-icons'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { t } from '@shared/i18n'
 import type { MailSignatures } from '@shared/types'
 import { cleanSignature, darkSignature, lightSignature, pastedSignatureHtml } from '../lib/mail-html'
 import { useDarkMode } from '../theme'
@@ -22,7 +23,7 @@ const NONE = ''
 function defaultLabel(sigs: MailSignatures, name: string): string | undefined {
   const forNew = name === sigs.newDefault
   const forReply = name === sigs.replyDefault
-  return forNew && forReply ? 'Standard' : forNew ? 'für neue Mails' : forReply ? 'für Antworten' : undefined
+  return forNew && forReply ? t('Standard##Signatur') : forNew ? t('für neue Mails') : forReply ? t('für Antworten') : undefined
 }
 
 // Signatur unter dem Text, so wie sie rausgeht: Auswahl aus den Outlook-Signaturen, mit einem Klick weg,
@@ -47,13 +48,13 @@ export function ComposeSignature({
           {status === 'loading' ? (
             <>
               <Spinner size="extra-tiny" />
-              <span>Signatur wird aus Outlook geladen …</span>
+              <span>{t('Signatur wird aus Outlook geladen …')}</span>
             </>
           ) : (
             <>
-              <span>Signaturen aus Outlook nicht erreichbar.</span>
+              <span>{t('Signaturen aus Outlook nicht erreichbar.')}</span>
               <Button size="small" appearance="transparent" onClick={onRetry}>
-                Erneut versuchen
+                {t('Erneut versuchen')}
               </Button>
             </>
           )}
@@ -64,7 +65,7 @@ export function ComposeSignature({
   if (!sigs.list.length) {
     return (
       <div className="compose-signature">
-        <div className="sig-bar">In Outlook ist keine Signatur hinterlegt.</div>
+        <div className="sig-bar">{t('In Outlook ist keine Signatur hinterlegt.')}</div>
       </div>
     )
   }
@@ -82,11 +83,11 @@ export function ComposeSignature({
   return (
     <div className="compose-signature">
       <div className="sig-bar">
-        <span>Signatur</span>
+        <span>{t('Signatur')}</span>
         <Menu checkedValues={{ sig: [current ?? NONE] }} onCheckedValueChange={(_e, d) => pick(d.checkedItems[0] || null)}>
           <MenuTrigger disableButtonEnhancement>
             <MenuButton size="small" appearance="subtle" disabled={!value}>
-              {current ?? 'Keine'}
+              {current ?? t('Keine##Signatur')}
             </MenuButton>
           </MenuTrigger>
           <MenuPopover>
@@ -99,20 +100,20 @@ export function ComposeSignature({
               ))}
               <MenuDivider />
               <MenuItemRadio name="sig" value={NONE}>
-                Keine Signatur
+                {t('Keine Signatur')}
               </MenuItemRadio>
             </MenuList>
           </MenuPopover>
         </Menu>
-        {status === 'loading' && <Spinner size="extra-tiny" title="Wird mit Outlook abgeglichen" />}
+        {status === 'loading' && <Spinner size="extra-tiny" title={t('Wird mit Outlook abgeglichen')} />}
         <div style={{ flex: 1 }} />
         {value?.edited && current && (
           <Button size="small" appearance="transparent" onClick={reset}>
-            Zurücksetzen
+            {t('Zurücksetzen')}
           </Button>
         )}
         {current && (
-          <Tooltip content="Ohne Signatur senden" relationship="label">
+          <Tooltip content={t('Ohne Signatur senden')} relationship="label">
             <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} onClick={() => pick(null)} />
           </Tooltip>
         )}
@@ -128,7 +129,7 @@ const dataUrl = (f: File) =>
   new Promise<string>((resolve, reject) => {
     const r = new FileReader()
     r.onload = () => resolve(String(r.result))
-    r.onerror = () => reject(r.error ?? new Error('Bild nicht lesbar'))
+    r.onerror = () => reject(r.error ?? new Error(t('Bild nicht lesbar')))
     r.readAsDataURL(f)
   })
 
@@ -190,8 +191,8 @@ function SignatureEditor({ html, onInput }: { html: string; onInput: (html: stri
       className={`sig-edit${painted ? ' dark' : ''}`}
       role="textbox"
       aria-multiline="true"
-      aria-label="Signatur dieser Mail"
-      title="Für diese Mail ändern"
+      aria-label={t('Signatur dieser Mail')}
+      title={t('Für diese Mail ändern')}
       contentEditable
       suppressContentEditableWarning
       onBlur={() => setBlurs((n) => n + 1)}
