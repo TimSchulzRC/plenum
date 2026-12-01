@@ -391,7 +391,7 @@ function AddPeople({ state, onAdded }: { state: CallState; onAdded: (text: strin
     setError(null)
     try {
       const res = await api.addCallParticipant({ mri: p.mri, displayName: p.displayName, email: p.email, upn: p.upn })
-      if (res.ok) onAdded(t('{name} wird angerufen.', { name: p.displayName }))
+      if (res.ok) onAdded(t('Teams lädt {name} in den Anruf ein.', { name: p.displayName }))
       else setError(res.error ?? t('Teams hat die Person nicht hinzugefügt.'))
     } catch {
       setError(t('Teams hat die Person nicht hinzugefügt.'))

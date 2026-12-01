@@ -1436,7 +1436,7 @@ export function engineMainWorld(): void {
   }
   const rowOf = (row: HTMLElement) => row.closest<HTMLElement>('[role="treeitem"]') ?? row
 
-  async function addParticipant(queries: string[], name: string): Promise<{ ok: boolean; reason?: string }> {
+  async function addParticipant(addresses: string[], name: string): Promise<{ ok: boolean; reason?: string }> {
     const t0 = Date.now()
     const step = (what: string) => log(`add participant: ${what} after ${Date.now() - t0} ms`)
     if (!q(SEL.hangup)) return { ok: false, reason: 'no_call' }
@@ -1466,13 +1466,18 @@ export function engineMainWorld(): void {
     if (!input) return finish({ ok: false, reason: 'no_entry' }, 'no search input')
     const picker = !input.matches(ROSTER_INPUT.join(','))
     step(picker ? 'people picker' : 'roster search')
-    const keys = queries.filter((k) => k.includes('@'))
     const wantedName = norm(name)
-    for (const query of queries) {
+    // Die Personenauswahl erkennt Treffer nur an der Adresse
+    if (picker && !addresses.length) return finish({ ok: false, reason: 'no_result' }, 'no address for people picker')
+    for (const query of addresses.length ? addresses : [name]) {
+      // Treffer der vorigen Suche zuerst wegräumen, damit nur Zeilen zu dieser Suche zählen
+      if (!picker && document.querySelector('[data-cid="calling-roster-search-list"]')) {
+        typeInto(input, '')
+        await waitFor(() => (document.querySelector('[data-cid="calling-roster-search-list"]') ? null : true), 2000)
+      }
       typeInto(input, query)
       if (picker) {
-        if (!keys.length) continue
-        const entry = await waitFor(() => pickerEntry(keys), 6000)
+        const entry = await waitFor(() => pickerEntry(addresses), 6000)
         if (!entry) continue
         click(entry)
         return finish({ ok: true }, 'picker entry')
@@ -1518,7 +1523,7 @@ export function engineMainWorld(): void {
     openBackgrounds: async () => !!(await openEffectsPanel()),
     listDevices: () => listDevices(),
     selectDevice: (a) => selectDevice(a.kind, a.id),
-    addParticipant: (a) => addParticipant(Array.isArray(a.queries) ? a.queries.filter((v: unknown) => typeof v === 'string' && v) : [], String(a.name || ''))
+    addParticipant: (a) => addParticipant(Array.isArray(a.addresses) ? a.addresses.filter((v: unknown) => typeof v === 'string' && v) : [], String(a.name || ''))
   }
 
   // Diagnose für die Entwicklung: Struktur der Anruf-Oberfläche

@@ -35,7 +35,7 @@ export default {
   'Name oder E-Mail-Adresse': 'Name or email address',
   'In den Anruf holen': 'Add to call',
   'Niemand gefunden.': 'No one found.',
-  '{name} wird angerufen.': 'Calling {name}.',
+  'Teams lädt {name} in den Anruf ein.': 'Teams is inviting {name} to the call.',
   'Teams hat die Person nicht hinzugefügt.': 'Teams didn’t add this person.',
   '{name} (du)': '{name} (you)',
   'Extern': 'External',

@@ -673,16 +673,17 @@ export class CallManager {
 
   private addingParticipant = false
 
-  // Teams sucht die Person in seiner eigenen Auswahl. Adresse zuerst: Sie ist eindeutig, Namen nicht.
+  // Teams sucht die Person in seiner eigenen Auswahl, per Adresse: Sie ist eindeutig, Namen nicht.
   async addParticipant(person: Pick<Person, 'mri' | 'displayName' | 'email' | 'upn'>): Promise<{ ok: boolean; reason?: string; error?: string }> {
     if (this.state?.phase !== 'in-call') return { ok: false, reason: 'no_call', error: t(ADD_FAILED.no_call) }
     // Zwei Aufträge gleichzeitig würden in dasselbe Suchfeld von Teams tippen
     if (this.addingParticipant) return { ok: false, reason: 'busy', error: t(ADD_FAILED.busy) }
-    const queries = [person.upn, person.email, person.displayName].filter((v, i, all): v is string => !!v && all.indexOf(v) === i)
+    // Nach dem Namen nur suchen, wenn es keine Adresse gibt: Sonst fände Teams womöglich eine gleichnamige andere Person
+    const addresses = [person.upn, person.email].filter((v, i, all): v is string => !!v && all.indexOf(v) === i)
     let res: { ok: boolean; reason?: string }
     this.addingParticipant = true
     try {
-      res = await this.rpc<{ ok: boolean; reason?: string }>('addParticipant', { queries, name: person.displayName }, 45000)
+      res = await this.rpc<{ ok: boolean; reason?: string }>('addParticipant', { addresses, name: person.displayName }, 45000)
     } catch (e) {
       log.warn('add participant failed', e instanceof Error ? e.message : String(e))
       res = { ok: false, reason: 'error' }
