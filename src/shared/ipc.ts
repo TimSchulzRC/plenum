@@ -138,6 +138,9 @@ export interface ApiMethods {
   closeBackgrounds(): void
   getCallDevices(): CallDevices
   setCallDevice(kind: 'camera' | 'mic' | 'speaker' | 'noise', id: string): void
+  // Weitere Person in den laufenden Anruf holen. Scheitert es: reason ist der Schritt (für die
+  // Nutzungsdaten), error der übersetzte Hinweis.
+  addCallParticipant(person: Pick<Person, 'mri' | 'displayName' | 'email' | 'upn'>): { ok: boolean; reason?: string; error?: string }
 
   getSettings(): AppSettings
   // Sprache, in der die Oberfläche gerade läuft (Einstellung oder Systemsprache)

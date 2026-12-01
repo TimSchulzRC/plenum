@@ -31,6 +31,12 @@ export default {
   'Personen ({n})': 'People ({n})',
   'Schließen': 'Close',
   'Die Teilnehmerliste ist noch nicht verfügbar.': 'The participant list isn’t available yet.',
+  'Personen hinzufügen': 'Add people',
+  'Name oder E-Mail-Adresse': 'Name or email address',
+  'In den Anruf holen': 'Add to call',
+  'Niemand gefunden.': 'No one found.',
+  '{name} wird angerufen.': 'Calling {name}.',
+  'Teams hat die Person nicht hinzugefügt.': 'Teams didn’t add this person.',
   '{name} (du)': '{name} (you)',
   'Extern': 'External',
   'Profil anzeigen': 'View profile',
@@ -115,6 +121,10 @@ export default {
 
   // main/calls.ts
   'Teilen geht erst, wenn der Anruf verbunden ist.': 'You can share once the call is connected.',
+  'Personen lassen sich erst hinzufügen, wenn der Anruf verbunden ist.': 'You can add people once the call is connected.',
+  'Teams bietet in diesem Anruf kein Hinzufügen an.': 'Teams doesn’t offer adding people in this call.',
+  'Teams hat die Person in seiner Suche nicht gefunden.': 'Teams couldn’t find this person in its search.',
+  'Die Person ist schon im Anruf.': 'This person is already in the call.',
   'Teams hat das Teilen-Menü nicht geöffnet. Versuch es gleich noch einmal.': 'Teams didn’t open the share menu. Try again in a moment.',
   'Diese Quelle ließ sich nicht teilen. Nimm ein anderes Fenster oder den ganzen Bildschirm.':
     'This source couldn’t be shared. Pick another window or the whole screen.',

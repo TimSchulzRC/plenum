@@ -1382,13 +1382,161 @@ export function engineMainWorld(): void {
     })
   }
 
+  // ---------- Person zum Anruf hinzufügen ----------
+  // Teams hat dafür nur seinen Personen-Bereich. Je nach Anrufart zeigt er eine von zwei Suchen:
+  // In 1:1-Anrufen die alte Personenauswahl (#people-picker-input), deren Treffer die Person sofort
+  // anruft. In Besprechungen und Gruppenanrufen die Teilnehmersuche (#roster-participants-search-input),
+  // dort ruft "Teilnahme anfragen" in der Zeile der Person sie an. Kein Bestätigungsdialog.
+  const ROSTER_INPUT = ['#roster-participants-search-input', '[data-tid="roster-participants-search-input"]']
+  const PICKER_INPUT = ['#people-picker-input', 'input[data-tid="people-picker-search"]', '[data-tid="people-picker-search"] input']
+  // Reihenfolge: einfacher Knopf vor dem Hauptteil des Referenten-Knopfs in Besprechungen mit Rollen
+  const ADD_BUTTONS = [
+    '[data-cid="roster-add-participant-from-search"]',
+    '[data-cid="roster-add-participant"]',
+    '[data-cid="roster-add-participant-as-presenter-from-search"]',
+    '[data-cid="roster-add-participant-as-presenter"]'
+  ]
+  const norm = (v: string) => v.trim().toLowerCase()
+
+  // React übernimmt den Wert nur über den Setter des Prototyps und ein echtes input-Ereignis
+  function typeInto(input: HTMLInputElement, value: string): void {
+    input.focus()
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    if (setter) setter.call(input, value)
+    else input.value = value
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+
+  // Treffer der alten Personenauswahl: data-tid = people-picker-entry-<UPN, sonst Mail, sonst Name>, Leerzeichen als "-"
+  function pickerEntry(keys: string[], name: string): HTMLElement | null {
+    const entries = Array.from(document.querySelectorAll<HTMLElement>('[data-tid^="people-picker-entry-"]')).filter(visible)
+    const wanted = keys.map((k) => 'people-picker-entry-' + norm(k).replace(/ /g, '-'))
+    const exact = entries.find((e) => wanted.includes(norm(e.getAttribute('data-tid') || '')))
+    if (exact) return exact
+    // Nur ein Treffer mit genau diesem Namen: sicher genug. Bei mehreren lieber nichts anrufen.
+    const named = entries.filter((e) => norm(labelOf(e)).includes(norm(name)))
+    return named.length === 1 ? named[0] : null
+  }
+
+  // Zeile der Teilnehmersuche: data-tid = <Abschnitt>-<Anzeigename>
+  function rosterRows(name: string): HTMLElement[] {
+    const n = norm(name)
+    return Array.from(document.querySelectorAll<HTMLElement>('[data-cid="roster-participant"],[data-cid="roster-participant-plaza"]')).filter((r) => {
+      const tid = norm(r.getAttribute('data-tid') || '')
+      return tid.endsWith('-' + n)
+    })
+  }
+  const inCallRow = (r: Element) => /^(participantsincall|attendeesinmeeting)-/i.test(r.getAttribute('data-tid') || '')
+
+  // Den Knopf blendet Teams nur beim Überfahren ein (aria-hidden), click() geht trotzdem
+  function addButtonIn(row: Element): HTMLElement | null {
+    for (const s of ADD_BUTTONS) {
+      const b = row.querySelector<HTMLElement>(s)
+      if (b) return b
+    }
+    return null
+  }
+
+  async function addParticipant(queries: string[], name: string): Promise<{ ok: boolean; reason?: string }> {
+    const t0 = Date.now()
+    const step = (what: string) => log(`add participant: ${what} after ${Date.now() - t0} ms`)
+    if (!q(SEL.hangup)) return { ok: false, reason: 'no_call' }
+    const rosterBtn = () => q(['[data-tid="roster-button-active"]', ...SEL.roster])
+    const findInput = () => (q(ROSTER_INPUT) || q(PICKER_INPUT)) as HTMLInputElement | null
+    let opened = false
+    let input = findInput()
+    if (!input) {
+      const btn = rosterBtn()
+      if (!btn) {
+        step('no roster button')
+        return { ok: false, reason: 'no_entry' }
+      }
+      click(btn)
+      opened = true
+      input = await waitFor(findInput, 5000)
+    }
+    const close = async () => {
+      if (input && input.isConnected) typeInto(input, '')
+      // Den Bereich nur schließen, wenn wir ihn geöffnet haben
+      if (opened && q(['[data-tid="roster-button-active"]'])) click(rosterBtn())
+      await new Promise((r) => ownTimeout(r, 150))
+    }
+    if (!input) {
+      step('no search input')
+      await close()
+      return { ok: false, reason: 'no_entry' }
+    }
+    const picker = !input.matches(ROSTER_INPUT.join(','))
+    step(picker ? 'people picker' : 'roster search')
+    const keys = queries.filter((k) => k.includes('@'))
+    for (const query of queries) {
+      typeInto(input, query)
+      if (picker) {
+        // Die Suche fragt den Server, das dauert meist unter einer Sekunde
+        const entry = await waitFor(() => pickerEntry(keys, name), 6000)
+        if (!entry) continue
+        step('picker entry')
+        click(entry)
+        await close()
+        return { ok: true }
+      }
+      // Die Teilnehmersuche wartet 500 ms nach dem letzten Tastendruck, dann fragt sie den Server
+      const addable = (r: Element) => !!(addButtonIn(r) || r.querySelector('[data-tid="ts-participant-nudge-consult-dropdown"]'))
+      const row = await waitFor(() => {
+        const rows = rosterRows(name)
+        if (rows.some(inCallRow)) return rows.find(inCallRow)!
+        const named = rows.find(addable)
+        if (named) return named
+        // Teams schreibt den Namen manchmal anders als das Verzeichnis (z. B. mit Firmenzusatz). Nach einer
+        // Adresse gesucht und genau ein Treffer zum Anfragen: Das ist die Person.
+        if (!query.includes('@')) return null
+        const list = document.querySelector('[data-cid="calling-roster-search-list"]')
+        const hits = list ? Array.from(list.querySelectorAll<HTMLElement>('[data-cid="roster-participant"]')).filter((r) => !inCallRow(r) && addable(r)) : []
+        return hits.length === 1 ? hits[0] : null
+      }, 7000)
+      if (!row) continue
+      if (inCallRow(row)) {
+        step('already in call')
+        await close()
+        return { ok: false, reason: 'already_in_call' }
+      }
+      const btn = addButtonIn(row)
+      if (btn) {
+        step(`add button ${btn.getAttribute('data-cid')}`)
+        click(btn)
+      } else {
+        // Mit "Rückfrage und Zusammenführen" steckt "Teilnahme anfragen" in einem Menü
+        click(row.querySelector<HTMLElement>('[data-tid="ts-participant-nudge-consult-dropdown"]'))
+        const item = await waitFor(() => q(['[data-tid="ts-participant-nudge-menu-item"]']), 3000)
+        if (!item) {
+          step('no nudge menu item')
+          await closeFlyouts()
+          await close()
+          return { ok: false, reason: 'unknown' }
+        }
+        step('nudge menu item')
+        click(item)
+      }
+      // Nur fürs Log: Teams macht aus dem Knopf "Abbrechen", solange es klingelt
+      const ringing = await waitFor(() => document.querySelector('[data-cid^="roster-cancel-nudge"],[data-tid^="roster-cancel-nudge"]'), 3000)
+      step(ringing ? 'ringing' : 'no cancel button after click')
+      await close()
+      return { ok: true }
+    }
+    step('person not found')
+    await close()
+    return { ok: false, reason: 'no_result' }
+  }
+
   const RPC: Record<string, (a: any) => Promise<any>> = {
     listBackgrounds: () => listBackgrounds(),
     setBackground: (a) => setBackground(a.id),
     closeBackgrounds: () => closeBackgrounds(),
     openBackgrounds: async () => !!(await openEffectsPanel()),
     listDevices: () => listDevices(),
-    selectDevice: (a) => selectDevice(a.kind, a.id)
+    selectDevice: (a) => selectDevice(a.kind, a.id),
+    addParticipant: (a) => addParticipant(Array.isArray(a.queries) ? a.queries.filter((v: unknown) => typeof v === 'string' && v) : [], String(a.name || ''))
   }
 
   // Diagnose für die Entwicklung: Struktur der Anruf-Oberfläche

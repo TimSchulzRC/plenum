@@ -410,6 +410,31 @@ button.cw-person {
   line-height: 18px;
 }
 
+.cw-add {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 0 12px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid #333333;
+}
+.cw-add > :first-child {
+  margin-bottom: 6px;
+}
+.cw-add-error {
+  color: #f1707b;
+}
+button.cw-person:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.cw-person-sub {
+  display: block;
+  color: #adadad;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .cw-person-name {
   flex: 1;
   min-width: 0;
@@ -436,6 +461,11 @@ button.cw-person {
 }
 .cw-icon-btn.active {
   color: #7f85f5;
+}
+.cw-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+  background: transparent;
 }
 
 /* ---------- Vor dem Beitritt ---------- */

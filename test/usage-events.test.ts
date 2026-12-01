@@ -41,6 +41,15 @@ test('Anrufe und Freigaben', () => {
   assert.equal(usageFor('pickDisplaySource', [null], ctx)?.props?.kind, 'cancelled')
 })
 
+test('Person zum Anruf hinzufügen: Ergebnis ohne Name oder Adresse', () => {
+  const person = { mri: '8:orgid:x', displayName: 'Max Mustermann', email: 'max@example.com', upn: 'max@example.com' }
+  const spec = usageFor('addCallParticipant', [person], ctx)
+  assert.equal(spec?.event, 'call_participant_added')
+  assert.deepEqual(spec?.resultProps?.({ ok: false, reason: 'no_result', error: 'Teams hat die Person nicht gefunden.' }), { ok: false, reason: 'no_result' })
+  assert.deepEqual(spec?.resultProps?.({ ok: true }), { ok: true, reason: undefined })
+  assert.doesNotMatch(JSON.stringify(spec), /Mustermann|example|orgid/)
+})
+
 test('Chat aus der Profilkarte: Anruf und Chat getrennt, ohne MRI', () => {
   assert.deepEqual(usageFor('openChatWith', ['acc', '8:orgid:x', 'call'], ctx), { event: 'chat_opened_from_call' })
   assert.deepEqual(usageFor('openChatWith', ['acc', '8:orgid:x'], ctx), { event: 'chat_opened_from_call' })
