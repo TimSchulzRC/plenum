@@ -14,12 +14,13 @@ import {
   Delete20Regular,
   TextBulletListLtr20Regular
 } from '@fluentui/react-icons'
-import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
-import type { ChatFile, Message } from '@shared/types'
+import type { ChatFile, Message, Person } from '@shared/types'
 import { getDraft, setDraft } from '../lib/drafts'
 import { EMOJI_PICKER } from '../lib/html'
 import { fileSize } from '../lib/mail'
+import { PersonAvatar } from './Avatars'
 
 export interface ComposerHandle {
   focus(): void
@@ -50,6 +51,8 @@ interface Props {
   onCancel?: () => void
   // Unter diesem Schlüssel bleibt der Entwurf erhalten. Ohne (z. B. beim Bearbeiten) wird nichts gespeichert.
   draftKey?: string
+  // Personen für @-Erwähnungen zum eingegebenen Namensanfang. Ohne gibt es keine Erwähnungen.
+  mentionSearch?: (q: string) => Person[] | Promise<Person[]>
 }
 
 function escapeHtml(s: string): string {
@@ -83,6 +86,11 @@ function caretToEnd(el: HTMLElement): void {
   sel?.removeAllRanges()
   sel?.addRange(range)
 }
+
+// Text vor der Schreibmarke: @ am Anfang oder nach einem Leerzeichen, danach bis zu zwei Wörter
+// („@Anna B“), wie Teams es beim Tippen eines Namens zulässt. Direkt nach dem @ kein Leerzeichen,
+// sonst würde „Treffen @ 10“ die Liste öffnen.
+const MENTION_QUERY = /(?:^|[\s\u00a0(])@((?:[^\s\u00a0@]{1,40}(?:[ \u00a0][^\s\u00a0@]{0,40})?)?)$/
 
 const hasContent = (el: HTMLElement) => el.innerText.trim() !== '' || !!el.querySelector('img')
 
@@ -155,7 +163,7 @@ function normalizeHtml(el: HTMLElement): string {
 }
 
 export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
-  { placeholder, onSend, onTyping, replyTo, onCancelReply, withSubject, compact, autoFocus, disabled, onCancel, draftKey },
+  { placeholder, onSend, onTyping, replyTo, onCancelReply, withSubject, compact, autoFocus, disabled, onCancel, draftKey, mentionSearch },
   ref
 ) {
   const editor = useRef<HTMLDivElement>(null)
@@ -186,6 +194,70 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   const keyRef = useRef(draftKey)
   keyRef.current = draftKey
   const saveDraft = () => storeDraft(keyRef.current, editor.current, subjectRef.current, filesRef.current)
+
+  // @-Erwähnung: getippter Namensanfang, Treffer und wo im Text das @ steht
+  const [mentionQ, setMentionQ] = useState<string | null>(null)
+  // Treffer mit der Anfrage, zu der sie gehören. Solange die Suche zum aktuellen Text läuft,
+  // zeigt die Liste noch die alten, wählen lässt sich aber erst mit den neuen.
+  const [mentionHits, setMentionHits] = useState<{ q: string | null; people: Person[] }>({ q: null, people: [] })
+  const [mentionActive, setMentionActive] = useState(0)
+  const mentionAt = useRef<{ node: Text; start: number; end: number } | null>(null)
+  const searchRef = useRef(mentionSearch)
+  searchRef.current = mentionSearch
+  const mentionResults = mentionHits.people
+  const mentionOpen = mentionQ !== null && mentionResults.length > 0
+  const mentionPending = mentionQ !== null && mentionHits.q !== mentionQ
+  const closeMention = () => {
+    mentionAt.current = null
+    setMentionQ(null)
+    setMentionHits({ q: null, people: [] })
+  }
+  const checkMention = () => {
+    const el = editor.current
+    const sel = window.getSelection()
+    if (!searchRef.current || !el || !sel || sel.rangeCount === 0 || !sel.isCollapsed) return closeMention()
+    const r = sel.getRangeAt(0)
+    const node = r.startContainer
+    if (node.nodeType !== Node.TEXT_NODE || !el.contains(node)) return closeMention()
+    const m = (node.textContent ?? '').slice(0, r.startOffset).match(MENTION_QUERY)
+    if (!m) return closeMention()
+    mentionAt.current = { node: node as Text, start: r.startOffset - m[1].length - 1, end: r.startOffset }
+    setMentionQ(m[1].replace(/\u00a0/g, ' '))
+  }
+  useEffect(() => {
+    if (mentionQ === null) return
+    // Eine Antwort, die erst nach der nächsten Eingabe ankommt, verwerfen
+    let alive = true
+    const timer = setTimeout(() => {
+      void Promise.resolve(searchRef.current?.(mentionQ) ?? [])
+        .catch(() => [])
+        .then((r) => {
+          if (!alive) return
+          setMentionHits({ q: mentionQ, people: r.slice(0, 8) })
+          setMentionActive(0)
+        })
+    }, 120)
+    return () => {
+      alive = false
+      clearTimeout(timer)
+    }
+  }, [mentionQ])
+  // „@Name“ durch die Erwähnung ersetzen. Der Hauptprozess macht daraus das Teams-Format (engine/mentions.ts).
+  const pickMention = (p: Person) => {
+    const el = editor.current
+    const at = mentionAt.current
+    closeMention()
+    if (!el || !at || !el.contains(at.node)) return
+    el.focus()
+    const range = document.createRange()
+    range.setStart(at.node, Math.min(at.start, at.node.length))
+    range.setEnd(at.node, Math.min(at.end, at.node.length))
+    const sel = window.getSelection()
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+    document.execCommand('insertHTML', false, `<span class="mention" contenteditable="false" data-mri="${escapeHtml(p.mri)}">${escapeHtml(p.displayName)}</span>&nbsp;`)
+    setEmpty(false)
+  }
 
   // Gespeicherten Entwurf zurückholen: beim Öffnen und wenn das Bearbeiten einer Nachricht endet
   useLayoutEffect(() => {
@@ -436,9 +508,26 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
               lastTyping.current = Date.now()
               onTyping()
             }
+            checkMention()
           }}
+          onKeyUp={(e) => {
+            if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) checkMention()
+          }}
+          onMouseUp={() => checkMention()}
+          onBlur={closeMention}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing) {
+            if (mentionOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+              e.preventDefault()
+              const n = mentionResults.length
+              setMentionActive((i) => (i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n)
+            } else if ((mentionOpen || mentionPending) && ((e.key === 'Enter' && !e.shiftKey && !e.altKey) || e.key === 'Tab') && !e.nativeEvent.isComposing) {
+              // Während die Suche zum getippten Namen läuft, weder senden noch einen alten Treffer nehmen
+              e.preventDefault()
+              if (!mentionPending) pickMention(mentionResults[mentionActive] ?? mentionResults[0])
+            } else if ((mentionOpen || mentionPending) && e.key === 'Escape') {
+              e.preventDefault()
+              closeMention()
+            } else if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
               void send()
             } else if (e.metaKey && e.key === 'b') {
@@ -467,6 +556,27 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             document.execCommand('insertText', false, text)
           }}
         />
+        {mentionOpen && (
+          <div className="mention-picker" role="listbox" aria-label={t('Person erwähnen')}>
+            {mentionResults.map((p, i) => (
+              <div
+                key={p.mri}
+                role="option"
+                aria-selected={i === mentionActive}
+                className={`person-row ${i === mentionActive ? 'active' : ''}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setMentionActive(i)}
+                onClick={() => pickMention(p)}
+              >
+                <PersonAvatar mri={p.mri} name={p.displayName} size={24} />
+                <div style={{ minWidth: 0 }}>
+                  <div className="p-name">{p.displayName}</div>
+                  {p.jobTitle && <div className="p-sub">{p.jobTitle}</div>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         {files.length > 0 && (
           <div className="composer-files">
             {files.map((f) => (

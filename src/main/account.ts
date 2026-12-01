@@ -23,6 +23,7 @@ import {
   sortChats,
   toMs
 } from './engine/parse'
+import { editProperties, outgoingMentions } from './engine/mentions'
 import type {
   AccountInfo,
   AccountSnapshot,
@@ -1155,11 +1156,25 @@ export class AccountService extends EventEmitter<AccountEvents> {
   // ---------- Nachrichten ----------
 
   private names = (mri: string): string | undefined => this.people.get(mri)?.displayName
+  // Eigene Nachrichten: properties, die beim Bearbeiten wieder mitgehen müssen (editProperties)
+  private editProps = new Map<string, Record<string, unknown>>()
+
+  private toMessage(raw: any): Message {
+    const msg = mapChatsvcMessage(raw, this.record.mri ?? '', this.names)
+    if (msg.isMine) this.rememberEditProps(msg.conversationId, msg.id, editProperties(raw.properties))
+    return msg
+  }
+
+  private rememberEditProps(conversationId: string, messageId: string, props: Record<string, unknown>): void {
+    const key = `${conversationId}|${messageId}`
+    this.editProps.delete(key)
+    this.editProps.set(key, props)
+    if (this.editProps.size > 2000) this.editProps.delete(this.editProps.keys().next().value!)
+  }
 
   async getMessages(conversationId: string, before?: number): Promise<Message[]> {
-    const myMri = this.record.mri ?? ''
     const toMessages = (r: any): Message[] =>
-      (r?.messages ?? []).filter((m: any) => !/^Control\//.test(m.messagetype || '')).map((m: any) => mapChatsvcMessage(m, myMri, this.names))
+      (r?.messages ?? []).filter((m: any) => !/^Control\//.test(m.messagetype || '')).map((m: any) => this.toMessage(m))
     let res: any
     let msgs: Message[]
     if (before) {
@@ -1182,7 +1197,6 @@ export class AccountService extends EventEmitter<AccountEvents> {
   }
 
   async getChannelThreads(teamId: string, channelId: string): Promise<ChannelThread[]> {
-    const myMri = this.record.mri ?? ''
     try {
       const res = await this.api.channelPosts(teamId, channelId, 30)
       const chains: any[] = res?.replyChains ?? []
@@ -1190,7 +1204,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       for (const ch of chains) {
         const msgs: Message[] = (ch.messages ?? [])
           .filter((m: any) => !/^Control\//.test(m.messageType || m.messagetype || ''))
-          .map((m: any) => mapChatsvcMessage({ ...m, conversationId: channelId }, myMri, this.names))
+          .map((m: any) => this.toMessage({ ...m, conversationId: channelId }))
           .sort((a: Message, b: Message) => a.time - b.time)
         const rootId = String(ch.id ?? msgs[0]?.parentId ?? msgs[0]?.id)
         const root = msgs.find((m) => m.id === rootId) ?? msgs[0]
@@ -1205,7 +1219,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     const res = await this.api.messages(channelId, 200)
     const msgs: Message[] = (res?.messages ?? [])
       .filter((m: any) => !/^Control\//.test(m.messagetype || ''))
-      .map((m: any) => mapChatsvcMessage(m, myMri, this.names))
+      .map((m: any) => this.toMessage(m))
     const byRoot = new Map<string, Message[]>()
     for (const m of msgs) {
       const root = m.parentId ?? m.id
@@ -1224,10 +1238,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   async getThreadReplies(channelId: string, rootId: string): Promise<Message[]> {
     const res = await this.api.messages(`${channelId};messageid=${rootId}`, 200)
-    const myMri = this.record.mri ?? ''
     return (res?.messages ?? [])
       .filter((m: any) => !/^Control\//.test(m.messagetype || ''))
-      .map((m: any) => mapChatsvcMessage(m, myMri, this.names))
+      .map((m: any) => this.toMessage(m))
       .sort((a: Message, b: Message) => a.time - b.time)
   }
 
@@ -1285,6 +1298,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
   ): Promise<Message> {
     const cmid = clientMessageId()
     const target = opts.replyToId ? `${conversationId};messageid=${opts.replyToId}` : conversationId
+    const mentions = outgoingMentions(html)
+    html = mentions.html
     // Eingefügte Bilder kommen als data:-URL aus dem Eingabefeld und gehen vorher zu Teams
     const images = await replaceInlineImages(html, (data, mime) => this.api.uploadImage(conversationId, data, mime))
     html = images.html
@@ -1300,11 +1315,13 @@ export class AccountService extends EventEmitter<AccountEvents> {
       properties: {
         importance: opts.importance && opts.importance !== 'normal' ? opts.importance : '',
         subject: opts.subject ?? '',
-        ...(files.length ? { files: JSON.stringify(files) } : {})
+        ...(files.length ? { files: JSON.stringify(files) } : {}),
+        ...(mentions.entries.length ? { mentions: JSON.stringify(mentions.entries) } : {})
       }
     }
     const res = await this.api.sendMessage(target, body)
     const id = String(res?.OriginalArrivalTime ?? Date.now())
+    this.rememberEditProps(conversationId, id, editProperties(body.properties))
     const chat = this.chats.get(conversationId)
     const msg: Message = {
       id,
@@ -1322,6 +1339,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       importance: opts.importance === 'normal' ? undefined : opts.importance,
       reactions: [],
       attachments: files.map((f) => ({ kind: 'file' as const, name: String(f.fileName), url: String(f.objectUrl), fileType: String(f.fileType) })),
+      ...(mentions.mentions.length ? { mentions: mentions.mentions } : {}),
       parentId: opts.replyToId
     }
     if (chat) {
@@ -1336,13 +1354,18 @@ export class AccountService extends EventEmitter<AccountEvents> {
   }
 
   async editMessage(conversationId: string, messageId: string, html: string): Promise<void> {
-    const images = await replaceInlineImages(html, (data, mime) => this.api.uploadImage(conversationId, data, mime))
+    const mentions = outgoingMentions(html)
+    const kept = this.editProps.get(`${conversationId}|${messageId}`)
+    const images = await replaceInlineImages(mentions.html, (data, mime) => this.api.uploadImage(conversationId, data, mime))
     await this.api.editMessage(conversationId, messageId, {
       content: images.html,
       messagetype: 'RichText/Html',
       contenttype: 'text',
       amsreferences: amsImageIds(images.html),
-      imdisplayname: this.me?.displayName ?? ''
+      imdisplayname: this.me?.displayName ?? '',
+      // Teams ersetzt beim Bearbeiten alle properties: die bisherigen mitschicken, dazu die
+      // Erwähnungen. Unbekannte Nachricht ohne Erwähnung: wie bisher ganz ohne properties.
+      ...(kept || mentions.entries.length ? { properties: { ...kept, mentions: JSON.stringify(mentions.entries) } } : {})
     })
   }
 

@@ -142,7 +142,7 @@ function parseMentions(props: any): MessageMention[] {
   if (!Array.isArray(list)) return []
   return list
     .filter((m: any) => m?.itemid != null && typeof m?.mri === 'string' && m.mri)
-    .map((m: any) => ({ id: String(m.itemid), mri: m.mri }))
+    .map((m: any) => ({ id: String(m.itemid), mri: m.mri, ...(m.mentionType ? { type: String(m.mentionType) } : {}) }))
 }
 
 function parseAttachments(props: any): Attachment[] {
