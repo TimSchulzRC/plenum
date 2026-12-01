@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify'
 import { getLocale, msg, type Msg } from '@shared/i18n'
+import type { MessageMention } from '@shared/types'
 import { needsProxy, proxyUrl } from './media'
 import { messageTime } from './format'
 import catalog from './teams-emoji.json'
@@ -11,12 +12,25 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   }
 })
 
+export interface MentionContext {
+  myMri?: string
+  myName?: string
+  // itemid → MRI aus properties.mentions
+  mentions?: MessageMention[]
+}
+
+const MENTION_TYPE = 'http://schema.skype.com/Mention'
+
 // Teams-HTML in sicheres, darstellbares HTML umwandeln.
-export function renderMessageHtml(html: string, accountId: string, myName?: string): string {
+export function renderMessageHtml(html: string, accountId: string, ctx: MentionContext = {}): string {
   if (!html) return ''
   let s = html
-  // Erwähnungen
-  s = s.replace(/<at\b[^>]*>([\s\S]*?)<\/at>/gi, (_m, inner: string) => `<span class="mention">${inner}</span>`)
+  // Ältere Erwähnungen <at id="…">Name</at> ins heutige Markup bringen, das Teams als
+  // <span itemtype="http://schema.skype.com/Mention" itemid="0">Name</span> schickt
+  s = s.replace(/<at\b([^>]*)>([\s\S]*?)<\/at>/gi, (_m, attrs: string, inner: string) => {
+    const id = attrs.match(/\bid="([^"]*)"/i)?.[1] ?? ''
+    return `<span itemscope itemtype="${MENTION_TYPE}" itemid="${id}">${inner}</span>`
+  })
   // Neue Emoji-Syntax <emoji alt="👍">
   s = s.replace(/<emoji\b[^>]*\balt="([^"]*)"[^>]*>(?:<\/emoji>)?/gi, '$1')
   // Code-Blöcke
@@ -50,17 +64,41 @@ export function renderMessageHtml(html: string, accountId: string, myName?: stri
     if (keep.length) el.setAttribute('class', keep.join(' '))
     else el.removeAttribute('class')
   })
-  if (myName) {
-    const first = myName.split(/[\s,]+/)[0]?.toLowerCase()
-    clean.querySelectorAll('.mention').forEach((el) => {
-      const t = (el.textContent ?? '').toLowerCase()
-      if (t && (myName.toLowerCase().startsWith(t) || t === first)) el.classList.add('me')
-    })
-  }
+  markMentions(clean, ctx)
   formatQuotes(clean)
   const wrapper = document.createElement('div')
   wrapper.appendChild(clean)
   return wrapper.innerHTML
+}
+
+// Erwähnungen hervorheben, die eigene zusätzlich als .me. Wer gemeint ist, steht in
+// properties.mentions (itemid → MRI), bei <at id="8:…"> direkt im Markup. Ohne MRI bleibt
+// nur der Vergleich mit dem eigenen Namen.
+function markMentions(root: DocumentFragment, { myMri, myName, mentions }: MentionContext): void {
+  const byId = new Map((mentions ?? []).map((m) => [m.id, m.mri]))
+  const name = myName?.toLowerCase()
+  const first = name?.split(/[\s,]+/)[0]
+  const mriOf = (el: Element) => {
+    const id = el.getAttribute('itemid') ?? ''
+    return byId.get(id) ?? (id.includes(':') ? id : undefined)
+  }
+  root.querySelectorAll('[itemtype*="schema.skype.com/Mention"]').forEach((el) => {
+    // schon in eine vorige Erwähnung übernommen
+    if (!root.contains(el)) return
+    const mri = mriOf(el)
+    // Teams teilt „Vorname Nachname“ in zwei Erwähnungen derselben Person (itemid 0 und 1).
+    // Zu einer zusammenfassen, sonst stehen zwei Markierungen nebeneinander.
+    for (let gap = el.nextSibling; mri && gap?.nodeType === Node.TEXT_NODE && !gap.textContent?.trim(); gap = el.nextSibling) {
+      const next = gap.nextSibling
+      if (!(next instanceof Element) || !next.matches('[itemtype*="schema.skype.com/Mention"]') || mriOf(next) !== mri) break
+      el.append(gap, ...next.childNodes)
+      next.remove()
+    }
+    el.classList.add('mention')
+    const text = (el.textContent ?? '').trim().toLowerCase()
+    const mine = mri ? !!myMri && mri === myMri : !!name && !!text && (name.startsWith(text) || text === first)
+    if (mine) el.classList.add('me')
+  })
 }
 
 // Bilder im Chat höchstens 400 × 300. Die Größe steht als width/height am Bild, damit die
