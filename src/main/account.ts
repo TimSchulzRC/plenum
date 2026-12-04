@@ -24,6 +24,7 @@ import {
   toMs
 } from './engine/parse'
 import { editProperties, outgoingMentions } from './engine/mentions'
+import { parseGiphys } from './engine/giphy'
 import type {
   AccountInfo,
   AccountSnapshot,
@@ -47,6 +48,7 @@ import type {
   ChatFile,
   ChatFolder,
   ChatSummary,
+  Gif,
   Message,
   MessagePreview,
   Person,
@@ -62,7 +64,7 @@ import { parseRealtimeFrame } from './engine/realtime'
 import { mapAttendees } from '@shared/attendees'
 import { OlderCursors } from './older-cursors'
 import { foreignHome, guestSession, parseTenants } from './tenants'
-import { compareText, msg, t } from '@shared/i18n'
+import { compareText, getLocale, msg, t } from '@shared/i18n'
 
 export interface AccountRecord {
   id: string
@@ -1029,6 +1031,11 @@ export class AccountService extends EventEmitter<AccountEvents> {
       await this.flushPeople()
     }
     return mris.map((m) => this.people.get(m) ?? { mri: m, displayName: m })
+  }
+
+  // GIFs für den GIF-Knopf im Eingabefeld. Ein leerer Suchbegriff liefert, was Giphy gerade beliebt findet.
+  async searchGifs(query: string): Promise<Gif[]> {
+    return parseGiphys(await this.api.searchGiphy(query.trim(), getLocale()))
   }
 
   async searchPeople(query: string): Promise<Person[]> {

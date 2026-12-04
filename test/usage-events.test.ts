@@ -9,7 +9,7 @@ test('Nachricht: Art und Merkmale, nie Inhalt oder IDs', () => {
   const spec = usageFor('sendMessage', ['acc-1', 'chat-1', html, { replyToId: '123', importance: 'high' }], ctx)
   assert.deepEqual(spec, {
     event: 'message_sent',
-    props: { conversation_kind: 'group', is_thread_reply: true, has_subject: false, importance: 'high', has_images: true, has_quote: false, has_code: false, has_list: false, has_link: true }
+    props: { conversation_kind: 'group', is_thread_reply: true, has_subject: false, importance: 'high', has_images: true, has_gif: false, has_quote: false, has_code: false, has_list: false, has_link: true }
   })
   assert.doesNotMatch(JSON.stringify(spec), /Geheim|intern\.example|chat-1|acc-1|123/)
 })

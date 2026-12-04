@@ -649,6 +649,7 @@ function NewChat(): JSX.Element {
       <Composer
         disabled={!account || picked.length === 0}
         placeholder={t('Neue Nachricht eingeben')}
+        gifSearch={account ? (q) => api.searchGifs(account.id, q) : undefined}
         onSend={async (p) => {
           if (!account) return
           const id = await api.createChat(account.id, picked.map((x) => x.mri), picked.length > 1 && topic.trim() ? topic.trim() : undefined)

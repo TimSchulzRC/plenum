@@ -27,6 +27,7 @@ import type {
   IncomingCall,
   Message,
   NavigateRequest,
+  Gif,
   Person,
   Presence,
   Availability,
@@ -72,6 +73,8 @@ export interface ApiMethods {
   getReadHorizons(accountId: string, conversationId: string): Record<string, number>
   sendTyping(accountId: string, conversationId: string): void
   searchPeople(accountId: string, query: string): Person[]
+  // GIFs über die Giphy-Suche von Teams, leer für die beliebten
+  searchGifs(accountId: string, query: string): Gif[]
   getPeople(accountId: string, mris: string[]): Person[]
   getPresence(accountId: string, mris: string[]): Record<string, Presence>
   setMyPresence(accountId: string, availability: Availability | 'Reset'): void

@@ -4,6 +4,7 @@ import {
   Dismiss12Regular,
   Document20Regular,
   Emoji20Regular,
+  Gif20Regular,
   Send20Filled,
   Send20Regular,
   TextBold20Regular,
@@ -16,11 +17,13 @@ import {
 } from '@fluentui/react-icons'
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
-import type { ChatFile, Message, Person } from '@shared/types'
+import type { ChatFile, Gif, Message, Person } from '@shared/types'
 import { getDraft, setDraft } from '../lib/drafts'
+import { gifHtml } from '../lib/gif'
 import { EMOJI_PICKER } from '../lib/html'
 import { fileSize } from '../lib/mail'
 import { PersonAvatar } from './Avatars'
+import { GifPicker } from './GifPicker'
 
 export interface ComposerHandle {
   focus(): void
@@ -53,6 +56,8 @@ interface Props {
   draftKey?: string
   // Personen für @-Erwähnungen zum eingegebenen Namensanfang. Ohne gibt es keine Erwähnungen.
   mentionSearch?: (q: string) => Person[] | Promise<Person[]>
+  // GIF-Suche, leer für die beliebten. Ohne gibt es keinen GIF-Knopf.
+  gifSearch?: (q: string) => Promise<Gif[]>
 }
 
 function escapeHtml(s: string): string {
@@ -163,7 +168,7 @@ function normalizeHtml(el: HTMLElement): string {
 }
 
 export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
-  { placeholder, onSend, onTyping, replyTo, onCancelReply, withSubject, compact, autoFocus, disabled, onCancel, draftKey, mentionSearch },
+  { placeholder, onSend, onTyping, replyTo, onCancelReply, withSubject, compact, autoFocus, disabled, onCancel, draftKey, mentionSearch, gifSearch },
   ref
 ) {
   const editor = useRef<HTMLDivElement>(null)
@@ -257,6 +262,29 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     sel?.addRange(range)
     document.execCommand('insertHTML', false, `<span class="mention" contenteditable="false" data-mri="${escapeHtml(p.mri)}">${escapeHtml(p.displayName)}</span>&nbsp;`)
     setEmpty(false)
+  }
+
+  // GIF-Auswahl: Das Suchfeld nimmt den Fokus, darum merken wir uns vorher die Schreibmarke
+  const [gifOpen, setGifOpen] = useState(false)
+  const gifAt = useRef<Range | null>(null)
+  const pickGif = (gif: Gif) => {
+    setGifOpen(false)
+    const el = editor.current
+    if (!el || disabled) return
+    el.focus()
+    const sel = window.getSelection()
+    const at = gifAt.current
+    gifAt.current = null
+    if (at && el.contains(at.startContainer)) {
+      sel?.removeAllRanges()
+      sel?.addRange(at)
+    } else {
+      caretToEnd(el)
+    }
+    // Die Titel von Giphy enden schon auf „GIF“ (Cat Chilling GIF)
+    document.execCommand('insertHTML', false, gifHtml(gif, gif.title || 'GIF'))
+    setEmpty(false)
+    saveDraft()
   }
 
   // Gespeicherten Entwurf zurückholen: beim Öffnen und wenn das Bearbeiten einer Nachricht endet
@@ -644,6 +672,30 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
               </div>
             </PopoverSurface>
           </Popover>
+          {gifSearch && (
+            <Popover
+              positioning="above-start"
+              withArrow
+              open={gifOpen}
+              onOpenChange={(_e, d) => {
+                if (d.open) {
+                  const sel = window.getSelection()
+                  const r = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null
+                  gifAt.current = r && editor.current?.contains(r.startContainer) ? r.cloneRange() : null
+                }
+                setGifOpen(d.open)
+              }}
+            >
+              <PopoverTrigger disableButtonEnhancement>
+                <button className="icon-btn" title={t('GIF')} disabled={disabled} onMouseDown={(e) => e.preventDefault()}>
+                  <Gif20Regular />
+                </button>
+              </PopoverTrigger>
+              <PopoverSurface style={{ padding: 0 }}>
+                <GifPicker search={gifSearch} onPick={pickGif} />
+              </PopoverSurface>
+            </Popover>
+          )}
           <Tooltip content={t('Datei anhängen')} relationship="label">
             <button className="icon-btn" disabled={disabled} onClick={() => picker.current?.click()}>
               <Attach20Regular />
