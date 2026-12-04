@@ -150,6 +150,10 @@ export class AccountService extends EventEmitter<AccountEvents> {
   private started = false
   private initialSyncDone = false
   private firstListLogged = false
+  // Erster Abgleich mit eigenen Werten gelaufen, Wiederholung mit denen der Web-App gelaufen
+  private ownSyncDone = false
+  private webResyncDone = false
+  private minuteLogged = false
   private lastActivityId = ''
   // Wann zuletzt eine Chat- oder Kanal-Mitteilung kam, je Unterhaltung. Verhindert, dass dieselbe
   // Nachricht als Erwähnung im Aktivitäts-Feed ein zweites Mal meldet.
@@ -278,7 +282,17 @@ export class AccountService extends EventEmitter<AccountEvents> {
       // Kam die eigene Identität erst nach „bereit“ (Token des Chat-Dienstes später), jetzt übernehmen
       this.adoptIdentity()
       this.ownTokens?.compareScopes()
-      if (Date.now() - this.fullSyncAt > FULL_SYNC_INTERVAL) void this.fullSync()
+      // Vergleichswert im Log: Stand der Chatliste eine Minute nach dem Start
+      if (!this.minuteLogged && this.firstListLogged && Date.now() - this.engine.startedAt > 60_000) {
+        this.minuteLogged = true
+        log.info(`[${this.id}] Chatliste nach ${this.sinceStart()} s: ${this.chatCounts(-1).replace(', CSA -1', '')}`)
+      }
+      // Erster Abgleich lief mit eigenen Werten: einmal mit denen der Web-App wiederholen, sobald sie
+      // ihren Mandanten bestätigt hat. CSA antwortet je nach Kopfzeilen der Web-App etwas anders.
+      if (this.ownSyncDone && !this.webResyncDone && this.engine.tokens.source('csa') === 'web') {
+        this.webResyncDone = true
+        void this.fullSync(true)
+      } else if (Date.now() - this.fullSyncAt > FULL_SYNC_INTERVAL) void this.fullSync()
       else void this.deltaSync()
     }, SYNC_INTERVAL)
     clearInterval(this.presenceTimer)
@@ -388,16 +402,32 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return this.wrongTenant || this.duplicate || this.foreign || (!this.record.parentId && guestSession(this.engine.tokens.me))
   }
 
-  async fullSync(): Promise<void> {
+  private sinceStart(): string {
+    return ((Date.now() - (this.engine.startedAt || Date.now())) / 1000).toFixed(1)
+  }
+
+  // Zahlen fürs Log: alle Chats, davon sichtbar, davon aus CSA
+  private chatCounts(csa: number): string {
+    let visible = 0
+    for (const c of this.chats.values()) if (!c.hidden) visible++
+    return `${this.chats.size} Chats (${visible} sichtbar, CSA ${csa})`
+  }
+
+  // resync: einmal nach dem ersten Abgleich mit eigenen Werten, sobald die Web-App ihre geliefert hat
+  async fullSync(resync = false): Promise<void> {
     if (this.syncing || !this.started || this.outOfTenant()) return
     this.syncing = true
     const epoch = this.epoch
+    const csaSource = this.engine.tokens.source('csa')
+    let csaChats = 0
     try {
       if (this.engine.tokens.has('csa')) {
         const data = await this.api.teamsAndChats()
         // Konto entfernt oder inzwischen aus einem fremden Mandanten zurück: Antwort gehört nicht mehr dazu
         if (!this.started || epoch !== this.epoch || this.outOfTenant()) return
         this.applyCsa(data)
+        csaChats = Array.isArray(data?.chats) ? data.chats.length : 0
+        if (csaSource === 'own') this.ownSyncDone = true
       } else {
         log.warn(`[${this.id}] csa noch nicht verfügbar, neuer Versuch in 5 s`)
         if (this.csaRetries++ < 24) setTimeout(() => void this.fullSync(), 5000)
@@ -411,9 +441,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
         this.firstListLogged = true
         const tokens = this.engine.tokens
         log.info(
-          `[${this.id}] Erste Chatliste nach ${((Date.now() - (this.engine.startedAt || Date.now())) / 1000).toFixed(1)} s: ${this.chats.size} Chats, ${this.teams.length} Teams, Chat-Dienst ${tokens.source('chatsvc')}, CSA ${tokens.source('csa')}, Identität aus ${tokens.meSource}`
+          `[${this.id}] Erste Chatliste nach ${this.sinceStart()} s: ${this.chatCounts(csaChats)}, ${this.teams.length} Teams, Chat-Dienst ${tokens.source('chatsvc')}, CSA ${csaSource}, Identität aus ${tokens.meSource}`
         )
-      }
+      } else if (resync) log.info(`[${this.id}] Abgleich mit Werten der Web-App nach ${this.sinceStart()} s: ${this.chatCounts(csaChats)}, ${this.teams.length} Teams`)
       // Beim ersten Abgleich auch den Namen des Mandanten holen, für die Kopfzeile in der Chatliste
       if (!this.initialSyncDone) void this.listTenants().catch((e: Error) => log.warn(`[${this.id}] Mandanten nicht lesbar`, e.message))
       this.initialSyncDone = true

@@ -139,8 +139,8 @@ export function ownHeaders(family: Family, creds: { skype?: string; bearer?: str
 }
 
 // Versionskennung, mit der sich die App gegenüber den Diensten von Teams meldet, bis die Web-App ihre
-// eigene gezeigt hat (wie beim Hochladen in AMS)
-export const TEAMS_CLIENT_VERSION = '1415/1.0.0.2018090100'
+// eigene gezeigt hat (Stand der Web-App 2026-12)
+export const TEAMS_CLIENT_VERSION = '1415/26110100716'
 
 // Header für /authz wie bei der Web-App: erste Anmeldung oder Erneuerung
 export function authzHeaders(bearer: string, refresh: boolean, clientVersion = TEAMS_CLIENT_VERSION): Record<string, string> {
