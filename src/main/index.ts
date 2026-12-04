@@ -18,6 +18,7 @@ import { LiveNotifications } from './live-notifications'
 import { refreshNotificationIcon } from './notification-icon'
 import { appVariant, dataName, displayName, legacyDataNames } from './variant'
 import { analytics } from './analytics'
+import { startResourceMonitor } from './resource-monitor'
 import { setupCrashReporting, setupUiAnalytics, trackApiCall, trackApiFailure, trackFocus, usageContext, watchAccount } from './usage'
 import { dockBadge } from '@shared/badge'
 import { McpServer } from './mcp/server'
@@ -770,6 +771,7 @@ void app.whenReady().then(() => {
     const idle = powerMonitor.getSystemIdleTime()
     if (idle < 120) for (const a of accounts.values()) a.engine.send('engine:cmd', { ch: 'action', action: 'activity' })
   }, 30_000)
+  startResourceMonitor({ accounts: () => accounts.values(), calls: () => calls, uiWindows })
   setTimeout(pushPrefs, 5000)
   updater.start()
 })
