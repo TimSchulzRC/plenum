@@ -126,6 +126,11 @@ export class TokenStore {
   // Neueste Bearer-Tokens je Audience und Mandant. Die Web-App holt Tokens auch für andere Mandanten
   // (Mitteilungen von dort, Mandantenwechsel). Eigene Anfragen nehmen das des Mandanten der Sitzung.
   bearers = new Map<string, { token: string; exp?: number; at: number; aud: string; tid?: string }>()
+  // Selbst geholte Tokens (SilentAuth), je Audience und Mandant. Sie zählen wie die mitgelesenen, eigene
+  // Anfragen nehmen den, der am längsten gilt. reset() lässt sie stehen: Sie hängen nicht an der Web-App.
+  own = new Map<string, { token: string; exp?: number; at: number; aud: string; tid?: string }>()
+  // Redirect-URI, mit der die Web-App selbst still anmeldet, je Client (aus ihren Aufrufen von /authorize)
+  authRedirects = new Map<string, string>()
   skypeToken?: { token: string; at: number }
   me: JwtInfo = {}
   // me stammt aus einem Token des Chat-Dienstes (gilt nur für den Mandanten der Sitzung)
@@ -144,7 +149,21 @@ export class TokenStore {
     this.meFromChat = false
   }
 
+  // Selbst geholten Token übernehmen (siehe SilentAuth)
+  addOwn(t: { token: string; exp: number; aud: string; tid?: string }): void {
+    this.own.set(`${t.aud}|${t.tid ?? ''}`, { ...t, at: Date.now() })
+  }
+
+  // Scopes des neuesten mitgelesenen Tokens dieser Audience (Vergleich mit eigenen Tokens im Log)
+  capturedScopes(match: (aud: string) => boolean): string[] | undefined {
+    let best: { token: string; exp?: number } | undefined
+    for (const t of this.bearers.values()) if (match(t.aud) && (!best || (t.exp ?? 0) > (best.exp ?? 0))) best = t
+    const scp = best && decodeJwt(best.token)?.scp
+    return scp ? scp.split(/\s+/).filter(Boolean) : undefined
+  }
+
   capture(url: string, method: string, headers: Record<string, string | string[]>): void {
+    noteAuthorize(this.authRedirects, url)
     const lower: Record<string, string> = {}
     for (const [k, v] of Object.entries(headers)) lower[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : v
 
@@ -235,7 +254,7 @@ export class TokenStore {
   private pick(match: (aud: string) => boolean): { token: string; exp?: number } | undefined {
     let best: { token: string; exp?: number } | undefined
     const tid = this.me.tid?.toLowerCase()
-    for (const t of this.bearers.values()) {
+    for (const t of [...this.bearers.values(), ...this.own.values()]) {
       if (!match(t.aud)) continue
       if (tid && t.tid && t.tid.toLowerCase() !== tid) continue
       if (!best || (t.exp ?? 0) > (best.exp ?? 0)) best = t
@@ -260,7 +279,7 @@ export class TokenStore {
   // Ablauf eines Tokens aus dieser Sammlung (ms), undefined wenn unbekannt
   bearerExpiry(token: string | undefined): number | undefined {
     if (!token) return undefined
-    for (const t of this.bearers.values()) if (t.token === token) return t.exp
+    for (const t of [...this.bearers.values(), ...this.own.values()]) if (t.token === token) return t.exp
     return decodeJwt(token)?.exp
   }
 
@@ -269,6 +288,20 @@ export class TokenStore {
     const auth = h['authorization']
     if (auth && /^bearer\s/i.test(auth)) return decodeJwt(auth.replace(/^bearer\s+/i, ''))?.exp
     return undefined
+  }
+}
+
+// Aufruf von /authorize durch die Web-App: Redirect-URI je Client merken (nur Adressen von Teams)
+function noteAuthorize(into: Map<string, string>, url: string): void {
+  if (!url.includes('/oauth2/v2.0/authorize')) return
+  try {
+    const u = new URL(url)
+    if (!/^login\.(microsoftonline|microsoft)\.com$/.test(u.hostname)) return
+    const client = u.searchParams.get('client_id')
+    const redirect = u.searchParams.get('redirect_uri')
+    if (client && redirect && /^https:\/\/teams\.(microsoft\.com|cloud\.microsoft)(\/|$)/.test(redirect)) into.set(client, redirect)
+  } catch {
+    /* ignore */
   }
 }
 

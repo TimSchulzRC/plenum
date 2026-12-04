@@ -63,6 +63,7 @@ import { errorSummary } from '@shared/analytics'
 import { parseRealtimeFrame } from './engine/realtime'
 import { mapAttendees } from '@shared/attendees'
 import { OlderCursors } from './older-cursors'
+import { OwnTokens } from './own-tokens'
 import { foreignHome, guestSession, parseTenants } from './tenants'
 import { compareText, getLocale, msg, t } from '@shared/i18n'
 
@@ -166,6 +167,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
   private authFailures = 0
   private sessionReloadAt = 0
   private inCall: () => boolean
+  // Eigene Tokens für Mail und Kalender, nur beim Hauptkonto
+  private ownTokens?: OwnTokens
 
   constructor(
     public record: AccountRecord,
@@ -182,6 +185,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       loginHint: record.parentId ? record.upn : undefined
     })
     this.api = new TeamsApi(this.engine)
+    if (!record.parentId) this.ownTokens = new OwnTokens(this.engine, record.id)
     this.loadPeopleCache()
     this.engine.on('status', () => this.emit('changed'))
     this.engine.on('ready', () => {
@@ -198,9 +202,18 @@ export class AccountService extends EventEmitter<AccountEvents> {
     if (this.started) return
     this.started = true
     this.engine.start()
+    // Mail und Kalender brauchen die Web-App nicht abzuwarten: Heimatmandant und Konto sind vom letzten
+    // Start bekannt. Bei einem neuen Konto kommt beides mit adoptIdentity.
+    this.startOwnTokens()
+  }
+
+  private startOwnTokens(): void {
+    if (this.ownTokens?.tenant) this.ownTokens.resume()
+    else this.ownTokens?.start(this.record.homeTenantId, () => this.record.upn)
   }
 
   stop(): void {
+    this.ownTokens?.stop()
     clearTimeout(this.deltaTimer)
     clearInterval(this.intervalTimer)
     clearInterval(this.presenceTimer)
@@ -263,6 +276,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       if (!this.record.parentId && this.leaveForeignTenant()) return
       // Kam die eigene Identität erst nach „bereit“ (Token des Chat-Dienstes später), jetzt übernehmen
       this.adoptIdentity()
+      this.ownTokens?.compareScopes()
       if (Date.now() - this.fullSyncAt > FULL_SYNC_INTERVAL) void this.fullSync()
       else void this.deltaSync()
     }, SYNC_INTERVAL)
@@ -287,6 +301,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
         this.emit('record-updated', this.record)
       }
       if (me.tid) this.engine.setStartTenant(me.tid)
+      if (this.started) this.ownTokens?.start(this.record.homeTenantId, () => this.record.upn)
     } else if (me.tid && this.record.tenantId && me.tid.toLowerCase() !== this.record.tenantId.toLowerCase()) return
     if (me.oid) {
       const mri = `8:orgid:${me.oid}`
