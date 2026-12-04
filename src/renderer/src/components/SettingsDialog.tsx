@@ -226,6 +226,13 @@ function AppearancePage(): JSX.Element | null {
         <div className="grow">{t('Nachrichtenvorschau in der Chatliste')}</div>
         <Switch checked={!!settings.chatPreviews} onChange={(_e, d) => set({ chatPreviews: d.checked })} />
       </div>
+      <div className="row">
+        <div className="grow">
+          <div>{t('Emoji-Kürzel beim Tippen umwandeln')}</div>
+          <div className="hint">{t('Aus :D, <3 oder (like) wird beim Tippen das Emoji, wie in Teams.')}</div>
+        </div>
+        <Switch checked={settings.emojiShortcuts !== false} onChange={(_e, d) => set({ emojiShortcuts: d.checked })} />
+      </div>
     </section>
   )
 }

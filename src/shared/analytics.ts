@@ -191,6 +191,8 @@ export function settingsChanges(prev: AppSettings, next: AppSettings): TrackedEv
   if (prev.mailSwipeRight !== next.mailSwipeRight) add('mailSwipeRight', next.mailSwipeRight ?? 'default')
   // Fehlt der Wert, ist die Signatursuche mit Apple Intelligence an
   if ((prev.mailSignatureModel !== false) !== (next.mailSignatureModel !== false)) add('mailSignatureModel', next.mailSignatureModel !== false)
+  // Ebenso die Emoji-Kürzel
+  if ((prev.emojiShortcuts !== false) !== (next.emojiShortcuts !== false)) add('emojiShortcuts', next.emojiShortcuts !== false)
   for (const k of BOOLEAN_SETTINGS) if (!!prev[k] !== !!next[k]) add(k, !!next[k])
   for (const k of DEVICE_SETTINGS) if ((prev[k] ?? '') !== (next[k] ?? '')) add(k, next[k] ? 'chosen' : 'default')
   return out

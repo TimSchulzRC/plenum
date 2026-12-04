@@ -23,6 +23,7 @@ import { shortcutAt } from '../lib/emoji-shortcuts'
 import { gifHtml } from '../lib/gif'
 import { EMOJI_PICKER, EMOJI_SHORTCUTS } from '../lib/html'
 import { fileSize } from '../lib/mail'
+import { useStore } from '../store'
 import { PersonAvatar } from './Avatars'
 import { GifPicker } from './GifPicker'
 
@@ -174,6 +175,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
 ) {
   const editor = useRef<HTMLDivElement>(null)
   const [empty, setEmpty] = useState(true)
+  // In den Einstellungen abschaltbar, fehlt der Wert: an
+  const emojiShortcuts = useStore((s) => s.settings?.emojiShortcuts !== false)
   const [subject, setSubjectState] = useState('')
   const subjectRef = useRef('')
   const setSubject = (v: string) => {
@@ -292,6 +295,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   // Leerzeichen, das gerade dahinter getippt wurde (1), beim Senden oder Zeilenumbruch 0. Über
   // insertText, damit ⌘Z das Kürzel zurückholt.
   const replaceShortcut = (gap: 0 | 1) => {
+    if (!emojiShortcuts) return
     const el = editor.current
     const sel = window.getSelection()
     if (!el || !sel || sel.rangeCount === 0 || !sel.isCollapsed) return
