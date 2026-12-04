@@ -1,8 +1,8 @@
 import { useEffect, useState, type JSX } from 'react'
-import { Menu, MenuDivider, MenuGroup, MenuGroupHeader, MenuItemCheckbox, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, MenuItem, Spinner } from '@fluentui/react-components'
-import { Add20Regular, Checkmark16Filled, ChevronDown16Regular, Dismiss20Regular, Prohibited24Regular, BlurRegular, ImageEdit20Regular } from '@fluentui/react-icons'
+import { Menu, MenuDivider, MenuGroup, MenuGroupHeader, MenuItemCheckbox, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, MenuItem, Slider, Spinner } from '@fluentui/react-components'
+import { Add20Regular, Checkmark16Filled, ChevronDown16Regular, Dismiss20Regular, Prohibited24Regular, BlurRegular, ImageEdit20Regular, Speaker020Regular, Speaker220Regular } from '@fluentui/react-icons'
 import type { BackgroundList, CallDevices } from '@shared/types'
-import { t } from '@shared/i18n'
+import { msg, t } from '@shared/i18n'
 import { api } from '../api'
 
 // Seitenleiste mit den Hintergrundeffekten aus Teams
@@ -103,8 +103,38 @@ export function EffectsPanel({ onClose }: { onClose: () => void }): JSX.Element 
   )
 }
 
-// Pfeil neben Kamera bzw. Mikrofon mit Geräteauswahl wie in Teams
-export function DeviceChevron({ kind, onEffects, disabled }: { kind: 'video' | 'audio'; onEffects?: () => void; disabled?: boolean }): JSX.Element {
+const LABELS = { video: msg('Videooptionen'), mic: msg('Mikrofonoptionen'), speaker: msg('Lautsprecheroptionen') }
+
+// Lautstärke des Anrufs, schickt jede Änderung sofort, damit man sie beim Ziehen hört
+function VolumeSlider({ volume }: { volume: number }): JSX.Element {
+  const [value, setValue] = useState(volume)
+  useEffect(() => setValue(volume), [volume])
+  return (
+    <div className="cw-volume">
+      <span className="cw-volume-head">{t('Lautstärke')}</span>
+      <div className="cw-volume-row">
+        {value === 0 ? <Speaker020Regular /> : <Speaker220Regular />}
+        <Slider
+          className="cw-volume-slider"
+          min={0}
+          max={100}
+          step={5}
+          value={value}
+          aria-label={t('Lautstärke')}
+          aria-valuetext={`${value} %`}
+          onChange={(_e, d) => {
+            setValue(d.value)
+            void api.setCallSound({ volume: d.value })
+          }}
+        />
+        <span className="cw-volume-value">{value} %</span>
+      </div>
+    </div>
+  )
+}
+
+// Pfeil neben Kamera, Mikrofon bzw. Ton mit Geräteauswahl wie in Teams
+export function DeviceChevron({ kind, onEffects, volume, disabled }: { kind: 'video' | 'mic' | 'speaker'; onEffects?: () => void; volume?: number; disabled?: boolean }): JSX.Element {
   const [devices, setDevices] = useState<CallDevices | null>(null)
   const [open, setOpen] = useState(false)
 
@@ -132,11 +162,12 @@ export function DeviceChevron({ kind, onEffects, disabled }: { kind: 'video' | '
   return (
     <Menu open={open} onOpenChange={(_e, d) => setOpen(d.open)} checkedValues={checked} positioning="below-end">
       <MenuTrigger disableButtonEnhancement>
-        <button className="cw-chevron" disabled={disabled} aria-label={kind === 'video' ? t('Videooptionen') : t('Audiooptionen')}>
+        <button className="cw-chevron" disabled={disabled} aria-label={t(LABELS[kind])}>
           <ChevronDown16Regular />
         </button>
       </MenuTrigger>
       <MenuPopover style={{ minWidth: 300 }}>
+        {kind === 'speaker' && volume !== undefined && <VolumeSlider volume={volume} />}
         <MenuList>
           {!devices && (
             <div style={{ padding: 16, display: 'flex', justifyContent: 'center' }}>
@@ -164,19 +195,22 @@ export function DeviceChevron({ kind, onEffects, disabled }: { kind: 'video' | '
               )}
             </>
           )}
-          {devices && kind === 'audio' && (
+          {devices && kind === 'speaker' && (
+            <MenuGroup>
+              <MenuGroupHeader>{t('Lautsprecher')}</MenuGroupHeader>
+              {devices.speakers.length === 0 && <MenuItem disabled>{t('Kein Lautsprecher gefunden')}</MenuItem>}
+              {devices.speakers.map((c) => (
+                <MenuItemRadio key={c.id} name="speaker" value={c.id} onClick={() => select('speaker', c.id)}>
+                  {c.label}
+                </MenuItemRadio>
+              ))}
+            </MenuGroup>
+          )}
+          {devices && kind === 'mic' && (
             <>
               <MenuGroup>
-                <MenuGroupHeader>{t('Lautsprecher')}</MenuGroupHeader>
-                {devices.speakers.map((c) => (
-                  <MenuItemRadio key={c.id} name="speaker" value={c.id} onClick={() => select('speaker', c.id)}>
-                    {c.label}
-                  </MenuItemRadio>
-                ))}
-              </MenuGroup>
-              <MenuDivider />
-              <MenuGroup>
                 <MenuGroupHeader>{t('Mikrofon')}</MenuGroupHeader>
+                {devices.mics.length === 0 && <MenuItem disabled>{t('Kein Mikrofon gefunden')}</MenuItem>}
                 {devices.mics.map((c) => (
                   <MenuItemRadio key={c.id} name="mic" value={c.id} onClick={() => select('mic', c.id)}>
                     {c.label}

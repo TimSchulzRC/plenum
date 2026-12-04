@@ -79,6 +79,10 @@ export class CallManager {
   popouts = new Set<BrowserWindow>()
   private activeAccountId?: string
   private compact = false
+  // Ton im Anruf. Die Lautstärke bleibt für den nächsten Anruf, stumm nur bis zum Auflegen.
+  private sound = { muted: false, volume: 100 }
+  // Konto, in dessen Web-App der Ton gerade geregelt ist
+  private soundAccountId?: string
 
   // Läuft oder startet gerade ein Anruf in diesem Konto (auch ein angenommener, bevor Teams ihn meldet)?
   // Dann darf seine Web-App nicht neu laden.
@@ -279,6 +283,7 @@ export class CallManager {
       if (this.activeAccountId === acct.id) {
         // Ein angenommener Anruf meldet „idle“, bis Teams verbunden hat: dann noch kein Ende
         if (this.state) this.finishStats()
+        this.resetSound()
         this.denyPendingDisplay()
         this.activeAccountId = undefined
         this.conversationId = undefined
@@ -299,8 +304,16 @@ export class CallManager {
     clearTimeout(this.closeTimer)
     const wasIdle = !this.state
     this.activeAccountId = acct.id
-    const state: CallState = { accountId: acct.id, ...raw, participants: cleanParticipants(raw?.participants), conversationId: this.conversationId }
+    const state: CallState = {
+      accountId: acct.id,
+      ...raw,
+      soundMuted: this.sound.muted,
+      volume: this.sound.volume,
+      participants: cleanParticipants(raw?.participants),
+      conversationId: this.conversationId
+    }
     this.state = state
+    if (this.soundAccountId !== acct.id) this.applySound(acct)
     this.updateStats(state)
     this.broadcast('call-state', state)
     if (wasIdle) this.openCallWindow()
@@ -422,6 +435,7 @@ export class CallManager {
   private resetCall(): void {
     this.finishStats()
     this.denyPendingDisplay()
+    this.resetSound()
     this.conversationId = undefined
     this.state = null
     this.activeAccountId = undefined
@@ -431,7 +445,7 @@ export class CallManager {
 
   private setPending(accountId: string, title: string, video: boolean): void {
     const seq = ++this.pendingSeq
-    this.state = { accountId, phase: 'connecting', title, muted: false, cameraOn: video, sharing: false, handRaised: false, participants: [], available: {}, conversationId: this.conversationId }
+    this.state = { accountId, phase: 'connecting', title, muted: false, cameraOn: video, sharing: false, handRaised: false, soundMuted: this.sound.muted, volume: this.sound.volume, participants: [], available: {}, conversationId: this.conversationId }
     this.broadcast('call-state', this.state)
     // Falls nichts passiert, Fehler zeigen und das Fenster schließen
     setTimeout(() => {
@@ -669,6 +683,34 @@ export class CallManager {
 
   async setDevice(kind: string, id: string): Promise<void> {
     await this.rpc('selectDevice', { kind, id })
+  }
+
+  setSound(sound: { muted?: boolean; volume?: number }): void {
+    if (typeof sound.muted === 'boolean') this.sound.muted = sound.muted
+    if (typeof sound.volume === 'number' && Number.isFinite(sound.volume)) this.sound.volume = Math.round(Math.min(100, Math.max(0, sound.volume)))
+    const acct = this.activeAccount()
+    if (!acct || !this.state) return
+    this.applySound(acct)
+    this.state = { ...this.state, soundMuted: this.sound.muted, volume: this.sound.volume }
+    this.broadcast('call-state', this.state)
+  }
+
+  // Stumm schaltet Electron die ganze Web-App, das trifft jeden Ton. Die Lautstärke regelt das Skript
+  // in der Web-App (preload/engine-main.ts), außerhalb eines Anrufs steht sie dort wieder auf 100 %.
+  private applySound(acct: AccountService): void {
+    this.soundAccountId = acct.id
+    acct.engine.webContents?.setAudioMuted(this.sound.muted)
+    acct.engine.send('engine:cmd', { ch: 'volume', volume: this.sound.volume / 100 })
+  }
+
+  // Nach dem Anruf: Klingeltöne und der nächste Anruf sollen wieder hörbar sein
+  private resetSound(): void {
+    this.sound.muted = false
+    const acct = this.accounts().find((a) => a.id === this.soundAccountId)
+    this.soundAccountId = undefined
+    if (!acct) return
+    acct.engine.webContents?.setAudioMuted(false)
+    acct.engine.send('engine:cmd', { ch: 'volume', volume: 1 })
   }
 
   private addingParticipant = false

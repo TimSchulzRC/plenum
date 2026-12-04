@@ -869,6 +869,31 @@ button.cw-person:disabled {
   opacity: 0.35;
   cursor: default;
 }
+.cw-volume {
+  padding: 6px 8px 4px;
+}
+.cw-volume-head {
+  display: block;
+  padding: 0 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--colorNeutralForeground3);
+}
+.cw-volume-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cw-volume-slider {
+  flex: 1;
+  min-width: 0;
+}
+.cw-volume-value {
+  width: 40px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
 .cw-effects {
   width: 340px;
 }

@@ -138,6 +138,8 @@ export interface ApiMethods {
   closeBackgrounds(): void
   getCallDevices(): CallDevices
   setCallDevice(kind: 'camera' | 'mic' | 'speaker' | 'noise', id: string): void
+  // Ton des laufenden Anrufs stumm schalten oder die Lautstärke (0–100) ändern
+  setCallSound(sound: { muted?: boolean; volume?: number }): void
   // Weitere Person in den laufenden Anruf holen. Scheitert es: reason ist der Schritt (für die
   // Nutzungsdaten), error der übersetzte Hinweis.
   addCallParticipant(person: Pick<Person, 'mri' | 'displayName' | 'email' | 'upn'>): { ok: boolean; reason?: string; error?: string }
