@@ -136,6 +136,35 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `update_failed` | Update gescheitert | `step` (`check`, `download`, `install`), `error` |
 | `update_check_clicked`, `update_download_clicked`, `update_install_clicked` | Knöpfe | |
 
+### Ressourcen
+
+| Ereignis | Wann | Eigenschaften |
+| --- | --- | --- |
+| `resource_usage` | alle 10 Minuten, das erste Mal 12 Minuten nach dem Start | siehe unten |
+
+Die Messung steht in [src/main/resource-monitor.ts](../src/main/resource-monitor.ts), die Zuordnung der Prozesse in [src/main/resource-usage.ts](../src/main/resource-usage.ts). Zu Beginn und am Ende jedes Fensters liest die App `app.getAppMetrics()`. CPU ist die Differenz der CPU-Sekunden je Prozess über das Fenster, in Prozent eines Kerns. RAM (`workingSetSize`) gilt am Ende des Fensters, in MB. Jeder Prozess zählt zu genau einer Rolle:
+
+- Web-App eines Kontos: alle Prozesse der WebContents in der Session des Kontos (die versteckte Web-App und ihre Anmeldefenster) samt den Prozessen ihrer Frames
+- `ui`: die eigenen Fenster der App (Hauptfenster, Anruf, eingehender Anruf, ausgekoppeltes Video)
+- `browser`: Hauptprozess, `gpu`: GPU-Prozess, `utility`: Hilfsprozesse wie Netzwerk und Audio
+- `other`: Renderer ohne bekanntes Fenster, meist Worker der Web-Apps in einem eigenen Prozess
+
+Eigenschaften:
+
+- `window_s`: Länge des Fensters in Sekunden
+- `in_call`: im Fenster lief oder klingelte ein Anruf (alle 30 Sekunden geprüft). Für den Leerlauf auf `false` filtern.
+- `user_active`: die Person hat den Rechner im Fenster bedient (weniger als 2 Minuten ohne Eingabe)
+- `ui_visible`: ein eigenes Fenster war sichtbar
+- `main_apps`, `guest_apps`: laufende Web-Apps von Hauptkonten und Gastmandanten
+- `apps_loading`: Web-Apps, die am Ende des Fensters nicht verbunden waren (laden, Anmeldung nötig)
+- `main_app_mb`, `main_app_cpu`, `main_app_procs`: Mittel je Web-App eines Hauptkontos, fehlt ohne Hauptkonto
+- `guest_app_mb`, `guest_app_cpu`, `guest_app_procs`: Mittel je Web-App eines Gastmandanten, fehlt ohne Gastmandant
+- `apps_mb`, `apps_cpu`: alle Web-Apps zusammen
+- `browser_mb`, `browser_cpu`, `ui_mb`, `ui_cpu`, `gpu_mb`, `gpu_cpu`, `utility_mb`, `utility_cpu`, `other_mb`, `other_cpu`, `other_procs`: Summe je Rolle
+- `total_mb`, `total_cpu`: die ganze App
+
+Dieselben Werte schreibt die App als Zeile `Ressourcen …` in `logs/main.log` im Datenordner, auch in Builds ohne Projektschlüssel. Dort steht jede Web-App einzeln. `PLENUM_RESOURCE_WINDOW_S` setzt die Länge des Fensters zum Testen (mindestens 10 Sekunden).
+
 ### Fehler
 
 | Ereignis | Wann | Eigenschaften |
@@ -162,7 +191,7 @@ Den persönlichen API-Schlüssel legst du in PostHog unter Einstellungen › Per
 - nimmt das Projekt „Plenum“, sonst das leere „Default project“ einer neuen Organisation (und benennt es um), sonst legt es eins an (`POSTHOG_PROJECT_ID` wählt ein anderes),
 - schaltet das Speichern von IP-Adressen, Sitzungsaufzeichnungen und Autocapture aus und zählt Tage in deutscher Zeit,
 - filtert Dev-Builds (`app_channel = dev`, auch PR-Builds) als Testkonten aus allen Auswertungen, vorhandene Testkonten-Filter bleiben,
-- legt die Dashboards „Plenum – Nutzung“ und „Plenum – Probleme und Fehler“ an,
+- legt die Dashboards „Plenum – Nutzung“, „Plenum – Probleme und Fehler“ und „Plenum – Ressourcen“ an,
 - schickt dir eine Mail, wenn mehr als 20 Fehler pro Stunde auftreten (`POSTHOG_ALERT_THRESHOLD`),
 - gibt Projektschlüssel und Host für den Build aus.
 

@@ -1,5 +1,5 @@
 // Richtet das PostHog-Projekt für Plenum ein: Projekteinstellungen, Dashboards
-// „Nutzung“ und „Probleme und Fehler“ mit ihren Insights und eine Warnung bei vielen Fehlern.
+// „Nutzung“, „Probleme und Fehler“ und „Ressourcen“ mit ihren Insights und eine Warnung bei vielen Fehlern.
 // Läuft beliebig oft: Vorhandenes wird aktualisiert, nichts doppelt angelegt.
 //
 //   POSTHOG_PERSONAL_API_KEY=phx_… node scripts/posthog-setup.mjs
@@ -85,6 +85,9 @@ function table(query, from = '-14d') {
 
 // Aktiv genutzt: Fokus auf ein Fenster der App (höchstens alle 30 Minuten gezählt)
 const ACTIVE = 'app_focused'
+
+// Messfenster ohne Anruf und ohne ladende Web-App (resource_usage)
+const IDLE = [prop('in_call', ['false']), prop('apps_loading', ['0'])]
 
 // ---------- Dashboards ----------
 
@@ -317,6 +320,65 @@ ORDER BY timestamp DESC
 LIMIT 200`,
           '-180d'
         )
+      }
+    ]
+  }
+,
+  {
+    name: 'Plenum – Ressourcen',
+    description: 'RAM und CPU der App aus resource_usage (alle 10 Minuten). Ohne Anrufe und ohne ladende Web-Apps. CPU in Prozent eines Kerns. Dev-Builds sind ausgefiltert.',
+    insights: [
+      {
+        name: 'RAM je Web-App ohne Anruf (MB, Median)',
+        description: 'Versteckte Teams-Web-App je Konto, gemittelt über die Web-Apps einer Installation.',
+        query: trends(
+          [
+            ev('resource_usage', { math: 'median', math_property: 'main_app_mb', custom_name: 'Hauptkonto', properties: IDLE }),
+            ev('resource_usage', { math: 'median', math_property: 'guest_app_mb', custom_name: 'Gastmandant', properties: IDLE })
+          ],
+          { interval: 'week', from: '-90d' }
+        )
+      },
+      {
+        name: 'CPU je Web-App ohne Anruf (% eines Kerns, Median)',
+        query: trends(
+          [
+            ev('resource_usage', { math: 'median', math_property: 'main_app_cpu', custom_name: 'Hauptkonto', properties: IDLE }),
+            ev('resource_usage', { math: 'median', math_property: 'guest_app_cpu', custom_name: 'Gastmandant', properties: IDLE })
+          ],
+          { interval: 'week', from: '-90d' }
+        )
+      },
+      {
+        name: 'Ressourcen nach Rolle ohne Anruf (14 Tage)',
+        description: 'Median je Messfenster. Web-Apps je App, alles andere als Summe der Rolle. Sonstige: Renderer ohne bekanntes Fenster, meist Worker der Web-Apps.',
+        query: table(
+          `SELECT
+  properties.$os AS system,
+  count() AS fenster,
+  count(DISTINCT distinct_id) AS installationen,
+  round(quantile(0.5)(toFloat(properties.main_app_mb))) AS haupt_mb,
+  round(quantile(0.5)(toFloat(properties.main_app_cpu)), 1) AS haupt_cpu,
+  round(quantile(0.5)(toFloat(properties.guest_app_mb))) AS gast_mb,
+  round(quantile(0.5)(toFloat(properties.guest_app_cpu)), 1) AS gast_cpu,
+  round(quantile(0.5)(toFloat(properties.browser_mb))) AS hauptprozess_mb,
+  round(quantile(0.5)(toFloat(properties.browser_cpu)), 1) AS hauptprozess_cpu,
+  round(quantile(0.5)(toFloat(properties.ui_mb))) AS fenster_mb,
+  round(quantile(0.5)(toFloat(properties.ui_cpu)), 1) AS fenster_cpu,
+  round(quantile(0.5)(toFloat(properties.gpu_mb))) AS gpu_mb,
+  round(quantile(0.5)(toFloat(properties.gpu_cpu)), 1) AS gpu_cpu,
+  round(quantile(0.5)(toFloat(properties.other_mb))) AS sonstige_mb,
+  round(quantile(0.5)(toFloat(properties.total_mb))) AS gesamt_mb,
+  round(quantile(0.5)(toFloat(properties.total_cpu)), 1) AS gesamt_cpu
+FROM events
+WHERE event = 'resource_usage' AND toString(properties.in_call) = 'false' AND toFloat(properties.apps_loading) = 0 AND {filters}
+GROUP BY system
+ORDER BY fenster DESC`
+        )
+      },
+      {
+        name: 'Gesamt-RAM nach Zahl der Gastmandanten (MB, Median)',
+        query: trends([ev('resource_usage', { math: 'median', math_property: 'total_mb', properties: IDLE })], { breakdown: 'guest_apps', display: 'ActionsBarValue', from: '-30d' })
       }
     ]
   }
