@@ -48,6 +48,8 @@ export interface SilentAuthOptions {
   now?: () => number
   log?: (line: string) => void
   onToken?: (t: OwnToken) => void
+  // Microsoft will eine Eingabe oder lehnt die Einstellung ab (nicht bei Netzfehlern)
+  onFailure?: (f: Failure, audience: string) => void
 }
 
 // Ein Token gilt als frisch, solange er noch mindestens so lange läuft
@@ -271,7 +273,9 @@ export class SilentAuth {
       } else if (f.kind === 'config') {
         this.pausedUntil = now + CONFIG_PAUSE
         this.note(`config:${f.reason}`, `Eigene Tokens: Anmeldung abgelehnt (${f.reason}), die App nutzt die Tokens der Web-App`)
-      } else {
+      }
+      if (f.kind !== 'transient') this.opts.onFailure?.(f, aud)
+      else {
         this.failures++
         this.pausedUntil = now + backoffDelay(this.failures)
         this.note(`transient:${f.reason}`, `Eigene Tokens: nicht erreichbar (${f.reason}), neuer Versuch in ${Math.round(backoffDelay(this.failures) / 60_000)} min`)

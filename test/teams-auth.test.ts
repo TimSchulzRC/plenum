@@ -219,3 +219,48 @@ test('Teams-Teil per Umgebungsvariable abschaltbar', () => {
   assert.equal(ownTeamsEnabled({ PLENUM_OWN_TEAMS: '0' }), false)
   assert.equal(ownTeamsEnabled({ PLENUM_OWN_TEAMS: '1' }), true)
 })
+
+test('Gastmandant ohne Web-App: Identität nur aus seinem Mandanten, nie die des Hauptkontos', () => {
+  const t = new TokenStore()
+  t.ownTenant = GUEST
+  const guestClaims = { oid: 'me-guest', tid: GUEST, idp: `https://sts.windows.net/${HOME}/`, exp: later(HOUR) }
+  // Token des Heimatmandanten (etwa aus einer falsch gestarteten Web-App) zählt weder als eigener noch als Identität
+  t.addOwn({ token: jwt({ aud: 'https://chatsvcagg.teams.microsoft.com', oid: 'me-home', tid: HOME, exp: later(HOUR) }), aud: 'https://chatsvcagg.teams.microsoft.com', tid: HOME, exp: Date.now() + HOUR })
+  assert.equal(t.own.size, 0)
+  assert.deepEqual(t.me, {})
+  // Eigener Token im Gastmandanten: Identität des Gasts, trotz idp
+  t.addOwn({ token: jwt({ aud: 'https://chatsvcagg.teams.microsoft.com', ...guestClaims }), aud: 'https://chatsvcagg.teams.microsoft.com', tid: GUEST, exp: Date.now() + HOUR })
+  t.addOwn({ token: jwt({ aud: 'https://api.spaces.skype.com', ...guestClaims }), aud: 'https://api.spaces.skype.com', tid: GUEST, exp: Date.now() + HOUR })
+  assert.equal(t.me.oid, 'me-guest')
+  assert.equal(t.me.tid, GUEST)
+  assert.equal(t.meSource, 'own')
+  t.setOwnAuthz({ skypeToken: 'skype-guest', exp: Date.now() + 24 * HOUR, tid: GUEST, bases: parseAuthz(AUTHZ, Date.now())!.bases })
+  assert.equal(t.canSync(), true)
+  assert.equal(t.source('csa'), 'own')
+  assert.equal(t.headersFor('chatsvc').authentication, 'skypetoken=skype-guest')
+  // Eine Web-App im Heimatmandanten ändert die Identität nicht, ihre Tokens gehen nicht an den Gastmandanten
+  t.capture('https://teams.microsoft.com/api/csa/emea/api/v3/teams/users/me', 'GET', { authorization: `Bearer ${jwt({ aud: 'https://chatsvcagg.teams.microsoft.com', oid: 'me-home', tid: HOME, exp: later(2 * HOUR) })}` })
+  assert.equal(t.me.oid, 'me-guest')
+  assert.equal(t.meSource, 'own')
+  assert.equal(t.source('csa'), 'own')
+  assert.doesNotMatch(t.headersFor('csa').authorization, new RegExp(jwt({ aud: 'https://chatsvcagg.teams.microsoft.com', oid: 'me-home', tid: HOME, exp: later(2 * HOUR) }).split('.')[1]))
+  // Web-App des Gastmandanten (Anruf): ihr Token zählt, Identität bleibt der Gast
+  t.capture('https://teams.microsoft.com/api/csa/emea/api/v3/teams/users/me', 'GET', { authorization: `Bearer ${jwt({ aud: 'https://chatsvcagg.teams.microsoft.com', ...guestClaims })}` })
+  assert.equal(t.meSource, 'web')
+  assert.equal(t.me.oid, 'me-guest')
+  // Web-App beendet: wieder die eigenen Werte
+  t.reset()
+  assert.equal(t.meSource, 'own')
+  assert.equal(t.me.oid, 'me-guest')
+  assert.equal(t.canSync(), true)
+})
+
+test('authz: Ablehnung (401/403) meldet sich für den Rückfall, Netzfehler nicht', async () => {
+  const denied: number[] = []
+  const a = new TeamsAuthz({ bearer: async () => 'b', post: async () => ({ status: 403, json: undefined }), onResult: () => undefined, onDenied: (s) => denied.push(s) })
+  await a.fetch()
+  assert.deepEqual(denied, [403])
+  const b = new TeamsAuthz({ bearer: async () => 'b', post: async () => ({ status: 503, json: undefined }), onResult: () => undefined, onDenied: (s) => denied.push(s) })
+  await b.fetch()
+  assert.deepEqual(denied, [403])
+})

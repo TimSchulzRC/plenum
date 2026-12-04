@@ -132,7 +132,12 @@ function markDuplicates(): void {
 }
 
 function addAccountService(rec: AccountRecord, autoShowLogin: boolean): AccountService {
-  const acct = new AccountService(rec, { autoShowLogin, inCall: () => !!calls?.busy(rec.id) })
+  const acct = new AccountService(rec, {
+    autoShowLogin,
+    inCall: () => !!calls?.busy(rec.id),
+    guestLight: () => !!settings.guestsWithoutWebApp,
+    parent: () => (rec.parentId ? accounts.get(rec.parentId)?.record : undefined)
+  })
   accounts.set(rec.id, acct)
   calls?.setupSession(acct)
   watchAccount(acct)
@@ -316,8 +321,16 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       emitAccounts()
       return rec.id
     },
-    showLogin: (id) => get(id).engine.showForLogin(),
-    showEngine: (id) => get(id).engine.showWindow(),
+    showLogin: async (id) => {
+      const a = get(id)
+      await a.ensureWebApp('window')
+      a.engine.showForLogin()
+    },
+    showEngine: async (id) => {
+      const a = get(id)
+      await a.ensureWebApp('window')
+      a.engine.showWindow()
+    },
     reloadAccount: (id) => get(id).engine.reload(),
     getDebugInfo: (id): DebugInfo => {
       const a = get(id)
@@ -462,6 +475,9 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       }
       if (patch.theme) nativeTheme.themeSource = settings.theme
       if ('language' in patch) applyLocale()
+      if ('guestsWithoutWebApp' in patch && !!prev.guestsWithoutWebApp !== !!settings.guestsWithoutWebApp) {
+        for (const a of accounts.values()) a.setGuestLight(!!settings.guestsWithoutWebApp)
+      }
       broadcast('settings', settings)
       pushPrefs()
       return settings
