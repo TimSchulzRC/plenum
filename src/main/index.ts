@@ -406,6 +406,8 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     },
     setMailRead: (id, mid, isRead) => get(id).setMailRead(mid, isRead),
     deleteMail: (id, mid) => get(id).deleteMail(mid),
+    archiveMail: (id, mid) => get(id).archiveMail(mid),
+    setMailFlag: (id, mid, flagged) => get(id).setMailFlag(mid, flagged),
     sendMail: (id, draft, reply) => get(id).sendMail(draft, reply),
     findSignaturesWithModel: (parts) => (settings.mailSignatureModel === false ? null : signatureModel.find(parts)),
     signatureModelAvailable: () => signatureModel.available(),

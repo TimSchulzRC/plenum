@@ -36,7 +36,7 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `app_focused` | ein Fenster der App bekommt den Fokus, höchstens alle 30 Minuten | `route` |
 | `$screen` | Ansicht gewechselt | `$screen_name`: `welcome`, `chat`, `teams`, `activity`, `mail`, `calendar`, `calls`, `settings`; bei `settings` zusätzlich `settings_page` (`accounts`, `appearance`, `notifications`, `devices`, `permissions`, `updates`, `mcp`, `privacy`, `feedback`, `diagnostics`); bei `activity` und `calls` mit mehreren Konten zusätzlich `grouped_by_account` (Liste nach Konto gruppiert) |
 | `keyboard_shortcut` | Tastenkürzel im Hauptfenster | `shortcut` |
-| `setting_changed` | Einstellung geändert (z. B. `language` mit `system`, `de`, `en`), auch der Schalter „Nach Konto gruppieren“ in Aktivität und Anrufen (`groupActivityByAccount`, `groupCallsByAccount`) | `setting`, `value` |
+| `setting_changed` | Einstellung geändert (z. B. `language` mit `system`, `de`, `en`), auch der Schalter „Nach Konto gruppieren“ in Aktivität und Anrufen (`groupActivityByAccount`, `groupCallsByAccount`) und die Wischaktionen der Mailliste (`mailSwipeLeft`, `mailSwipeRight` mit `delete`, `archive`, `read`, `flag`, `none`) | `setting`, `value` |
 | `feedback_sent` | Feedback abgeschickt | `kind`, `message`, `message_length` |
 
 ### Konten und Verbindung
@@ -86,6 +86,9 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `mail_sent` | Mail gesendet, beantwortet oder weitergeleitet | `kind` (`new`, `reply`, `replyAll`, `forward`), `recipients` (Anzahl), `attachments` (Anzahl) |
 | `mail_marked` | als gelesen oder ungelesen markiert | `read` |
 | `mail_deleted` | Mail gelöscht (nach „Gelöschte Elemente“) | |
+| `mail_archived` | Mail archiviert (nach „Archiv“) | |
+| `mail_flagged` | Kennzeichnung gesetzt oder entfernt | `flagged` |
+| `mail_swiped` | Wischgeste in der Mailliste ausgelöst | `action` (`delete`, `archive`, `read`, `flag`), `side` (`left`, `right`) |
 | `mail_attachment_opened` | Anhang geöffnet oder gespeichert | `mode` (`open`, `download`, `saveAs`; ältere Versionen `save`) |
 | `mail_attachments_saved` | „Alle herunterladen“ oder „Alle speichern unter …“ | `count`, `target` (`downloads`, `choose`) |
 

@@ -55,6 +55,10 @@ export default {
   '{n} Signaturen in Outlook. Neue Mails: {forNew}, Antworten: {forReply}.': '{n} signatures in Outlook. New emails: {forNew}, replies: {forReply}.',
   'Signatur · {account}': 'Signature · {account}',
   'Signaturen auch mit Apple Intelligence erkennen': 'Also detect signatures with Apple Intelligence',
+  'Nach links wischen': 'Swipe left',
+  'Nach rechts wischen': 'Swipe right',
+  'Keine##Wischaktion': 'None',
+  'Mit zwei Fingern auf dem Trackpad oder dem seitlichen Scrollrad der Maus über eine Mail in der Liste.': 'With two fingers on the trackpad or the side scroll wheel of the mouse, over an email in the list.',
   'Auf diesem Mac nicht verfügbar (macOS 26 oder neuer mit eingeschaltetem Apple Intelligence). Signaturen erkennt die App dann nur mit festen Regeln.':
     'Not available on this Mac (requires macOS 26 or later with Apple Intelligence turned on). The app then detects signatures with fixed rules only.',
   'Findet Signaturen, die die festen Regeln nicht erkennen. Das Modell läuft auf dem Mac, die Mail verlässt das Gerät nicht. Ausblenden lassen sich Signaturen im Lesebereich.':

@@ -15,6 +15,9 @@ import {
   Mail20Regular,
   MailInbox20Regular,
   MailUnread20Regular,
+  MailRead20Regular,
+  Flag20Regular,
+  FlagOff20Regular,
   DocumentHeader20Regular,
   Signature20Regular,
   Compose20Regular,
@@ -37,7 +40,7 @@ import {
   DocumentText20Regular
 } from '@fluentui/react-icons'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { MAIL_FILE_LINK, type AccountInfo, type MailAddress, type MailAttachment, type MailFolder, type MailFolderKind, type MailImages, type MailMessage, type MailReplyKind, type MailSummary } from '@shared/types'
+import { MAIL_FILE_LINK, MAIL_SWIPE_DEFAULTS, type AccountInfo, type MailAddress, type MailAttachment, type MailFolder, type MailFolderKind, type MailImages, type MailMessage, type MailReplyKind, type MailSummary } from '@shared/types'
 import { t, tn } from '@shared/i18n'
 import { api, onEvent } from '../api'
 import { fmt, listTime, mailGroup, messageTime } from '../lib/format'
@@ -50,6 +53,8 @@ import { HOVER_DELAY } from '../lib/prefetch'
 import { mailDocument, type ChatFile, type ChatOptions } from '../lib/mail-html'
 import { modelRanges, modelRequest, type SigRange } from '../lib/mail-signature'
 import { setMailUnread } from '../lib/mail-unread'
+import { useMailSwipe, type SwipeAction, type SwipeSide } from '../lib/mail-swipe'
+import { track } from '../analytics'
 import { useStore } from '../store'
 import { useDarkMode } from '../theme'
 import { MailCompose, type ComposeState, type SentMail } from '../components/MailCompose'
@@ -246,7 +251,9 @@ export function MailView(): JSX.Element {
     // wantedKey fasst wanted zusammen, wanted selbst ändert sich bei jedem Render
   }, [wantedKey, reload, readyKey])
 
-  const items = useMemo(() => mergeMail((sources ?? []).map((s) => s.items)), [sources])
+  // gone: weggewischte Mails, ausgeblendet, bis der Server das Löschen oder Archivieren bestätigt
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
+  const items = useMemo(() => mergeMail((sources ?? []).map((s) => s.items)).filter((m) => !gone.has(key(m))), [sources, gone])
   // Die obersten Mails vorladen (ohne Bilder), dann öffnen sie sofort
   const topKey = items.slice(0, 3).map(key).join(',')
   useEffect(() => {
@@ -385,6 +392,69 @@ export function MailView(): JSX.Element {
     }
   }
 
+  // Gelesen/ungelesen umschalten, auch per Wischen: sofort in Liste und Zahlen, bei Fehler zurück
+  const toggleRead = (m: MailSummary) => {
+    const isRead = !m.isRead
+    const done = [patchItem(m, { isRead }, true), bumpUnread(m.accountId, isRead ? -1 : 1, true)]
+    void api
+      .setMailRead(m.accountId, m.id, isRead)
+      .catch(() => {
+        patchItem(m, { isRead: m.isRead })
+        bumpUnread(m.accountId, isRead ? 1 : -1)
+      })
+      .finally(() => {
+        done.forEach((f) => f())
+        foldersAfterWrite(m.accountId)
+        loadFolders(true)
+      })
+  }
+
+  const toggleFlag = (m: MailSummary) => {
+    const flagged = !m.flagged
+    const done = patchItem(m, { flagged }, true)
+    void api
+      .setMailFlag(m.accountId, m.id, flagged)
+      .catch(() => patchItem(m, { flagged: m.flagged }))
+      .finally(done)
+  }
+
+  // Löschen oder Archivieren: Die Zeile ist gleich weg, aus der Liste fällt sie erst, wenn der Server
+  // zugestimmt hat. Geht es schief, steht sie wieder da.
+  const removeBySwipe = (m: MailSummary, action: 'delete' | 'archive') => {
+    const k = key(m)
+    const show = (hide: boolean) =>
+      setGone((g) => {
+        const n = new Set(g)
+        if (hide) n.add(k)
+        else n.delete(k)
+        return n
+      })
+    show(true)
+    if (open && key(open) === k) setOpen(null)
+    void (action === 'delete' ? api.deleteMail(m.accountId, m.id) : api.archiveMail(m.accountId, m.id))
+      .then(() => {
+        removeItem(m)
+        if (!m.isRead) bumpUnread(m.accountId, -1)
+        refreshFolder(m.accountId, action === 'delete' ? 'deleteditems' : 'archive')
+      })
+      .catch(() => undefined)
+      .finally(() => show(false))
+  }
+
+  const onSwipe = (k: string, side: SwipeSide, action: SwipeAction) => {
+    const m = items.find((x) => key(x) === k)
+    if (!m) return
+    track('mail_swiped', { action, side })
+    if (action === 'read') toggleRead(m)
+    else if (action === 'flag') toggleFlag(m)
+    else removeBySwipe(m, action)
+  }
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const swipeLeft = useStore((s) => s.settings?.mailSwipeLeft ?? MAIL_SWIPE_DEFAULTS.left)
+  const swipeRight = useStore((s) => s.settings?.mailSwipeRight ?? MAIL_SWIPE_DEFAULTS.right)
+  const swipeActions = useMemo(() => ({ left: swipeLeft, right: swipeRight }), [swipeLeft, swipeRight])
+  const swiping = useMailSwipe(scrollRef, swipeActions, onSwipe)
+
   const selectFolder = (next: Sel) => {
     setSel(next)
     setOpen(null)
@@ -496,6 +566,7 @@ export function MailView(): JSX.Element {
           </div>
         )}
         <div
+          ref={scrollRef}
           className="list-scroll mail-scroll"
           onScroll={(e) => {
             const el = e.currentTarget
@@ -519,21 +590,28 @@ export function MailView(): JSX.Element {
             return (
               <Fragment key={key(m)}>
                 {(i === 0 || groups[i - 1].key !== group.key) && <div className="mail-group">{group.label}</div>}
-                <div className={`mail-item ${m.isRead ? '' : 'unread'} ${selected ? 'selected' : ''}`} onClick={() => openMail(m)} {...hoverProps(m)}>
-                  {multi && sel.kind === 'all' && <span className="acct-bar" style={{ background: color(m.accountId) }} />}
-                  <MailAvatar accountId={m.accountId} address={showTo ? m.to[0] : m.from} name={who} />
-                  <div className="mail-main">
-                    <div className="row1">
-                      <span className="name">{m.isDraft ? <span className="draft">{t('[Entwurf]')} </span> : null}{who}</span>
-                      <span className="time">{listTime(m.received)}</span>
+                <div className="mail-swipe" data-key={key(m)}>
+                  {swiping === key(m) &&
+                    (['left', 'right'] as const).map((side) => {
+                      const action = swipeActions[side]
+                      return action === 'none' ? null : <SwipePane key={side} side={side} action={action} m={m} />
+                    })}
+                  <div className={`mail-item ${m.isRead ? '' : 'unread'} ${selected ? 'selected' : ''}`} onClick={() => openMail(m)} {...hoverProps(m)}>
+                    {multi && sel.kind === 'all' && <span className="acct-bar" style={{ background: color(m.accountId) }} />}
+                    <MailAvatar accountId={m.accountId} address={showTo ? m.to[0] : m.from} name={who} />
+                    <div className="mail-main">
+                      <div className="row1">
+                        <span className="name">{m.isDraft ? <span className="draft">{t('[Entwurf]')} </span> : null}{who}</span>
+                        <span className="time">{listTime(m.received)}</span>
+                      </div>
+                      <div className="row2">
+                        <span className="subject">{m.subject}</span>
+                        {m.importance === 'high' && <Important16Filled className="imp" />}
+                        {m.flagged && <Flag16Filled className="flag" />}
+                        {m.hasAttachments && <Attach16Regular />}
+                      </div>
+                      <div className="preview">{m.preview || ' '}</div>
                     </div>
-                    <div className="row2">
-                      <span className="subject">{m.subject}</span>
-                      {m.importance === 'high' && <Important16Filled className="imp" />}
-                      {m.flagged && <Flag16Filled className="flag" />}
-                      {m.hasAttachments && <Attach16Regular />}
-                    </div>
-                    <div className="preview">{m.preview || ' '}</div>
                   </div>
                 </div>
               </Fragment>
@@ -588,6 +666,28 @@ export function MailView(): JSX.Element {
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+// Was unter der weggewischten Zeile erscheint. Nach links gewischt steht die Aktion rechts.
+function SwipePane({ side, action, m }: { side: SwipeSide; action: SwipeAction; m: MailSummary }): JSX.Element {
+  const [icon, label] =
+    action === 'delete'
+      ? [<Delete20Regular key="i" />, t('Löschen')]
+      : action === 'archive'
+        ? [<Archive20Regular key="i" />, t('Archivieren')]
+        : action === 'read'
+          ? m.isRead
+            ? [<MailUnread20Regular key="i" />, t('Als ungelesen markieren')]
+            : [<MailRead20Regular key="i" />, t('Als gelesen markieren')]
+          : m.flagged
+            ? [<FlagOff20Regular key="i" />, t('Kennzeichnung entfernen')]
+            : [<Flag20Regular key="i" />, t('Kennzeichnen')]
+  return (
+    <div className={`swipe-pane ${side} ${action}`} aria-hidden>
+      {icon}
+      <span>{label}</span>
     </div>
   )
 }

@@ -495,7 +495,15 @@ export class TeamsApi {
     return this.mail((api) => [messageActionUrl(api, id), { method: 'PATCH', body: { isRead } }])
   }
 
-  // In „Gelöschte Elemente“ verschieben, wie Entf in Outlook
+  // Graph schreibt flagStatus klein, die Outlook-REST-API wie ihre Antworten groß
+  setMailFlag(id: string, flagged: boolean): Promise<any> {
+    return this.mail((api) => [
+      messageActionUrl(api, id),
+      { method: 'PATCH', body: api === 'graph' ? { flag: { flagStatus: flagged ? 'flagged' : 'notFlagged' } } : { Flag: { FlagStatus: flagged ? 'Flagged' : 'NotFlagged' } } }
+    ])
+  }
+
+  // In einen festen Ordner verschieben, etwa „Gelöschte Elemente“ wie Entf in Outlook
   moveMail(id: string, destination: MailFolderKind): Promise<any> {
     return this.mail((api) => [messageActionUrl(api, id, 'move'), { method: 'POST', body: { destinationId: folderName(api, destination) } }])
   }

@@ -54,6 +54,9 @@ export default {
   'Hell anzeigen': 'View in light mode',
   'Als ungelesen markieren': 'Mark as unread',
   'Löschen': 'Delete',
+  'Archivieren': 'Archive',
+  'Kennzeichnen': 'Flag',
+  'Kennzeichnung entfernen': 'Unflag',
   'An:': 'To:',
   'Externe Bilder sind blockiert, damit der Absender nicht sieht, ob und wann du die Mail liest.':
     'External images are blocked so the sender can’t see whether or when you read this email.',
