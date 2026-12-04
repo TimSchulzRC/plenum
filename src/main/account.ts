@@ -411,11 +411,20 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return ((Date.now() - (this.engine.startedAt || Date.now())) / 1000).toFixed(1)
   }
 
-  // Zahlen fürs Log: alle Chats, davon sichtbar, davon aus CSA
+  // Zahlen fürs Log: Chats wie in der Chatliste (ohne Kanäle, siehe snapshot), davon sichtbar, dazu
+  // Kanal-Unterhaltungen, die eine Abfrage vor CSA als Chat angelegt hat, und die Chats aus CSA
   private chatCounts(csa?: number): string {
+    let listed = 0
     let visible = 0
-    for (const c of this.chats.values()) if (!c.hidden) visible++
-    return `${this.chats.size} Chats (${visible} sichtbar${csa === undefined ? '' : `, CSA ${csa}`})`
+    let channels = 0
+    for (const c of this.chats.values()) {
+      if (c.kind === 'channel') channels++
+      else {
+        listed++
+        if (!c.hidden && c.kind !== 'system') visible++
+      }
+    }
+    return `${listed} Chats (${visible} sichtbar, ${channels} Kanäle${csa === undefined ? '' : `, CSA ${csa}`})`
   }
 
   // Einmal nach dem Start Unterhaltungen über alle Zeit: CSA und die erste Abfrage (14 Tage) bringen nicht
