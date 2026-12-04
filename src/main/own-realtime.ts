@@ -28,6 +28,12 @@ export function realtimePending(): boolean {
   return pendingStops.size > 0
 }
 
+// Weitere Abmeldung, auf die das Beenden kurz wartet (Präsenz: letzte Meldung „inaktiv“)
+export function trackPendingStop(p: Promise<void>): void {
+  const done = p.catch(() => undefined).finally(() => pendingStops.delete(done))
+  pendingStops.add(done)
+}
+
 // Auf laufende Abmeldungen warten, höchstens ms lang
 export async function drainRealtime(ms: number): Promise<void> {
   if (pendingStops.size === 0) return

@@ -83,8 +83,12 @@ export default {
   'Eine Freigabe fehlt': 'A permission is missing',
   'Konto hinzufügen': 'Add account',
   'Gastmandanten ohne eigene Teams-Web-App': 'Guest tenants without their own Teams web app',
-  'Spart Arbeitsspeicher. Chats, Teams und Aktivität der Gastmandanten holt die App dann selbst, neue Nachrichten erscheinen dort bis zu 15 Sekunden später. Eingehende Anrufe in Gastmandanten klingeln nicht. Für eigene Anrufe und Besprechungen dort startet die Web-App kurz.':
-    'Saves memory. The app then fetches chats, teams and activity of guest tenants itself, and new messages there show up to 15 seconds later. Incoming calls in guest tenants do not ring. For your own calls and meetings there, the web app starts for a while.',
+  'Spart Arbeitsspeicher. Chats, Teams und Aktivität der Gastmandanten holt die App dann selbst. Eingehende Anrufe in Gastmandanten klingeln nicht. Für eigene Anrufe und Besprechungen dort startet die Web-App kurz.':
+    'Saves memory. The app then fetches chats, teams and activity of guest tenants itself. Incoming calls in guest tenants do not ring. For your own calls and meetings there, the web app starts for a while.',
+  'Teams-Web-App des Hauptkontos nur bei Bedarf': 'Teams web app of the main account only when needed',
+  'Spart Arbeitsspeicher. Chats, Teams und Aktivität holt die App dann selbst und meldet dich als verfügbar, solange du am Rechner bist. Für eigene Anrufe, Besprechungen und die Teams-Webansicht startet die Web-App und geht einige Minuten danach wieder.':
+    'Saves memory. The app then fetches chats, teams and activity itself and shows you as available while you are at your computer. For your own calls, meetings and the Teams web view, the web app starts and quits a few minutes later.',
+  'Eingehende Anrufe klingeln dann nicht in Plenum.': 'Incoming calls will not ring in Plenum.',
   'Benachrichtigungen anzeigen': 'Show notifications',
   'Ton abspielen': 'Play sound',
   'Nachrichtenvorschau anzeigen': 'Show message preview',
