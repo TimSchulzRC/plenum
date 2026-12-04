@@ -6,6 +6,8 @@ import {
   Delete20Regular,
   Document20Regular,
   Call20Regular,
+  DocumentText20Regular,
+  Open16Regular,
   Video20Regular,
   Important16Filled,
   TextQuote20Regular,
@@ -16,7 +18,7 @@ import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from
 import { intlLocale, t } from '@shared/i18n'
 import type { Message } from '@shared/types'
 import { api } from '../api'
-import { clock, messageTime } from '../lib/format'
+import { clock, duration, messageTime } from '../lib/format'
 import { fitImage, isImageOnly, reactionEmoji, renderMessageHtml, REACTIONS } from '../lib/html'
 import { PersonAvatar } from './Avatars'
 import { ChatPersonPopover } from './ChatPersonPopover'
@@ -204,10 +206,37 @@ export const MessageItem = memo(function MessageItem({ msg, accountId, myMri, my
     return msg.systemText ? <div className="msg-system">{msg.systemText}</div> : null
   }
   if (msg.kind === 'call') {
+    // Zwischenstände einer Aufzeichnung zeigen wir nicht, die fertige Nachricht folgt
+    if (!msg.systemText) return null
+    const rec = msg.recording
+    if (rec?.status === 'ready') {
+      const what = rec.transcriptOnly ? t('Transkript') : t('Aufzeichnung')
+      return (
+        <div style={{ display: 'flex' }}>
+          <div className="msg-recording">
+            <span className="rec-icon">{rec.transcriptOnly ? <DocumentText20Regular /> : <Video20Regular />}</span>
+            <div className="rec-body">
+              <b>{rec.title || what}</b>
+              <span>
+                {[rec.title ? what : '', rec.durationSec ? duration(rec.durationSec) : '', clock(msg.time)].filter(Boolean).join(' · ')}
+              </span>
+            </div>
+            {rec.url && (
+              <Tooltip content={t('In OneDrive öffnen, dort zeigt Microsoft Video und Transkript an')} relationship="description">
+                <button className="rec-open" onClick={() => void api.openExternal(rec.url!)}>
+                  {t('Öffnen')}
+                  <Open16Regular />
+                </button>
+              </Tooltip>
+            )}
+          </div>
+        </div>
+      )
+    }
     return (
       <div style={{ display: 'flex' }}>
         <div className="msg-call">
-          {/video/i.test(msg.systemText ?? '') ? <Video20Regular /> : <Call20Regular />}
+          {rec ? rec.transcriptOnly ? <DocumentText20Regular /> : <Video20Regular /> : /video/i.test(msg.systemText ?? '') ? <Video20Regular /> : <Call20Regular />}
           <span>{msg.systemText}</span>
           <span style={{ color: 'var(--fg-3)' }}>{clock(msg.time)}</span>
         </div>

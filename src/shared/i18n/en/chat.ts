@@ -135,6 +135,11 @@ export default {
   'Suchbegriff eingeben': 'Enter a search term',
   'Bereitgestellt von GIPHY': 'Powered by GIPHY',
 
+  // components/MessageItem.tsx: Aufzeichnung und Transkript einer Besprechung
+  'Aufzeichnung': 'Recording',
+  'Transkript': 'Transcript',
+  'In OneDrive öffnen, dort zeigt Microsoft Video und Transkript an': 'Open in OneDrive, where Microsoft shows the video and transcript',
+
   // components/ImageViewer.tsx
   'Verkleinern (−)': 'Zoom out (−)',
   'Einpassen (0)': 'Fit to window (0)',

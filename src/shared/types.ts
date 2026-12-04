@@ -148,8 +148,21 @@ export interface Message {
   mentions?: MessageMention[]
   parentId?: string
   systemText?: string
+  // Aufzeichnung oder Transkript einer Besprechung (RichText/Media_CallRecording)
+  recording?: CallRecording
   pending?: boolean
   failed?: boolean
+}
+
+// Teams meldet eine Aufzeichnung mit mehreren Nachrichten: gestartet, in Verarbeitung, fertig
+export interface CallRecording {
+  status: 'started' | 'processing' | 'ready' | 'failed'
+  // Nur Transkript, kein Video (contentTypes="Transcript")
+  transcriptOnly: boolean
+  title?: string
+  durationSec?: number
+  // Datei in OneDrive/SharePoint, dort zeigt Microsoft Video und Transkript an
+  url?: string
 }
 
 export interface Channel {
