@@ -55,7 +55,7 @@ import { modelRanges, modelRequest, type SigRange } from '../lib/mail-signature'
 import { setMailUnread } from '../lib/mail-unread'
 import { useMailSwipe, type SwipeAction, type SwipeSide } from '../lib/mail-swipe'
 import { track } from '../analytics'
-import { useStore } from '../store'
+import { usePrimaryAccount, useStore } from '../store'
 import { useDarkMode } from '../theme'
 import { MailCompose, type ComposeState, type SentMail } from '../components/MailCompose'
 import { MailAvatar } from '../components/Avatars'
@@ -88,7 +88,8 @@ export function MailView(): JSX.Element {
   const accounts = useMemo(() => all.filter((a) => !a.parentId), [all])
   const ids = useMemo(() => accounts.map((a) => a.id), [accounts])
   const multi = accounts.length > 1
-  const activeAccountId = useStore((s) => s.accounts.find((a) => a.id === s.activeAccountId)?.parentId ?? s.activeAccountId)
+  // Hauptkonto: Absender einer neuen Mail
+  const primaryId = usePrimaryAccount()?.id
   const color = useCallback((id: string) => accountColor(ids, id), [ids])
   const byId = useCallback((id: string) => accounts.find((a) => a.id === id), [accounts])
   const readyKey = accounts.filter((a) => a.status === 'ready').map((a) => a.id).join(',')
@@ -463,7 +464,7 @@ export function MailView(): JSX.Element {
   }
 
   const defaultAccount = () =>
-    (accounts.find((a) => a.id === activeAccountId && a.status === 'ready') ?? accounts.find((a) => a.status === 'ready') ?? accounts[0])?.id ?? ''
+    (accounts.find((a) => a.id === primaryId && a.status === 'ready') ?? accounts.find((a) => a.status === 'ready') ?? accounts[0])?.id ?? ''
 
   const listTitle = sel.kind === 'all' ? t('Alle Posteingänge') : sel.name
   const showTo = sel.kind === 'folder' && (sel.folderKind === 'sentitems' || sel.folderKind === 'drafts')

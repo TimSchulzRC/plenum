@@ -21,6 +21,7 @@ import { analytics } from './analytics'
 import { startResourceMonitor } from './resource-monitor'
 import { setupCrashReporting, setupUiAnalytics, trackApiCall, trackApiFailure, trackFocus, usageContext, watchAccount } from './usage'
 import { dockBadge } from '@shared/badge'
+import { primaryAccountId } from '@shared/accounts'
 import { McpServer } from './mcp/server'
 import { McpProtocol } from './mcp/protocol'
 import { createTools, SERVER_INSTRUCTIONS } from './mcp/tools'
@@ -475,9 +476,6 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       settings = { ...settings, ...patch }
       store.saveSettings(settings)
       for (const c of settingsChanges(prev, settings)) analytics.track(c.event, c.props, { active: true })
-      if (patch.activeAccountId && patch.activeAccountId !== prev.activeAccountId && accounts.size > 1) {
-        analytics.track('account_switched', {}, { active: true })
-      }
       if (patch.theme) nativeTheme.themeSource = settings.theme
       if ('language' in patch) applyLocale()
       if (!!prev.guestsWithoutWebApp !== !!settings.guestsWithoutWebApp || !!prev.mainWebAppOnDemand !== !!settings.mainWebAppOnDemand) {
@@ -622,7 +620,7 @@ function buildMenu(): void {
           label: t('Nach Updates suchen …'),
           click: () => {
             showMain()
-            broadcast('navigate', { accountId: settings.activeAccountId ?? '', view: 'settings', settingsPage: 'updates' })
+            broadcast('navigate', { accountId: '', view: 'settings', settingsPage: 'updates' })
             void updater.check()
           }
         },
@@ -681,7 +679,7 @@ function buildMenu(): void {
 
 function openSettings(): void {
   showMain()
-  broadcast('navigate', { accountId: settings.activeAccountId ?? '', view: 'settings' })
+  broadcast('navigate', { accountId: '', view: 'settings' })
 }
 
 // ⌘ , vor der Seite abfangen: Electron gibt das Kürzel erst an die Seite im vorderen Fenster
@@ -777,10 +775,9 @@ void app.whenReady().then(() => {
   handleMediaProtocol((id) => accounts.get(id))
 
   const records = store.loadAccounts()
-  for (const r of records) {
-    const isActive = r.id === settings.activeAccountId || records.length === 1
-    addAccountService(r, isActive)
-  }
+  // Das Anmeldefenster öffnet beim Start nur für das Hauptkonto von selbst
+  const primary = primaryAccountId(records, settings.primaryAccountId)
+  for (const r of records) addAccountService(r, r.id === primary)
   markDuplicates()
   startMcp()
   showMain()

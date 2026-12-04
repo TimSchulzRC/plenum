@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { migrateAccountSettings } from '@shared/accounts'
 import type { AppSettings } from '@shared/types'
 import type { AccountRecord } from './account'
 
@@ -39,7 +40,7 @@ export const store = {
     writeJson('accounts.json', records)
   },
   loadSettings(): AppSettings {
-    return { ...DEFAULT_SETTINGS, ...readJson<Partial<AppSettings>>('settings.json', {}) }
+    return { ...DEFAULT_SETTINGS, ...migrateAccountSettings(readJson<Partial<AppSettings>>('settings.json', {})) }
   },
   saveSettings(s: AppSettings): void {
     writeJson('settings.json', s)

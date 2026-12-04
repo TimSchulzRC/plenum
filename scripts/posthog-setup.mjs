@@ -144,6 +144,7 @@ const DASHBOARDS = [
             ev('chat_created', { math: 'dau', custom_name: 'Chat angelegt' }),
             ev('people_searched', { math: 'dau', custom_name: 'Personensuche' }),
             ev('presence_changed', { math: 'dau', custom_name: 'Status gesetzt' }),
+            ev('presence_menu_set', { math: 'dau', custom_name: 'Status für alle Konten', properties: [prop('scope', ['all'], 'exact')] }),
             ev('chat_section_changed', { math: 'dau', custom_name: 'Favoriten/Abschnitte' }),
             ev('call_start_clicked', { math: 'dau', custom_name: 'Anruf gestartet' }),
             ev('meeting_join_clicked', { math: 'dau', custom_name: 'Besprechung beigetreten' }),

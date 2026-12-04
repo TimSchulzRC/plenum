@@ -85,7 +85,9 @@ export default {
   'Gastmandanten ohne eigene Teams-Web-App': 'Guest tenants without their own Teams web app',
   'Spart Arbeitsspeicher. Chats, Teams und Aktivität der Gastmandanten holt die App dann selbst. Eingehende Anrufe in Gastmandanten klingeln nicht. Für eigene Anrufe und Besprechungen dort startet die Web-App kurz.':
     'Saves memory. The app then fetches chats, teams and activity of guest tenants itself. Incoming calls in guest tenants do not ring. For your own calls and meetings there, the web app starts for a while.',
-  'Teams-Web-App des Hauptkontos nur bei Bedarf': 'Teams web app of the main account only when needed',
+  'Teams-Web-App deiner Konten nur bei Bedarf': 'Teams web app of your accounts only when needed',
+  'Das Profilbild oben zeigt das Hauptkonto. Neue Mails, Termine und Chats beginnen darin, du kannst das Konto dort aber jedes Mal wählen. Alles andere zeigt die App für alle Konten gleich.':
+    'The profile picture at the top shows the main account. New emails, events and chats start in it, but you can pick the account there every time. Everything else looks the same for all accounts.',
   'Spart Arbeitsspeicher. Chats, Teams und Aktivität holt die App dann selbst und meldet dich als verfügbar, solange du am Rechner bist. Für eigene Anrufe, Besprechungen und die Teams-Webansicht startet die Web-App und geht einige Minuten danach wieder.':
     'Saves memory. The app then fetches chats, teams and activity itself and shows you as available while you are at your computer. For your own calls, meetings and the Teams web view, the web app starts and quits a few minutes later.',
   'Eingehende Anrufe klingeln dann nicht in Plenum.': 'Incoming calls will not ring in Plenum.',
@@ -199,13 +201,9 @@ export default {
   'Vorwärts': 'Forward',
   'Einstellungen und mehr': 'Settings and more',
   'Daten neu laden': 'Reload data',
-  'Teams-Webansicht anzeigen': 'Show Teams web view',
+  'Daten aller Konten neu laden': 'Reload data for all accounts',
   'Status festlegen': 'Set status',
   'Mandant': 'Organization',
-  'Weiteres Konto hinzufügen': 'Add another account',
-  '{account} aus der Chatliste entfernen?': 'Remove {account} from the chat list?',
-  '{account} abmelden und aus der App entfernen?': 'Sign out of {account} and remove it from the app?',
-  'Abmelden': 'Sign out',
   'Verbunden': 'Connected',
   'Anmeldung erforderlich': 'Sign-in required',
   'Verbindung wird hergestellt …': 'Connecting…',
@@ -215,6 +213,17 @@ export default {
   'Chats': 'Chats',
   'Kanäle': 'Channels',
   'Personen': 'People',
+
+  // renderer/src/components/ProfileMenu.tsx
+  'Status und Konten': 'Status and accounts',
+  'Status je Konto': 'Status per account',
+  'Alle Konten': 'All accounts',
+  'Unterschiedlich': 'Mixed',
+  'Gilt für {n} verbundenes Konto.': 'Applies to {n} connected account.',
+  'Gilt für die {n} verbundenen Konten.': 'Applies to the {n} connected accounts.',
+  'Hauptkonto': 'Main account',
+  'Teams-Webansicht': 'Teams web view',
+  'Konten verwalten …': 'Manage accounts…',
 
   // renderer/src/components/Rail.tsx
   'Aktivität': 'Activity',

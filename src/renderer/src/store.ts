@@ -2,46 +2,28 @@ import { createContext, useContext } from 'react'
 import { create } from 'zustand'
 import type { AccountInfo, AccountSnapshot, AppSettings, CallState, Presence, SettingsPage, UpdateState } from '@shared/types'
 import { api, onEvent } from './api'
+import { primaryAccountId } from '@shared/accounts'
 import { groupedByAccount } from '@shared/analytics'
 import { t } from '@shared/i18n'
 import { track } from './analytics'
+import { currentEntry, goBack, goForward, keepCurrent, navigateAction, openIn, type NavState, type Selection, type View } from './lib/nav'
 
-export type View = 'activity' | 'chat' | 'teams' | 'mail' | 'calendar' | 'calls'
+export type { Selection, View }
 
-export interface Selection {
-  chatId?: string
-  newChat?: boolean
-  teamId?: string
-  channelId?: string
-  activityId?: string
-  focusMessageId?: string
-}
-
-interface NavEntry {
-  accountId?: string
-  view: View
-  sel: Selection
-}
-
-interface MainState {
+interface MainState extends NavState {
   accounts: AccountInfo[]
-  activeAccountId?: string
   snapshots: Record<string, AccountSnapshot>
-  view: View
-  selection: Record<string, Selection>
   callState: CallState | null
   settings?: AppSettings
   // Offener Bereich des Einstellungsfensters, null: Fenster zu
   settingsPage: SettingsPage | null
   update: UpdateState | null
   typing: Record<string, { name: string; until: number }>
-  back: NavEntry[]
-  forward: NavEntry[]
   setView(v: View): void
+  // Auswahl im Konto der aktuellen Auswahl ändern
   select(sel: Selection, view?: View): void
-  // Unterhaltung eines anderen Kontos öffnen: Konto und Auswahl in einem Schritt
+  // Etwas in einem bestimmten Konto öffnen: Konto und Auswahl in einem Schritt
   open(accountId: string, sel: Selection, view?: View): void
-  setActiveAccount(id: string): void
   goBack(): void
   goForward(): void
   // Ohne Bereich öffnet der zuletzt gezeigte
@@ -50,10 +32,6 @@ interface MainState {
 }
 
 let lastSettingsPage: SettingsPage = 'accounts'
-
-function current(s: MainState): NavEntry {
-  return { accountId: s.activeAccountId, view: s.view, sel: s.activeAccountId ? s.selection[s.activeAccountId] ?? {} : {} }
-}
 
 export const useStore = create<MainState>((set, get) => ({
   accounts: [],
@@ -71,63 +49,24 @@ export const useStore = create<MainState>((set, get) => ({
   setView: (v) => {
     const s = get()
     if (s.view === v) return set({ settingsPage: null })
-    set({ view: v, settingsPage: null, back: [...s.back.slice(-50), current(s)], forward: [] })
+    set({ view: v, settingsPage: null, back: [...s.back.slice(-50), currentEntry(s)], forward: [] })
   },
   select: (sel, view) => {
     const s = get()
-    const id = s.activeAccountId
-    if (!id) return
-    set({
-      selection: { ...s.selection, [id]: { ...(s.selection[id] ?? {}), ...sel } },
-      view: view ?? s.view,
-      back: [...s.back.slice(-50), current(s)],
-      forward: []
-    })
+    if (s.currentAccountId) set(openIn(s, s.currentAccountId, sel, view))
   },
   open: (accountId, sel, view) => {
     const s = get()
-    if (s.activeAccountId === accountId) return s.select(sel, view)
-    set({
-      activeAccountId: accountId,
-      selection: { ...s.selection, [accountId]: { ...(s.selection[accountId] ?? {}), ...sel } },
-      view: view ?? s.view,
-      back: [...s.back.slice(-50), current(s)],
-      forward: []
-    })
-    void api.setSettings({ activeAccountId: accountId })
-  },
-  setActiveAccount: (id) => {
-    const s = get()
-    if (s.activeAccountId === id) return
-    set({ activeAccountId: id, back: [...s.back.slice(-50), current(s)], forward: [] })
-    void api.setSettings({ activeAccountId: id })
-    if (!s.snapshots[id]) void api.getSnapshot(id).then((snap) => snap && useStore.setState((st) => ({ snapshots: { ...st.snapshots, [id]: snap } })))
+    set(openIn(s, accountId, sel, view))
+    if (!s.snapshots[accountId]) loadSnapshot(accountId)
   },
   goBack: () => {
-    const s = get()
-    const prev = s.back[s.back.length - 1]
-    if (!prev) return
-    set({
-      back: s.back.slice(0, -1),
-      forward: [...s.forward, current(s)],
-      view: prev.view,
-      settingsPage: null,
-      activeAccountId: prev.accountId ?? s.activeAccountId,
-      selection: prev.accountId ? { ...s.selection, [prev.accountId]: prev.sel } : s.selection
-    })
+    const next = goBack(get())
+    if (next) set({ ...next, settingsPage: null })
   },
   goForward: () => {
-    const s = get()
-    const next = s.forward[s.forward.length - 1]
-    if (!next) return
-    set({
-      forward: s.forward.slice(0, -1),
-      back: [...s.back, current(s)],
-      view: next.view,
-      settingsPage: null,
-      activeAccountId: next.accountId ?? s.activeAccountId,
-      selection: next.accountId ? { ...s.selection, [next.accountId]: next.sel } : s.selection
-    })
+    const next = goForward(get())
+    if (next) set({ ...next, settingsPage: null })
   },
   openSettings: (page) => {
     lastSettingsPage = page ?? lastSettingsPage
@@ -148,26 +87,40 @@ export function conversationVisible(): boolean {
   return document.hasFocus() && !useStore.getState().settingsPage
 }
 
-export function useActive(): { account?: AccountInfo; snapshot?: AccountSnapshot; selection: Selection } {
+function loadSnapshot(id: string): void {
+  void api.getSnapshot(id).then((snap) => snap && useStore.setState((st) => ({ snapshots: { ...st.snapshots, [id]: snap } })))
+}
+
+// Hauptkonto aus den Einstellungen, ersatzweise das erste Konto
+export function usePrimaryAccount(): AccountInfo | undefined {
+  return useStore((s) => {
+    const id = primaryAccountId(s.accounts, s.settings?.primaryAccountId)
+    return s.accounts.find((a) => a.id === id)
+  })
+}
+
+// Konto der aktuellen Auswahl mit seinem Stand und seiner Auswahl
+export function useCurrent(): { account?: AccountInfo; snapshot?: AccountSnapshot; selection: Selection } {
   const accounts = useStore((s) => s.accounts)
-  const id = useStore((s) => s.activeAccountId)
+  const id = useStore((s) => s.currentAccountId)
   const snapshot = useStore((s) => (id ? s.snapshots[id] : undefined))
   const selection = useStore((s) => (id ? s.selection[id] : undefined))
   return { account: accounts.find((a) => a.id === id), snapshot, selection: selection ?? {} }
 }
 
 // Konto, zu dem ein Listeneintrag gehört. Die Chatliste zeigt alle Konten untereinander,
-// Avatare und Vorladen brauchen deshalb das Konto des Eintrags, nicht das aktive.
+// Avatare und Vorladen brauchen deshalb das Konto des Eintrags, nicht das der Auswahl.
 export const AccountScope = createContext<string | undefined>(undefined)
 
 export function useScopedAccountId(): string {
   const scoped = useContext(AccountScope)
-  const active = useStore((s) => s.activeAccountId)
-  return scoped ?? active ?? ''
+  const current = useStore((s) => s.currentAccountId)
+  return scoped ?? current ?? ''
 }
 
 export function usePresence(mri?: string): Presence | undefined {
-  return useStore((s) => (mri && s.activeAccountId ? s.snapshots[s.activeAccountId]?.presence[mri] : undefined))
+  const id = useScopedAccountId()
+  return useStore((s) => (mri && id ? s.snapshots[id]?.presence[mri] : undefined))
 }
 
 export function personName(snapshot: AccountSnapshot | undefined, mri: string, fallback = ''): string {
@@ -190,9 +143,10 @@ function trackNavigation(): void {
           : { $screen_name: screen, grouped_by_account: groupedByAccount(screen, s.settings, s.accounts.length) }
       )
     }
-    const id = s.activeAccountId
+    const id = s.currentAccountId
     const sel = id ? s.selection[id] : undefined
-    const prevSel = id ? prev.selection[id] : undefined
+    // Wechsel des Kontos im neuen Chat zählt nicht als weiterer neuer Chat
+    const prevSel = prev.currentAccountId ? prev.selection[prev.currentAccountId] : undefined
     if (sel?.newChat && !prevSel?.newChat) track('new_chat_opened')
     const conv = sel?.channelId ?? sel?.chatId
     if (conv && conv !== lastConversation) {
@@ -212,8 +166,7 @@ export function initStore(): void {
     if (!s.settingsPage !== !prev.settingsPage) window.teams.setFocusContext(s.settingsPage ? {} : focusContext)
   })
   void Promise.all([api.listAccounts(), api.getSettings(), api.getCallState()]).then(([accounts, settings, call]) => {
-    const active = accounts.find((a) => a.id === settings.activeAccountId)?.id ?? accounts[0]?.id
-    useStore.setState({ accounts, settings, activeAccountId: active, callState: call })
+    useStore.setState({ accounts, settings, currentAccountId: primaryAccountId(accounts, settings.primaryAccountId), callState: call })
     for (const a of accounts) {
       void api.getSnapshot(a.id).then((snap) => {
         if (snap && snap.chats.length + snap.teams.length > 0) useStore.setState((s) => ({ snapshots: { ...s.snapshots, [a.id]: snap } }))
@@ -222,8 +175,7 @@ export function initStore(): void {
   })
   onEvent('accounts', (accounts) => {
     useStore.setState((s) => {
-      const active = s.activeAccountId && accounts.some((a) => a.id === s.activeAccountId) ? s.activeAccountId : accounts[0]?.id
-      return { accounts, activeAccountId: active }
+      return { accounts, currentAccountId: keepCurrent(s.currentAccountId, accounts, primaryAccountId(accounts, s.settings?.primaryAccountId)) }
     })
   })
   onEvent('snapshot', (snap) => useStore.setState((s) => ({ snapshots: { ...s.snapshots, [snap.accountId]: snap } })))
@@ -246,23 +198,13 @@ export function initStore(): void {
     const s = useStore.getState()
     // Klick auf eine Mitteilung: die Unterhaltung zeigen, nicht das Einstellungsfenster davor
     if (n.view !== 'settings') s.closeSettings()
-    if (n.accountId && n.accountId !== s.activeAccountId && s.accounts.some((a) => a.id === n.accountId)) s.setActiveAccount(n.accountId)
-    if (n.view === 'settings') {
+    const action = navigateAction(n, s.accounts, s.snapshots[n.accountId]?.teams)
+    if (action.kind === 'settings') {
       // ⌘ , bei offener Bildansicht oder offenem Dialog: nicht dahinter öffnen, die liegen höher
       if (document.querySelector('.image-viewer, [role="dialog"][aria-modal="true"]:not(.settings-dialog)')) return
       return s.openSettings(n.settingsPage)
     }
-    if (n.view === 'teams' && n.conversationId) {
-      const snap = useStore.getState().snapshots[n.accountId]
-      const team = snap?.teams.find((t) => t.channels.some((c) => c.id === n.conversationId))
-      return useStore.getState().select({ chatId: undefined, newChat: false, teamId: team?.id ?? n.teamId, channelId: n.conversationId, focusMessageId: n.messageId }, 'chat')
-    }
-    if (n.conversationId) {
-      const snap = useStore.getState().snapshots[n.accountId]
-      const team = snap?.teams.find((t) => t.channels.some((c) => c.id === n.conversationId))
-      if (team) return useStore.getState().select({ chatId: undefined, newChat: false, teamId: team.id, channelId: n.conversationId }, 'chat')
-      return useStore.getState().select({ chatId: n.conversationId, channelId: undefined, newChat: false, focusMessageId: n.messageId }, 'chat')
-    }
-    useStore.getState().setView(n.view)
+    if (action.kind === 'open') return s.open(action.accountId, action.sel, action.view)
+    s.setView(action.view)
   })
 }

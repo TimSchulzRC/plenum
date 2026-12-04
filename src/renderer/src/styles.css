@@ -3310,3 +3310,240 @@ button {
   pointer-events: none;
   overflow: hidden;
 }
+
+/* ---------- Profilmenü: Status je Konto ---------- */
+.person-row .grow {
+  flex: 1;
+  min-width: 0;
+}
+.pm-surface {
+  width: 320px;
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
+}
+.pm-head {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 10px 12px;
+}
+.pm-head-text {
+  min-width: 0;
+}
+.pm-name {
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pm-sub {
+  font-size: 12px;
+  color: var(--fg-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pm-section {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--fg-3);
+  padding: 6px 10px 4px;
+}
+.pm-divider {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--border);
+}
+.pm-row,
+.pm-item,
+.pm-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.pm-row {
+  min-height: 44px;
+  padding: 4px 8px;
+}
+.pm-row.guest {
+  padding-left: 22px;
+}
+.pm-row > svg {
+  flex-shrink: 0;
+  color: var(--fg-3);
+}
+.pm-row:hover,
+.pm-item:hover,
+.pm-option:hover:not(:disabled),
+.pm-row[aria-expanded='true'] {
+  background: var(--hover-soft);
+}
+.pm-row-icon {
+  width: 24px;
+  display: inline-flex;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--fg-2);
+}
+.pm-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pm-row-name {
+  font-size: 13.5px;
+  line-height: 20px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.pm-tag {
+  font-size: 10.5px;
+  line-height: 16px;
+  font-weight: 600;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--brand-soft);
+  color: var(--brand-fg);
+}
+.pm-tag.subtle {
+  background: var(--hover);
+  color: var(--fg-3);
+}
+.pm-row-sub {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--fg-3);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pm-row-sub.warn {
+  color: var(--danger-fg);
+}
+.pm-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+.pm-row-sub .pm-dot {
+  width: 8px;
+  height: 8px;
+}
+.pm-expand {
+  margin: 2px 0 6px 34px;
+  padding-left: 8px;
+  border-left: 2px solid var(--border);
+}
+.pm-row.guest + .pm-expand {
+  margin-left: 48px;
+}
+.pm-note {
+  font-size: 12px;
+  color: var(--fg-3);
+  padding: 4px 8px;
+}
+.pm-option {
+  height: 30px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+.pm-option:disabled {
+  color: var(--fg-4);
+  cursor: default;
+}
+.pm-option > svg {
+  color: var(--brand-fg);
+}
+.pm-option .grow {
+  flex: 1;
+}
+.pm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px 4px;
+}
+.pm-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 13px;
+  background: transparent;
+  color: var(--fg-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pm-action:hover {
+  background: var(--hover-soft);
+}
+.pm-action.primary {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: white;
+}
+.pm-item {
+  height: 34px;
+  padding: 0 10px;
+  font-size: 13.5px;
+}
+.pm-item > svg {
+  color: var(--fg-3);
+}
+
+/* Konto eines neuen Chats */
+.newchat-acct {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+/* Fluent setzt die Breite des Auswahlfelds per Inline-Stil, die Konten brauchen mehr Platz */
+.newchat-account-list {
+  width: auto !important;
+  min-width: 300px;
+}
+.newchat-acct-name {
+  font-weight: 600;
+}
+.newchat-acct-sub {
+  color: var(--fg-3);
+  font-size: 12px;
+}
+.newchat-account {
+  min-width: 0;
+  max-width: 360px;
+}
+.newchat-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--border);
+}
+.settings .primary-account {
+  min-width: 240px;
+}
