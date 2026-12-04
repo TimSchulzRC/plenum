@@ -11,7 +11,9 @@ import { UpdateButton } from './components/UpdateButton'
 import { showUpdateButton, updateStatusText } from './update'
 import { TitleBar, statusText } from './components/TitleBar'
 import { duration } from './lib/format'
-import { initStore, useActive, useStore, type View } from './store'
+import { accountTitle, primaryAccountId } from '@shared/accounts'
+import type { AccountInfo } from '@shared/types'
+import { initStore, useCurrent, useStore, type View } from './store'
 import { ActivityView } from './views/ActivityView'
 import { CalendarView } from './views/CalendarView'
 import { CallsView } from './views/CallsView'
@@ -27,7 +29,8 @@ export default function MainApp(): JSX.Element {
   const accounts = useStore((s) => s.accounts)
   const view = useStore((s) => s.view)
   const settingsLoaded = useStore((s) => !!s.settings)
-  const { account, snapshot } = useActive()
+  const { snapshot } = useCurrent()
+  const current = useStore((s) => s.currentAccountId)
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -39,7 +42,10 @@ export default function MainApp(): JSX.Element {
       } else if (e.key === 'n' && !e.shiftKey) {
         e.preventDefault()
         useStore.getState().closeSettings()
-        useStore.getState().select({ newChat: true }, 'chat')
+        // Neuer Chat beginnt im Hauptkonto, im Chat lässt sich das Konto wechseln
+        const s = useStore.getState()
+        const primary = primaryAccountId(s.accounts, s.settings?.primaryAccountId)
+        if (primary) s.open(primary, { newChat: true, chatId: undefined, channelId: undefined }, 'chat')
         track('keyboard_shortcut', { shortcut: 'cmd+n' })
       } else if (e.key === '[') {
         useStore.getState().goBack()
@@ -75,26 +81,13 @@ export default function MainApp(): JSX.Element {
       <Rail />
       <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}>
         <CallBanner />
-        {account && account.status === 'login-required' && (
-          <div className="banner warn">
-            <Warning20Regular />
-            <span style={{ flex: 1 }}>
-              {account.mri ? t('Die Anmeldung für {account} ist abgelaufen.', { account: account.label }) : t('Bitte melde dich im Microsoft-Fenster an, um Teams zu verbinden.')}
-            </span>
-            <Button size="small" appearance="primary" onClick={() => void api.showLogin(account.id)}>
-              {t('Anmelden')}
-            </Button>
-          </div>
-        )}
-        {account && account.status === 'error' && (
-          <div className="banner warn">
-            <Warning20Regular />
-            <span style={{ flex: 1 }}>{account.statusDetail ?? t('Verbindung zu Teams unterbrochen.')}</span>
-            <Button size="small" onClick={() => void api.reloadAccount(account.id)}>
-              {t('Neu verbinden')}
-            </Button>
-          </div>
-        )}
+        {/* Ohne Kontowechsel sieht man ein Konto nie „von innen“: Hinweise für jedes Konto, nicht nur das ausgewählte.
+            Gastmandanten nur, wenn gerade etwas aus ihnen offen ist, ihr Zustand steht sonst im Kopf ihres Blocks. */}
+        {accounts
+          .filter((a) => (!a.parentId || a.id === current) && (a.status === 'login-required' || a.status === 'error'))
+          .map((a) => (
+            <AccountBanner key={a.id} account={a} multi={accounts.length > 1} />
+          ))}
         <div className="workspace" style={{ flex: 1 }}>
           {content}
         </div>
@@ -105,8 +98,34 @@ export default function MainApp(): JSX.Element {
   )
 }
 
+function AccountBanner({ account, multi }: { account: AccountInfo; multi: boolean }): JSX.Element {
+  if (account.status === 'error') {
+    return (
+      <div className="banner warn">
+        <Warning20Regular />
+        <span style={{ flex: 1 }}>
+          {multi && `${accountTitle(account).name}: `}
+          {account.statusDetail ?? t('Verbindung zu Teams unterbrochen.')}
+        </span>
+        <Button size="small" onClick={() => void api.reloadAccount(account.id)}>
+          {t('Neu verbinden')}
+        </Button>
+      </div>
+    )
+  }
+  return (
+    <div className="banner warn">
+      <Warning20Regular />
+      <span style={{ flex: 1 }}>{account.mri ? t('Die Anmeldung für {account} ist abgelaufen.', { account: account.label }) : t('Bitte melde dich im Microsoft-Fenster an, um Teams zu verbinden.')}</span>
+      <Button size="small" appearance="primary" onClick={() => void api.showLogin(account.id)}>
+        {t('Anmelden')}
+      </Button>
+    </div>
+  )
+}
+
 function Loading(): JSX.Element {
-  const { account } = useActive()
+  const { account } = useCurrent()
   return (
     <div className="main-pane">
       <div className="empty-state">

@@ -530,7 +530,9 @@ export interface AppSettings {
   notifications: boolean
   notificationSound: boolean
   showMessagePreview: boolean
-  activeAccountId?: string
+  // Hauptkonto: Profilbild oben, Standard für neue Mails, Termine und Chats. Nur ein Konto ohne parentId.
+  // Fehlt es oder ist das Konto weg, gilt das erste Konto (primaryAccountId in shared/accounts).
+  primaryAccountId?: string
   runAllAccounts: boolean
   compactChatList: boolean
   chatPreviews?: boolean

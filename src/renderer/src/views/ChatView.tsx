@@ -1,4 +1,4 @@
-import { Input, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Tooltip } from '@fluentui/react-components'
+import { Dropdown, Input, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Option, Tooltip } from '@fluentui/react-components'
 import {
   ChevronDown16Regular,
   ChevronRight16Regular,
@@ -11,24 +11,24 @@ import {
   Video16Filled
 } from '@fluentui/react-icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { orderAccounts } from '@shared/accounts'
+import { accountTitle, orderAccounts, primaryAccountId } from '@shared/accounts'
 import { compareText, t } from '@shared/i18n'
 import type { AccountInfo, Channel, ChatFolder, ChatSummary, Person, Team } from '@shared/types'
 import { api } from '../api'
-import { AccountHead, HEAD_HEIGHT, HEAD_STEP } from '../components/AccountGroups'
+import { AccountHead, HEAD_HEIGHT, HEAD_STEP, useAccounts } from '../components/AccountGroups'
 import { ChatAvatar, PersonAvatar, TeamAvatar } from '../components/Avatars'
 import { Composer } from '../components/Composer'
 import { ConversationView } from '../components/ConversationView'
 import { draftConversations, draftFor, useDrafts } from '../lib/drafts'
 import { listTime } from '../lib/format'
 import { prefetchChannel, prefetchChat, useHoverPrefetch } from '../lib/prefetch'
-import { AccountScope, useActive, useScopedAccountId, useStore, type Selection } from '../store'
+import { AccountScope, useCurrent, useScopedAccountId, useStore, type Selection } from '../store'
 import { ChannelView } from './TeamsView'
 
 type Filter = 'all' | 'unread' | 'meetings' | 'chats'
 
 export function ChatView(): JSX.Element {
-  const { snapshot, selection } = useActive()
+  const { snapshot, selection } = useCurrent()
   const chat = snapshot?.chats.find((c) => c.id === selection.chatId)
   const team = !chat && selection.channelId ? snapshot?.teams.find((t) => t.channels.some((c) => c.id === selection.channelId)) : undefined
   const channel = team?.channels.find((c) => c.id === selection.channelId)
@@ -59,7 +59,7 @@ const SYSTEM_FOLDERS = new Set(['QuickViews', 'RecentChats', 'MeetingChats', 'Te
 
 function ChatList(): JSX.Element {
   const accounts = useStore((s) => s.accounts)
-  const activeId = useStore((s) => s.activeAccountId)
+  const activeId = useStore((s) => s.currentAccountId)
   const [filterOpen, setFilterOpen] = useState(false)
   const [text, setText] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
@@ -89,7 +89,7 @@ function ChatList(): JSX.Element {
           </MenuPopover>
         </Menu>
         <Tooltip content={t('Neuer Chat (⌘N)')} relationship="label">
-          <button className="icon-btn" onClick={() => useStore.getState().select({ newChat: true, chatId: undefined, channelId: undefined }, 'chat')}>
+          <button className="icon-btn" onClick={() => startNewChat()}>
             <Compose20Regular />
           </button>
         </Tooltip>
@@ -215,7 +215,7 @@ function AccountChats({
 }): JSX.Element | null {
   const snapshot = useStore((s) => s.snapshots[accountId])
   const selection = useStore((s) => s.selection[accountId]) ?? NO_SELECTION
-  const active = useStore((s) => s.activeAccountId === accountId)
+  const active = useStore((s) => s.currentAccountId === accountId)
   const multi = useStore((s) => s.accounts.length > 1)
   const compact = useStore((s) => !s.settings?.chatPreviews)
   const drafted = useDrafts((s) => draftConversations(s.drafts, accountId))
@@ -577,8 +577,16 @@ function ChannelRow({ team, channel, selected, onSelect, showTeam, indent }: { t
   )
 }
 
+// Neuer Chat beginnt im Hauptkonto. Das Konto lässt sich im Kopf wählen, dann wandert der neue Chat
+// in dieses Konto: Personen und der fertige Chat gehören dorthin.
+export function startNewChat(): void {
+  const s = useStore.getState()
+  const primary = primaryAccountId(s.accounts, s.settings?.primaryAccountId)
+  if (primary) s.open(primary, { newChat: true, chatId: undefined, channelId: undefined }, 'chat')
+}
+
 function NewChat(): JSX.Element {
-  const { account, snapshot } = useActive()
+  const { account, snapshot } = useCurrent()
   const [picked, setPicked] = useState<Person[]>([])
   const [q, setQ] = useState('')
   const [results, setResults] = useState<Person[]>([])
@@ -629,7 +637,7 @@ function NewChat(): JSX.Element {
   if (existing) {
     return (
       <div className="main-pane" style={{ position: 'relative' }}>
-        <ToBar picked={picked} setPicked={setPicked} q={q} setQ={setQ} inputRef={inputRef} results={results} active={active} setActive={setActive} pick={pick} />
+        <ToBar account={account} picked={picked} setPicked={setPicked} q={q} setQ={setQ} inputRef={inputRef} results={results} active={active} setActive={setActive} pick={pick} />
         <ConversationView key={`${account?.id}|${existing.id}`} chat={existing} />
       </div>
     )
@@ -637,7 +645,7 @@ function NewChat(): JSX.Element {
 
   return (
     <div className="main-pane" style={{ position: 'relative' }}>
-      <ToBar picked={picked} setPicked={setPicked} q={q} setQ={setQ} inputRef={inputRef} results={results} active={active} setActive={setActive} pick={pick} />
+      <ToBar account={account} picked={picked} setPicked={setPicked} q={q} setQ={setQ} inputRef={inputRef} results={results} active={active} setActive={setActive} pick={pick} />
       {picked.length > 1 && (
         <div style={{ padding: '8px 20px', borderBottom: '1px solid var(--border)' }}>
           <Input placeholder={t('Gruppenname (optional)')} value={topic} onChange={(_e, d) => setTopic(d.value)} style={{ width: 360 }} />
@@ -663,6 +671,7 @@ function NewChat(): JSX.Element {
 }
 
 function ToBar(props: {
+  account?: AccountInfo
   picked: Person[]
   setPicked: (p: Person[]) => void
   q: string
@@ -673,9 +682,10 @@ function ToBar(props: {
   setActive: (n: number) => void
   pick: (p: Person) => void
 }): JSX.Element {
-  const { picked, setPicked, q, setQ, inputRef, results, active, setActive, pick } = props
+  const { account, picked, setPicked, q, setQ, inputRef, results, active, setActive, pick } = props
   return (
     <div className="pane-header" style={{ height: 'auto', minHeight: 56, flexWrap: 'wrap', paddingTop: 8, paddingBottom: 8, position: 'relative' }}>
+      <ChatAccountPicker account={account} onChange={() => setPicked([])} />
       <span style={{ color: 'var(--fg-3)' }}>{t('An:')}</span>
       {picked.map((p) => (
         <span key={p.mri} className="chip">
@@ -713,5 +723,49 @@ function ToBar(props: {
         </div>
       )}
     </div>
+  )
+}
+
+// Konto des neuen Chats, nur bei mehreren Konten. Personen sind je Konto andere (Gäste haben eine
+// eigene ID im Mandanten), deshalb leert ein Wechsel die Auswahl.
+function ChatAccountPicker({ account, onChange }: { account?: AccountInfo; onChange: () => void }): JSX.Element | null {
+  const { accounts, multi, color } = useAccounts()
+  if (!multi || !account) return null
+  return (
+    <>
+      <span style={{ color: 'var(--fg-3)' }}>{t('Konto:')}</span>
+      <Dropdown
+        className="newchat-account"
+        appearance="filled-lighter"
+        size="small"
+        value={accountTitle(account).name}
+        selectedOptions={[account.id]}
+        onOptionSelect={(_e, d) => {
+          if (!d.optionValue || d.optionValue === account.id) return
+          onChange()
+          useStore.getState().open(d.optionValue, { newChat: true, chatId: undefined, channelId: undefined }, 'chat')
+        }}
+        button={{ children: <ChatAccount a={account} color={color(account.id)} /> }}
+        listbox={{ className: 'newchat-account-list' }}
+      >
+        {accounts.map((a) => (
+          <Option key={a.id} value={a.id} text={accountTitle(a).name} disabled={a.status !== 'ready'}>
+            <ChatAccount a={a} color={color(a.id)} />
+          </Option>
+        ))}
+      </Dropdown>
+      <span className="newchat-sep" />
+    </>
+  )
+}
+
+function ChatAccount({ a, color }: { a: AccountInfo; color: string }): JSX.Element {
+  const { name, sub } = accountTitle(a)
+  return (
+    <span className="newchat-acct">
+      <span className="acct-dot" style={{ background: color }} />
+      <span className="newchat-acct-name">{name}</span>
+      {sub && <span className="newchat-acct-sub">{sub}</span>}
+    </span>
   )
 }

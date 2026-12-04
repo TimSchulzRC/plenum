@@ -31,6 +31,7 @@ export default {
   'Neue Unterhaltung mit {names}': 'New conversation with {names}',
   'Neue Nachricht eingeben': 'Type a new message',
   'An:': 'To:',
+  'Konto:': 'Account:',
   'Namen, E-Mail-Adresse oder Gruppe eingeben': 'Enter name, email or group',
 
   // views/TeamsView.tsx

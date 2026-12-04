@@ -47,7 +47,7 @@ export interface EventSource<E> {
 
 // Ein Termin im gemeinsamen Kalender. Bist du mit mehreren Konten eingeladen (z. B. Firmen- und
 // Kundenkonto), steht derselbe Termin in jedem dieser Kalender. Er erscheint dann nur einmal, mit
-// allen Konten in sources. Das erste Konto in der Kontenreihenfolge ist das Hauptkonto.
+// allen Konten in sources, in der Reihenfolge der Konten.
 export interface MergedEvent<E> {
   key: string
   event: E

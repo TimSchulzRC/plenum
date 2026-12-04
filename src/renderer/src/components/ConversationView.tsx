@@ -117,7 +117,7 @@ export function useMessages(accountId: string, conversationId: string) {
 }
 
 export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
-  const accountId = useStore((s) => s.activeAccountId ?? '')
+  const accountId = useStore((s) => s.currentAccountId ?? '')
   const snapshot = useStore((s) => s.snapshots[accountId])
   const me = snapshot?.me
   const typing = useStore((s) => s.typing[`${accountId}|${chat.id}`])

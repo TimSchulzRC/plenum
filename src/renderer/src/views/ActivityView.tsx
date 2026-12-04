@@ -31,8 +31,8 @@ type Entry = FromAccount<ActivityItem>
 export function ActivityView(): JSX.Element {
   const { accounts, multi, color, byId } = useAccounts()
   const grouped = useGrouped('groupActivityByAccount')
-  const activeId = useStore((s) => s.activeAccountId)
-  const activityId = useStore((s) => (s.activeAccountId ? s.selection[s.activeAccountId]?.activityId : undefined))
+  const activeId = useStore((s) => s.currentAccountId)
+  const activityId = useStore((s) => (s.currentAccountId ? s.selection[s.currentAccountId]?.activityId : undefined))
   const [lists, setLists] = useState<Record<string, Loaded>>({})
   const readyKey = accounts
     .filter((a) => a.status === 'ready')

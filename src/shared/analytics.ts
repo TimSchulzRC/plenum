@@ -193,6 +193,8 @@ export function settingsChanges(prev: AppSettings, next: AppSettings): TrackedEv
   if ((prev.mailSignatureModel !== false) !== (next.mailSignatureModel !== false)) add('mailSignatureModel', next.mailSignatureModel !== false)
   // Ebenso die Emoji-Kürzel
   if ((prev.emojiShortcuts !== false) !== (next.emojiShortcuts !== false)) add('emojiShortcuts', next.emojiShortcuts !== false)
+  // Hauptkonto in Einstellungen › Konten gewählt, ohne die ID des Kontos
+  if (next.primaryAccountId && prev.primaryAccountId !== next.primaryAccountId) add('primaryAccount', 'changed')
   for (const k of BOOLEAN_SETTINGS) if (!!prev[k] !== !!next[k]) add(k, !!next[k])
   for (const k of DEVICE_SETTINGS) if ((prev[k] ?? '') !== (next[k] ?? '')) add(k, next[k] ? 'chosen' : 'default')
   return out

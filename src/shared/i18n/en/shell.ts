@@ -82,6 +82,8 @@ export default {
   'Zurück': 'Back',
   'Eine Freigabe fehlt': 'A permission is missing',
   'Konto hinzufügen': 'Add account',
+  'Das Profilbild oben zeigt das Hauptkonto. Neue Mails, Termine und Chats beginnen darin, du kannst das Konto dort aber jedes Mal wählen. Alles andere zeigt die App für alle Konten gleich.':
+    'The profile picture at the top shows the main account. New emails, events and chats start in it, but you can pick the account there every time. Everything else looks the same for all accounts.',
   'Benachrichtigungen anzeigen': 'Show notifications',
   'Ton abspielen': 'Play sound',
   'Nachrichtenvorschau anzeigen': 'Show message preview',
@@ -192,13 +194,9 @@ export default {
   'Vorwärts': 'Forward',
   'Einstellungen und mehr': 'Settings and more',
   'Daten neu laden': 'Reload data',
-  'Teams-Webansicht anzeigen': 'Show Teams web view',
+  'Daten aller Konten neu laden': 'Reload data for all accounts',
   'Status festlegen': 'Set status',
   'Mandant': 'Organization',
-  'Weiteres Konto hinzufügen': 'Add another account',
-  '{account} aus der Chatliste entfernen?': 'Remove {account} from the chat list?',
-  '{account} abmelden und aus der App entfernen?': 'Sign out of {account} and remove it from the app?',
-  'Abmelden': 'Sign out',
   'Verbunden': 'Connected',
   'Anmeldung erforderlich': 'Sign-in required',
   'Verbindung wird hergestellt …': 'Connecting…',
@@ -208,6 +206,17 @@ export default {
   'Chats': 'Chats',
   'Kanäle': 'Channels',
   'Personen': 'People',
+
+  // renderer/src/components/ProfileMenu.tsx
+  'Status und Konten': 'Status and accounts',
+  'Status je Konto': 'Status per account',
+  'Alle Konten': 'All accounts',
+  'Unterschiedlich': 'Mixed',
+  'Gilt für {n} verbundenes Konto.': 'Applies to {n} connected account.',
+  'Gilt für die {n} verbundenen Konten.': 'Applies to the {n} connected accounts.',
+  'Hauptkonto': 'Main account',
+  'Teams-Webansicht': 'Teams web view',
+  'Konten verwalten …': 'Manage accounts…',
 
   // renderer/src/components/Rail.tsx
   'Aktivität': 'Activity',
