@@ -1988,6 +1988,18 @@ button {
 .mail-scroll {
   padding: 0;
 }
+/* Datumsgruppe in der Mailliste, deckend wegen sticky */
+.mail-group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 10px 14px 5px;
+  border-bottom: 1px solid var(--border);
+  background: var(--content);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-2);
+}
 .mail-item {
   position: relative;
   display: flex;
