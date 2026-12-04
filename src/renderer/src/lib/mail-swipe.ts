@@ -43,7 +43,8 @@ export class SwipeGesture {
       if (deltaX === 0 && deltaY === 0) return false
       this.axis = Math.abs(deltaX) > Math.abs(deltaY) ? 'x' : 'y'
     }
-    if (this.axis !== 'x') return false
+    // Rein senkrecht (Mausrad gleich nach dem seitlichen Rad): Die Liste scrollt, die Zeile bleibt
+    if (this.axis !== 'x' || deltaX === 0) return false
     // deltaX > 0 scrollt nach rechts, der Inhalt (die Zeile) wandert also nach links
     this.dx = Math.max(this.allow.left ? -this.width : 0, Math.min(this.allow.right ? this.width : 0, this.dx - deltaX * unit))
     return true
@@ -147,9 +148,13 @@ export function useMailSwipe(
         cur = { g: new SwipeGesture(row.clientWidth, allow), row, item, key: row.dataset.key }
       }
       const c = cur
-      clearTimeout(c.timer)
-      c.timer = setTimeout(finish, SWIPE_IDLE_MS)
-      if (!c.g.wheel(e.deltaX, e.deltaY, e.deltaMode)) return
+      const used = c.g.wheel(e.deltaX, e.deltaY, e.deltaMode)
+      // Senkrechtes Scrollen hält eine waagrechte Geste nicht offen
+      if (used || c.g.axis !== 'x') {
+        clearTimeout(c.timer)
+        c.timer = setTimeout(finish, SWIPE_IDLE_MS)
+      }
+      if (!used) return
       e.preventDefault()
       if (!c.row.dataset.side) setActive(c.key)
       place(c.item, c.g.dx, false)

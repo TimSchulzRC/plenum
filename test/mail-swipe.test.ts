@@ -35,6 +35,15 @@ test('Senkrecht begonnen: Liste scrollt, waagrechte Anteile zählen nicht', () =
   assert.equal(g.end(), undefined)
 })
 
+test('Senkrechtes Rad während des Wischens: Liste scrollt, Zeile bleibt stehen', () => {
+  const g = new SwipeGesture(360)
+  swipe(g, [[-40, 0]])
+  assert.equal(g.wheel(0, 30), false)
+  assert.equal(g.dx, 40)
+  assert.equal(g.wheel(-10, 2), true)
+  assert.equal(g.dx, 50)
+})
+
 test('Nicht weiter als die Zeile breit ist', () => {
   const g = new SwipeGesture(300)
   swipe(g, [[250, 0], [250, 0]])

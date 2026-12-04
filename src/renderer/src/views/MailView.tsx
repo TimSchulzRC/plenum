@@ -395,6 +395,8 @@ export function MailView(): JSX.Element {
   // Gelesen/ungelesen umschalten, auch per Wischen: sofort in Liste und Zahlen, bei Fehler zurück
   const toggleRead = (m: MailSummary) => {
     const isRead = !m.isRead
+    // Wie „Als ungelesen markieren“ im Lesebereich: Die Mail schließt, sonst wäre sie gleich wieder gelesen
+    if (!isRead && open && key(open) === key(m)) setOpen(null)
     const done = [patchItem(m, { isRead }, true), bumpUnread(m.accountId, isRead ? -1 : 1, true)]
     void api
       .setMailRead(m.accountId, m.id, isRead)
