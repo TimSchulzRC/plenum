@@ -1,0 +1,296 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  authorizeUrl,
+  backoffDelay,
+  classifyAuthError,
+  GRAPH_AUDIENCE,
+  INTERACTION_PAUSE,
+  OUTLOOK_AUDIENCE,
+  parseAuthRedirect,
+  redactAuthUrl,
+  renewDelay,
+  SilentAuth,
+  type AuthorizeResult,
+  type AuthTransport
+} from '../src/main/engine/silent-auth.ts'
+import { isLoginHost } from '../src/main/engine/hosts.ts'
+import { TokenStore } from '../src/main/engine/tokens.ts'
+
+// Erfundene Tokens: nur der mittlere Teil zählt
+const jwt = (claims: Record<string, unknown>) => `x.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.y`
+const HOME = '11111111-2222-3333-4444-555555555555'
+const GUEST = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+const T0 = 1_800_000_000_000
+const REDIRECT = 'https://teams.microsoft.com/v2'
+
+interface Fake extends AuthTransport {
+  calls: { authorize: string[]; token: URLSearchParams[]; origins: string[] }
+}
+
+// Entra ID im Kleinen: /authorize antwortet nach der Regel in authorizeReply, /token mit einem Token für
+// die verlangte Audience, solange tokenReply nichts anderes sagt
+function fakeTransport(opts: {
+  now: () => number
+  authorizeReply?: (url: URL, redirectUri: string) => AuthorizeResult | 'code'
+  tokenReply?: (body: URLSearchParams) => { status: number; json: Record<string, unknown> } | undefined
+  delay?: number
+}): Fake {
+  const calls = { authorize: [] as string[], token: [] as URLSearchParams[], origins: [] as string[] }
+  return {
+    calls,
+    async authorize(url, redirectUri) {
+      calls.authorize.push(url)
+      if (opts.delay) await new Promise((r) => setTimeout(r, opts.delay))
+      const u = new URL(url)
+      const reply = opts.authorizeReply?.(u, redirectUri) ?? 'code'
+      if (reply !== 'code') return reply
+      return { location: `${redirectUri}#code=c-${calls.authorize.length}&state=${u.searchParams.get('state')}&client_info=x` }
+    },
+    async token(_url, body, origin) {
+      const p = new URLSearchParams(body)
+      calls.token.push(p)
+      calls.origins.push(origin)
+      const custom = opts.tokenReply?.(p)
+      if (custom) return custom
+      const aud = p.get('scope')!.split(' ')[0].replace('/.default', '')
+      return {
+        status: 200,
+        json: {
+          access_token: jwt({ aud, tid: HOME, exp: Math.floor(opts.now() / 1000) + 3600, scp: 'Mail.ReadWrite Calendars.ReadWrite' }),
+          expires_in: 3600,
+          refresh_token: `rt-${calls.token.length}`,
+          refresh_token_expires_in: 86400
+        }
+      }
+    }
+  }
+}
+
+test('Stille Anmeldung: Code mit PKCE gegen Token, danach aus dem Speicher', async () => {
+  let now = T0
+  const tr = fakeTransport({ now: () => now })
+  const seen: string[] = []
+  const auth = new SilentAuth(tr, { tenant: HOME, loginHint: () => 'person@example.org', now: () => now, onToken: (t) => seen.push(t.aud) })
+  const t = await auth.get(GRAPH_AUDIENCE)
+  assert.equal(t?.aud, GRAPH_AUDIENCE)
+  assert.equal(t?.tid, HOME)
+  assert.equal(t?.exp, T0 + 3600_000)
+  const a = new URL(tr.calls.authorize[0])
+  assert.equal(a.pathname, `/${HOME}/oauth2/v2.0/authorize`)
+  assert.equal(a.searchParams.get('prompt'), 'none')
+  assert.equal(a.searchParams.get('code_challenge_method'), 'S256')
+  assert.equal(a.searchParams.get('scope'), 'https://graph.microsoft.com/.default openid profile offline_access')
+  assert.equal(a.searchParams.get('login_hint'), 'person@example.org')
+  const body = tr.calls.token[0]
+  assert.equal(body.get('grant_type'), 'authorization_code')
+  assert.equal(body.get('code'), 'c-1')
+  assert.ok((body.get('code_verifier') ?? '').length >= 43)
+  // Single-Page-App: Der Code gilt nur mit dem Origin der Redirect-URI
+  assert.equal(tr.calls.origins[0], 'https://teams.microsoft.com')
+  assert.deepEqual(seen, [GRAPH_AUDIENCE])
+
+  now += 30 * 60_000
+  assert.equal(await auth.get(GRAPH_AUDIENCE), t)
+  assert.equal(tr.calls.authorize.length, 1)
+  assert.equal(tr.calls.token.length, 1)
+})
+
+test('Gleichzeitige Anfragen für dieselbe Audience teilen sich eine Anmeldung', async () => {
+  const tr = fakeTransport({ now: () => T0, delay: 5 })
+  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
+  const [a, b, c] = await Promise.all([auth.get(GRAPH_AUDIENCE), auth.get(GRAPH_AUDIENCE + '/'), auth.get(GRAPH_AUDIENCE)])
+  assert.ok(a)
+  assert.equal(a, b)
+  assert.equal(a, c)
+  assert.equal(tr.calls.authorize.length, 1)
+  assert.equal(tr.calls.token.length, 1)
+})
+
+test('Weitere Audiences und Erneuerung über den Refresh-Token, ohne neue Anmeldung', async () => {
+  let now = T0
+  const tr = fakeTransport({ now: () => now })
+  const auth = new SilentAuth(tr, { tenant: HOME, now: () => now })
+  await auth.get(GRAPH_AUDIENCE)
+  const o = await auth.get(OUTLOOK_AUDIENCE)
+  assert.equal(o?.aud, OUTLOOK_AUDIENCE)
+  assert.equal(tr.calls.authorize.length, 1)
+  assert.equal(tr.calls.token[1].get('grant_type'), 'refresh_token')
+  assert.equal(tr.calls.token[1].get('refresh_token'), 'rt-1')
+  assert.equal(tr.calls.token[1].get('scope'), 'https://outlook.office.com/.default openid profile offline_access')
+  // Kurz vor Ablauf (weniger als 5 Minuten Rest) holt get() einen neuen, mit dem neuesten Refresh-Token
+  now += 56 * 60_000
+  assert.equal(auth.current(GRAPH_AUDIENCE), undefined)
+  const g2 = await auth.get(GRAPH_AUDIENCE)
+  assert.equal(g2?.exp, now + 3600_000)
+  assert.equal(tr.calls.authorize.length, 1)
+  assert.equal(tr.calls.token[2].get('refresh_token'), 'rt-2')
+})
+
+test('Graph und Outlook zugleich: eine Anmeldung, Outlook über den Refresh-Token', async () => {
+  const tr = fakeTransport({ now: () => T0, delay: 5 })
+  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
+  const [g, o] = await Promise.all([auth.get(GRAPH_AUDIENCE), auth.get(OUTLOOK_AUDIENCE)])
+  assert.equal(g?.aud, GRAPH_AUDIENCE)
+  assert.equal(o?.aud, OUTLOOK_AUDIENCE)
+  assert.equal(tr.calls.authorize.length, 1)
+  assert.deepEqual(tr.calls.token.map((b) => b.get('grant_type')), ['authorization_code', 'refresh_token'])
+})
+
+test('Verbrauchter Refresh-Token: noch einmal still anmelden', async () => {
+  const tr = fakeTransport({
+    now: () => T0,
+    tokenReply: (b) => (b.get('grant_type') === 'refresh_token' ? { status: 400, json: { error: 'invalid_grant', error_description: 'AADSTS70043: expired' } } : undefined)
+  })
+  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
+  await auth.get(GRAPH_AUDIENCE)
+  const o = await auth.get(OUTLOOK_AUDIENCE)
+  assert.equal(o?.aud, OUTLOOK_AUDIENCE)
+  assert.equal(tr.calls.authorize.length, 2)
+})
+
+test('Microsoft verlangt eine Eingabe: nichts umgehen, Pause, einmal ins Log', async () => {
+  let now = T0
+  const lines: string[] = []
+  const tr = fakeTransport({
+    now: () => now,
+    authorizeReply: (u, r) => ({ location: `${r}#error=interaction_required&error_description=AADSTS50076%3A+MFA&state=${u.searchParams.get('state')}` })
+  })
+  const auth = new SilentAuth(tr, { tenant: HOME, now: () => now, log: (l) => lines.push(l) })
+  assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
+  assert.equal(await auth.get(OUTLOOK_AUDIENCE), undefined)
+  assert.equal(tr.calls.authorize.length, 1)
+  assert.equal(tr.calls.token.length, 0)
+  assert.equal(auth.pausedReason, 'AADSTS50076')
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /Eingabe \(AADSTS50076\)/)
+  // Nach der Pause ein neuer Versuch, derselbe Grund steht nicht noch einmal im Log
+  now += INTERACTION_PAUSE + 1
+  assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
+  assert.equal(tr.calls.authorize.length, 2)
+  assert.equal(lines.length, 1)
+})
+
+test('Eine Seite statt der Weiterleitung zählt als Eingabe, nicht als Fehler im Netz', async () => {
+  const tr = fakeTransport({ now: () => T0, authorizeReply: () => ({ page: 200 }) })
+  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
+  assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
+  assert.equal(auth.pausedReason, 'Seite 200')
+})
+
+test('Redirect-URI, die nicht zum Client passt: die nächste, die passende bleibt', async () => {
+  const lines: string[] = []
+  const tr = fakeTransport({
+    now: () => T0,
+    authorizeReply: (_u, r) => (r === 'https://teams.microsoft.com/wrong' ? { page: 200, aadsts: 'AADSTS50011' } : 'code')
+  })
+  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0, redirectUris: () => ['https://teams.microsoft.com/wrong', REDIRECT], log: (l) => lines.push(l) })
+  assert.ok(await auth.get(GRAPH_AUDIENCE))
+  assert.equal(tr.calls.authorize.length, 2)
+  assert.equal(tr.calls.token[0].get('redirect_uri'), REDIRECT)
+  assert.ok(lines.some((l) => l.includes(REDIRECT)))
+})
+
+test('Nur falsche Redirect-URIs: lange Pause, kein Dauerversuch', async () => {
+  let now = T0
+  const tr = fakeTransport({ now: () => now, authorizeReply: () => ({ page: 200, aadsts: 'AADSTS50011' }) })
+  const auth = new SilentAuth(tr, { tenant: HOME, now: () => now, redirectUris: () => ['https://teams.microsoft.com/a', 'https://teams.microsoft.com/b'] })
+  assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
+  assert.equal(tr.calls.authorize.length, 2)
+  now += 3 * 3600_000
+  assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
+  assert.equal(tr.calls.authorize.length, 2)
+})
+
+test('Netzfehler: wachsende Pause, danach wieder', async () => {
+  let now = T0
+  let fail = true
+  const tr = fakeTransport({ now: () => now, authorizeReply: () => (fail ? { failed: 'offline' } : 'code') })
+  const auth = new SilentAuth(tr, { tenant: HOME, now: () => now })
+  assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
+  assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
+  assert.equal(tr.calls.authorize.length, 1)
+  now += backoffDelay(1) + 1
+  fail = false
+  assert.ok(await auth.get(GRAPH_AUDIENCE))
+})
+
+test('Antwort mit fremdem state wird nicht eingelöst', async () => {
+  const tr = fakeTransport({ now: () => T0, authorizeReply: (_u, r) => ({ location: `${r}#code=x&state=other` }) })
+  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
+  assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
+  assert.equal(tr.calls.token.length, 0)
+})
+
+test('Hilfsfunktionen: Weiterleitung lesen, Fehler einordnen, Zeiten', () => {
+  assert.deepEqual(parseAuthRedirect(`${REDIRECT}#code=abc&state=s1`, REDIRECT, 's1'), { code: 'abc' })
+  assert.deepEqual(parseAuthRedirect(`${REDIRECT}/?code=abc&state=s1`, REDIRECT, 's1'), { code: 'abc' })
+  assert.deepEqual(parseAuthRedirect(`${REDIRECT}#error=login_required&error_description=AADSTS50058%3A+x&state=s1`, REDIRECT, 's1'), { error: 'login_required', aadsts: 'AADSTS50058' })
+  assert.equal(parseAuthRedirect('https://example.org/v2#code=abc&state=s1', REDIRECT, 's1'), undefined)
+  assert.equal(classifyAuthError('interaction_required', 'AADSTS53003'), 'interaction')
+  assert.equal(classifyAuthError('invalid_request', 'AADSTS50011'), 'config')
+  assert.equal(classifyAuthError('invalid_request', 'AADSTS9002327'), 'config')
+  assert.equal(classifyAuthError('temporarily_unavailable', undefined), 'transient')
+  assert.equal(classifyAuthError(undefined, undefined), 'transient')
+  assert.equal(renewDelay(T0 + 60 * 60_000, T0), 50 * 60_000)
+  assert.equal(renewDelay(T0 + 5 * 60_000, T0), 30_000)
+  assert.equal(backoffDelay(1), 60_000)
+  assert.equal(backoffDelay(3), 4 * 60_000)
+  assert.equal(backoffDelay(20), 15 * 60_000)
+  const url = authorizeUrl({ tenant: HOME, clientId: 'c', redirectUri: REDIRECT, audience: OUTLOOK_AUDIENCE + '/', challenge: 'ch', state: 's', nonce: 'n' })
+  assert.equal(new URL(url).searchParams.get('scope'), 'https://outlook.office.com/.default openid profile offline_access')
+  assert.equal(new URL(url).searchParams.get('login_hint'), null)
+})
+
+test('Adressen mit Codes im Log geschwärzt', () => {
+  assert.equal(
+    redactAuthUrl(`${REDIRECT}#code=secret&client_info=ci&state=st&session_state=ss`),
+    `${REDIRECT}#code=…&client_info=…&state=…&session_state=…`
+  )
+  assert.equal(
+    redactAuthUrl(`https://login.microsoftonline.com/x/oauth2/v2.0/authorize?client_id=c&login_hint=a%40b.de&redirect_uri=r`),
+    `https://login.microsoftonline.com/x/oauth2/v2.0/authorize?client_id=c&login_hint=…&redirect_uri=r`
+  )
+  assert.equal(redactAuthUrl('https://teams.microsoft.com/v2/'), 'https://teams.microsoft.com/v2/')
+})
+
+test('Codes und Refresh-Tokens nur an Entra ID', () => {
+  assert.ok(isLoginHost('https://login.microsoftonline.com/x/oauth2/v2.0/token'))
+  assert.ok(isLoginHost('https://login.microsoft.com/x'))
+  assert.ok(!isLoginHost('http://login.microsoftonline.com/x'))
+  assert.ok(!isLoginHost('https://login.microsoftonline.com.example.org/x'))
+  assert.ok(!isLoginHost('https://graph.microsoft.com/v1.0/me'))
+})
+
+test('TokenStore: eigener und mitgelesener Token, der länger gültige gewinnt', () => {
+  const t = new TokenStore()
+  t.capture('https://teams.microsoft.com/api/csa/emea/api/v3/teams/users/me', 'GET', { authorization: `Bearer ${jwt({ aud: 'https://chatsvcagg.teams.microsoft.com', oid: 'me', tid: HOME, exp: 2000 })}` })
+  // Noch kein Graph-Token der Web-App: der eigene
+  const own = jwt({ aud: 'https://graph.microsoft.com', tid: HOME, exp: 5000 })
+  t.addOwn({ token: own, aud: 'https://graph.microsoft.com', tid: HOME, exp: 5_000_000 })
+  assert.equal(t.graphBearer(), own)
+  assert.equal(t.bearerExpiry(own), 5_000_000)
+  // Die Web-App holt einen, der länger gilt: der
+  const web = jwt({ aud: '00000003-0000-0000-c000-000000000000', tid: HOME, exp: 9000 })
+  t.capture('https://graph.microsoft.com/v1.0/me', 'GET', { authorization: `Bearer ${web}` })
+  assert.equal(t.graphBearer(), web)
+  // Outlook: nur die Audience des Mail-Tokens zählt, auch beim eigenen
+  const ownOutlook = jwt({ aud: 'https://outlook.office.com', tid: HOME, exp: 4000 })
+  t.addOwn({ token: ownOutlook, aud: 'https://outlook.office.com', tid: HOME, exp: 4_000_000 })
+  assert.equal(t.bearerFor(['https://outlook.office.com/', 'https://outlook.office.com']), ownOutlook)
+  // Neuladen der Web-App verwirft ihre Tokens, die eigenen bleiben
+  t.reset()
+  assert.equal(t.graphBearer(), own)
+  // Ein eigener Token eines fremden Mandanten zählt nicht für die Sitzung im Heimatmandanten
+  t.capture('https://teams.microsoft.com/api/csa/emea/api/v3/teams/users/me', 'GET', { authorization: `Bearer ${jwt({ aud: 'https://chatsvcagg.teams.microsoft.com', oid: 'me', tid: HOME, exp: 2000 })}` })
+  t.addOwn({ token: 'g', aud: 'https://graph.microsoft.com', tid: GUEST, exp: 9_000_000 })
+  assert.equal(t.graphBearer(), own)
+})
+
+test('TokenStore: Redirect-URI der Web-App aus ihrem Aufruf von /authorize', () => {
+  const t = new TokenStore()
+  t.capture(`https://login.microsoftonline.com/${HOME}/oauth2/v2.0/authorize?client_id=c1&redirect_uri=${encodeURIComponent('https://teams.microsoft.com/v2/blank')}&prompt=none`, 'GET', {})
+  t.capture(`https://login.microsoftonline.com/${HOME}/oauth2/v2.0/authorize?client_id=c2&redirect_uri=${encodeURIComponent('https://example.org/cb')}`, 'GET', {})
+  assert.equal(t.authRedirects.get('c1'), 'https://teams.microsoft.com/v2/blank')
+  assert.equal(t.authRedirects.has('c2'), false)
+})

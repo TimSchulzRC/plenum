@@ -86,3 +86,9 @@ export function teamsStartUrl(base: string, tenantId?: string, loginHint?: strin
   if (loginHint) q.set('login_hint', loginHint)
   return `${base}?${q}`
 }
+
+// Anmeldung bei Entra ID: Nur dorthin gehen Codes, PKCE-Schlüssel und Refresh-Tokens der App
+export function isLoginHost(rawUrl: string): boolean {
+  const h = hostOf(rawUrl)
+  return !!h && /^login\.(microsoftonline|microsoft)\.com$/.test(h)
+}

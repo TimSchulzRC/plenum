@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
 import { TokenStore, type Family } from './tokens'
 import { loginCookieToSet, mayReceiveTokens, teamsStartUrl } from './hosts'
+import { redactAuthUrl } from './silent-auth'
 import type { AccountStatus, BridgeMessage, CallState, IncomingCall, MediaStreamInfo } from '@shared/types'
 import { log } from '../log'
 import { analytics } from '../analytics'
@@ -208,7 +209,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     const wc = win.webContents
     wc.setAudioMuted(false)
     wc.setWindowOpenHandler(({ url, frameName, features }) => {
-      log.info(`[${this.accountId}] window.open ${url.slice(0, 160)} name=${frameName} features=${features}`)
+      log.info(`[${this.accountId}] window.open ${redactAuthUrl(url).slice(0, 160)} name=${frameName} features=${features}`)
       try {
         const host = new URL(url).hostname
         if (LOGIN_HOSTS.some((r) => r.test(host)) || url.startsWith('about:blank')) {
@@ -243,7 +244,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     wc.on('did-navigate-in-page', (_e, url) => this.onNavigate(url))
     wc.on('did-fail-load', (_e, code, desc, url, isMain) => {
       if (!isMain || code === -3) return
-      log.warn(`[${this.accountId}] load failed ${code} ${desc} ${url}`)
+      log.warn(`[${this.accountId}] load failed ${code} ${desc} ${redactAuthUrl(url)}`)
       analytics.track('web_app_load_failed', { code, error: desc }, { throttle: { key: `load-${this.accountId}-${code}`, ms: 30 * 60_000 } })
       this.setStatus('error', t('Teams konnte nicht geladen werden ({error}).', { error: desc }))
       setTimeout(() => this.reload(), 15000)
