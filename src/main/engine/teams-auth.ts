@@ -174,6 +174,8 @@ export interface AuthzOptions {
   // Versionskennung der Web-App, sobald bekannt
   clientVersion?: () => string | undefined
   onResult: (r: AuthzResult) => void
+  // Teams lässt das Konto so nicht (401/403 mit frischem Spaces-Token)
+  onDenied?: (status: number) => void
   log?: (line: string) => void
   now?: () => number
 }
@@ -244,6 +246,7 @@ export class TeamsAuthz {
       if (res.status !== 200) {
         const kind = classifyAuthzStatus(res.status)
         if (kind === 'transient') this.failures++
+        else this.opts.onDenied?.(res.status)
         this.note(`${kind}:${res.status}`, `Skype-Token: authz antwortet mit HTTP ${res.status}, Teams nutzt den Skype-Token der Web-App`)
         return undefined
       }

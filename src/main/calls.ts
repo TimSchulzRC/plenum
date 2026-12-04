@@ -346,7 +346,8 @@ export class CallManager {
   }
 
   private onReceiverMessage(receiverId: number, msg: BridgeMessage): void {
-    const acct = this.activeAccount() ?? this.accounts().find((a) => a.engine.status === 'ready')
+    // Nur Konten mit laufender Web-App (Gastmandanten ohne Web-App haben keine)
+    const acct = this.activeAccount() ?? this.accounts().find((a) => a.engine.status === 'ready' && a.engine.running)
     if (!acct) return
     acct.engine.send('engine:cmd', { ch: 'bridge', msg: { ...msg, receiverId } })
   }
@@ -394,10 +395,16 @@ export class CallManager {
     this.cancelled = undefined
     this.activeAccountId = acct.id
     this.conversationId = CallManager.threadFromJoinUrl(joinUrl)
-    acct.engine.navigate(joinUrl)
+    // Gastmandant ohne Web-App: sie startet erst jetzt und braucht länger
+    const cold = acct.webAppOnDemand()
+    if (cold) {
+      void acct.ensureWebApp('meeting').then(() => {
+        if (this.activeAccountId === acct.id) acct.engine.navigate(joinUrl)
+      })
+    } else acct.engine.navigate(joinUrl)
     this.beginStats('meeting')
     this.openCallWindow()
-    this.setPending(acct.id, t('Besprechung wird geöffnet …'), false)
+    this.setPending(acct.id, t('Besprechung wird geöffnet …'), false, cold)
   }
 
   async startCall(acct: AccountService, target: { mris?: string[]; conversationId?: string }, video: boolean): Promise<void> {
@@ -426,10 +433,17 @@ export class CallManager {
     // Der Befehl reist im Link mit: Teams leitet beim Laden um, die endgültige Seite führt ihn aus.
     const action = video ? 'startVideoCall' : 'startAudioCall'
     log.info('call start', video ? 'video' : 'audio')
+    // Gastmandant ohne Web-App: sie startet erst jetzt und braucht länger
+    const cold = acct.webAppOnDemand()
+    if (cold) {
+      await acct.ensureWebApp('call')
+      // Während des Starts abgebrochen
+      if (this.activeAccountId !== acct.id) return
+    }
     acct.engine.navigate(`${url}${url.includes('?') ? '&' : '?'}tmAction=${action}`)
     this.beginStats('call')
     this.openCallWindow()
-    this.setPending(acct.id, t('Anruf wird gestartet …'), video)
+    this.setPending(acct.id, t('Anruf wird gestartet …'), video, cold)
   }
 
   private resetCall(): void {
@@ -443,14 +457,15 @@ export class CallManager {
     this.broadcast('call-state', null)
   }
 
-  private setPending(accountId: string, title: string, video: boolean): void {
+  // cold: Die Web-App startet erst (Gastmandant ohne Web-App), Anmeldung und Laden brauchen länger
+  private setPending(accountId: string, title: string, video: boolean, cold = false): void {
     const seq = ++this.pendingSeq
     this.state = { accountId, phase: 'connecting', title, muted: false, cameraOn: video, sharing: false, handRaised: false, soundMuted: this.sound.muted, volume: this.sound.volume, participants: [], available: {}, conversationId: this.conversationId }
     this.broadcast('call-state', this.state)
     // Falls nichts passiert, Fehler zeigen und das Fenster schließen
     setTimeout(() => {
       if (seq === this.pendingSeq && this.state?.phase === 'connecting' && !this.state.error) this.failPending('timeout')
-    }, 46_000)
+    }, cold ? 90_000 : 46_000)
   }
 
   // Start gescheitert: Fehler kurz zeigen, dann wie "Verlassen"
@@ -627,7 +642,7 @@ export class CallManager {
 
   // Anfrage an das Skript in der Web-App mit Antwort
   rpc<T>(method: string, args: Record<string, unknown> = {}, timeout = 15000): Promise<T> {
-    const acct = this.activeAccount() ?? this.accounts().find((a) => a.engine.status === 'ready')
+    const acct = this.activeAccount() ?? this.accounts().find((a) => a.engine.status === 'ready' && a.engine.running)
     if (!acct) return Promise.reject(new Error(t('Kein aktives Konto')))
     const id = ++this.rpcSeq
     return new Promise<T>((resolve, reject) => {

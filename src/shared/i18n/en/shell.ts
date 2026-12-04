@@ -82,6 +82,9 @@ export default {
   'Zurück': 'Back',
   'Eine Freigabe fehlt': 'A permission is missing',
   'Konto hinzufügen': 'Add account',
+  'Gastmandanten ohne eigene Teams-Web-App': 'Guest tenants without their own Teams web app',
+  'Spart Arbeitsspeicher. Chats, Teams und Aktivität der Gastmandanten holt die App dann selbst, neue Nachrichten erscheinen dort bis zu 15 Sekunden später. Eingehende Anrufe in Gastmandanten klingeln nicht. Für eigene Anrufe und Besprechungen dort startet die Web-App kurz.':
+    'Saves memory. The app then fetches chats, teams and activity of guest tenants itself, and new messages there show up to 15 seconds later. Incoming calls in guest tenants do not ring. For your own calls and meetings there, the web app starts for a while.',
   'Benachrichtigungen anzeigen': 'Show notifications',
   'Ton abspielen': 'Play sound',
   'Nachrichtenvorschau anzeigen': 'Show message preview',

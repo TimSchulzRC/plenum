@@ -92,6 +92,9 @@ export class Engine extends EventEmitter<EngineEvents> {
     this.tokens.onOwn = () => this.checkReady()
   }
 
+  // Gastmandant ohne Web-App: Neuladen startet sie nicht von selbst (nur start() auf Bedarf)
+  headless = false
+
   // Seit wann die Web-App lädt, und ob schon im Log steht, wann sie Chat-Dienst und CSA geliefert hat
   startedAt = 0
   private webReadyLogged = false
@@ -186,9 +189,27 @@ export class Engine extends EventEmitter<EngineEvents> {
     })
   }
 
-  start(): void {
+  // Läuft die Web-App (Fenster da, sichtbar oder nicht)?
+  get running(): boolean {
+    return !!this.win && !this.win.isDestroyed()
+  }
+
+  get visible(): boolean {
+    return !!this.win && !this.win.isDestroyed() && this.win.isVisible()
+  }
+
+  // Ohne Web-App starten: bereit wird die Engine mit eigenen Werten (TokenStore.onOwn)
+  startHeadless(): void {
+    this.headless = true
+    if (this.status !== 'ready') this.setStatus('starting')
+    this.startedAt ||= Date.now()
+  }
+
+  // keepReady: Die Web-App kommt nur dazu (Anruf beim Gastmandanten ohne Web-App), der Abgleich läuft
+  // mit eigenen Werten weiter. Dann bleibt das Konto „bereit“.
+  start(keepReady = false): void {
     if (this.win && !this.win.isDestroyed()) return
-    this.setStatus('starting')
+    if (!keepReady || this.status !== 'ready') this.setStatus('starting')
     this.startedAt ||= Date.now()
     const win = new BrowserWindow({
       show: false,
@@ -414,6 +435,8 @@ export class Engine extends EventEmitter<EngineEvents> {
       clearTimeout(this.readyFallback)
       this.readyFallback = undefined
     }
+    // Ohne Web-App gibt es nichts neu zu laden, eigene Werte erneuert OwnTokens
+    if (this.headless && !this.running) return
     if (!this.win || this.win.isDestroyed()) return this.start()
     this.setStatus('starting')
     void this.win.loadURL(this.startUrl)
@@ -498,6 +521,32 @@ export class Engine extends EventEmitter<EngineEvents> {
     return true
   }
 
+  // Web-App beenden, die Engine bleibt (Gastmandant ohne Web-App nach dem Anruf). Mitgelesenes verwerfen,
+  // danach gelten wieder die eigenen Werte. Der Status bleibt, der Abgleich läuft weiter.
+  stopWebApp(): void {
+    if (!this.running) return
+    clearTimeout(this.readyTimer)
+    clearTimeout(this.readyFallback)
+    this.readyFallback = undefined
+    this.detachDebugger()
+    this.win?.destroy()
+    this.win = null
+    this.shownForLogin = false
+    this.tokens.reset()
+    // Hing die Web-App an der Anmeldung oder einem Fehler: mit eigenen Werten wieder bereit
+    this.checkReady()
+  }
+
+  private detachDebugger(): void {
+    if (!this.debuggerAttached) return
+    try {
+      this.win?.webContents.debugger.detach()
+    } catch {
+      /* ignore */
+    }
+    this.debuggerAttached = false
+  }
+
   destroy(): void {
     this.quitting = true
     clearTimeout(this.readyTimer)
@@ -540,6 +589,25 @@ export async function copyLoginCookies(from: Session, to: Session): Promise<numb
   }
   await to.cookies.flushStore().catch(() => undefined)
   return n
+}
+
+// Anmelde-Cookies einer Sitzung als Zahlen fürs Log (keine Namen außer ESTSAUTH, keine Werte)
+export async function loginCookieStats(ses: Session): Promise<string> {
+  const now = Date.now() / 1000
+  let n = 0
+  let persistent = 0
+  let expiresSoon = 0
+  let ests = false
+  for (const c of await ses.cookies.get({})) {
+    if (!loginCookieToSet(c)) continue
+    n++
+    if (/^ESTSAUTH/.test(c.name)) ests = true
+    if (c.expirationDate) {
+      persistent++
+      if (c.expirationDate - now < 24 * 3600) expiresSoon++
+    }
+  }
+  return `${n} (ESTSAUTH ${ests}, dauerhaft ${persistent}, davon unter 24 h gültig ${expiresSoon})`
 }
 
 // https://teams.microsoft.com/l/meetup-join/... -> https://teams.microsoft.com/_#/l/meetup-join/...
