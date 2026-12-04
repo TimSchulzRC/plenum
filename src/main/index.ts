@@ -28,6 +28,8 @@ import { mcpAccount } from './mcp/source'
 import { saveMcpFile } from './mcp/files'
 import { openPermissionSettings, permissions, requestPermission } from './permissions'
 import { drainRealtime, realtimePending } from './own-realtime'
+import { lightSetting } from './guest-web-app'
+import { INACTIVE_AFTER } from './presence-reporter'
 import { settingsChanges, updateEvents } from '@shared/analytics'
 import type { ApiMethods } from '@shared/ipc'
 import { getLocale, resolveLocale, setLocale, t, type Locale } from '@shared/i18n'
@@ -136,7 +138,7 @@ function addAccountService(rec: AccountRecord, autoShowLogin: boolean): AccountS
   const acct = new AccountService(rec, {
     autoShowLogin,
     inCall: () => !!calls?.busy(rec.id),
-    guestLight: () => !!settings.guestsWithoutWebApp,
+    light: () => lightSetting(rec, settings),
     parent: () => (rec.parentId ? accounts.get(rec.parentId)?.record : undefined)
   })
   accounts.set(rec.id, acct)
@@ -351,6 +353,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
         ],
         url: a.engine.currentUrl,
         realtime: a.ownRealtime.debug(),
+        presence: a.presenceDebug(),
         seen: [...[...a.engine.lastBodies.entries()].map(([k, v]) => ['BODY ' + k + ' ' + v, { at: Date.now(), count: 0, method: '' }] as const), ...a.engine.tokens.seen.entries()].sort((x, y) => y[1].at - x[1].at).slice(0, 200).map(([k, v]) => `${k} (${v.count})`)
       }
     },
@@ -477,8 +480,8 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       }
       if (patch.theme) nativeTheme.themeSource = settings.theme
       if ('language' in patch) applyLocale()
-      if ('guestsWithoutWebApp' in patch && !!prev.guestsWithoutWebApp !== !!settings.guestsWithoutWebApp) {
-        for (const a of accounts.values()) a.setGuestLight(!!settings.guestsWithoutWebApp)
+      if (!!prev.guestsWithoutWebApp !== !!settings.guestsWithoutWebApp || !!prev.mainWebAppOnDemand !== !!settings.mainWebAppOnDemand) {
+        for (const a of accounts.values()) a.setLight(lightSetting(a.record, settings))
       }
       broadcast('settings', settings)
       pushPrefs()
@@ -793,10 +796,12 @@ void app.whenReady().then(() => {
     }
   )
 
-  // Aktivität an die Web-Apps weitergeben, damit die Präsenz nicht auf "Abwesend" fällt.
+  // Aktivität an die Web-Apps weitergeben, damit die Präsenz nicht auf "Abwesend" fällt. Konten ohne Web-App
+  // melden sie selbst beim Präsenzdienst (aktiv, nach INACTIVE_AFTER ohne Eingabe oder gesperrt inaktiv).
   setInterval(() => {
     const idle = powerMonitor.getSystemIdleTime()
-    if (idle < 120) for (const a of accounts.values()) a.engine.send('engine:cmd', { ch: 'action', action: 'activity' })
+    const locked = powerMonitor.getSystemIdleState(INACTIVE_AFTER) === 'locked'
+    for (const a of accounts.values()) a.reportActivity(idle, locked)
   }, 30_000)
   startResourceMonitor({ accounts: () => accounts.values(), calls: () => calls, uiWindows })
   setTimeout(pushPrefs, 5000)

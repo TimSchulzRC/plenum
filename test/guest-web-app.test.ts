@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { GuestWebApp, LINGER, OWN_TIMEOUT } from '../src/main/guest-web-app.ts'
+import { GuestWebApp, LINGER, lightSetting, lightTenant, MAIN_LINGER, OWN_TIMEOUT } from '../src/main/guest-web-app.ts'
 
 const T0 = 1_800_000_000_000
 const idle = { running: false, ownReady: true, inCall: false, visible: false }
@@ -90,4 +90,39 @@ test('Zeitlimit: nur wenn seit dem Einschalten nie eigene Werte kamen', () => {
   r.p.fail('config')
   r.tick(OWN_TIMEOUT)
   assert.equal(r.p.timedOut(false), false)
+})
+
+test('Welche Einstellung gilt: Gastmandant guestsWithoutWebApp, Hauptkonto mainWebAppOnDemand', () => {
+  const main = { homeTenantId: 'AAA' }
+  const guest = { parentId: 'm', tenantId: 'BBB' }
+  assert.equal(lightSetting(main, {}), false)
+  assert.equal(lightSetting(main, { guestsWithoutWebApp: true }), false)
+  assert.equal(lightSetting(main, { mainWebAppOnDemand: true }), true)
+  assert.equal(lightSetting(guest, { mainWebAppOnDemand: true }), false)
+  assert.equal(lightSetting(guest, { guestsWithoutWebApp: true }), true)
+})
+
+test('Mandant ohne Web-App: Heimatmandant beim Hauptkonto, fehlt er, geht es nur mit Web-App', () => {
+  assert.equal(lightTenant({ homeTenantId: 'AAA', tenantId: 'XXX' }), 'aaa')
+  assert.equal(lightTenant({ tenantId: 'XXX' }), undefined)
+  assert.equal(lightTenant({ parentId: 'm', tenantId: 'BBB', homeTenantId: 'AAA' }), 'bbb')
+})
+
+test('Hauptkonto: Web-App bleibt nach dem Anruf MAIN_LINGER, Webansicht ebenso', () => {
+  let now = T0
+  const p = new GuestWebApp(() => now, MAIN_LINGER)
+  p.set(true)
+  assert.equal(p.wanted(idle), false)
+  p.need()
+  assert.equal(p.wanted({ ...idle, running: true, inCall: true }), true)
+  now += LINGER + 1000
+  assert.equal(p.wanted({ ...idle, running: true }), true)
+  now += MAIN_LINGER - LINGER
+  assert.equal(p.wanted({ ...idle, running: true }), false)
+  // Webansicht offen, dann zu: dieselbe Frist
+  assert.equal(p.wanted({ ...idle, running: true, visible: true }), true)
+  now += MAIN_LINGER - 1000
+  assert.equal(p.wanted({ ...idle, running: true }), true)
+  now += 2000
+  assert.equal(p.wanted({ ...idle, running: true }), false)
 })

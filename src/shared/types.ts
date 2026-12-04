@@ -547,6 +547,9 @@ export interface AppSettings {
   // Gastmandanten ohne eigene Teams-Web-App: Tokens und Abgleich holt die App selbst, die Web-App startet
   // nur für Anrufe. Fehlt: aus.
   guestsWithoutWebApp?: boolean
+  // Teams-Web-App des Hauptkontos nur bei Bedarf: wie guestsWithoutWebApp, dazu meldet die App die Präsenz
+  // selbst. Die Web-App startet für Anrufe, Besprechungen und die Webansicht. Fehlt: aus.
+  mainWebAppOnDemand?: boolean
   // Signaturen in Mails zusätzlich mit Apple Intelligence (auf dem Gerät) suchen. Fehlt: an.
   mailSignatureModel?: boolean
   // Signaturen je Konto aus Outlook, die zuletzt geladene Fassung. Fehlt ein Konto: noch nie geladen.
@@ -612,6 +615,23 @@ export interface DebugInfo {
     onlyOwn: number
     webFrames: number
     delivered: number
+  }
+  // Konto ohne Web-App und selbst gemeldete Präsenz (presence-reporter.ts), nur Zahlen
+  presence?: {
+    light: boolean
+    fallback?: string
+    webApp: boolean
+    running: boolean
+    registered: boolean
+    lastActive?: boolean
+    lastStatus?: number
+    reports: number
+    accepted: number
+    active: number
+    inactive: number
+    endpoints: number
+    endpointsAccepted: number
+    statuses: Record<string, number>
   }
   seen?: string[]
 }
