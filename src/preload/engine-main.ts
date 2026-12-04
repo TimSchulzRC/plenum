@@ -346,7 +346,7 @@ export function engineMainWorld(): void {
     if (!al || al.length > 300) return null
     const parts = al.split(/,\s*/).map((x) => x.trim()).filter(Boolean)
     let self = false
-    if (/^(myself video|mein video|my video|dein video)$/i.test(parts[0] ?? '')) {
+    if (/^(myself video|mein video|my video|dein video|video von mir selbst)$/i.test(parts[0] ?? '')) {
       self = true
       parts.shift()
     }
@@ -394,6 +394,11 @@ export function engineMainWorld(): void {
       if (name.length > 120) name = ''
     }
     if (!name) return null
+    // Im 1:1-Anruf steht im data-tid die Mailadresse, der Anzeigename nur im aria-label
+    if (name.includes('@')) {
+      const label = parseTileLabel(wrapper?.getAttribute('aria-label') || container.getAttribute('aria-label') || '')?.name
+      if (label && !label.includes('@')) name = label
+    }
     const self = !!(container.closest('[data-tid="myself-video"]') || container.querySelector('[data-tid="myself-video"]'))
     return { name, screen: own?.getAttribute('data-stream-type') === 'ScreenSharing', self, container }
   }
@@ -850,13 +855,15 @@ export function engineMainWorld(): void {
     for (const el of Array.from(document.querySelectorAll('[aria-label]')).slice(0, 4000)) {
       const al = el.getAttribute('aria-label') || ''
       if (al.length > 300 || !/(muted|unmuted|stumm)/i.test(al)) continue
+      // Knöpfe wie „Mikrofon stummschalten“ sind keine Kacheln
+      if (el.tagName === 'BUTTON' || /^(button|switch|checkbox|menuitemcheckbox|menuitemradio)$/.test(el.getAttribute('role') || '')) continue
       const tile = el.closest(CONTAINER_SEL) ?? el.closest(STREAM_SEL) ?? el.querySelector(CONTAINER_SEL) ?? el.querySelector(STREAM_SEL)
       if (tile && handled.has(tile)) continue
       const info = parseTileLabel(al)
       if (!info || !info.name || !visible(el)) continue
       push({
         name: info.name || 'Du',
-        isMe: info.self,
+        isMe: info.self || !!el.closest('[data-tid="myself-video"]'),
         muted: info.muted,
         speaking: info.speaking,
         handRaised: info.hand,
