@@ -77,7 +77,7 @@ export function parseAuthz(json: unknown, now: number): AuthzResult | undefined 
 }
 
 // Basis-URL einer Familie aus einer Adresse in regionGtms, so wie classify sie aus Anfragen der
-// Web-App ableitet. Eine Probe-Pfad dahinter zeigt, ob die Adresse zur Familie gehört.
+// Web-App ableitet. Ein Probepfad dahinter zeigt, ob die Adresse zur Familie gehört.
 const PROBE_PATH: Partial<Record<Family, string>> = {
   chatsvc: '/v1/users/ME/conversations',
   csa: '/api/v3/teams/users/me',
