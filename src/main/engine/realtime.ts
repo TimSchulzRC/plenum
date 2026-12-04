@@ -82,8 +82,8 @@ function eventOf(body: any): RealtimeEvent | null {
   return ev
 }
 
-// null: kein lesbarer Trouter-Frame, der Aufrufer fällt auf die einfache Textsuche zurück.
-export function parseRealtimeFrame(payload: string): RealtimeEvent[] | null {
+// Ereignis-Körper eines Trouter-Frames, null wenn keiner lesbar ist
+function bodiesOf(payload: string): any[] | null {
   const m = /^3:[^:]*:[^:]*:([\s\S]*)$/.exec(payload)
   if (!m) return null
   let req: any
@@ -101,11 +101,42 @@ export function parseRealtimeFrame(payload: string): RealtimeEvent[] | null {
     }
   }
   if (!body || typeof body !== 'object') return null
-  const list: any[] = Array.isArray(body.eventMessages) ? body.eventMessages : [body]
+  return Array.isArray(body.eventMessages) ? body.eventMessages : [body]
+}
+
+// null: kein lesbarer Trouter-Frame, der Aufrufer fällt auf die einfache Textsuche zurück.
+export function parseRealtimeFrame(payload: string): RealtimeEvent[] | null {
+  const list = bodiesOf(payload)
+  if (!list) return null
   const out: RealtimeEvent[] = []
   for (const b of list) {
     const ev = eventOf(b)
     if (ev) out.push(ev)
   }
   return out.length > 0 ? out : null
+}
+
+export interface RealtimeKey {
+  kind: RealtimeKind
+  // Gleich für dasselbe Ereignis, egal über welche Verbindung es kam: Art, Ressource und Version.
+  // Nur zum Vergleichen im Speicher, nie ins Log (enthält Chat-IDs).
+  key: string
+}
+
+// Schlüssel je Ereignis eines Frames, für den Vergleich zweier Verbindungen und gegen doppelte Zustellung.
+// Die laufende Nummer id zählt je Verbindung und taugt dafür nicht.
+export function realtimeKeys(payload: string): RealtimeKey[] {
+  const list = bodiesOf(payload)
+  if (!list) return []
+  const out: RealtimeKey[] = []
+  for (const b of list) {
+    const ev = eventOf(b)
+    if (!ev) continue
+    const r = b.resource ?? {}
+    const link = String(b.resourceLink ?? r.id ?? '')
+    const version = String(r.version ?? r.composetime ?? b.time ?? '')
+    if (!link && !version) continue
+    out.push({ kind: ev.kind, key: `${b.resourceType}|${link}|${version}` })
+  }
+  return out
 }

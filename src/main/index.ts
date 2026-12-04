@@ -27,6 +27,7 @@ import { createTools, SERVER_INSTRUCTIONS } from './mcp/tools'
 import { mcpAccount } from './mcp/source'
 import { saveMcpFile } from './mcp/files'
 import { openPermissionSettings, permissions, requestPermission } from './permissions'
+import { drainRealtime, realtimePending } from './own-realtime'
 import { settingsChanges, updateEvents } from '@shared/analytics'
 import type { ApiMethods } from '@shared/ipc'
 import { getLocale, resolveLocale, setLocale, t, type Locale } from '@shared/i18n'
@@ -349,6 +350,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
           ...(a.engine.tokens.ownSkype ? [{ family: 'own', audience: 'skypetoken', expires: a.engine.tokens.ownSkype.exp }] : [])
         ],
         url: a.engine.currentUrl,
+        realtime: a.ownRealtime.debug(),
         seen: [...[...a.engine.lastBodies.entries()].map(([k, v]) => ['BODY ' + k + ' ' + v, { at: Date.now(), count: 0, method: '' }] as const), ...a.engine.tokens.seen.entries()].sort((x, y) => y[1].at - x[1].at).slice(0, 200).map(([k, v]) => `${k} (${v.count})`)
       }
     },
@@ -714,14 +716,15 @@ app.on('before-quit', () => {
 // (kein Schlüssel) beendet sich die App wie bisher in einem Durchgang.
 let analyticsDrain: 'idle' | 'running' | 'done' = 'idle'
 app.on('will-quit', (e) => {
-  if (analyticsDrain === 'done' || (analyticsDrain === 'idle' && !analytics.needsDrain)) return
+  if (analyticsDrain === 'done' || (analyticsDrain === 'idle' && !analytics.needsDrain && !realtimePending())) return
   e.preventDefault()
   if (analyticsDrain === 'running') return
   analyticsDrain = 'running'
   // Ist nichts mehr zu senden, löst shutdown() noch während dieses Ereignisses auf. Ein app.quit()
   // an dieser Stelle ignoriert Electron, weil es das Beenden gerade erst abbricht. Deshalb erst
   // in der nächsten Runde der Ereignisschleife.
-  void analytics.shutdown().finally(() => {
+  // Dazu die Abmeldung der eigenen Trouter-Clients beim Registrar, ebenso kurz
+  void Promise.all([analytics.shutdown(), drainRealtime(1500)]).finally(() => {
     analyticsDrain = 'done'
     setImmediate(() => app.quit())
   })
