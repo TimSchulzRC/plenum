@@ -146,8 +146,9 @@ export default {
   '{account} verschickt Einladungen an {n} Person.': '{account} sends an invitation to {n} person.',
   '{account} verschickt Einladungen an {n} Personen.': '{account} sends invitations to {n} people.',
   'Das Konto': 'The account',
-  'E-Mail-Adressen, durch Komma getrennt. Leer lassen für einen Termin nur für dich.':
-    'Email addresses, separated by commas. Leave empty for an event just for you.',
+  'Namen eingeben und Person wählen oder E-Mail-Adressen durch Komma getrennt. Leer lassen für einen Termin nur für dich.':
+    'Type a name and pick a person, or enter email addresses separated by commas. Leave empty for an event just for you.',
+  'Vorgeschlagene Personen': 'Suggested people',
   'Ort': 'Location',
   'Ort hinzufügen': 'Add a location',
   'Beschreibung': 'Description',

@@ -20,6 +20,7 @@ import type { AccountInfo } from '@shared/types'
 import { t, tn } from '@shared/i18n'
 import { api } from '../api'
 import { accountTitle } from '@shared/accounts'
+import { AttendeesInput } from './AttendeesInput'
 import { ipcErrorText, localTime as toMs, parseAttendees, planEvents, type OtherAccountsMode } from '../lib/calendar'
 
 export interface EventDraft {
@@ -250,10 +251,17 @@ export function NewEventDialog({
                     ? tn(parsed.valid.length, '{account} verschickt Einladungen an {n} Person.', '{account} verschickt Einladungen an {n} Personen.', {
                         account: account ? accountTitle(account).name : t('Das Konto')
                       })
-                    : t('E-Mail-Adressen, durch Komma getrennt. Leer lassen für einen Termin nur für dich.')
+                    : t('Namen eingeben und Person wählen oder E-Mail-Adressen durch Komma getrennt. Leer lassen für einen Termin nur für dich.')
                 }
               >
-                <Input disabled={locked} value={attendees} onChange={(_e, d) => setAttendees(d.value)} placeholder={t('name@firma.de, …')} />
+                <AttendeesInput
+                  accountId={account?.status === 'ready' ? account.id : undefined}
+                  ownAddress={account?.upn}
+                  disabled={locked}
+                  value={attendees}
+                  onChange={setAttendees}
+                  placeholder={t('Name oder E-Mail-Adresse')}
+                />
               </Field>
               <Field label={t('Ort')}>
                 <Input disabled={locked} value={location} onChange={(_e, d) => setLocation(d.value)} placeholder={t('Ort hinzufügen')} />

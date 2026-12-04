@@ -1968,6 +1968,20 @@ button {
   content: none;
 }
 
+/* Vorschläge unter dem Teilnehmerfeld, so breit wie das Feld */
+.attendee-suggest.attendee-suggest {
+  padding: 4px;
+  max-height: 280px;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+.attendee-suggest .person-row .p-name,
+.attendee-suggest .person-row .p-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ---------- E-Mail ---------- */
 .mail {
   flex: 1;
