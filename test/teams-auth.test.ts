@@ -126,6 +126,8 @@ test('Ohne Token des Chat-Dienstes der Web-App: eigene Werte statt ihrer Vorlage
   t.capture('https://teams.microsoft.com/api/chatsvc/amer/v1/users/ME/conversations', 'GET', { authentication: `skypetoken=${webSkype}` })
   assert.equal(t.source('chatsvc'), 'own')
   assert.equal(t.base('chatsvc'), 'https://teams.microsoft.com/api/chatsvc/emea')
+  // Ihr Skype-Token gilt länger, aber ihr Mandant ist offen: der eigene
+  assert.equal(t.skype(), 'skype-own')
   // Spaces-Token eines Gastmandanten ändert die Identität nicht
   t.capture('https://teams.microsoft.com/api/mt/amer/beta/users/x', 'GET', { authorization: `Bearer ${jwt({ aud: 'https://api.spaces.skype.com', oid: 'me-guest', tid: GUEST, idp: `https://sts.windows.net/${HOME}/`, exp: later(2 * HOUR) })}` })
   assert.equal(t.me.tid, HOME)

@@ -212,12 +212,14 @@ export class TokenStore {
     return s && s.exp > Date.now() && this.ownUsable(s.tid) ? s.token : undefined
   }
 
-  // Skype-Token für eigene Anfragen: der eigene oder der mitgelesene, der länger gilt
+  // Skype-Token für eigene Anfragen: der eigene oder der mitgelesene, der länger gilt. Solange die Web-App
+  // ihren Mandanten nicht per Token des Chat-Dienstes gezeigt hat, der eigene: Ihrer könnte aus einem
+  // Gastmandanten stammen.
   skype(): string | undefined {
     const own = this.ownSkypeToken()
     const web = this.skypeToken?.token
     if (!own) return web
-    if (!web) return own
+    if (!web || !this.meFromChat) return own
     const webExp = decodeJwt(web)?.exp
     return webExp && webExp > (this.ownSkype?.exp ?? 0) ? web : own
   }
