@@ -5,7 +5,7 @@ import type { BridgeStream } from '../src/renderer/src/call/bridge.ts'
 import type { CallParticipant, CallState } from '../src/shared/types.ts'
 
 function call(participants: CallParticipant[], extra: Partial<CallState> = {}): CallState {
-  return { accountId: 'a', phase: 'in-call', title: 'Sync', muted: false, cameraOn: true, sharing: false, handRaised: false, participants, available: {}, ...extra }
+  return { accountId: 'a', phase: 'in-call', title: 'Sync', muted: false, cameraOn: true, sharing: false, handRaised: false, soundMuted: false, volume: 100, participants, available: {}, ...extra }
 }
 function cam(id: string, label: string, kind: BridgeStream['kind'] = 'camera'): BridgeStream {
   return { streamId: id, label, kind, media: null }

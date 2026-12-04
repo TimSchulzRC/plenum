@@ -429,6 +429,9 @@ export interface CallState {
   cameraOn: boolean
   sharing: boolean
   handRaised: boolean
+  // Ton des Anrufs: stumm und Lautstärke 0–100. Plenum regelt beides selbst, nicht Teams.
+  soundMuted: boolean
+  volume: number
   participants: CallParticipant[]
   available: Partial<Record<CallAction, boolean>>
   conversationId?: string

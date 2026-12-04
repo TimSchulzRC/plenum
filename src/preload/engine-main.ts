@@ -201,10 +201,108 @@ export function engineMainWorld(): void {
           if (id && el.sinkId !== id) el.setSinkId(id).catch(() => undefined)
         })
       }
+      trackMedia(this)
       return origPlay.call(this)
     }
   } catch {
     /* ignore */
+  }
+
+  // ---------- Lautstärke im Anruf ----------
+  // Plenum regelt den Ton der ganzen Web-App mit einem Faktor. Teams spielt Ton über Medienelemente oder
+  // Web Audio ab, beides wird hier abgefangen: Elemente bekommen die von Teams gesetzte Lautstärke mal dem
+  // Faktor, Web-Audio-Ausgänge laufen über einen GainNode je AudioContext.
+  let outGain = 1
+  const wantedVolume = new WeakMap<HTMLMediaElement, number>()
+  const mediaEls = new Set<WeakRef<HTMLMediaElement>>()
+  const seenMedia = new WeakSet<HTMLMediaElement>()
+  const masterGains = new Set<WeakRef<GainNode>>()
+  const gainOf = new WeakMap<BaseAudioContext, GainNode>()
+  const volDesc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume')
+
+  function applyVolume(el: HTMLMediaElement): void {
+    try {
+      volDesc?.set?.call(el, Math.min(1, Math.max(0, (wantedVolume.get(el) ?? 1) * outGain)))
+    } catch {
+      /* ignore */
+    }
+  }
+  function trackMedia(el: HTMLMediaElement): void {
+    if (seenMedia.has(el)) return
+    seenMedia.add(el)
+    mediaEls.add(new WeakRef(el))
+    if (outGain !== 1) applyVolume(el)
+  }
+  function setOutGain(v: number): void {
+    outGain = Math.min(1, Math.max(0, v))
+    for (const ref of mediaEls) {
+      const el = ref.deref()
+      if (el) applyVolume(el)
+      else mediaEls.delete(ref)
+    }
+    for (const ref of masterGains) {
+      const g = ref.deref()
+      if (g) g.gain.value = outGain
+      else masterGains.delete(ref)
+    }
+  }
+
+  try {
+    if (volDesc?.get && volDesc.set) {
+      Object.defineProperty(HTMLMediaElement.prototype, 'volume', {
+        configurable: true,
+        enumerable: volDesc.enumerable,
+        get(this: HTMLMediaElement) {
+          // Teams sieht seinen eigenen Wert, ohne den Faktor (ungesetzt: 1, der Standard)
+          return wantedVolume.get(this) ?? (seenMedia.has(this) ? 1 : volDesc.get!.call(this))
+        },
+        set(this: HTMLMediaElement, v: number) {
+          // Ungültige Werte wirft der echte Setter wie gewohnt
+          if (!(v >= 0 && v <= 1)) return volDesc.set!.call(this, v)
+          wantedVolume.set(this, v)
+          trackMedia(this)
+          applyVolume(this)
+        }
+      })
+    }
+    const srcDesc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject')
+    if (srcDesc?.set) {
+      Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', {
+        ...srcDesc,
+        set(this: HTMLMediaElement, v: MediaProvider | null) {
+          trackMedia(this)
+          srcDesc.set!.call(this, v)
+        }
+      })
+    }
+    const origConnect = AudioNode.prototype.connect as (...a: any[]) => any
+    const origDisconnect = AudioNode.prototype.disconnect as (...a: any[]) => any
+    const masterFor = (dest: unknown): GainNode | null => {
+      if (!(dest instanceof AudioDestinationNode) || !(dest.context instanceof AudioContext)) return null
+      const ctx = dest.context
+      let g = gainOf.get(ctx)
+      if (!g) {
+        g = ctx.createGain()
+        g.gain.value = outGain
+        origConnect.call(g, ctx.destination)
+        gainOf.set(ctx, g)
+        masterGains.add(new WeakRef(g))
+      }
+      return g
+    }
+    AudioNode.prototype.connect = function (this: AudioNode, dest: any, ...rest: any[]) {
+      const g = masterFor(dest)
+      if (!g) return origConnect.call(this, dest, ...rest)
+      origConnect.call(this, g, ...rest.slice(0, 1))
+      return dest
+    } as typeof AudioNode.prototype.connect
+    AudioNode.prototype.disconnect = function (this: AudioNode, ...args: any[]) {
+      const g = masterFor(args[0])
+      if (!g) return origDisconnect.apply(this, args)
+      return origDisconnect.call(this, g, ...args.slice(1, 2))
+    } as typeof AudioNode.prototype.disconnect
+  } catch (e) {
+    log('volume hook failed', String(e))
   }
 
   // ---------- DOM-Hilfen ----------
@@ -1563,6 +1661,8 @@ export function engineMainWorld(): void {
       void onBridge(msg.msg)
     } else if (msg.ch === 'prefs') {
       Object.assign(prefs, msg.prefs || {})
+    } else if (msg.ch === 'volume') {
+      if (typeof msg.volume === 'number') setOutGain(msg.volume)
     } else if (msg.ch === 'rpc') {
       const fn = RPC[msg.method]
       if (!fn) return post({ ch: 'rpc-result', id: msg.id, error: `Unbekannt: ${msg.method}` })

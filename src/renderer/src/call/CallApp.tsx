@@ -22,6 +22,10 @@ import {
   Search20Regular,
   PersonBoard24Regular,
   ShareScreenStart24Regular,
+  Speaker220Regular,
+  Speaker224Regular,
+  SpeakerMute20Regular,
+  SpeakerMute24Regular,
   ShareScreenStop24Regular,
   Video20Regular,
   Video24Regular,
@@ -503,6 +507,9 @@ function CompactView({ state, streams, fit }: { state: CallState | null; streams
         <button className={`cw-round${state?.cameraOn ? '' : ' off'}`} onClick={() => act('toggleCamera')} aria-label={t('Kamera')}>
           {state?.cameraOn ? <Video20Regular /> : <VideoOff20Regular />}
         </button>
+        <button className={`cw-round${state?.soundMuted ? ' off' : ''}`} onClick={() => state && void api.setCallSound({ muted: !state.soundMuted })} aria-label={t('Ton##Anruf')}>
+          {state?.soundMuted ? <SpeakerMute20Regular /> : <Speaker220Regular />}
+        </button>
         <button className="cw-round danger" onClick={() => act('hangup')} aria-label={t('Verlassen')}>
           <CallEnd20Filled />
         </button>
@@ -757,7 +764,15 @@ export default function CallApp(): JSX.Element {
             disabled={!state}
             onClick={() => act('toggleMute')}
           />
-          <DeviceChevron kind="audio" disabled={!state || state.phase === 'connecting'} />
+          <DeviceChevron kind="mic" disabled={!state || state.phase === 'connecting'} />
+          <BarButton
+            icon={state?.soundMuted ? <SpeakerMute24Regular /> : <Speaker224Regular />}
+            label={t('Ton##Anruf')}
+            className={state?.soundMuted ? 'off' : ''}
+            disabled={!state}
+            onClick={() => state && void api.setCallSound({ muted: !state.soundMuted })}
+          />
+          <DeviceChevron kind="speaker" volume={state?.volume} disabled={!state || state.phase === 'connecting'} />
           <BarButton
             icon={ownShare ? <ShareScreenStop24Regular /> : <ShareScreenStart24Regular />}
             label={ownShare ? t('Beenden##Freigabe') : t('Teilen')}
