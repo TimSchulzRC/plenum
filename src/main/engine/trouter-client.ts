@@ -298,7 +298,7 @@ export class TrouterClient {
 
     let info: TrouterInfo | null = null
     try {
-      const res = await this.deps.http(infoUrl(this.epid), { method: 'POST', headers: { 'x-skypetoken': skype, 'content-length': '0' } })
+      const res = await this.deps.http(infoUrl(this.epid), { method: 'POST', headers: { 'x-skypetoken': skype } })
       if (conn.closed) return
       if (res.status < 200 || res.status >= 300) return this.fail(conn, 'info', `HTTP ${res.status}`)
       info = parseTrouterInfo(safeJson(res.text))
