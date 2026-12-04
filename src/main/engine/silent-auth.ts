@@ -267,10 +267,10 @@ export class SilentAuth {
       if (f.kind === 'interaction') {
         this.refresh = undefined
         this.pausedUntil = now + INTERACTION_PAUSE
-        this.note(`interaction:${f.reason}`, `Eigene Tokens: Microsoft verlangt eine Eingabe (${f.reason}), Mail und Kalender nutzen die Tokens der Web-App`)
+        this.note(`interaction:${f.reason}`, `Eigene Tokens: Microsoft verlangt eine Eingabe (${f.reason}), die App nutzt die Tokens der Web-App`)
       } else if (f.kind === 'config') {
         this.pausedUntil = now + CONFIG_PAUSE
-        this.note(`config:${f.reason}`, `Eigene Tokens: Anmeldung abgelehnt (${f.reason}), Mail und Kalender nutzen die Tokens der Web-App`)
+        this.note(`config:${f.reason}`, `Eigene Tokens: Anmeldung abgelehnt (${f.reason}), die App nutzt die Tokens der Web-App`)
       } else {
         this.failures++
         this.pausedUntil = now + backoffDelay(this.failures)

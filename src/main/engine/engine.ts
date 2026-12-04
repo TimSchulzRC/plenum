@@ -85,8 +85,22 @@ export class Engine extends EventEmitter<EngineEvents> {
     this.setupSession()
     this.tokens.onChange = (f) => {
       this.emit('endpoint-changed', f)
+      this.noteWebReady()
       this.checkReady()
     }
+    // Eigene Tokens, Skype-Token und Adressen: Abgleich ohne die Web-App abzuwarten
+    this.tokens.onOwn = () => this.checkReady()
+  }
+
+  // Seit wann die Web-App lädt, und ob schon im Log steht, wann sie Chat-Dienst und CSA geliefert hat
+  startedAt = 0
+  private webReadyLogged = false
+
+  // Vergleich im Log: wann die Web-App so weit wäre, dass der erste Abgleich mit ihren Werten liefe
+  private noteWebReady(): void {
+    if (this.webReadyLogged || !this.startedAt || !this.tokens.templates.has('chatsvc') || !this.tokens.templates.has('csa')) return
+    this.webReadyLogged = true
+    log.info(`[${this.accountId}] Web-App liefert Chat-Dienst und CSA nach ${((Date.now() - this.startedAt) / 1000).toFixed(1)} s`)
   }
 
   // Mandant, in dem die Web-App startet (auch beim Neuladen), undefined: wie Teams
@@ -175,6 +189,7 @@ export class Engine extends EventEmitter<EngineEvents> {
   start(): void {
     if (this.win && !this.win.isDestroyed()) return
     this.setStatus('starting')
+    this.startedAt ||= Date.now()
     const win = new BrowserWindow({
       show: false,
       width: 1366,
@@ -335,11 +350,12 @@ export class Engine extends EventEmitter<EngineEvents> {
         if (this.status !== 'ready' && this.tokens.has('chatsvc')) this.forceReady()
       }, 20000)
     }
-    if (this.tokens.has('chatsvc') && this.tokens.has('csa')) {
+    if (this.tokens.canSync()) {
       clearTimeout(this.readyFallback)
       this.readyFallback = undefined
       clearTimeout(this.readyTimer)
-      // Kurz warten, damit die Web-App die übrigen Tokens holen kann.
+      // Kurz warten, damit die Web-App die übrigen Tokens holen kann. Mit eigenen Werten nicht nötig.
+      const own = this.tokens.source('chatsvc') === 'own' && this.tokens.source('csa') === 'own'
       this.readyTimer = setTimeout(() => {
         this.setStatus('ready')
         if (this.shownForLogin && this.win && !this.win.isDestroyed()) {
@@ -349,7 +365,7 @@ export class Engine extends EventEmitter<EngineEvents> {
         // Anmelde-Cookies sofort auf die Platte schreiben
         void this.ses.cookies.flushStore().catch(() => undefined)
         this.emit('ready')
-      }, 1500)
+      }, own ? 0 : 1500)
     }
   }
 

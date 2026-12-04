@@ -149,6 +149,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
   private peopleTimer?: NodeJS.Timeout
   private started = false
   private initialSyncDone = false
+  private firstListLogged = false
   private lastActivityId = ''
   // Wann zuletzt eine Chat- oder Kanal-Mitteilung kam, je Unterhaltung. Verhindert, dass dieselbe
   // Nachricht als Erwähnung im Aktivitäts-Feed ein zweites Mal meldet.
@@ -387,10 +388,24 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return this.wrongTenant || this.duplicate || this.foreign || (!this.record.parentId && guestSession(this.engine.tokens.me))
   }
 
+  // Zahlen fürs Log: Chats wie in der Chatliste (ohne Kanäle, siehe snapshot), davon sichtbar
+  private chatCounts(): string {
+    let listed = 0
+    let visible = 0
+    for (const c of this.chats.values()) {
+      if (c.kind === 'channel') continue
+      listed++
+      if (!c.hidden && c.kind !== 'system') visible++
+    }
+    return `${listed} Chats (${visible} sichtbar)`
+  }
+
   async fullSync(): Promise<void> {
     if (this.syncing || !this.started || this.outOfTenant()) return
     this.syncing = true
     const epoch = this.epoch
+    // Mit wessen Werten der Abgleich startet (Log der ersten Chatliste)
+    const csaSource = this.engine.tokens.source('csa')
     try {
       if (this.engine.tokens.has('csa')) {
         const data = await this.api.teamsAndChats()
@@ -405,6 +420,13 @@ export class AccountService extends EventEmitter<AccountEvents> {
       // Basis für inkrementelle Abfragen holen
       await this.deltaSync(true)
       if (!this.started) return
+      // Vergleichswert im Log: Zeit vom Start bis zur ersten Chatliste, und mit wessen Werten
+      if (!this.firstListLogged && this.chats.size > 0) {
+        this.firstListLogged = true
+        const tokens = this.engine.tokens
+        const secs = ((Date.now() - (this.engine.startedAt || Date.now())) / 1000).toFixed(1)
+        log.info(`[${this.id}] Erste Chatliste nach ${secs} s: ${this.chatCounts()}, ${this.teams.length} Teams, Chat-Dienst ${tokens.source('chatsvc')}, CSA ${csaSource}, Identität aus ${tokens.meSource}`)
+      }
       // Beim ersten Abgleich auch den Namen des Mandanten holen, für die Kopfzeile in der Chatliste
       if (!this.initialSyncDone) void this.listTenants().catch((e: Error) => log.warn(`[${this.id}] Mandanten nicht lesbar`, e.message))
       this.initialSyncDone = true

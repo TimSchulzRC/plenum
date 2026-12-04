@@ -323,13 +323,17 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       const a = get(id)
       const endpoints: Record<string, string> = {}
       for (const [f, t] of a.engine.tokens.templates) endpoints[f] = t.base
+      // Adressen aus authz, wo die Web-App (noch) keine liefert
+      for (const [f, b] of a.engine.tokens.ownBases) if (!endpoints[f]) endpoints[`own:${f}`] = b
       return {
         accountId: id,
         endpoints,
         tokens: [
           ...[...a.engine.tokens.bearers.values()].map((t) => ({ family: t.aud, audience: t.aud, expires: t.exp })),
           // Selbst geholte Tokens (SilentAuth)
-          ...[...a.engine.tokens.own.values()].map((t) => ({ family: 'own', audience: t.aud, expires: t.exp }))
+          ...[...a.engine.tokens.own.values()].map((t) => ({ family: 'own', audience: t.aud, expires: t.exp })),
+          // Selbst geholter Skype-Token (authz)
+          ...(a.engine.tokens.ownSkype ? [{ family: 'own', audience: 'skypetoken', expires: a.engine.tokens.ownSkype.exp }] : [])
         ],
         url: a.engine.currentUrl,
         seen: [...[...a.engine.lastBodies.entries()].map(([k, v]) => ['BODY ' + k + ' ' + v, { at: Date.now(), count: 0, method: '' }] as const), ...a.engine.tokens.seen.entries()].sort((x, y) => y[1].at - x[1].at).slice(0, 200).map(([k, v]) => `${k} (${v.count})`)
