@@ -27,10 +27,17 @@ const categories = []
 // IDs, die dasselbe Zeichen wie ein Eintrag im Picker haben (like und yes sind beide 👍).
 // Der Picker zeigt jedes Zeichen nur einmal, Reaktionen anderer kommen aber mit jeder ID.
 const aliases = {}
+// Text-Kürzel, die Teams beim Tippen in ein Emoji verwandelt: :D, <3, (like) … Die Form „(1f603_name)“
+// mit dem Code vorn bleibt weg, die tippt niemand. Bei doppelten Kürzeln gewinnt der erste Eintrag.
+const shortcuts = {}
 for (const cat of de) {
   const items = []
   for (const e of cat.emoticons) {
     if (!e.unicode) continue
+    for (const s of e.shortcuts ?? []) {
+      if (/^\([0-9a-f]{4,}/.test(s) || s in shortcuts) continue
+      shortcuts[s] = e.unicode
+    }
     if (seen.has(e.unicode)) {
       aliases[e.id] = e.unicode
       continue
@@ -48,5 +55,5 @@ for (const cat of de) {
 }
 
 const out = join(root, 'src/renderer/src/lib/teams-emoji.json')
-writeFileSync(out, JSON.stringify({ categories, aliases }) + '\n')
-console.log(`${categories.reduce((n, c) => n + c.items.length, 0)} Emojis, ${Object.keys(aliases).length} Aliase → ${out}`)
+writeFileSync(out, JSON.stringify({ categories, aliases, shortcuts }) + '\n')
+console.log(`${categories.reduce((n, c) => n + c.items.length, 0)} Emojis, ${Object.keys(aliases).length} Aliase, ${Object.keys(shortcuts).length} Kürzel → ${out}`)
