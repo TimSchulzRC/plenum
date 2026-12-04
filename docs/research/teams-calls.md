@@ -7,7 +7,7 @@ Status: research only, December 2026. Nothing here is implemented yet.
 ## Sources and confidence
 
 - **Static.** The Teams web client loads its JavaScript from the public CDN (`teams.public.onecdn.static.microsoft/teams-modular-packages/hashed-assets/`) without sign-in. The webpack runtime lists every chunk with its hash, so all code chunks can be fetched. Container version at the time: `26110100716`. The calling stack lives in the chunk `calling-pluginless-*` ("pluginless" means browser WebRTC, no native plugin). Trouter is in `cmd-trouter-*`, the calling service wiring in `services-io-calling-*` and a large shared chunk, the per-environment settings in `config-prod-*`.
-- **Live.** A structural capture of the web app during real calls between two test accounts in a Plenum dev copy on macOS. It records only methods, hosts, redacted paths, status codes, JSON key structure and SDP line types. See [Live capture](#live-capture).
+- **Live.** Planned: a structural capture of the web app during real calls between two test accounts in a Plenum dev copy on macOS (methods, hosts, redacted paths, status codes, JSON key structure, SDP line types). It did not finish in this round, see [Live capture](#live-capture).
 - **Electron check.** A small test with Plenum's Electron (45.3.4) under Linux, see [Media](#does-stock-electron-webrtc-suffice).
 
 Statements in this document are read from the code unless marked *(inferred)*. Values that the service sets at runtime (ECS flags, region URLs) can differ from the defaults found in the bundles.
@@ -342,7 +342,20 @@ If Microsoft moves the browser calling stack to CAE, Plenum needs a Bearer token
 
 ## Live capture
 
-*(This section is filled from the Mac capture. See below if it is still empty.)*
+Not done yet. A capture run on the Mac test machine started (dev copy with two signed-in test accounts, unchanged Electron with fake media devices), but the machine stopped answering before the calls were recorded. Everything above is therefore from the bundles and the Electron test.
+
+The capture design, for the next attempt:
+
+- Attach over CDP to the browser target, auto-attach to every Teams page and worker, enable `Network` and record only URL (IDs replaced by `{id}`, query values by `{v}`), method, status, timing and header *names*. Request and response bodies, Trouter frames and `gp`/`cp` payloads go through a schema extractor that keeps keys and types and drops values, except enum-like strings and numbers.
+- Wrap the `RTCPeerConnection` prototype methods in the Teams page and keep a summary of `getConfiguration()` (URL schemes and ports, whether credentials are set) and of each SDP (line types; no addresses, ICE credentials, fingerprints or SSRCs).
+- Scenarios: A calls B (accept, mute, camera, hand, share, hang up), B declines, nobody answers (ring duration), B calls A with video, a meeting with lobby if one is at hand.
+
+What the capture should confirm or correct:
+
+- The `SkypeSpacesWeb` registration and whether the web app opens a second Trouter connection for it.
+- The conversation service host from `regionGtms.calling_conversationServiceUrl` and the auth header name (`x-skypetoken` vs `authorization`).
+- The exact `endpointCapabilities`, `endpointMetadata` keys and the SDP line types the service sends back.
+- Ring duration and how cancel, decline and "answered elsewhere" arrive on the other side.
 
 ## Implementation plan
 
@@ -377,6 +390,7 @@ The existing call UI (`CallApp.tsx`, `IncomingApp.tsx`, `CallState`, `CallAction
 
 ## Open questions
 
+- The live capture is still missing. It should run before step 2 starts, ideally during step 1, because step 2 depends on the exact payloads the service accepts.
 - Does a second registrar entry (`SkypeSpacesWeb`) on Plenum's existing Trouter connection deliver call pushes, or does it need the separate `/v4/a` connection that the web app opens? (Live test in step 1.)
 - What does the service answer to an SDP produced by Plenum's converter? Only a live call can show whether the conversion rules found here are complete.
 - The real values of `numVideoChannelsGvc`, `useInsertableStreams` and the other runtime media settings (ECS, not in the bundles).
