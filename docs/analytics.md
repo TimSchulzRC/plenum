@@ -100,7 +100,8 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `call_start_failed` | Start gescheitert | `origin`, `reason` (`timeout`, `web_app`), `seconds` |
 | `call_start_cancelled` | Start abgebrochen | `origin`, `seconds` |
 | `call_not_joined` | Vorschau oder Wartebereich verlassen, ohne beizutreten | `origin`, `last_phase`, `seconds` |
-| `call_action` | Knopf im Anruf | `action`, `reaction` |
+| `call_action` | Knopf im Anruf, auch `startTranscript`, `stopTranscript`, `confirmTranscript`, `showTranscript` | `action`, `reaction` |
+| `transcript_start_failed` | Transkription ließ sich nicht starten | `reason` (`locked`: von Teams gesperrt, `menu`: Menü nicht gefunden) |
 | `incoming_call_received`, `incoming_call_missed` | eingehender Anruf | `video` |
 | `incoming_call_answered` | angenommen oder abgelehnt | `mode` |
 | `screen_share_source_picked` | Freigabe gewählt | `kind` (`screen`, `window`, `cancelled`) |

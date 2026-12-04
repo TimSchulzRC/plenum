@@ -429,6 +429,8 @@ export interface CallState {
   cameraOn: boolean
   sharing: boolean
   handRaised: boolean
+  // Die Microsoft-Transkription läuft in diesem Meeting (egal, wer sie gestartet hat)
+  transcribing?: boolean
   participants: CallParticipant[]
   available: Partial<Record<CallAction, boolean>>
   conversationId?: string
@@ -447,6 +449,23 @@ export type CallAction =
   | 'toggleRoster'
   | 'react'
   | 'cancelJoin'
+  // Microsoft-Transkription über das Menü der Web-App. confirmTranscript mit 'yes' oder 'no'
+  // beantwortet die Zustimmungsfrage von Teams, showTranscript öffnet dort das Transkript.
+  | 'startTranscript'
+  | 'stopTranscript'
+  | 'confirmTranscript'
+  | 'showTranscript'
+
+// Eine Zeile aus dem Live-Transkript von Teams. event: Hinweis wie „… hat die Transkription gestartet“.
+// Der letzte Eintrag wächst, solange die Person noch spricht.
+export interface TranscriptEntry {
+  id: string
+  speaker?: string
+  // Uhrzeit, wie Teams sie anzeigt (15:57)
+  time?: string
+  text: string
+  event?: boolean
+}
 
 export interface IncomingCall {
   accountId: string

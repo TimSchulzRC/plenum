@@ -967,3 +967,70 @@ button.cw-person:disabled {
   justify-content: center;
   background: rgba(0, 0, 0, 0.45);
 }
+
+/* ---------- Transkript ---------- */
+/* Hinweis in der Titelzeile, solange Teams transkribiert. Alle Teilnehmer sehen ihn auch in Teams. */
+.cw-rec {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(196, 49, 75, 0.18);
+  color: #f1707b;
+  font-size: 12px;
+  font-weight: 600;
+}
+.cw-rec::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.cw-bar-btn.rec svg {
+  color: #f1707b;
+}
+.cw-transcript-actions {
+  padding: 0 16px 10px;
+}
+.cw-transcript {
+  font-size: 13px;
+  line-height: 19px;
+}
+.cw-transcript-line {
+  padding: 0 8px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.cw-transcript-line.head {
+  margin-top: 12px;
+}
+.cw-transcript-who {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+.cw-transcript-who b {
+  font-weight: 600;
+}
+.cw-transcript-who span {
+  color: #adadad;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.cw-transcript-event {
+  margin: 12px 8px 0;
+  color: #adadad;
+  font-size: 12px;
+  font-style: italic;
+}
+.cw-consent {
+  justify-content: flex-start;
+  padding: 8px 12px;
+}
+.cw-consent span {
+  flex: 1;
+}

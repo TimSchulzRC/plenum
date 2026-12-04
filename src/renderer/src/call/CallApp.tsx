@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ComponentProps, type JSX, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type JSX, type ReactNode } from 'react'
 import { Avatar, Button, Input, Menu, MenuDivider, MenuGroup, MenuGroupHeader, MenuItemRadio, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner, Tooltip } from '@fluentui/react-components'
 import {
   ArrowMaximize20Regular,
@@ -6,6 +6,8 @@ import {
   CallEnd20Filled,
   CallEnd24Filled,
   Chat24Regular,
+  ClosedCaption24Regular,
+  Copy20Regular,
   Emoji24Regular,
   Grid24Regular,
   HandRight24Filled,
@@ -33,7 +35,8 @@ import {
   ScaleFill24Regular,
   ScaleFit24Regular
 } from '@fluentui/react-icons'
-import type { CallAction, CallState, Person } from '@shared/types'
+import type { CallAction, CallState, Person, TranscriptEntry } from '@shared/types'
+import { mergeTranscript, transcriptText } from '@shared/transcript'
 import { compareText, msg, t, type Msg } from '@shared/i18n'
 import { api, onEvent } from '../api'
 import { duration } from '../lib/format'
@@ -427,6 +430,113 @@ function AddPeople({ state, onAdded }: { state: CallState; onAdded: (text: strin
   )
 }
 
+// Live-Transkript: was schon da ist, dann jede Änderung. Eine leere Liste heißt: neuer Anruf.
+function useTranscript(): TranscriptEntry[] {
+  const [entries, setEntries] = useState<TranscriptEntry[]>([])
+  useEffect(() => {
+    let alive = true
+    void api.getCallTranscript().then((list) => alive && setEntries((cur) => mergeTranscript(list, cur)))
+    const off = onEvent('call-transcript', (changed) => setEntries((cur) => (changed.length ? mergeTranscript(cur, changed) : [])))
+    return () => {
+      alive = false
+      off()
+    }
+  }, [])
+  return entries
+}
+
+function TranscriptPanel({ state, entries, onClose, onNotice }: { state: CallState; entries: TranscriptEntry[]; onClose: () => void; onNotice: (text: string) => void }): JSX.Element {
+  const body = useRef<HTMLDivElement>(null)
+  // Unten bleiben, solange man nicht selbst nach oben gescrollt hat
+  const atBottom = useRef(true)
+  const running = !!state.transcribing
+  const canStart = state.phase === 'in-call' && state.available.startTranscript !== false
+
+  // Teams rendert die Zeilen nur, solange dort das Transkript offen ist
+  useEffect(() => {
+    if (running) act('showTranscript')
+  }, [running])
+
+  useLayoutEffect(() => {
+    const el = body.current
+    if (el && atBottom.current) el.scrollTop = el.scrollHeight
+  }, [entries])
+
+  let last: string | undefined
+  return (
+    <aside className="cw-panel">
+      <div className="cw-panel-head">
+        <h2>{t('Transkript')}</h2>
+        {entries.length > 0 && (
+          <Tooltip content={t('Transkript kopieren')} relationship="label">
+            <button
+              className="cw-icon-btn"
+              onClick={() => {
+                void navigator.clipboard.writeText(transcriptText(entries)).then(() => onNotice(t('Transkript kopiert.')))
+              }}
+            >
+              <Copy20Regular />
+            </button>
+          </Tooltip>
+        )}
+        <button className="cw-icon-btn" onClick={onClose} aria-label={t('Schließen')}>
+          <Dismiss20Regular />
+        </button>
+      </div>
+      <div className="cw-transcript-actions">
+        {running ? (
+          <Button size="small" appearance="secondary" onClick={() => act('stopTranscript')}>
+            {t('Transkription beenden')}
+          </Button>
+        ) : (
+          <Button size="small" appearance="primary" disabled={!canStart} onClick={() => act('startTranscript')}>
+            {t('Transkription starten')}
+          </Button>
+        )}
+      </div>
+      <div
+        className="cw-panel-body cw-transcript"
+        ref={body}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+        }}
+      >
+        {entries.length === 0 && (
+          <p className="cw-muted">
+            {running
+              ? t('Die Transkription läuft. Sobald jemand spricht, erscheint der Text hier.')
+              : t('Teams schreibt mit, wer was sagt. Alle Teilnehmer sehen, dass transkribiert wird, und Teams legt das Transkript nach dem Meeting im Besprechungschat ab.')}
+          </p>
+        )}
+        {entries.map((e) => {
+          if (e.event) {
+            last = undefined
+            return (
+              <div key={e.id} className="cw-transcript-event">
+                {e.text}
+              </div>
+            )
+          }
+          const head = e.speaker !== last
+          last = e.speaker
+          return (
+            <div key={e.id} className={`cw-transcript-line${head ? ' head' : ''}`}>
+              {head && (
+                <div className="cw-transcript-who">
+                  <b>{e.speaker ?? t('Unbekannt')}</b>
+                  {e.time && <span>{e.time}</span>}
+                </div>
+              )}
+              <div>{e.text}</div>
+            </div>
+          )
+        })}
+      </div>
+    </aside>
+  )
+}
+
 function PeoplePanel({ state, onClose, onNotice }: { state: CallState; onClose: () => void; onNotice: (text: string) => void }): JSX.Element {
   const list = [...state.participants].sort((a, b) => Number(!!b.handRaised) - Number(!!a.handRaised) || compareText(a.name, b.name))
   const [adding, setAdding] = useState(false)
@@ -522,6 +632,10 @@ export default function CallApp(): JSX.Element {
   const [pinned, setPinned] = useState<string | null>(null)
   const [showPeople, setShowPeople] = useState(false)
   const [showEffects, setShowEffects] = useState(false)
+  const [showTranscript, setShowTranscript] = useState(false)
+  const transcript = useTranscript()
+  // Zustimmungsfrage von Teams zur Transkription
+  const [consent, setConsent] = useState<{ text: string; yes: string; no: string } | null>(null)
   const [sources, setSources] = useState<DisplaySource[] | 'loading' | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [fit, setFit] = useVideoFit()
@@ -539,7 +653,9 @@ export default function CallApp(): JSX.Element {
     const offSources = onEvent('display-sources', (list) => setSources((cur) => (cur === 'loading' ? list : cur)))
     const offLoading = onEvent('display-sources-loading', () => setSources('loading'))
     const offNotice = onEvent('call-notice', (text) => setNotice(text))
+    const offConsent = onEvent('call-transcript-consent', (text) => setConsent(text))
     return () => {
+      offConsent()
       offCompact()
       offSources()
       offLoading()
@@ -612,6 +728,7 @@ export default function CallApp(): JSX.Element {
         self={streams.find((s) => s.kind === 'self')}
         onEffects={() => {
           setShowPeople(false)
+          setShowTranscript(false)
           setShowEffects(true)
         }}
       />
@@ -644,6 +761,11 @@ export default function CallApp(): JSX.Element {
         <div className="cw-bar-title">
           <span className="cw-title-text">{state?.title || t('Besprechung')}</span>
           {state?.startedAt ? <span className="cw-timer">{duration(Math.max(0, (now - state.startedAt) / 1000))}</span> : null}
+          {state?.transcribing && (
+            <span className="cw-rec" title={t('Diese Besprechung wird transkribiert.')}>
+              {t('Transkription läuft')}
+            </span>
+          )}
         </div>
         <div className="cw-bar-group">
           <BarButton icon={<Chat24Regular />} label={t('Chat')} disabled={!state || (!state.conversationId && !can('toggleChat'))} onClick={() => void api.openCallChat()} />
@@ -655,7 +777,20 @@ export default function CallApp(): JSX.Element {
             disabled={!state}
             onClick={() => {
               setShowEffects(false)
+              setShowTranscript(false)
               setShowPeople((v) => !v)
+            }}
+          />
+          <BarButton
+            icon={<ClosedCaption24Regular />}
+            label={t('Transkript')}
+            active={showTranscript}
+            className={state?.transcribing ? 'rec' : ''}
+            disabled={!inCall}
+            onClick={() => {
+              setShowEffects(false)
+              setShowPeople(false)
+              setShowTranscript((v) => !v)
             }}
           />
           <BarButton
@@ -747,6 +882,7 @@ export default function CallApp(): JSX.Element {
             disabled={!state || state.phase === 'connecting'}
             onEffects={() => {
               setShowPeople(false)
+              setShowTranscript(false)
               setShowEffects(true)
             }}
           />
@@ -771,6 +907,32 @@ export default function CallApp(): JSX.Element {
           <span>{t('Verlassen')}</span>
         </button>
       </header>
+      {consent && (
+        <div className="cw-share-banner cw-consent" role="alertdialog" aria-label={t('Transkript')}>
+          <ClosedCaption24Regular />
+          <span>{consent.text}</span>
+          <Button
+            size="small"
+            appearance="subtle"
+            onClick={() => {
+              setConsent(null)
+              act('confirmTranscript', 'no')
+            }}
+          >
+            {consent.no || t('Abbrechen')}
+          </Button>
+          <Button
+            size="small"
+            appearance="primary"
+            onClick={() => {
+              setConsent(null)
+              act('confirmTranscript', 'yes')
+            }}
+          >
+            {consent.yes || t('Fortfahren')}
+          </Button>
+        </div>
+      )}
       {notice && !ownShare && (
         <div className="cw-share-banner" role="status">
           <span>{notice}</span>
@@ -792,6 +954,7 @@ export default function CallApp(): JSX.Element {
         {body}
         {showPeople && state && <PeoplePanel state={state} onClose={() => setShowPeople(false)} onNotice={setNotice} />}
         {showEffects && state && <EffectsPanel onClose={() => setShowEffects(false)} />}
+        {showTranscript && state && inCall && <TranscriptPanel state={state} entries={transcript} onClose={() => setShowTranscript(false)} onNotice={setNotice} />}
       </main>
       {sources && <ScreenPicker key={sources === 'loading' ? 'loading' : 'list'} sources={sources} onDone={pickSource} />}
     </div>
