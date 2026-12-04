@@ -3,7 +3,7 @@ import { app } from 'electron'
 import { EventEmitter } from 'node:events'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { Engine, enginePreloadPath } from './engine/engine'
+import { copyLoginCookies, Engine, enginePreloadPath, engineSession, loginCookieStats } from './engine/engine'
 import { TeamsApi, ApiError, clientMessageId } from './engine/api'
 import { amsImageIds, replaceInlineImages } from './engine/ams'
 import { channelFilesTarget, chatFilesTarget, filesEntry, inviteMembers, inviteRecipients, uploadDriveFile, type UploadTarget } from './engine/chat-files'
@@ -64,7 +64,8 @@ import { parseRealtimeFrame } from './engine/realtime'
 import { mapAttendees } from '@shared/attendees'
 import { OlderCursors } from './older-cursors'
 import { OwnTokens } from './own-tokens'
-import { foreignHome, guestSession, parseTenants } from './tenants'
+import { foreignHome, guestSession, homeTenantOf, parseTenants } from './tenants'
+import { GuestWebApp, type FallbackReason } from './guest-web-app'
 import { compareText, getLocale, msg, t } from '@shared/i18n'
 
 export interface AccountRecord {
@@ -170,13 +171,23 @@ export class AccountService extends EventEmitter<AccountEvents> {
   private inCall: () => boolean
   // Eigene Tokens für Mail und Kalender, nur beim Hauptkonto
   private ownTokens?: OwnTokens
+  // Gastmandant ohne Web-App (Einstellung guestsWithoutWebApp): eigene Teams-Tokens im Gastmandanten,
+  // die Web-App nur für Anrufe (siehe guest-web-app.ts)
+  private readonly guestMode = new GuestWebApp()
+  private guestTokens?: OwnTokens
+  private webAppTimer?: NodeJS.Timeout
+  private guestIdentityLogged = false
+  private readonly guestLight: () => boolean
+  private readonly parent: () => AccountRecord | undefined
 
   constructor(
     public record: AccountRecord,
-    opts: { autoShowLogin: boolean; inCall?: () => boolean }
+    opts: { autoShowLogin: boolean; inCall?: () => boolean; guestLight?: () => boolean; parent?: () => AccountRecord | undefined }
   ) {
     super()
     this.inCall = opts.inCall ?? (() => false)
+    this.guestLight = opts.guestLight ?? (() => false)
+    this.parent = opts.parent ?? (() => undefined)
     this.engine = new Engine(record.id, enginePreloadPath(), {
       autoShowLogin: opts.autoShowLogin,
       title: [record.displayName || record.upn || 'Microsoft Teams', record.parentId && record.tenantName].filter(Boolean).join(' – '),
@@ -202,10 +213,133 @@ export class AccountService extends EventEmitter<AccountEvents> {
   start(): void {
     if (this.started) return
     this.started = true
-    this.engine.start()
+    void this.logLoginCookies()
+    if (this.record.parentId && this.guestLight()) this.startLight()
+    else this.engine.start()
     // Mail und Kalender brauchen die Web-App nicht abzuwarten: Heimatmandant und Konto sind vom letzten
     // Start bekannt. Bei einem neuen Konto kommt beides mit adoptIdentity.
     this.startOwnTokens()
+  }
+
+  // Diagnose: Anmelde-Cookies der eigenen Partition (beim Gastmandanten auch die des Hauptkontos), nur Zahlen.
+  // Landet eine Web-App auf der Anmeldeseite, zeigt das, ob Cookies fehlen oder abgelaufen sind.
+  private async logLoginCookies(): Promise<void> {
+    try {
+      const own = await loginCookieStats(this.engine.ses)
+      const parent = this.record.parentId ? await loginCookieStats(engineSession(this.record.parentId)) : undefined
+      log.info(`[${this.id}] Anmelde-Cookies: ${own}${parent ? `, Hauptkonto ${parent}` : ''}`)
+    } catch (e) {
+      log.warn(`[${this.id}] Anmelde-Cookies nicht lesbar`, (e as Error).message)
+    }
+  }
+
+  // ---------- Gastmandant ohne Web-App ----------
+
+  // Einstellung umgeschaltet: wirkt sofort, ohne Neustart
+  setGuestLight(on: boolean): void {
+    if (!this.record.parentId || !this.started) return
+    if (on && !this.guestMode.enabled) this.startLight()
+    else if (!on && this.guestMode.enabled) this.stopLight()
+  }
+
+  private startLight(): void {
+    const tenant = this.record.tenantId?.toLowerCase()
+    const parentId = this.record.parentId
+    if (!tenant || !parentId) {
+      if (!this.engine.running) this.engine.start()
+      return
+    }
+    this.guestMode.set(true)
+    this.guestIdentityLogged = false
+    this.engine.tokens.ownTenant = tenant
+    const running = this.engine.running
+    if (running) this.engine.headless = true
+    else this.engine.startHeadless()
+    log.info(`[${this.id}] Gastmandant ohne Web-App${running ? ', die laufende Web-App bleibt, bis eigene Werte da sind' : ''}`)
+    this.guestTokens = new OwnTokens(this.engine, this.id, {
+      guest: { session: () => engineSession(parentId) },
+      onFailure: (kind, detail) => this.fallBack(kind, detail)
+    })
+    this.guestTokens.start(tenant, () => this.record.upn)
+    clearInterval(this.webAppTimer)
+    this.webAppTimer = setInterval(() => this.syncWebApp(), 10_000)
+  }
+
+  private stopLight(): void {
+    this.guestMode.set(false)
+    clearInterval(this.webAppTimer)
+    this.webAppTimer = undefined
+    this.guestTokens?.clear()
+    this.guestTokens = undefined
+    this.engine.tokens.ownTenant = undefined
+    this.engine.headless = false
+    log.info(`[${this.id}] Gastmandant wieder mit Web-App`)
+    if (!this.engine.running) this.engine.start()
+  }
+
+  // Der eigene Weg geht für diesen Gastmandanten nicht: Web-App wie bisher, Grund einmal ins Log
+  private fallBack(kind: FallbackReason, detail?: string): void {
+    if (!this.guestMode.fail(kind)) return
+    log.warn(`[${this.id}] Gastmandant ohne Web-App: Rückfall auf die Web-App (${kind}${detail ? `, ${detail}` : ''})`)
+    analytics.track('guest_web_app_fallback', { reason: kind })
+    // Erst nach dem Aufruf, aus dem der Fehler kam (SilentAuth, authz), aufräumen
+    setTimeout(() => {
+      this.guestTokens?.clear()
+      this.guestTokens = undefined
+      this.engine.headless = false
+      this.syncWebApp()
+    }, 0)
+  }
+
+  // Eigene Werte reichen für den Abgleich, und die Identität ist die im Gastmandanten
+  private ownReady(): boolean {
+    const tokens = this.engine.tokens
+    return tokens.ownHas('chatsvc') && tokens.ownHas('csa') && tokens.me.tid?.toLowerCase() === this.engine.tokens.ownTenant
+  }
+
+  // Web-App starten oder beenden, wie es die Lage verlangt (alle 10 s und nach Änderungen)
+  private syncWebApp(): void {
+    if (!this.started || !this.guestMode.enabled) return
+    const ownReady = this.ownReady()
+    if (this.guestMode.timedOut(ownReady)) return this.fallBack('timeout', `${Math.round((Date.now() - (this.engine.startedAt || Date.now())) / 1000)} s`)
+    const running = this.engine.running
+    const want = this.guestMode.wanted({ running, ownReady, inCall: this.inCall(), visible: this.engine.visible })
+    if (want && !running) this.engine.start()
+    else if (!want && running) {
+      log.info(`[${this.id}] Web-App beendet (Gastmandant ohne Web-App)`)
+      this.engine.stopWebApp()
+    }
+  }
+
+  // Muss für einen Anruf erst die Web-App starten? Nur beim Gastmandanten ohne Web-App.
+  webAppOnDemand(): boolean {
+    return this.guestMode.light && !this.engine.running
+  }
+
+  // Web-App für einen Anruf, eine Besprechung oder ihr Fenster starten, wenn sie gerade nicht läuft. Vorher
+  // die Anmelde-Cookies des Hauptkontos frisch übernehmen, damit sie sich ohne Eingabe anmeldet.
+  async ensureWebApp(reason: 'call' | 'meeting' | 'window'): Promise<void> {
+    if (!this.webAppOnDemand() || !this.record.parentId) return
+    this.guestMode.need()
+    const copied = await copyLoginCookies(engineSession(this.record.parentId), this.engine.ses).catch(() => 0)
+    if (this.engine.running || !this.started) return
+    this.guestMode.need()
+    log.info(`[${this.id}] Web-App auf Bedarf gestartet (${reason}), ${copied} Anmelde-Cookies übernommen`)
+    analytics.track('guest_web_app_started', { reason })
+    this.engine.start(true)
+  }
+
+  // Einmal ins Log: Ist die Identität ohne Web-App die im Gastmandanten? Nur true/false.
+  private logGuestIdentity(): void {
+    if (this.guestIdentityLogged || !this.guestMode.light) return
+    const me = this.engine.tokens.me
+    if (!me.oid) return
+    this.guestIdentityLogged = true
+    const parent = this.parent()
+    const tenant = this.engine.tokens.ownTenant
+    log.info(
+      `[${this.id}] Identität Gastmandant: Mandant stimmt ${me.tid?.toLowerCase() === tenant}, Gast-Token ${!!me.idp}, Heimat = Hauptkonto ${!!parent?.homeTenantId && homeTenantOf(me) === parent.homeTenantId.toLowerCase()}, andere ID als Hauptkonto ${!!parent?.mri && parent.mri !== `8:orgid:${me.oid}`}, aus ${this.engine.tokens.meSource}`
+    )
   }
 
   private startOwnTokens(): void {
@@ -215,6 +349,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   stop(): void {
     this.ownTokens?.stop()
+    this.guestTokens?.stop()
+    clearInterval(this.webAppTimer)
     clearTimeout(this.deltaTimer)
     clearInterval(this.intervalTimer)
     clearInterval(this.presenceTimer)
@@ -287,6 +423,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     // Gastidentität für das Konto (falscher Name, falsche Chats, kein Postfach)
     if (!this.record.parentId && this.leaveForeignTenant()) return
     this.adoptIdentity()
+    this.logGuestIdentity()
     this.emit('changed')
     void this.fullSync()
   }

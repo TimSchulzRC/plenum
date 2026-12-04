@@ -176,7 +176,8 @@ const BOOLEAN_SETTINGS = [
   'compactChatList',
   'chatPreviews',
   'groupActivityByAccount',
-  'groupCallsByAccount'
+  'groupCallsByAccount',
+  'guestsWithoutWebApp'
 ] as const
 const DEVICE_SETTINGS = ['preferredCamera', 'preferredMic', 'preferredSpeaker'] as const
 

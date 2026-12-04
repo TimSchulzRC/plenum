@@ -150,6 +150,10 @@ export class TokenStore {
   onChange?: (family: Family) => void
   // Eigene Werte haben sich geändert (Token, Skype-Token, Adressen): Startbedingung neu prüfen
   onOwn?: () => void
+  // Gastmandant ohne Web-App: Mandant, für den die eigenen Tokens gelten (klein geschrieben). Dann zählt als
+  // Identität nur ein Token des Chat-Dienstes aus genau diesem Mandanten, eigene wie mitgelesene. So bekommt
+  // der Gastmandant nie die Identität des Hauptkontos, auch wenn eine Web-App woanders landet.
+  ownTenant?: string
 
   // Alles Erfasste verwerfen (Neuladen in einem anderen Mandanten oder nach abgelaufener Sitzung):
   // Bereit ist die Engine erst wieder mit frischen Tokens der Web-App
@@ -166,6 +170,7 @@ export class TokenStore {
 
   // Selbst geholten Token übernehmen (siehe SilentAuth)
   addOwn(t: { token: string; exp: number; aud: string; tid?: string }): void {
+    if (!this.inOwnTenant(t.tid)) return
     this.own.set(`${t.aud}|${t.tid ?? ''}`, { ...t, at: Date.now() })
     this.meFromOwnToken(t.token, t.aud)
     this.onOwn?.()
@@ -191,12 +196,19 @@ export class TokenStore {
 
   // Wer man ist, aus einem eigenen Token des Chat-Dienstes, solange die Web-App keinen geliefert hat. Nur
   // ohne idp: Ein Token mit idp gehört zu einem Gastmandanten, dann stimmt der Heimatmandant nicht.
+  // Beim Gastmandanten ohne Web-App (ownTenant) trägt der Token den idp-Claim, dort zählt der Mandant.
   private meFromOwnToken(token: string, aud: string): void {
     if (this.meFromChat || !aud.includes('chatsvcagg')) return
     const info = decodeJwt(token)
-    if (!info?.oid || info.idp) return
+    if (!info?.oid) return
+    if (this.ownTenant ? !this.inOwnTenant(info.tid) : info.idp) return
     this.me = { ...info }
     this.meFromOwn = true
+  }
+
+  // Gehört ein Token mit diesem Mandanten zu ownTenant? Ohne ownTenant: jeder
+  private inOwnTenant(tid: string | undefined): boolean {
+    return !this.ownTenant || tid?.toLowerCase() === this.ownTenant
   }
 
   // Gelten die eigenen Werte für die Sitzung? Nur im selben Mandanten (oder solange keiner bekannt ist).
@@ -283,7 +295,7 @@ export class TokenStore {
         // App eins davon, hielte sie sich für den Gast dort (falsche Namen, falscher Mandant, kein Postfach).
         // Ohne Token des Chat-Dienstes ist me vorläufig: Ein Token ohne idp (eigener Mandant) ersetzt dann ein
         // vorläufiges eines Gastmandanten.
-        if (info.oid) {
+        if (info.oid && this.inOwnTenant(info.tid)) {
           if (info.aud.includes('chatsvcagg')) {
             this.me = { ...info }
             this.meFromChat = true

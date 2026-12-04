@@ -294,3 +294,20 @@ test('TokenStore: Redirect-URI der Web-App aus ihrem Aufruf von /authorize', () 
   assert.equal(t.authRedirects.get('c1'), 'https://teams.microsoft.com/v2/blank')
   assert.equal(t.authRedirects.has('c2'), false)
 })
+
+test('Fehler für den Rückfall: Eingabe und Ablehnung melden sich, Netzfehler nicht', async () => {
+  const failures: string[] = []
+  const interaction = new SilentAuth(
+    fakeTransport({ now: () => T0, authorizeReply: (u, r) => ({ location: `${r}#error=interaction_required&error_description=AADSTS50076&state=${u.searchParams.get('state')}` }) }),
+    { tenant: GUEST, now: () => T0, onFailure: (f, aud) => failures.push(`${f.kind} ${f.reason} ${aud}`) }
+  )
+  await interaction.get(GRAPH_AUDIENCE)
+  assert.deepEqual(failures, [`interaction AADSTS50076 ${GRAPH_AUDIENCE}`])
+  const offline = new SilentAuth(fakeTransport({ now: () => T0, authorizeReply: () => ({ failed: 'Zeitüberschreitung' }) }), { tenant: GUEST, now: () => T0, onFailure: (f) => failures.push(f.kind) })
+  await offline.get(GRAPH_AUDIENCE)
+  assert.equal(failures.length, 1)
+  // Stille Anmeldung im Gastmandanten: Mandant in der Adresse
+  const tr = fakeTransport({ now: () => T0 })
+  await new SilentAuth(tr, { tenant: GUEST, now: () => T0 }).get(GRAPH_AUDIENCE)
+  assert.equal(new URL(tr.calls.authorize[0]).pathname, `/${GUEST}/oauth2/v2.0/authorize`)
+})

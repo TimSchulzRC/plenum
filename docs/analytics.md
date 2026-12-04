@@ -36,7 +36,7 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `app_focused` | ein Fenster der App bekommt den Fokus, höchstens alle 30 Minuten | `route` |
 | `$screen` | Ansicht gewechselt | `$screen_name`: `welcome`, `chat`, `teams`, `activity`, `mail`, `calendar`, `calls`, `settings`; bei `settings` zusätzlich `settings_page` (`accounts`, `appearance`, `notifications`, `devices`, `permissions`, `updates`, `mcp`, `privacy`, `feedback`, `diagnostics`); bei `activity` und `calls` mit mehreren Konten zusätzlich `grouped_by_account` (Liste nach Konto gruppiert) |
 | `keyboard_shortcut` | Tastenkürzel im Hauptfenster | `shortcut` |
-| `setting_changed` | Einstellung geändert (z. B. `language` mit `system`, `de`, `en`), auch der Schalter „Nach Konto gruppieren“ in Aktivität und Anrufen (`groupActivityByAccount`, `groupCallsByAccount`) und die Wischaktionen der Mailliste (`mailSwipeLeft`, `mailSwipeRight` mit `delete`, `archive`, `read`, `flag`, `none`) | `setting`, `value` |
+| `setting_changed` | Einstellung geändert (z. B. `language` mit `system`, `de`, `en`), auch der Schalter „Nach Konto gruppieren“ in Aktivität und Anrufen (`groupActivityByAccount`, `groupCallsByAccount`) die Wischaktionen der Mailliste (`mailSwipeLeft`, `mailSwipeRight` mit `delete`, `archive`, `read`, `flag`, `none`) und „Gastmandanten ohne eigene Teams-Web-App“ (`guestsWithoutWebApp`) | `setting`, `value` |
 | `feedback_sent` | Feedback abgeschickt | `kind`, `message`, `message_length` |
 
 ### Konten und Verbindung
@@ -45,6 +45,8 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | --- | --- | --- |
 | `account_add_started`, `account_removed`, `account_switched` | Konto hinzugefügt, entfernt, gewechselt | |
 | `tenant_added` | Gastmandant als eigener Block in der Chatliste angelegt | `cookies` (Anmelde-Cookies des Kontos übernommen) |
+| `guest_web_app_started` | Gastmandant ohne eigene Web-App (Einstellung `guestsWithoutWebApp`): Web-App startet auf Bedarf | `reason` (`call`, `meeting`, `window`) |
+| `guest_web_app_fallback` | Gastmandant ohne eigene Web-App: Der eigene Weg geht nicht, die Web-App läuft wieder | `reason` (`interaction`: Microsoft will eine Eingabe, `config`: Anmeldung abgelehnt, `denied`: Teams lehnt den Skype-Token ab, `identity`: Token aus anderem Mandanten, `timeout`: nach 90 s keine eigenen Werte) |
 | `sign_in_required` | neues Konto muss sich anmelden | |
 | `sign_in_expired` | Anmeldung eines bekannten Kontos ist abgelaufen | |
 | `account_connected` | Konto ist verbunden | `seconds`, `after` (`start`, `sign_in`, `reconnect`), `first_sign_in`, `complete` (Teams und Kanäle verfügbar) |

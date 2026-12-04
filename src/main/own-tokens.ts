@@ -4,17 +4,30 @@
 //
 // Mail und Kalender (Graph, Outlook) und die Teams-Dienste (Chat-Aggregator, Spaces, Präsenz, Substrate).
 // Mit dem Spaces-Token holt TeamsAuthz Skype-Token und Dienstadressen. So kann der erste Abgleich laufen,
-// bevor die Web-App geladen ist. Alles gehört zum Heimatmandanten, deshalb nur für Hauptkonten.
+// bevor die Web-App geladen ist.
 //
-// PLENUM_OWN_TEAMS=0 schaltet den Teams-Teil ab (Vergleich vorher/nachher im Log).
+// Hauptkonto: alles im Heimatmandanten. Gastmandant ohne Web-App (guest): nur die Teams-Dienste, im
+// Gastmandanten, über die Sitzung des Hauptkontos (dort liegen die Anmelde-Cookies). Tokens aus einem
+// anderen Mandanten verwirft der TokenStore (ownTenant), dann fällt der Gastmandant auf die Web-App zurück.
+//
+// PLENUM_OWN_TEAMS=0 schaltet den Teams-Teil beim Hauptkonto ab (Vergleich vorher/nachher im Log).
+import type { Session } from 'electron'
 import type { Engine } from './engine/engine'
-import { GRAPH_AUDIENCE, OUTLOOK_AUDIENCE, SilentAuth, TEAMS_WEB_CLIENT_ID, TEAMS_WEB_REDIRECT_URIS } from './engine/silent-auth'
+import { GRAPH_AUDIENCE, OUTLOOK_AUDIENCE, SilentAuth, TEAMS_WEB_CLIENT_ID, TEAMS_WEB_REDIRECT_URIS, type Failure } from './engine/silent-auth'
 import { sessionTransport } from './engine/silent-auth-transport'
 import { CHATSVCAGG_AUDIENCE, ownTeamsEnabled, SPACES_AUDIENCE, TEAMS_AUDIENCES, TeamsAuthz, type AuthzResult } from './engine/teams-auth'
 import { decodeJwt, type Family } from './engine/tokens'
 import { log } from './log'
 
 export const MAIL_AUDIENCES = [GRAPH_AUDIENCE, OUTLOOK_AUDIENCE]
+
+export interface OwnTokensOptions {
+  teams?: boolean
+  // Gastmandant ohne Web-App: Sitzung des Hauptkontos für die stille Anmeldung
+  guest?: { session: () => Session }
+  // Der eigene Weg geht nicht (Eingabe nötig, abgelehnt, falscher Mandant). Netzfehler zählen nicht.
+  onFailure?: (kind: 'interaction' | 'config' | 'denied' | 'identity', detail: string) => void
+}
 
 export class OwnTokens {
   private auth?: SilentAuth
@@ -27,21 +40,24 @@ export class OwnTokens {
   private compared = new Set<string>()
   private readonly audiences: string[]
   private readonly teams: boolean
+  private readonly guest: boolean
 
   constructor(
     private readonly engine: Engine,
     private readonly accountId: string,
-    opts: { teams?: boolean } = {}
+    private readonly opts: OwnTokensOptions = {}
   ) {
-    this.teams = opts.teams ?? ownTeamsEnabled()
-    this.audiences = this.teams ? [...TEAMS_AUDIENCES, ...MAIL_AUDIENCES] : MAIL_AUDIENCES
+    this.guest = !!opts.guest
+    this.teams = this.guest || (opts.teams ?? ownTeamsEnabled())
+    // Mail und Kalender gibt es nur beim Hauptkonto
+    this.audiences = this.guest ? TEAMS_AUDIENCES : this.teams ? [...TEAMS_AUDIENCES, ...MAIL_AUDIENCES] : MAIL_AUDIENCES
   }
 
   get tenant(): string | undefined {
     return this.auth?.tenant
   }
 
-  // Für diesen Heimatmandanten starten. Ein anderer Mandant ersetzt den alten Stand ganz.
+  // Für diesen Mandanten starten (Heimat- oder Gastmandant). Ein anderer Mandant ersetzt den alten Stand ganz.
   start(tenant: string | undefined, loginHint: () => string | undefined): void {
     if (!tenant) return
     if (this.auth?.tenant === tenant.toLowerCase()) return
@@ -54,7 +70,7 @@ export class OwnTokens {
     this.firstSkype = false
     this.logged.clear()
     this.compared.clear()
-    const auth = new SilentAuth(sessionTransport(this.engine.ses), {
+    const auth = new SilentAuth(sessionTransport(this.opts.guest?.session() ?? this.engine.ses), {
       tenant: tenant.toLowerCase(),
       loginHint,
       redirectUris: () => {
@@ -62,7 +78,14 @@ export class OwnTokens {
         return seen ? [seen, ...TEAMS_WEB_REDIRECT_URIS] : TEAMS_WEB_REDIRECT_URIS
       },
       log: (line) => log.info(`[${this.accountId}] ${line}`),
+      onFailure: (f: Failure) => this.opts.onFailure?.(f.kind === 'config' ? 'config' : 'interaction', f.reason),
       onToken: (t) => {
+        // Entra ID stellt für den Mandanten in der Adresse aus. Kommt doch ein anderer, nicht übernehmen.
+        if (this.guest && t.tid?.toLowerCase() !== tenant.toLowerCase()) {
+          this.once('identity', `Eigener Token aus einem anderen Mandanten verworfen (${hostOf(t.aud)})`)
+          this.opts.onFailure?.('identity', 'Mandant')
+          return
+        }
         this.engine.tokens.addOwn(t)
         if (!this.first) {
           this.first = true
@@ -83,6 +106,7 @@ export class OwnTokens {
         },
         clientVersion: () => this.engine.tokens.clientVersion,
         onResult: (r) => this.onAuthz(r, auth.current(SPACES_AUDIENCE)?.tid),
+        onDenied: (status) => this.opts.onFailure?.('denied', `HTTP ${status}`),
         log: (line) => log.info(`[${this.accountId}] ${line}`)
       })
     }
@@ -92,6 +116,15 @@ export class OwnTokens {
   stop(): void {
     this.auth?.stop()
     this.authz?.stop()
+  }
+
+  // Alles vergessen (Gastmandant wieder mit Web-App): Tokens im Speicher und im TokenStore
+  clear(): void {
+    this.auth?.clear()
+    this.authz?.clear()
+    this.auth = undefined
+    this.authz = undefined
+    this.engine.tokens.clearOwn()
   }
 
   // Wieder aufnehmen nach stop(), mit dem Stand im Speicher

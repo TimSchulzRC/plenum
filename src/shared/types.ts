@@ -542,6 +542,9 @@ export interface AppSettings {
   // Aktivität und Anrufe zeigen alle Konten in einer Liste, auf Wunsch je Konto eine
   groupActivityByAccount?: boolean
   groupCallsByAccount?: boolean
+  // Gastmandanten ohne eigene Teams-Web-App: Tokens und Abgleich holt die App selbst, die Web-App startet
+  // nur für Anrufe. Fehlt: aus.
+  guestsWithoutWebApp?: boolean
   // Signaturen in Mails zusätzlich mit Apple Intelligence (auf dem Gerät) suchen. Fehlt: an.
   mailSignatureModel?: boolean
   // Signaturen je Konto aus Outlook, die zuletzt geladene Fassung. Fehlt ein Konto: noch nie geladen.

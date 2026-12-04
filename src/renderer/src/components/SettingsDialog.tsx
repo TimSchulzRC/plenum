@@ -179,6 +179,8 @@ function useSet(): (patch: Partial<AppSettings>) => void {
 
 function AccountsPage(): JSX.Element {
   const accounts = useStore((s) => s.accounts)
+  const settings = useStore((s) => s.settings)
+  const set = useSet()
   return (
     <section>
       {accounts
@@ -203,6 +205,17 @@ function AccountsPage(): JSX.Element {
           {t('Konto hinzufügen')}
         </Button>
       </div>
+      {settings && (
+        <div className="row">
+          <div className="grow">
+            {t('Gastmandanten ohne eigene Teams-Web-App')}
+            <div className="hint">
+              {t('Spart Arbeitsspeicher. Chats, Teams und Aktivität der Gastmandanten holt die App dann selbst, neue Nachrichten erscheinen dort bis zu 15 Sekunden später. Eingehende Anrufe in Gastmandanten klingeln nicht. Für eigene Anrufe und Besprechungen dort startet die Web-App kurz.')}
+            </div>
+          </div>
+          <Switch checked={!!settings.guestsWithoutWebApp} onChange={(_e, d) => set({ guestsWithoutWebApp: d.checked })} />
+        </div>
+      )}
     </section>
   )
 }
