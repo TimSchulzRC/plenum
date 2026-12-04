@@ -61,6 +61,7 @@ import { log } from './log'
 import { analytics } from './analytics'
 import { errorSummary } from '@shared/analytics'
 import { parseRealtimeFrame } from './engine/realtime'
+import { OwnRealtime, shadowEnabled, type RealtimeMode } from './own-realtime'
 import { mapAttendees } from '@shared/attendees'
 import { OlderCursors } from './older-cursors'
 import { OwnTokens } from './own-tokens'
@@ -178,6 +179,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
   private webAppTimer?: NodeJS.Timeout
   private guestIdentityLogged = false
   private readonly guestLight: () => boolean
+  // Eigener Trouter-Client: Schattenbetrieb neben der Web-App, beim Gastmandanten ohne Web-App die Quelle
+  readonly ownRealtime: OwnRealtime
   private readonly parent: () => AccountRecord | undefined
 
   constructor(
@@ -203,7 +206,26 @@ export class AccountService extends EventEmitter<AccountEvents> {
     this.engine.on('ready', () => {
       this.onReady()
     })
-    this.engine.on('realtime', (payload) => this.onRealtime(payload))
+    this.ownRealtime = new OwnRealtime(
+      this.engine,
+      record.id,
+      (payload) => this.onRealtime(payload),
+      () => this.scheduleRealtimeSync()
+    )
+    this.engine.on('realtime', (payload) => this.ownRealtime.fromWeb(payload))
+  }
+
+  // Betriebsart des eigenen Trouter-Clients nach der Lage: Gastmandant ohne Web-App speist, sonst Schatten
+  private updateRealtimeMode(): void {
+    const mode: RealtimeMode = !this.started ? 'off' : this.guestMode.light ? 'feed' : shadowEnabled() ? 'shadow' : 'off'
+    this.ownRealtime.setMode(mode)
+  }
+
+  // Nach einer Lücke im eigenen Client: einmal abgleichen
+  private scheduleRealtimeSync(): void {
+    if (!this.started) return
+    clearTimeout(this.realtimeTimer)
+    this.realtimeTimer = setTimeout(() => void this.deltaSync(), 350)
   }
 
   get id(): string {
@@ -216,6 +238,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     void this.logLoginCookies()
     if (this.record.parentId && this.guestLight()) this.startLight()
     else this.engine.start()
+    this.updateRealtimeMode()
     // Mail und Kalender brauchen die Web-App nicht abzuwarten: Heimatmandant und Konto sind vom letzten
     // Start bekannt. Bei einem neuen Konto kommt beides mit adoptIdentity.
     this.startOwnTokens()
@@ -263,6 +286,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     this.guestTokens.start(tenant, () => this.record.upn)
     clearInterval(this.webAppTimer)
     this.webAppTimer = setInterval(() => this.syncWebApp(), 10_000)
+    this.updateRealtimeMode()
   }
 
   private stopLight(): void {
@@ -275,6 +299,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     this.engine.headless = false
     log.info(`[${this.id}] Gastmandant wieder mit Web-App`)
     if (!this.engine.running) this.engine.start()
+    this.updateRealtimeMode()
   }
 
   // Der eigene Weg geht für diesen Gastmandanten nicht: Web-App wie bisher, Grund einmal ins Log
@@ -291,6 +316,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       // Mandanten, greift die Prüfung in onReady (wrongTenant)
       this.engine.tokens.ownTenant = undefined
       this.syncWebApp()
+      this.updateRealtimeMode()
     }, 0)
   }
 
@@ -351,6 +377,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
   }
 
   stop(): void {
+    this.ownRealtime.stop()
     this.ownTokens?.stop()
     this.guestTokens?.stop()
     clearInterval(this.webAppTimer)
