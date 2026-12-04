@@ -287,6 +287,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
       this.guestTokens?.clear()
       this.guestTokens = undefined
       this.engine.headless = false
+      // Wie mit ausgeschalteter Einstellung: Die Identität kommt von der Web-App, und landet sie im falschen
+      // Mandanten, greift die Prüfung in onReady (wrongTenant)
+      this.engine.tokens.ownTenant = undefined
       this.syncWebApp()
     }, 0)
   }
