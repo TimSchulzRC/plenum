@@ -33,6 +33,7 @@ import type {
   BackgroundList,
   CallDevices,
   TenantInfo,
+  TranscriptEntry,
   UpdateState
 } from './types'
 import type { McpInfo } from './mcp'
@@ -122,6 +123,8 @@ export interface ApiMethods {
   startCall(accountId: string, target: { mris?: string[]; conversationId?: string }, video: boolean): void
   callAction(action: CallAction, arg?: string): void
   getCallState(): CallState | null
+  // Live-Transkript des laufenden Anrufs, soweit es angekommen ist
+  getCallTranscript(): TranscriptEntry[]
   getIncomingCall(): IncomingCall | null
   answerIncoming(call: IncomingCall, mode: 'video' | 'audio' | 'decline'): void
   openCallWindow(): void
@@ -196,6 +199,10 @@ export interface EventMap {
   'display-sources-loading': true
   // Kurzer Hinweis im Anruffenster, z.B. wenn Teams das Teilen nicht startet
   'call-notice': string
+  // Neue oder gewachsene Zeilen des Live-Transkripts. Leer: neuer Anruf, Liste leeren.
+  'call-transcript': TranscriptEntry[]
+  // Teams fragt vor dem Start der Transkription, ob alle zustimmen sollen (Text der Frage), null: erledigt
+  'call-transcript-consent': string | null
   typing: { accountId: string; conversationId: string; mri: string; name: string }
   'activity-updated': { accountId: string }
   'update-state': UpdateState

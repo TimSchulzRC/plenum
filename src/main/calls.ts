@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { BrowserWindow, desktopCapturer, dialog, ipcMain, screen, shell, systemPreferences, webContents, type DesktopCapturerSource } from 'electron'
 import type { AccountService } from './account'
-import type { BackgroundList, BridgeMessage, CallAction, CallDevices, CallParticipant, CallState, IncomingCall, MediaStreamInfo, Person } from '@shared/types'
+import type { BackgroundList, BridgeMessage, CallAction, CallDevices, CallParticipant, CallState, IncomingCall, MediaStreamInfo, Person, TranscriptEntry } from '@shared/types'
+import { cleanTranscript, mergeTranscript } from '@shared/transcript'
 import { createCallWindow, createIncomingWindow, createPopoutWindow, uiWindows } from './windows'
 import { log } from './log'
 import { analytics } from './analytics'
@@ -74,6 +75,8 @@ export class CallManager {
   state: CallState | null = null
   incoming: IncomingCall | null = null
   streams: MediaStreamInfo[] = []
+  // Live-Transkript des laufenden Anrufs
+  transcript: TranscriptEntry[] = []
   callWindow: BrowserWindow | null = null
   incomingWindow: BrowserWindow | null = null
   popouts = new Set<BrowserWindow>()
@@ -241,6 +244,26 @@ export class CallManager {
         if (this.activeAccountId === acct.id) this.broadcast('call-notice', t(SHARE_FAILED[reason] ?? SHARE_FAILED.unknown))
         break
       }
+      case 'transcript': {
+        if (this.activeAccountId !== acct.id) break
+        const changed = cleanTranscript(msg.entries)
+        if (!changed.length) break
+        this.transcript = mergeTranscript(this.transcript, changed)
+        this.broadcast('call-transcript', changed)
+        break
+      }
+      case 'transcript-consent':
+        if (this.activeAccountId === acct.id) this.broadcast('call-transcript-consent', typeof msg.text === 'string' ? msg.text.slice(0, 400) : null)
+        break
+      case 'transcript-failed': {
+        if (this.activeAccountId !== acct.id) break
+        const reason = msg.reason === 'locked' ? 'locked' : 'menu'
+        analytics.track('transcript_start_failed', { reason })
+        // Den Grund nennt Teams selbst, meist eine Richtlinie der Organisation
+        const text = typeof msg.text === 'string' && msg.text.trim() ? msg.text.trim().slice(0, 300) : ''
+        this.broadcast('call-notice', reason === 'locked' && text ? t('Transkription nicht verfügbar: {reason}', { reason: text }) : t('Teams hat das Menü für die Transkription nicht geöffnet. Versuch es gleich noch einmal.'))
+        break
+      }
       case 'log':
         log.info(`[engine ${acct.id}] ${String(msg.text).slice(0, 800)}`)
         break
@@ -298,6 +321,7 @@ export class CallManager {
     }
     clearTimeout(this.closeTimer)
     const wasIdle = !this.state
+    if (wasIdle) this.clearTranscript()
     this.activeAccountId = acct.id
     const state: CallState = { accountId: acct.id, ...raw, participants: cleanParticipants(raw?.participants), conversationId: this.conversationId }
     this.state = state
@@ -417,6 +441,12 @@ export class CallManager {
     this.beginStats('call')
     this.openCallWindow()
     this.setPending(acct.id, t('Anruf wird gestartet …'), video)
+  }
+
+  private clearTranscript(): void {
+    if (this.transcript.length === 0) return
+    this.transcript = []
+    this.broadcast('call-transcript', [])
   }
 
   private resetCall(): void {

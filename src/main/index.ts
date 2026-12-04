@@ -415,6 +415,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     startCall: (id, target, video) => calls.startCall(get(id), target, video),
     callAction: (action, arg) => calls.action(action, arg),
     getCallState: () => calls.state,
+    getCallTranscript: () => calls.transcript,
     getIncomingCall: () => calls.incoming,
     answerIncoming: (call, mode) => calls.answer(call, mode),
     openCallWindow: () => calls.openCallWindow(),

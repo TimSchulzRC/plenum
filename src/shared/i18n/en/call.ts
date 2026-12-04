@@ -148,5 +148,19 @@ export default {
   'Keiner##Hintergrund': 'None',
   'Weichzeichnen': 'Blur',
   'Hintergrund nicht gefunden': 'Background not found',
-  'Unbekannt': 'Unknown'
+  'Unbekannt': 'Unknown',
+
+  // Transkription: call/CallApp.tsx und main/calls.ts
+  'Transkript': 'Transcript',
+  'Transkript kopieren': 'Copy transcript',
+  'Transkript kopiert.': 'Transcript copied.',
+  'Transkription starten': 'Start transcription',
+  'Transkription beenden': 'Stop transcription',
+  'Transkription läuft': 'Transcribing',
+  'Diese Besprechung wird transkribiert.': 'This meeting is being transcribed.',
+  'Fortfahren': 'Continue',
+  'Die Transkription läuft. Sobald jemand spricht, erscheint der Text hier.': 'Transcription is on. Text appears here as soon as someone speaks.',
+  'Teams schreibt mit, wer was sagt. Alle Teilnehmer sehen, dass transkribiert wird, und Teams legt das Transkript nach dem Meeting im Besprechungschat ab.': 'Teams writes down who says what. Everyone in the meeting sees that it’s being transcribed, and Teams saves the transcript in the meeting chat afterwards.',
+  'Transkription nicht verfügbar: {reason}': 'Transcription isn’t available: {reason}',
+  'Teams hat das Menü für die Transkription nicht geöffnet. Versuch es gleich noch einmal.': 'Teams didn’t open the transcription menu. Try again in a moment.'
 } satisfies Record<string, string>

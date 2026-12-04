@@ -919,6 +919,7 @@ export function engineMainWorld(): void {
       cameraOn: cameraOn(cam),
       sharing: !!stopShare || anyScreen,
       handRaised: selfHandRaised(raise),
+      transcribing: phase === 'in-call' && isTranscribing(),
       participants: phase === 'in-call' ? participants() : [],
       available: {
         toggleMute: !!mic,
@@ -931,7 +932,9 @@ export function engineMainWorld(): void {
         join: !!joinNow,
         toggleChat: !!q(SEL.chat),
         toggleRoster: !!q(SEL.roster),
-        react: !!q(SEL.react)
+        react: !!q(SEL.react),
+        // Ob Teams die Transkription erlaubt, zeigt erst das Menü
+        startTranscript: phase === 'in-call' && !!q(TRANSCRIPT.more)
       }
     }
   }
@@ -943,6 +946,8 @@ export function engineMainWorld(): void {
       if (cont) click(cont)
 
       const st = computeState()
+      if (st.phase === 'in-call') readTranscript()
+      else if (st.phase === 'idle') transcript.clear()
       const json = JSON.stringify(st)
       // Bei Änderung sofort, sonst alle paar Sekunden zum Abgleich senden
       if (json !== lastStateJson || Date.now() - lastStatePost > 4000) {
@@ -1123,6 +1128,171 @@ export function engineMainWorld(): void {
     return true
   }
 
+  // ---------- Transkription ----------
+  // Teams führt sie unter „Weitere“ → „Aufzeichnen und transkribieren“. Der Knopf trägt den Zustand im
+  // data-tid (call-transcript-button-on/-off). Ist er gesperrt, steht der Grund im Tooltip.
+  const TRANSCRIPT = {
+    more: ['#callingButtons-showMoreBtn'],
+    menu: ['#RecordingMenuControl-id'],
+    button: ['#call-transcript-button'],
+    panelButton: ['#transcript-panel-button'],
+    // Liegt in der Leiste, solange transkribiert wird
+    running: ['[data-tid="call-transcript-started"]'],
+    panel: ['[data-tid="call-transcript-panel"]'],
+    consent: ['[data-tid="recording-consent-dialog"]'],
+    language: ['[data-tid="spoken-language-selection-dialog"]'],
+    languageOk: ['[data-tid="calling_captions_change_language_dialog_confirm_button"]'],
+    stopDialog: ['[data-tid="stop-transcript-confirmation-dialog"]']
+  }
+  const LBL_TRANSCRIPT = {
+    consentYes: RX('^(fortfahren|continue)$'),
+    consentNo: RX('^(abbrechen|cancel)$'),
+    stopYes: RX('^(beenden|stop|transkription beenden|stop transcription|stoppen)$'),
+    panelShow: RX('(anzeigen|show)')
+  }
+  const isTranscribing = (): boolean => !!q(TRANSCRIPT.running) || !!document.querySelector('[data-tid="call-transcript-button-on"]')
+
+  async function closeMenus(): Promise<void> {
+    for (let i = 0; i < 3 && document.querySelector('#RecordingMenuControl-id'); i++) {
+      const el = (document.activeElement as HTMLElement | null) ?? document.body
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
+      await new Promise((r) => ownTimeout(r, 150))
+    }
+  }
+
+  // Untermenü „Aufzeichnen und transkribieren“ öffnen, gibt den Transkriptionsknopf zurück
+  async function transcriptMenu(): Promise<HTMLElement | null> {
+    if (!q(TRANSCRIPT.button)) {
+      if (!q(TRANSCRIPT.menu)) click(q(TRANSCRIPT.more))
+      const menu = await waitFor(() => q(TRANSCRIPT.menu), 3000)
+      if (!menu) return null
+      click(menu)
+    }
+    return waitFor(() => q(TRANSCRIPT.button), 3000)
+  }
+
+  // Grund, aus dem Teams den Knopf sperrt („Aufgrund einer Organisationsrichtlinie …“)
+  function lockedReason(btn: HTMLElement): string {
+    const ids = (btn.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean)
+    return ids.map((id) => document.getElementById(id)?.innerText?.trim() || '').filter(Boolean).join(' ').slice(0, 300)
+  }
+
+  let transcriptRun = 0
+  async function startTranscript(): Promise<void> {
+    const run = ++transcriptRun
+    const btn = await transcriptMenu()
+    if (run !== transcriptRun) return
+    if (!btn) {
+      await closeMenus()
+      post({ ch: 'transcript-failed', reason: 'menu' })
+      return
+    }
+    if (btn.getAttribute('aria-disabled') === 'true') {
+      const why = lockedReason(btn)
+      await closeMenus()
+      post({ ch: 'transcript-failed', reason: 'locked', text: why })
+      return
+    }
+    if (btn.getAttribute('data-tid') === 'call-transcript-button-on') {
+      await closeMenus()
+      return
+    }
+    click(btn)
+    // Teams fragt je nach Richtlinie erst, ob alle zustimmen müssen, dann nach der gesprochenen Sprache
+    const next = await waitFor(() => q(TRANSCRIPT.consent) || q(TRANSCRIPT.language) || (isTranscribing() ? document.body : null), 6000)
+    if (run !== transcriptRun || !next) return
+    if (next.matches(TRANSCRIPT.consent[0])) {
+      const text = (next.innerText || '').split('\n').filter((l) => !LBL_TRANSCRIPT.consentYes.test(l.trim()) && !LBL_TRANSCRIPT.consentNo.test(l.trim())).join(' ').replace(/\s+/g, ' ').trim()
+      post({ ch: 'transcript-consent', text: text.slice(0, 400) })
+      return
+    }
+    await confirmLanguage(run)
+  }
+
+  // Sprache so bestätigen, wie Teams sie vorschlägt (Sprache der Besprechung)
+  async function confirmLanguage(run: number): Promise<void> {
+    const ok = await waitFor(() => q(TRANSCRIPT.languageOk) || (isTranscribing() ? document.body : null), 6000)
+    if (run !== transcriptRun || !ok || ok === document.body) return
+    click(ok)
+  }
+
+  async function answerConsent(yes: boolean): Promise<void> {
+    const run = transcriptRun
+    const dialog = q(TRANSCRIPT.consent)
+    post({ ch: 'transcript-consent', text: null })
+    if (!dialog) return
+    click(byLabel(yes ? LBL_TRANSCRIPT.consentYes : LBL_TRANSCRIPT.consentNo, dialog, 'button'))
+    if (yes) await confirmLanguage(run)
+  }
+
+  async function stopTranscript(): Promise<void> {
+    const run = ++transcriptRun
+    const btn = await transcriptMenu()
+    if (run !== transcriptRun) return
+    if (!btn || btn.getAttribute('data-tid') !== 'call-transcript-button-on') {
+      await closeMenus()
+      return
+    }
+    click(btn)
+    // Teams fragt vor dem Beenden nach. Wer in Plenum auf „Beenden“ drückt, hat schon geantwortet.
+    const dialog = await waitFor(() => q(TRANSCRIPT.stopDialog) || (isTranscribing() ? null : document.body), 4000)
+    if (run !== transcriptRun || !dialog || dialog === document.body) return
+    const yes = byLabel(LBL_TRANSCRIPT.stopYes, dialog, 'button')
+    if (yes) click(yes)
+    else log('transcript: stop dialog without known button', Array.from(dialog.querySelectorAll('button')).map((b) => b.getAttribute('data-tid') || '').join(','))
+  }
+
+  // Transkript in der Web-App öffnen. Nur dort rendert Teams die Zeilen, die wir lesen.
+  async function showTranscript(): Promise<void> {
+    if (q(TRANSCRIPT.panel) || !isTranscribing()) return
+    const run = ++transcriptRun
+    const btn = await transcriptMenu()
+    if (run !== transcriptRun) return
+    const show = q(TRANSCRIPT.panelButton)
+    if (show && LBL_TRANSCRIPT.panelShow.test(show.innerText || '')) click(show)
+    else await closeMenus()
+    if (!btn) log('transcript: menu not found')
+  }
+
+  // Zeilen aus dem Transkript der Web-App. Teams zeigt Name und Uhrzeit nur an der ersten Zeile einer
+  // Folge derselben Person, die folgenden erben sie. Was Teams beim Scrollen wieder aus dem DOM nimmt,
+  // bleibt hier gespeichert. Gesendet wird nur, was neu ist oder sich geändert hat.
+  const transcript = new Map<string, { speaker?: string; time?: string; text: string; event?: boolean }>()
+  const ENTRY_PREFIX = 'transcript-chat-message-'
+  function readTranscript(): void {
+    const items = document.querySelectorAll(`[data-tid^="${ENTRY_PREFIX}"]`)
+    if (items.length === 0) return
+    const changed: any[] = []
+    let speaker: string | undefined
+    let time: string | undefined
+    for (const el of Array.from(items)) {
+      const id = (el.getAttribute('data-tid') || '').slice(ENTRY_PREFIX.length)
+      if (!id) continue
+      const prev = transcript.get(id)
+      const message = el.querySelector('[data-tid="call-transcript-panel-message"]')
+      let entry: { speaker?: string; time?: string; text: string; event?: boolean }
+      if (message) {
+        const author = el.querySelector('[data-tid="transcript-item-author"]')
+        const name = author?.textContent?.trim()
+        if (name) {
+          speaker = name
+          time = author?.parentElement?.nextElementSibling?.textContent?.trim() || undefined
+        } else if (prev?.speaker) {
+          speaker = prev.speaker
+          time = prev.time
+        }
+        entry = { speaker, time, text: (message.textContent || '').trim() }
+      } else {
+        entry = { text: ((el as HTMLElement).innerText || '').trim(), event: true }
+      }
+      if (!entry.text) continue
+      if (prev && prev.text === entry.text && prev.speaker === entry.speaker && prev.time === entry.time) continue
+      transcript.set(id, entry)
+      changed.push({ id, ...entry })
+    }
+    if (changed.length) post({ ch: 'transcript', entries: changed })
+  }
+
   function doAction(action: string, arg?: string): boolean {
     switch (action) {
       case 'toggleMute': {
@@ -1152,6 +1322,18 @@ export function engineMainWorld(): void {
       }
       case 'raiseHand':
         return click(q(SEL.raiseHand))
+      case 'startTranscript':
+        void startTranscript()
+        return true
+      case 'stopTranscript':
+        void stopTranscript()
+        return true
+      case 'confirmTranscript':
+        void answerConsent(arg === 'yes')
+        return true
+      case 'showTranscript':
+        void showTranscript()
+        return true
       case 'cancelJoin':
         // Einen noch laufenden Anrufstart abbrechen, sonst klickt er später doch noch auf "Anrufen"
         startSeq++
