@@ -1,6 +1,8 @@
 // Liest die Header mit, die die Teams-Web-App bei ihren eigenen API-Aufrufen sendet.
 // Daraus ergeben sich Basis-URLs (Region, Host) und Auth-Header pro API-Familie,
-// die wir für eigene Aufrufe wiederverwenden.
+// die wir für eigene Aufrufe wiederverwenden. Eigene Werte (SilentAuth, authz) stehen daneben, siehe
+// own, ownSkype und ownBases.
+import { ownHeaders } from './teams-auth'
 
 export type Family =
   | 'chatsvc'
@@ -132,12 +134,20 @@ export class TokenStore {
   // Redirect-URI, mit der die Web-App selbst still anmeldet, je Client (aus ihren Aufrufen von /authorize)
   authRedirects = new Map<string, string>()
   skypeToken?: { token: string; at: number }
+  // Selbst geholter Skype-Token und Dienstadressen (authz, siehe teams-auth.ts), für den Mandanten tid.
+  // Sie gelten nur, solange die Sitzung in diesem Mandanten läuft (ownUsable). reset() lässt sie stehen.
+  ownSkype?: { token: string; exp: number; at: number; tid?: string }
+  ownBases = new Map<Family, string>()
   me: JwtInfo = {}
   // me stammt aus einem Token des Chat-Dienstes (gilt nur für den Mandanten der Sitzung)
   private meFromChat = false
+  // me stammt aus einem selbst geholten Token des Chat-Dienstes (Heimatmandant, solange die Web-App keinen hat)
+  private meFromOwn = false
   // Alle gesehenen Endpunkte für die Diagnose.
   seen = new Map<string, { method: string; count: number; at: number }>()
   onChange?: (family: Family) => void
+  // Eigene Werte haben sich geändert (Token, Skype-Token, Adressen): Startbedingung neu prüfen
+  onOwn?: () => void
 
   // Alles Erfasste verwerfen (Neuladen in einem anderen Mandanten oder nach abgelaufener Sitzung):
   // Bereit ist die Engine erst wieder mit frischen Tokens der Web-App
@@ -147,11 +157,100 @@ export class TokenStore {
     this.skypeToken = undefined
     this.me = {}
     this.meFromChat = false
+    this.meFromOwn = false
+    // Ohne Web-App gilt wieder, wer man laut eigenem Token des Chat-Dienstes ist
+    for (const t of this.own.values()) this.meFromOwnToken(t.token, t.aud)
   }
 
   // Selbst geholten Token übernehmen (siehe SilentAuth)
   addOwn(t: { token: string; exp: number; aud: string; tid?: string }): void {
     this.own.set(`${t.aud}|${t.tid ?? ''}`, { ...t, at: Date.now() })
+    this.meFromOwnToken(t.token, t.aud)
+    this.onOwn?.()
+  }
+
+  // Alle eigenen Werte verwerfen (anderer Heimatmandant, Abmelden)
+  clearOwn(): void {
+    this.own.clear()
+    this.ownSkype = undefined
+    this.ownBases.clear()
+    if (this.meFromOwn) {
+      this.me = {}
+      this.meFromOwn = false
+    }
+  }
+
+  // Skype-Token und Adressen aus authz übernehmen
+  setOwnAuthz(a: { skypeToken: string; exp: number; tid?: string; bases: Partial<Record<Family, string>> }): void {
+    this.ownSkype = { token: a.skypeToken, exp: a.exp, at: Date.now(), tid: a.tid }
+    this.ownBases = new Map(Object.entries(a.bases) as [Family, string][])
+    this.onOwn?.()
+  }
+
+  // Wer man ist, aus einem eigenen Token des Chat-Dienstes, solange die Web-App keinen geliefert hat. Nur
+  // ohne idp: Ein Token mit idp gehört zu einem Gastmandanten, dann stimmt der Heimatmandant nicht.
+  private meFromOwnToken(token: string, aud: string): void {
+    if (this.meFromChat || !aud.includes('chatsvcagg')) return
+    const info = decodeJwt(token)
+    if (!info?.oid || info.idp) return
+    this.me = { ...info }
+    this.meFromOwn = true
+  }
+
+  // Gelten die eigenen Werte für die Sitzung? Nur im selben Mandanten (oder solange keiner bekannt ist).
+  // Läuft die Web-App als Gast woanders, gingen Anfragen mit eigenen Werten sonst in den Heimatmandanten.
+  private ownUsable(tid: string | undefined): boolean {
+    const me = this.me.tid?.toLowerCase()
+    return !me || !tid || tid.toLowerCase() === me
+  }
+
+  // Eigener Skype-Token, wenn er für die Sitzung gilt und noch läuft
+  private ownSkypeToken(): string | undefined {
+    const s = this.ownSkype
+    return s && s.exp > Date.now() && this.ownUsable(s.tid) ? s.token : undefined
+  }
+
+  // Skype-Token für eigene Anfragen: der eigene oder der mitgelesene, der länger gilt
+  skype(): string | undefined {
+    const own = this.ownSkypeToken()
+    const web = this.skypeToken?.token
+    if (!own) return web
+    if (!web) return own
+    const webExp = decodeJwt(web)?.exp
+    return webExp && webExp > (this.ownSkype?.exp ?? 0) ? web : own
+  }
+
+  // Adresse der Familie aus authz, wenn sie für die Sitzung gilt
+  ownBase(family: Family): string | undefined {
+    return this.ownSkype && this.ownUsable(this.ownSkype.tid) ? this.ownBases.get(family) : undefined
+  }
+
+  // Kann die Familie mit eigenen Werten angesprochen werden (Adresse und Anmeldung)?
+  ownHas(family: Family): boolean {
+    if (!this.ownBase(family)) return false
+    return !!ownHeaders(family, this.ownCreds(family))
+  }
+
+  // Woher me stammt (Log): Chat-Dienst der Web-App, eigener Token oder vorläufig
+  get meSource(): 'web' | 'own' | 'vorläufig' {
+    return this.meFromChat ? 'web' : this.meFromOwn ? 'own' : 'vorläufig'
+  }
+
+  // Eigene Werte statt der Vorlage der Web-App? Ja, solange die Web-App nicht per Token des Chat-Dienstes
+  // gezeigt hat, in welchem Mandanten sie läuft: Ihre Vorlagen könnten aus einem Gastmandanten stammen
+  // (Region, Skype-Token), die eigenen gehören sicher zum Heimatmandanten. Danach gewinnt ihre Vorlage.
+  private useOwn(family: Family): boolean {
+    return this.ownHas(family) && (!this.meFromChat || !this.templates.has(family))
+  }
+
+  // Woher die Werte für eine Familie gerade kommen (Diagnose und Log)
+  source(family: Family): 'web' | 'own' | undefined {
+    return this.useOwn(family) ? 'own' : this.templates.has(family) ? 'web' : undefined
+  }
+
+  private ownCreds(family: Family): { skype?: string; bearer?: string } {
+    const aud = FAMILY_AUDIENCE[family]
+    return { skype: this.skype(), bearer: aud ? this.findBearer(aud) : undefined }
   }
 
   // Scopes des neuesten mitgelesenen Tokens dieser Audience (Vergleich mit eigenen Tokens im Log)
@@ -184,7 +283,8 @@ export class TokenStore {
           if (info.aud.includes('chatsvcagg')) {
             this.me = { ...info }
             this.meFromChat = true
-          } else if (!this.meFromChat && (!this.me.oid || (this.me.idp && !info.idp))) this.me = { ...info }
+            this.meFromOwn = false
+          } else if (!this.meFromChat && !this.meFromOwn && (!this.me.oid || (this.me.idp && !info.idp))) this.me = { ...info }
         }
       }
     }
@@ -213,18 +313,27 @@ export class TokenStore {
     if (!prev || prev.base !== cls.base) this.onChange?.(cls.family)
   }
 
-  has(family: Family): boolean {
-    return this.templates.has(family)
+  // Startbedingung für den ersten Abgleich: Chat-Dienst und CSA ansprechbar, mit Werten der Web-App oder
+  // eigenen. Personen, Präsenz und Mandanten kommen danach.
+  canSync(): boolean {
+    return this.has('chatsvc') && this.has('csa')
   }
 
+  // Mitgelesene Vorlage oder eigene Werte (authz und SilentAuth) vorhanden
+  has(family: Family): boolean {
+    return this.templates.has(family) || this.ownHas(family)
+  }
+
+  // Adresse aus authz oder die, die die Web-App nimmt (siehe useOwn)
   base(family: Family): string | undefined {
-    return this.templates.get(family)?.base
+    return this.useOwn(family) ? this.ownBase(family) : this.templates.get(family)?.base
   }
 
   // Header für einen eigenen Aufruf: Vorlage der Familie, Bearer durch den neuesten Token gleicher Audience ersetzt.
+  // Ohne Vorlage der Web-App: Header wie die Web-App, aus eigenen Werten (teams-auth.ts).
   headersFor(family: Family): Record<string, string> {
-    const tpl = this.templates.get(family)
-    const h: Record<string, string> = { ...(tpl?.headers ?? {}) }
+    const tpl = this.useOwn(family) ? undefined : this.templates.get(family)
+    const h: Record<string, string> = { ...(tpl?.headers ?? (this.ownBase(family) ? ownHeaders(family, this.ownCreds(family)) : undefined) ?? {}) }
     const auth = h['authorization']
     if (auth && /^bearer\s/i.test(auth)) {
       const info = decodeJwt(auth.replace(/^bearer\s+/i, ''))
@@ -239,11 +348,11 @@ export class TokenStore {
       const tok = aud ? this.findBearer(aud) : undefined
       if (tok) h['authorization'] = `Bearer ${tok}`
     }
-    if (this.skypeToken) {
-      if (h['authentication']) h['authentication'] = `skypetoken=${this.skypeToken.token}`
-      if (h['x-skypetoken']) h['x-skypetoken'] = this.skypeToken.token
-      if (h['authorization'] && /^skype_token\s/i.test(h['authorization']))
-        h['authorization'] = `skype_token ${this.skypeToken.token}`
+    const skype = this.skype()
+    if (skype) {
+      if (h['authentication']) h['authentication'] = `skypetoken=${skype}`
+      if (h['x-skypetoken']) h['x-skypetoken'] = skype
+      if (h['authorization'] && /^skype_token\s/i.test(h['authorization'])) h['authorization'] = `skype_token ${skype}`
     }
     return h
   }

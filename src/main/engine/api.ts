@@ -73,7 +73,7 @@ export class TeamsApi {
     }
     if (!res.ok) {
       const body = await res.text().catch(() => '')
-      log.warn(`[api] ${init.method ?? 'GET'} ${url.split('?')[0]} -> ${res.status} ${body.slice(0, 300)}`)
+      log.warn(`[api] ${init.method ?? 'GET'} ${url.split('?')[0]} -> ${res.status}${this.engine.tokens.source(family) === 'own' ? ' (eigene Werte)' : ''} ${body.slice(0, 300)}`)
       throw new ApiError(res.status, `${family} ${res.status}`, body)
     }
     const text = await res.text()
@@ -164,7 +164,7 @@ export class TeamsApi {
 
   // Bild in den Async Media Service laden, Leserecht für die Unterhaltung. Gibt die Objekt-ID zurück.
   async uploadImage(conversationId: string, data: Uint8Array, mime: string): Promise<string> {
-    const skype = this.engine.tokens.skypeToken?.token
+    const skype = this.engine.tokens.skype()
     if (!skype) throw new ApiError(0, t('Teams ist noch nicht verbunden, das Bild kann noch nicht hochgeladen werden'))
     return uploadAmsImage((url, init) => this.json('ams', url, init), skype, conversationId, data, mime)
   }

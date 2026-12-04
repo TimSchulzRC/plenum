@@ -149,6 +149,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
   private peopleTimer?: NodeJS.Timeout
   private started = false
   private initialSyncDone = false
+  private firstListLogged = false
   private lastActivityId = ''
   // Wann zuletzt eine Chat- oder Kanal-Mitteilung kam, je Unterhaltung. Verhindert, dass dieselbe
   // Nachricht als Erwähnung im Aktivitäts-Feed ein zweites Mal meldet.
@@ -405,6 +406,14 @@ export class AccountService extends EventEmitter<AccountEvents> {
       // Basis für inkrementelle Abfragen holen
       await this.deltaSync(true)
       if (!this.started) return
+      // Vergleichswert im Log: Zeit vom Start bis zur ersten Chatliste, und mit wessen Werten
+      if (!this.firstListLogged && this.chats.size > 0) {
+        this.firstListLogged = true
+        const tokens = this.engine.tokens
+        log.info(
+          `[${this.id}] Erste Chatliste nach ${((Date.now() - (this.engine.startedAt || Date.now())) / 1000).toFixed(1)} s: ${this.chats.size} Chats, ${this.teams.length} Teams, Chat-Dienst ${tokens.source('chatsvc')}, CSA ${tokens.source('csa')}, Identität aus ${tokens.meSource}`
+        )
+      }
       // Beim ersten Abgleich auch den Namen des Mandanten holen, für die Kopfzeile in der Chatliste
       if (!this.initialSyncDone) void this.listTenants().catch((e: Error) => log.warn(`[${this.id}] Mandanten nicht lesbar`, e.message))
       this.initialSyncDone = true
