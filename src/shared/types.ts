@@ -601,6 +601,18 @@ export interface DebugInfo {
   endpoints: Record<string, string>
   tokens: { family: string; audience?: string; expires?: number }[]
   url?: string
+  // Eigener Trouter-Client: Betriebsart und Zahlen seit dem Start (nur Zahlen)
+  realtime?: {
+    mode: 'off' | 'shadow' | 'feed'
+    up: boolean
+    web: number
+    own: number
+    both: number
+    onlyWeb: number
+    onlyOwn: number
+    webFrames: number
+    delivered: number
+  }
   seen?: string[]
 }
 
