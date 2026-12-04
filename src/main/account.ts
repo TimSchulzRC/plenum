@@ -155,6 +155,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
   private webResyncDone = false
   private minuteLogged = false
   private deltaLogs = 0
+  // Ältere Unterhaltungen einmal nach dem Start geladen, Folgeseite dazu
+  private olderChatsLoaded = false
+  private olderUrl?: string
   private lastActivityId = ''
   // Wann zuletzt eine Chat- oder Kanal-Mitteilung kam, je Unterhaltung. Verhindert, dass dieselbe
   // Nachricht als Erwähnung im Aktivitäts-Feed ein zweites Mal meldet.
@@ -352,6 +355,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       this.folderVersion = undefined
       this.fullSyncAt = 0
       this.syncStateUrl = undefined
+      this.olderChatsLoaded = false
       this.scheduleSnapshot()
     }
     this.foreign = true
@@ -414,6 +418,17 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return `${this.chats.size} Chats (${visible} sichtbar${csa === undefined ? '' : `, CSA ${csa}`})`
   }
 
+  // Einmal nach dem Start Unterhaltungen über alle Zeit: CSA und die erste Abfrage (14 Tage) bringen nicht
+  // alle Chats, die Teams in der Liste zeigt. Zwei Seiten zu je bis zu 100, wie früher, als ein
+  // Echtzeit-Ereignis der Web-App diese Abfrage vor dem ersten Abgleich auslöste (gemessen: 15 Chats mehr).
+  private async loadOlderChats(): Promise<void> {
+    this.olderChatsLoaded = true
+    this.olderUrl = undefined
+    await this.deltaSync(false, true)
+    if (this.olderUrl) await this.deltaSync(false, true)
+    this.olderUrl = undefined
+  }
+
   // resync: einmal nach dem ersten Abgleich mit eigenen Werten, sobald die Web-App ihre geliefert hat
   async fullSync(resync = false): Promise<void> {
     if (this.syncing || !this.started || this.outOfTenant()) return
@@ -445,6 +460,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
           `[${this.id}] Erste Chatliste nach ${this.sinceStart()} s: ${this.chatCounts(csaChats)}, ${this.teams.length} Teams, Chat-Dienst ${tokens.source('chatsvc')}, CSA ${csaSource}, Identität aus ${tokens.meSource}`
         )
       } else if (resync) log.info(`[${this.id}] Abgleich mit Werten der Web-App nach ${this.sinceStart()} s: ${this.chatCounts(csaChats)}, ${this.teams.length} Teams`)
+      // Ältere Chats im Hintergrund, nach der ersten Liste
+      if (!this.olderChatsLoaded) void this.loadOlderChats()
       // Beim ersten Abgleich auch den Namen des Mandanten holen, für die Kopfzeile in der Chatliste
       if (!this.initialSyncDone) void this.listTenants().catch((e: Error) => log.warn(`[${this.id}] Mandanten nicht lesbar`, e.message))
       this.initialSyncDone = true
@@ -695,13 +712,14 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   // Abfragen nacheinander: Überholt eine ältere Antwort eine neuere, setzt sie lastMessage und
   // syncStateUrl zurück, und die nächste Abfrage meldet dieselbe Nachricht noch einmal.
-  deltaSync(initial = false): Promise<void> {
-    const run = this.deltaQueue.then(() => this.runDeltaSync(initial))
+  // older: ältere Unterhaltungen (siehe loadOlderChats), ohne die Kette der inkrementellen Abfragen zu ändern
+  deltaSync(initial = false, older = false): Promise<void> {
+    const run = this.deltaQueue.then(() => this.runDeltaSync(initial, older))
     this.deltaQueue = run.catch(() => undefined)
     return run
   }
 
-  private async runDeltaSync(initial: boolean): Promise<void> {
+  private async runDeltaSync(initial: boolean, older = false): Promise<void> {
     // Nach stop() (Konto entfernt) keine Abfragen und Benachrichtigungen mehr
     if (!this.started || this.outOfTenant() || !this.engine.tokens.has('chatsvc')) return
     const touched = [...this.realtimeConvs]
@@ -709,10 +727,14 @@ export class AccountService extends EventEmitter<AccountEvents> {
     const epoch = this.epoch
     let data: any
     // Diagnose: Art der ersten Abfragen und wie viele Chats sie neu bringen
-    let mode = initial ? 'initial' : this.syncStateUrl ? 'syncState' : this.lastDeltaAt ? 'seit' : 'alle'
+    let mode = older ? 'älter' : initial ? 'initial' : this.syncStateUrl ? 'syncState' : this.lastDeltaAt ? 'seit' : 'alle'
     const before = this.chats.size
+    // Ältere Unterhaltungen benachrichtigen nicht, wie die erste Abfrage
+    const quiet = initial || older
     try {
-      if (this.syncStateUrl && !initial) {
+      if (older) {
+        data = this.olderUrl ? await this.api.conversationsByUrl(this.olderUrl) : await this.api.conversations(1, 100)
+      } else if (this.syncStateUrl && !initial) {
         data = await this.api.conversationsByUrl(this.syncStateUrl)
       } else {
         const since = initial ? Date.now() - 14 * 24 * 3600_000 : Math.max(1, this.lastDeltaAt - 120_000)
@@ -732,13 +754,20 @@ export class AccountService extends EventEmitter<AccountEvents> {
     // Konto während der Abfrage entfernt, oder sie stammt aus der Zeit im fremden Mandanten
     if (!this.started || epoch !== this.epoch || this.outOfTenant()) return
     this.noteSync()
-    this.lastDeltaAt = Date.now()
-    if (data?._metadata?.syncState) this.syncStateUrl = data._metadata.syncState
+    if (older) this.olderUrl = data?._metadata?.syncState
+    else {
+      this.lastDeltaAt = Date.now()
+      if (data?._metadata?.syncState) this.syncStateUrl = data._metadata.syncState
+      // Abfrage über alle Zeit vor dem ersten Abgleich (Echtzeit-Ereignis der Web-App): Die älteren
+      // Unterhaltungen sind damit schon da, ihre Folgeseite holt die nächste Abfrage über syncState
+      if (mode === 'alle') this.olderChatsLoaded = true
+    }
     const changed: string[] = []
     let activityChanged = false
     for (const conv of data?.conversations ?? []) {
       const id: string = conv.id
       if (id === '48:notifications') {
+        if (older) continue
         const newest = String(conv.lastMessage?.id ?? '')
         if (newest && newest !== this.lastActivityId) {
           const previous = this.lastActivityId
@@ -761,7 +790,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
         const at = toMs(lm?.originalarrivaltime || lm?.composetime)
         const from = mriFromLink(lm?.from)
         if (at && at > (channel.lastActivity ?? 0)) {
-          const isNew = !!channel.lastActivity && this.initialSyncDone && !initial
+          const isNew = !!channel.lastActivity && this.initialSyncDone && !quiet
           channel.lastActivity = at
           if (from !== this.record.mri) {
             const horizon = parseHorizon(conv.properties?.consumptionhorizon)
@@ -804,7 +833,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
           this.queuePeople(next.members)
         } else if (next.kind === 'group') this.enqueueMembers(id)
       }
-      if (isNewMessage && !initial && this.initialSyncDone && next.unread && !next.muted && next.lastMessage && !next.lastMessage.isMine) {
+      if (isNewMessage && !quiet && this.initialSyncDone && next.unread && !next.muted && next.lastMessage && !next.lastMessage.isMine) {
         const lm = next.lastMessage
         const sender = lm.fromName || this.people.get(lm.from)?.displayName || t('Neue Nachricht')
         this.notifiedAt.set(id, Date.now())
