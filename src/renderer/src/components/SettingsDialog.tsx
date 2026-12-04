@@ -210,10 +210,22 @@ function AccountsPage(): JSX.Element {
           <div className="grow">
             {t('Gastmandanten ohne eigene Teams-Web-App')}
             <div className="hint">
-              {t('Spart Arbeitsspeicher. Chats, Teams und Aktivität der Gastmandanten holt die App dann selbst, neue Nachrichten erscheinen dort bis zu 15 Sekunden später. Eingehende Anrufe in Gastmandanten klingeln nicht. Für eigene Anrufe und Besprechungen dort startet die Web-App kurz.')}
+              {t('Spart Arbeitsspeicher. Chats, Teams und Aktivität der Gastmandanten holt die App dann selbst. Eingehende Anrufe in Gastmandanten klingeln nicht. Für eigene Anrufe und Besprechungen dort startet die Web-App kurz.')}
             </div>
           </div>
           <Switch checked={!!settings.guestsWithoutWebApp} onChange={(_e, d) => set({ guestsWithoutWebApp: d.checked })} />
+        </div>
+      )}
+      {settings && (
+        <div className="row">
+          <div className="grow">
+            {t('Teams-Web-App des Hauptkontos nur bei Bedarf')}
+            <div className="hint">{t('Spart Arbeitsspeicher. Chats, Teams und Aktivität holt die App dann selbst und meldet dich als verfügbar, solange du am Rechner bist. Für eigene Anrufe, Besprechungen und die Teams-Webansicht startet die Web-App und geht einige Minuten danach wieder.')}</div>
+            <div className="hint">
+              <strong>{t('Eingehende Anrufe klingeln dann nicht in Plenum.')}</strong>
+            </div>
+          </div>
+          <Switch checked={!!settings.mainWebAppOnDemand} onChange={(_e, d) => set({ mainWebAppOnDemand: d.checked })} />
         </div>
       )}
     </section>
