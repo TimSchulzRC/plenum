@@ -1,4 +1,4 @@
-import { format, isSameDay, isSameYear, isToday, isYesterday, differenceInCalendarDays } from 'date-fns'
+import { addDays, addMonths, addWeeks, format, isSameDay, isSameYear, isToday, isYesterday, differenceInCalendarDays, startOfDay, startOfMonth, startOfWeek, startOfYear } from 'date-fns'
 import { de, enUS } from 'date-fns/locale'
 import { getLocale, t } from '@shared/i18n'
 
@@ -20,7 +20,10 @@ const PATTERNS = {
   // Kopfzeilen im Verlauf: „Dienstag, 24. November 2026 11:03“
   longDateTime: { de: 'EEEE, d. MMMM yyyy HH:mm', en: 'EEEE, MMMM d, yyyy h:mm a' },
   // Stundenbeschriftung im Kalender: „08:00“ oder „8 AM“
-  hour: { de: 'HH:mm', en: 'h a' }
+  hour: { de: 'HH:mm', en: 'h a' },
+  // Gruppen in der Mailliste: „Oktober“, „2025“
+  month: { de: 'LLLL', en: 'LLLL' },
+  year: { de: 'yyyy', en: 'yyyy' }
 } satisfies Record<string, { de: string; en: string }>
 
 export type DatePattern = keyof typeof PATTERNS
@@ -38,6 +41,29 @@ export function listTime(ms: number): string {
   if (differenceInCalendarDays(new Date(), d) < 7) return fmt(ms, 'weekday')
   if (isSameYear(d, new Date())) return fmt(ms, 'dayMonth')
   return fmt(ms, 'dayMonthYearShort')
+}
+
+// Gruppe in der Mailliste wie in Outlook. Die Grenzen fallen von oben nach unten, so bleiben die Gruppen
+// in einer absteigend sortierten Liste zusammen. Eine Mail von gestern am Montag zählt zu „Gestern“, nicht
+// zu „Letzte Woche“. Die Woche beginnt wie im Kalender am Montag.
+export function mailGroup(ms: number, now = Date.now()): { key: string; label: string } {
+  // Ohne Datum liefert der Mail-Mapper 0, solche Mails stehen sortiert ganz unten
+  if (!ms) return { key: 'none', label: t('Ohne Datum') }
+  const today = startOfDay(now)
+  const week = startOfWeek(now, { weekStartsOn: 1 })
+  const month = startOfMonth(now)
+  const steps: [number, string][] = [
+    [today.getTime(), t('Heute')],
+    [addDays(today, -1).getTime(), t('Gestern')],
+    [week.getTime(), t('Diese Woche')],
+    [addWeeks(week, -1).getTime(), t('Letzte Woche')],
+    [month.getTime(), t('Früher in diesem Monat')],
+    [addMonths(month, -1).getTime(), t('Letzter Monat')]
+  ]
+  for (const [from, label] of steps) if (ms >= from) return { key: label, label }
+  const d = new Date(ms)
+  if (ms >= startOfYear(now).getTime()) return { key: `m${d.getMonth()}`, label: fmt(ms, 'month') }
+  return { key: `y${d.getFullYear()}`, label: fmt(ms, 'year') }
 }
 
 export function messageTime(ms: number): string {

@@ -36,11 +36,11 @@ import {
   Chat20Regular,
   DocumentText20Regular
 } from '@fluentui/react-icons'
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { MAIL_FILE_LINK, type AccountInfo, type MailAddress, type MailAttachment, type MailFolder, type MailFolderKind, type MailImages, type MailMessage, type MailReplyKind, type MailSummary } from '@shared/types'
 import { t, tn } from '@shared/i18n'
 import { api, onEvent } from '../api'
-import { fmt, listTime, messageTime } from '../lib/format'
+import { fmt, listTime, mailGroup, messageTime } from '../lib/format'
 import { accountTitle } from '@shared/accounts'
 import { accountColor, ipcErrorText } from '../lib/calendar'
 import { addressLabel, fileSize, mergeMail, withImages } from '../lib/mail'
@@ -287,6 +287,9 @@ export function MailView(): JSX.Element {
       prefetchMail(x, loadHidden(CHAT_KEY))
     }
   })
+  // Gruppen wie in Outlook (Heute, Gestern, Diese Woche …), bei jedem Rendern neu, so wie listTime
+  const now = Date.now()
+  const groups = items.map((m) => mailGroup(m.received, now))
   const errors = (sources ?? []).filter((s) => s.error)
   const hasMore = (sources ?? []).some((s) => s.next)
 
@@ -509,27 +512,31 @@ export function MailView(): JSX.Element {
               {wanted.length ? t('Keine Mails') : t('Kein Konto verbunden')}
             </div>
           )}
-          {items.map((m) => {
+          {items.map((m, i) => {
             const selected = !!open && open.accountId === m.accountId && open.id === m.id
             const who = showTo ? m.to.map(addressLabel).join(', ') || t('(Keine Empfänger)') : addressLabel(m.from) || t('(Unbekannt)')
+            const group = groups[i]
             return (
-              <div key={key(m)} className={`mail-item ${m.isRead ? '' : 'unread'} ${selected ? 'selected' : ''}`} onClick={() => openMail(m)} {...hoverProps(m)}>
-                {multi && sel.kind === 'all' && <span className="acct-bar" style={{ background: color(m.accountId) }} />}
-                <MailAvatar accountId={m.accountId} address={showTo ? m.to[0] : m.from} name={who} />
-                <div className="mail-main">
-                  <div className="row1">
-                    <span className="name">{m.isDraft ? <span className="draft">{t('[Entwurf]')} </span> : null}{who}</span>
-                    <span className="time">{listTime(m.received)}</span>
+              <Fragment key={key(m)}>
+                {(i === 0 || groups[i - 1].key !== group.key) && <div className="mail-group">{group.label}</div>}
+                <div className={`mail-item ${m.isRead ? '' : 'unread'} ${selected ? 'selected' : ''}`} onClick={() => openMail(m)} {...hoverProps(m)}>
+                  {multi && sel.kind === 'all' && <span className="acct-bar" style={{ background: color(m.accountId) }} />}
+                  <MailAvatar accountId={m.accountId} address={showTo ? m.to[0] : m.from} name={who} />
+                  <div className="mail-main">
+                    <div className="row1">
+                      <span className="name">{m.isDraft ? <span className="draft">{t('[Entwurf]')} </span> : null}{who}</span>
+                      <span className="time">{listTime(m.received)}</span>
+                    </div>
+                    <div className="row2">
+                      <span className="subject">{m.subject}</span>
+                      {m.importance === 'high' && <Important16Filled className="imp" />}
+                      {m.flagged && <Flag16Filled className="flag" />}
+                      {m.hasAttachments && <Attach16Regular />}
+                    </div>
+                    <div className="preview">{m.preview || ' '}</div>
                   </div>
-                  <div className="row2">
-                    <span className="subject">{m.subject}</span>
-                    {m.importance === 'high' && <Important16Filled className="imp" />}
-                    {m.flagged && <Flag16Filled className="flag" />}
-                    {m.hasAttachments && <Attach16Regular />}
-                  </div>
-                  <div className="preview">{m.preview || ' '}</div>
                 </div>
-              </div>
+              </Fragment>
             )
           })}
           {loadingMore && (
