@@ -600,10 +600,7 @@ function buildMenu(): void {
         {
           label: t('Einstellungen …'),
           accelerator: 'Cmd+,',
-          click: () => {
-            showMain()
-            broadcast('navigate', { accountId: settings.activeAccountId ?? '', view: 'settings' })
-          }
+          click: () => openSettings()
         },
         { type: 'separator' },
         { role: 'hide', label: t('{app} ausblenden', { app: appName }) },
@@ -652,6 +649,20 @@ function buildMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
+function openSettings(): void {
+  showMain()
+  broadcast('navigate', { accountId: settings.activeAccountId ?? '', view: 'settings' })
+}
+
+// ⌘ , vor der Seite abfangen: Electron gibt das Kürzel erst an die Seite im vorderen Fenster
+// und nur ohne preventDefault an das Menü. Teams-Web und Anmeldeseiten schlucken es sonst.
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown' || input.key !== ',' || !input.meta || input.control || input.alt || input.shift) return
+    e.preventDefault()
+    if (!input.isAutoRepeat) openSettings()
+  })
+})
 app.on('second-instance', () => showMain())
 app.on('activate', () => showMain())
 app.on('browser-window-focus', (_e, win) => trackFocus(win, isUiContents))
