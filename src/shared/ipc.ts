@@ -201,8 +201,9 @@ export interface EventMap {
   'call-notice': string
   // Neue oder gewachsene Zeilen des Live-Transkripts. Leer: neuer Anruf, Liste leeren.
   'call-transcript': TranscriptEntry[]
-  // Teams fragt vor dem Start der Transkription, ob alle zustimmen sollen (Text der Frage), null: erledigt
-  'call-transcript-consent': string | null
+  // Zustimmungsfrage von Teams zur Transkription: beim Starten („Zuerst müssen alle zustimmen“) oder
+  // beim Beitritt zu einem Meeting, das transkribiert wird. yes/no: Beschriftung wie in Teams. null: erledigt
+  'call-transcript-consent': { text: string; yes: string; no: string } | null
   typing: { accountId: string; conversationId: string; mri: string; name: string }
   'activity-updated': { accountId: string }
   'update-state': UpdateState

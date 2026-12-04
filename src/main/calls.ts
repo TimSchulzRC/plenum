@@ -252,9 +252,13 @@ export class CallManager {
         this.broadcast('call-transcript', changed)
         break
       }
-      case 'transcript-consent':
-        if (this.activeAccountId === acct.id) this.broadcast('call-transcript-consent', typeof msg.text === 'string' ? msg.text.slice(0, 400) : null)
+      case 'transcript-consent': {
+        if (this.activeAccountId !== acct.id) break
+        const c = msg.consent
+        const s = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+        this.broadcast('call-transcript-consent', c && s(c.text, 500) ? { text: s(c.text, 500), yes: s(c.yes, 40), no: s(c.no, 40) } : null)
         break
+      }
       case 'transcript-failed': {
         if (this.activeAccountId !== acct.id) break
         const reason = msg.reason === 'locked' ? 'locked' : 'menu'

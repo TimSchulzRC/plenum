@@ -634,8 +634,8 @@ export default function CallApp(): JSX.Element {
   const [showEffects, setShowEffects] = useState(false)
   const [showTranscript, setShowTranscript] = useState(false)
   const transcript = useTranscript()
-  // Frage von Teams vor dem Start der Transkription („Zuerst müssen alle zustimmen …“)
-  const [consent, setConsent] = useState<string | null>(null)
+  // Zustimmungsfrage von Teams zur Transkription
+  const [consent, setConsent] = useState<{ text: string; yes: string; no: string } | null>(null)
   const [sources, setSources] = useState<DisplaySource[] | 'loading' | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [fit, setFit] = useVideoFit()
@@ -908,8 +908,9 @@ export default function CallApp(): JSX.Element {
         </button>
       </header>
       {consent && (
-        <div className="cw-share-banner cw-consent" role="alertdialog" aria-label={t('Transkription starten')}>
-          <span>{consent}</span>
+        <div className="cw-share-banner cw-consent" role="alertdialog" aria-label={t('Transkript')}>
+          <ClosedCaption24Regular />
+          <span>{consent.text}</span>
           <Button
             size="small"
             appearance="subtle"
@@ -918,7 +919,7 @@ export default function CallApp(): JSX.Element {
               act('confirmTranscript', 'no')
             }}
           >
-            {t('Abbrechen')}
+            {consent.no || t('Abbrechen')}
           </Button>
           <Button
             size="small"
@@ -928,7 +929,7 @@ export default function CallApp(): JSX.Element {
               act('confirmTranscript', 'yes')
             }}
           >
-            {t('Fortfahren')}
+            {consent.yes || t('Fortfahren')}
           </Button>
         </div>
       )}
