@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AUTHZ_URL, ownHeaders, ownTeamsEnabled, parseAuthz, TeamsAuthz, type AuthzResult } from '../src/main/engine/teams-auth.ts'
+import { AUTHZ_URL, authzHeaders, ownHeaders, ownTeamsEnabled, parseAuthz, TeamsAuthz, type AuthzResult } from '../src/main/engine/teams-auth.ts'
 import { TokenStore } from '../src/main/engine/tokens.ts'
 
 // Erfundene Tokens: nur der mittlere Teil zählt, die Signatur prüft die App nicht
@@ -36,8 +36,26 @@ test('authz-Antwort: Skype-Token mit Ablauf und Adressen je Familie', () => {
     chatsvc: 'https://teams.microsoft.com/api/chatsvc/emea',
     csa: 'https://teams.microsoft.com/api/csa/emea',
     mt: 'https://teams.microsoft.com/api/mt/emea',
+    presence: 'https://presence.teams.microsoft.com',
     ams: 'https://eu-prod.asyncgw.teams.microsoft.com'
   })
+})
+
+test('authz-Antwort: Ablauf aus dem Token, CSA aus der Region, wenn der Schlüssel fehlt', () => {
+  const skypeToken = jwt({ skypeid: 'orgid:me', exp: 5000 })
+  const r = parseAuthz({ tokens: { skypeToken, expiresIn: 60 }, region: 'emea', regionGtms: { chatServiceAfd: 'https://teams.microsoft.com/api/chatsvc/emea' } }, 0)
+  assert.equal(r?.exp, 5000_000)
+  assert.equal(r?.bases.csa, 'https://teams.microsoft.com/api/csa/emea')
+  // Eine Region, die keine ist, baut keine Adresse
+  assert.equal(parseAuthz({ tokens: { skypeToken }, region: '../x' }, 0)?.bases.csa, undefined)
+})
+
+test('authz-Header: erste Anmeldung oder Erneuerung, Bearer für Spaces', () => {
+  const first = authzHeaders('b', false)
+  assert.equal(first.authorization, 'Bearer b')
+  assert.equal(first['ms-teams-authz-type'], 'ExplicitLogin')
+  assert.equal(authzHeaders('b', true)['ms-teams-authz-type'], 'TokenRefresh')
+  assert.equal(authzHeaders('b', true, '1415/9')['x-ms-client-version'], '1415/9')
 })
 
 test('authz-Antwort: unbekannter Schlüssel zählt, fremde Hosts nicht, ohne Skype-Token nichts', () => {
@@ -56,11 +74,16 @@ test('authz-Antwort: unbekannter Schlüssel zählt, fremde Hosts nicht, ohne Sky
 test('Header ohne Vorlage der Web-App: nur mit allen nötigen Werten', () => {
   assert.equal(ownHeaders('chatsvc', { skype: 's' })?.authentication, 'skypetoken=s')
   assert.equal(ownHeaders('chatsvc', {}), undefined)
+  assert.equal(ownHeaders('chatsvc', { skype: 's' })?.behavioroverride, 'redirectAs404')
+  // CSA nur mit Bearer, ohne Skype-Token (wie die Web-App)
   const csa = ownHeaders('csa', { skype: 's', bearer: 'b' })
   assert.equal(csa?.authorization, 'Bearer b')
-  assert.equal(csa?.['x-skypetoken'], 's')
-  assert.equal(ownHeaders('csa', { bearer: 'b' }), undefined)
+  assert.equal(csa?.['x-skypetoken'], undefined)
+  assert.equal(ownHeaders('csa', {}), undefined)
+  // Middle Tier mit Bearer und Skype-Token
   assert.equal(ownHeaders('mt', { skype: 's' }), undefined)
+  assert.equal(ownHeaders('mt', { skype: 's', bearer: 'b' })?.['x-skypetoken'], 's')
+  assert.equal(ownHeaders('mt', { skype: 's', bearer: 'b', clientVersion: '1415/9' })?.['x-ms-client-version'], '1415/9')
   assert.equal(ownHeaders('ams', { skype: 's' })?.authorization, 'skype_token s')
   assert.equal(ownHeaders('graph', { bearer: 'b' }), undefined)
 })
@@ -87,9 +110,8 @@ test('Startbedingung: Chat-Dienst und CSA mit eigenen Werten, ohne die Web-App',
   assert.equal(t.source('chatsvc'), 'own')
   assert.equal(t.base('csa'), 'https://teams.microsoft.com/api/csa/emea')
   assert.equal(t.headersFor('chatsvc').authentication, 'skypetoken=skype-own')
-  const csa = t.headersFor('csa')
-  assert.match(csa.authorization, /^Bearer /)
-  assert.equal(csa['x-skypetoken'], 'skype-own')
+  assert.match(t.headersFor('csa').authorization, /^Bearer /)
+  assert.equal(t.headersFor('mt')['x-skypetoken'], 'skype-own')
   assert.ok(t.has('mt'))
   // Abgelaufener Skype-Token: nicht mehr
   t.setOwnAuthz({ skypeToken: 'old', exp: Date.now() - 1, tid: HOME, bases: parseAuthz(AUTHZ, Date.now())!.bases })
@@ -152,8 +174,8 @@ function authzWith(replies: { status: number; json?: unknown }[], bearer: string
   const posts: string[] = []
   const a = new TeamsAuthz({
     bearer: async () => bearer ?? undefined,
-    post: async (url, b) => {
-      posts.push(`${url} ${b}`)
+    post: async (url, h) => {
+      posts.push(`${url} ${h.authorization} ${h['ms-teams-authz-type']}`)
       const r = replies.shift() ?? { status: 500 }
       return { status: r.status, json: r.json }
     },
@@ -169,7 +191,10 @@ test('authz: Skype-Token holen, gleichzeitige Anfragen teilen sich eine', async 
   const [x, y] = await Promise.all([a.fetch(), a.fetch()])
   assert.equal(x, y)
   assert.equal(posts.length, 1)
-  assert.equal(posts[0], `${AUTHZ_URL} b`)
+  assert.equal(posts[0], `${AUTHZ_URL} Bearer b ExplicitLogin`)
+  // Erneuerung
+  await a.fetch()
+  assert.match(posts[1], /TokenRefresh$/)
   assert.equal(results.length, 1)
   assert.equal(a.current?.skypeToken, 'skype-own')
 })

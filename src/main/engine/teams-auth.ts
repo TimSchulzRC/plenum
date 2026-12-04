@@ -5,7 +5,7 @@
 //
 // Der Skype-Token bleibt im Speicher und geht nur an Hosts von Microsoft (mayReceiveTokens).
 import { mayReceiveTokens } from './hosts'
-import { classify, type Family } from './tokens'
+import { classify, decodeJwt, type Family } from './tokens'
 
 // Audiences der Teams-Dienste, die der Hauptprozess selbst abfragt
 export const CHATSVCAGG_AUDIENCE = 'https://chatsvcagg.teams.microsoft.com'
@@ -21,14 +21,17 @@ export function ownTeamsEnabled(env: Record<string, string | undefined> = proces
 
 export const AUTHZ_URL = 'https://teams.microsoft.com/api/authsvc/v1.0/authz'
 
-// Welche Schlüssel aus regionGtms welche Familie liefern, der erste vorhandene gewinnt. Die Web-App
-// spricht die Dienste über teams.microsoft.com/api/<dienst>/<region> an (Schlüssel mit „Afd“).
+// Welche Schlüssel aus regionGtms welche Familie liefern, der erste vorhandene gewinnt. So wählt die
+// Web-App selbst: Chat-Dienst und CSA über teams.microsoft.com/api/<dienst>/<region> (Schlüssel mit „Afd“).
 const GTMS_KEYS: Partial<Record<Family, string[]>> = {
   chatsvc: ['chatServiceAfd', 'chatService'],
-  csa: ['chatSvcAggAfd', 'chatSvcAgg', 'teamsAndChannelsService'],
-  mt: ['middleTier', 'middleTierAfd', 'mtImageService'],
+  csa: ['chatSvcAggAfd'],
+  mt: ['middleTier'],
+  presence: ['unifiedPresence'],
   ams: ['amsV2', 'ams']
 }
+// Ohne chatSvcAggAfd nimmt die Web-App diese Adresse mit der Region
+const CSA_FALLBACK = 'https://teams.microsoft.com/api/csa/'
 
 export interface AuthzResult {
   skypeToken: string
@@ -46,8 +49,9 @@ export function parseAuthz(json: unknown, now: number): AuthzResult | undefined 
   const tokens = j.tokens ?? {}
   const skypeToken = typeof tokens.skypeToken === 'string' ? tokens.skypeToken : undefined
   if (!skypeToken) return undefined
+  // Ablauf wie die Web-App: exp im Token, sonst expiresIn ab der Anfrage
   const expiresIn = Number(tokens.expiresIn)
-  const exp = now + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn * 1000 : 3600_000)
+  const exp = decodeJwt(skypeToken)?.exp ?? now + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn * 1000 : 3600_000)
   const gtms: Record<string, unknown> = j.regionGtms && typeof j.regionGtms === 'object' ? j.regionGtms : {}
   const bases: Partial<Record<Family, string>> = {}
   for (const [family, keys] of Object.entries(GTMS_KEYS) as [Family, string[]][]) {
@@ -67,7 +71,9 @@ export function parseAuthz(json: unknown, now: number): AuthzResult | undefined 
       if (base) bases[family] = base
     }
   }
-  return { skypeToken, exp, region: typeof j.region === 'string' ? j.region : undefined, bases }
+  const region = typeof j.region === 'string' && /^[a-z0-9-]+$/i.test(j.region) ? j.region : undefined
+  if (!bases.csa && region) bases.csa = CSA_FALLBACK + region
+  return { skypeToken, exp, region, bases }
 }
 
 // Basis-URL einer Familie aus einer Adresse in regionGtms, so wie classify sie aus Anfragen der
@@ -76,6 +82,7 @@ const PROBE_PATH: Partial<Record<Family, string>> = {
   chatsvc: '/v1/users/ME/conversations',
   csa: '/api/v3/teams/users/me',
   mt: '/beta/users/tenantsv2',
+  presence: '/v1/presence/getpresence/',
   ams: '/v1/objects'
 }
 function baseFor(family: Family, value: unknown): string | undefined {
@@ -89,21 +96,32 @@ function baseFor(family: Family, value: unknown): string | undefined {
 }
 
 // Header einer eigenen Anfrage an eine Familie, solange die Web-App keine Vorlage geliefert hat. So wie
-// die Web-App: Chat-Dienst mit Skype-Token, CSA und Middle Tier mit Bearer und Skype-Token.
-export function ownHeaders(family: Family, creds: { skype?: string; bearer?: string }): Record<string, string> | undefined {
+// die Web-App: Chat-Dienst mit Skype-Token, CSA nur mit Bearer (chatsvcagg), Middle Tier mit Bearer
+// (api.spaces.skype.com) und Skype-Token, Präsenz mit Bearer.
+export function ownHeaders(family: Family, creds: { skype?: string; bearer?: string; clientVersion?: string }): Record<string, string> | undefined {
   const h: Record<string, string> = {}
   switch (family) {
     case 'chatsvc':
       if (!creds.skype) return undefined
       h['authentication'] = `skypetoken=${creds.skype}`
+      // Falsche Region: 404 mit Location statt Weiterleitung
+      h['behavioroverride'] = 'redirectAs404'
       break
     case 'csa':
+      if (!creds.bearer) return undefined
+      h['authorization'] = `Bearer ${creds.bearer}`
+      h['x-ms-migration'] = 'True'
+      break
     case 'mt':
       if (!creds.bearer || !creds.skype) return undefined
       h['authorization'] = `Bearer ${creds.bearer}`
       h['x-skypetoken'] = creds.skype
       break
     case 'presence':
+      if (!creds.bearer) return undefined
+      h['authorization'] = `Bearer ${creds.bearer}`
+      h['behavioroverride'] = 'redirectAs404'
+      break
     case 'substrate':
       if (!creds.bearer) return undefined
       h['authorization'] = `Bearer ${creds.bearer}`
@@ -116,12 +134,24 @@ export function ownHeaders(family: Family, creds: { skype?: string; bearer?: str
       return undefined
   }
   h['x-ms-client-type'] = 'web'
-  h['x-ms-client-version'] = TEAMS_CLIENT_VERSION
+  h['x-ms-client-version'] = creds.clientVersion ?? TEAMS_CLIENT_VERSION
   return h
 }
 
-// Versionskennung, mit der sich die App gegenüber den Diensten von Teams meldet (wie beim Hochladen in AMS)
+// Versionskennung, mit der sich die App gegenüber den Diensten von Teams meldet, bis die Web-App ihre
+// eigene gezeigt hat (wie beim Hochladen in AMS)
 export const TEAMS_CLIENT_VERSION = '1415/1.0.0.2018090100'
+
+// Header für /authz wie bei der Web-App: erste Anmeldung oder Erneuerung
+export function authzHeaders(bearer: string, refresh: boolean, clientVersion = TEAMS_CLIENT_VERSION): Record<string, string> {
+  return {
+    authorization: `Bearer ${bearer}`,
+    'ms-teams-authz-type': refresh ? 'TokenRefresh' : 'ExplicitLogin',
+    'x-ms-migration': 'True',
+    'x-ms-client-type': 'web',
+    'x-ms-client-version': clientVersion
+  }
+}
 
 // Fehler von /authz einordnen: 401/403 mit frischem Spaces-Token heißt, Teams lässt das Konto so nicht
 // (z. B. keine Lizenz), dann nicht dauernd wiederholen
@@ -140,7 +170,9 @@ export interface AuthzOptions {
   // Bearer für api.spaces.skype.com (eigener Token), undefined: gerade keiner
   bearer: () => Promise<string | undefined>
   // POST an /authz, Antwort als JSON
-  post: (url: string, bearer: string) => Promise<{ status: number; json: unknown }>
+  post: (url: string, headers: Record<string, string>) => Promise<{ status: number; json: unknown }>
+  // Versionskennung der Web-App, sobald bekannt
+  clientVersion?: () => string | undefined
   onResult: (r: AuthzResult) => void
   log?: (line: string) => void
   now?: () => number
@@ -208,7 +240,7 @@ export class TeamsAuthz {
         this.note('no-bearer', 'Skype-Token: noch kein eigener Token für api.spaces.skype.com')
         return undefined
       }
-      const res = await this.opts.post(AUTHZ_URL, bearer)
+      const res = await this.opts.post(AUTHZ_URL, authzHeaders(bearer, !!this.current, this.opts.clientVersion?.()))
       if (res.status !== 200) {
         const kind = classifyAuthzStatus(res.status)
         if (kind === 'transient') this.failures++

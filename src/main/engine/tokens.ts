@@ -138,6 +138,8 @@ export class TokenStore {
   // Sie gelten nur, solange die Sitzung in diesem Mandanten läuft (ownUsable). reset() lässt sie stehen.
   ownSkype?: { token: string; exp: number; at: number; tid?: string }
   ownBases = new Map<Family, string>()
+  // Versionskennung, mit der sich die Web-App bei den Teams-Diensten meldet (kein Geheimnis)
+  clientVersion?: string
   me: JwtInfo = {}
   // me stammt aus einem Token des Chat-Dienstes (gilt nur für den Mandanten der Sitzung)
   private meFromChat = false
@@ -248,9 +250,9 @@ export class TokenStore {
     return this.useOwn(family) ? 'own' : this.templates.has(family) ? 'web' : undefined
   }
 
-  private ownCreds(family: Family): { skype?: string; bearer?: string } {
+  private ownCreds(family: Family): { skype?: string; bearer?: string; clientVersion?: string } {
     const aud = FAMILY_AUDIENCE[family]
-    return { skype: this.skype(), bearer: aud ? this.findBearer(aud) : undefined }
+    return { skype: this.skype(), bearer: aud ? this.findBearer(aud) : undefined, clientVersion: this.clientVersion }
   }
 
   // Scopes des neuesten mitgelesenen Tokens dieser Audience (Vergleich mit eigenen Tokens im Log)
@@ -296,6 +298,7 @@ export class TokenStore {
 
     const cls = classify(url)
     if (!cls) return
+    if (lower['x-ms-client-version'] && cls.family !== 'ams') this.clientVersion = lower['x-ms-client-version']
     const key = `${method} ${url.split('?')[0].replace(/\/(19|48|8|28|4):[^/]+/g, '/{id}').replace(/\/\d{6,}/g, '/{n}')}`
     const s = this.seen.get(key)
     this.seen.set(key, { method, count: (s?.count ?? 0) + 1, at: Date.now() })

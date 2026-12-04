@@ -77,10 +77,11 @@ export class OwnTokens {
     if (this.teams) {
       this.authz = new TeamsAuthz({
         bearer: async () => (await auth.get(SPACES_AUDIENCE))?.token,
-        post: async (url, bearer) => {
-          const res = await this.engine.request('authsvc', url, { method: 'POST', headers: { authorization: `Bearer ${bearer}` }, timeout: 20_000 })
+        post: async (url, headers) => {
+          const res = await this.engine.request('authsvc', url, { method: 'POST', headers, timeout: 20_000 })
           return { status: res.status, json: await res.json().catch(() => undefined) }
         },
+        clientVersion: () => this.engine.tokens.clientVersion,
         onResult: (r) => this.onAuthz(r, auth.current(SPACES_AUDIENCE)?.tid),
         log: (line) => log.info(`[${this.accountId}] ${line}`)
       })
@@ -156,9 +157,16 @@ export class OwnTokens {
       const b = skypeIdOf(tokens.skypeToken.token)
       this.once('cmp:skype', `Skype-Token eigene Identität = Web-App: ${!!a && a === b}`)
     }
+    // Welche Header die Web-App schickt (nur Namen) und mit welcher Versionskennung, für Abweichungen
+    for (const f of ['chatsvc', 'csa', 'mt'] as Family[]) {
+      const tpl = tokens.templates.get(f)
+      if (tpl) this.once(`hdr:${f}`, `Header der Web-App ${f}: ${Object.keys(tpl.headers).sort().join(' ')}`)
+    }
+    if (tokens.clientVersion) this.once('hdr:version', `Versionskennung der Web-App: ${tokens.clientVersion.replace(/[^\w./-]/g, '').slice(0, 40)}`)
     if (!this.logged.has('cmp:bases') && tokens.ownBases.size) {
-      const families: Family[] = ['chatsvc', 'csa', 'mt', 'ams']
-      if (families.every((f) => !tokens.ownBases.has(f) || tokens.templates.has(f))) {
+      const families: Family[] = ['chatsvc', 'csa', 'mt', 'presence', 'ams']
+      // Präsenz und AMS fragt die Web-App nicht immer gleich ab, dann steht dort „unbekannt“
+      if ((['chatsvc', 'csa', 'mt'] as Family[]).every((f) => !tokens.ownBases.has(f) || tokens.templates.has(f))) {
         const parts = families.filter((f) => tokens.ownBases.has(f)).map((f) => `${f} ${sameBase(tokens.ownBases.get(f), tokens.templates.get(f)?.base)}`)
         this.once('cmp:bases', `Dienstadressen eigene = Web-App: ${parts.join(', ')}`)
       }
