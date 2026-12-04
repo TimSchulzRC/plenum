@@ -140,6 +140,31 @@ export function parseAttendees(text: string): { valid: string[]; invalid: string
   return { valid, invalid }
 }
 
+// Der Eintrag im Teilnehmerfeld, an dem gerade getippt wird: vom letzten Komma oder Semikolon vor der
+// Einfügemarke bis zum nächsten danach. Steht davor eine Adresse nur mit Leerzeichen getrennt, beginnt
+// er hinter ihr. Ein Name mit Leerzeichen („Max Mu“) bleibt ein Eintrag. query ist leer, solange es
+// nichts zu suchen gibt: weniger als zwei Zeichen oder ein kopiertes „Name <adresse>“.
+export function attendeeSegment(text: string, caret: number): { start: number; end: number; query: string } {
+  const before = text.slice(0, caret)
+  let start = Math.max(before.lastIndexOf(','), before.lastIndexOf(';')) + 1
+  const afterAddress = before.slice(start).match(/^.*\S@\S*\s+/)
+  if (afterAddress) start += afterAddress[0].length
+  const next = text.slice(caret).search(/[,;]/)
+  const end = next < 0 ? text.length : caret + next
+  const raw = text.slice(start, end).trim()
+  return { start, end, query: raw.length >= 2 && !/[<>]/.test(raw) ? raw : '' }
+}
+
+// Gewählte Adresse an die Stelle des getippten Eintrags setzen, mit Komma dahinter, damit der nächste
+// Name direkt folgen kann. caret steht hinter dem Komma.
+export function insertAttendee(text: string, segment: { start: number; end: number }, address: string): { text: string; caret: number } {
+  const head = text.slice(0, segment.start).replace(/\s+$/, '')
+  const tail = text.slice(segment.end).replace(/^\s*[,;]?\s*/, '')
+  const lead = !head ? '' : /[,;]$/.test(head) ? `${head} ` : `${head}, `
+  const value = `${lead}${address}, `
+  return { text: value + tail, caret: value.length }
+}
+
 // Besprechungschat zu einem Termin: zuerst im bevorzugten Konto, dann in den anderen eingeladenen.
 // Kennt keines den Chat, suchen deren Gastmandanten mit. Lädt ein fremder Mandant dich als Gast ein,
 // steht die Einladung im Kalender deines Kontos, den Chat gibt es aber womöglich nur im Gastmandanten.
