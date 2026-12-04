@@ -154,6 +154,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
   private ownSyncDone = false
   private webResyncDone = false
   private minuteLogged = false
+  private deltaLogs = 0
   private lastActivityId = ''
   // Wann zuletzt eine Chat- oder Kanal-Mitteilung kam, je Unterhaltung. Verhindert, dass dieselbe
   // Nachricht als Erwähnung im Aktivitäts-Feed ein zweites Mal meldet.
@@ -707,11 +708,15 @@ export class AccountService extends EventEmitter<AccountEvents> {
     this.realtimeConvs.clear()
     const epoch = this.epoch
     let data: any
+    // Diagnose: Art der ersten Abfragen und wie viele Chats sie neu bringen
+    let mode = initial ? 'initial' : this.syncStateUrl ? 'syncState' : this.lastDeltaAt ? 'seit' : 'alle'
+    const before = this.chats.size
     try {
       if (this.syncStateUrl && !initial) {
         data = await this.api.conversationsByUrl(this.syncStateUrl)
       } else {
         const since = initial ? Date.now() - 14 * 24 * 3600_000 : Math.max(1, this.lastDeltaAt - 120_000)
+        if (!initial && since === 1) mode = 'alle'
         data = await this.api.conversations(since, initial ? 200 : 100)
       }
     } catch (e) {
@@ -812,6 +817,10 @@ export class AccountService extends EventEmitter<AccountEvents> {
           senderMri: lm.from
         })
       }
+    }
+    if (this.deltaLogs < 6) {
+      this.deltaLogs++
+      log.info(`[${this.id}] Abfrage ${mode} nach ${this.sinceStart()} s: ${(data?.conversations ?? []).length} Unterhaltungen, ${this.chats.size - before} neue Chats`)
     }
     if (changed.length > 0) {
       this.recomputeTitles()
