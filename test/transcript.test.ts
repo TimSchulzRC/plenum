@@ -45,3 +45,15 @@ test('Als Text: Name und Zeit nur beim Wechsel der Person', () => {
   ])
   assert.equal(text, '[Anna hat die Transkription gestartet]\n\nAnna (15:57)\nHallo.\nAlle da?\n\nBen (15:58)\nJa.')
 })
+
+test('Später gelieferte ältere Zeile rückt nach ihrer Nummer ein', () => {
+  const list = mergeTranscript([], [
+    { id: 'call/5', speaker: 'Anna', text: 'Hallo' },
+    { id: 'call/7', speaker: 'Anna', text: 'Alle da?' }
+  ])
+  const next = mergeTranscript(list, [{ id: 'call/4', text: 'Anna hat die Transkription gestartet', event: true }])
+  assert.deepEqual(
+    next.map((e) => e.id),
+    ['call/4', 'call/5', 'call/7']
+  )
+})

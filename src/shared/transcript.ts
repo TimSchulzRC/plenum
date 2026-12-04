@@ -20,20 +20,30 @@ export function cleanTranscript(raw: unknown): TranscriptEntry[] {
   return out
 }
 
-// Geänderte Zeilen übernehmen: bekannte an ihrer Stelle ersetzen, neue hinten anhängen
+// Teams nummeriert die Zeilen eines Anrufs fortlaufend: <Anruf-ID>/<Nummer>
+function seq(id: string): number {
+  const n = Number(id.slice(id.lastIndexOf('/') + 1))
+  return Number.isFinite(n) ? n : NaN
+}
+
+// Geänderte Zeilen übernehmen: bekannte an ihrer Stelle ersetzen, neue einreihen. Kommt eine ältere
+// Zeile erst später an (Teams hatte sie noch nicht gezeichnet), rückt sie nach ihrer Nummer ein.
 export function mergeTranscript(list: readonly TranscriptEntry[], changed: readonly TranscriptEntry[]): TranscriptEntry[] {
   if (changed.length === 0) return list as TranscriptEntry[]
   const next = [...list]
   const index = new Map(next.map((e, i) => [e.id, i]))
+  let added = false
   for (const e of changed) {
     const i = index.get(e.id)
     if (i === undefined) {
       index.set(e.id, next.length)
       next.push(e)
+      added = true
     } else {
       next[i] = e
     }
   }
+  if (added && next.every((e) => !Number.isNaN(seq(e.id)))) next.sort((a, b) => seq(a.id) - seq(b.id))
   return next
 }
 

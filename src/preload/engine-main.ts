@@ -1254,41 +1254,100 @@ export function engineMainWorld(): void {
     if (!btn) log('transcript: menu not found')
   }
 
-  // Zeilen aus dem Transkript der Web-App. Teams zeigt Name und Uhrzeit nur an der ersten Zeile einer
-  // Folge derselben Person, die folgenden erben sie. Was Teams beim Scrollen wieder aus dem DOM nimmt,
-  // bleibt hier gespeichert. Gesendet wird nur, was neu ist oder sich geändert hat.
-  const transcript = new Map<string, { speaker?: string; time?: string; text: string; event?: boolean }>()
+  // Zeilen aus dem Transkript der Web-App. Im DOM steht der Name nur, wenn Teams ihn gerade auflösen
+  // konnte, oft gar nicht. Die Liste, aus der Teams das Panel zeichnet, trägt ihn immer
+  // (speakerDisplayName) und enthält auch Zeilen, die beim Scrollen nicht im DOM stehen. Die lesen wir
+  // über React. Findet sich die Liste nicht, bleibt das DOM. Gesendet wird nur, was neu ist oder sich
+  // geändert hat, gespeichert bleibt alles bis zum Ende des Anrufs.
+  type Line = { speaker?: string; time?: string; text: string; event?: boolean }
+  const transcript = new Map<string, Line>()
   const ENTRY_PREFIX = 'transcript-chat-message-'
+  const fiberOf = (el: Element): any => {
+    const k = Object.keys(el).find((x) => x.startsWith('__reactFiber$'))
+    return k ? (el as any)[k] : null
+  }
+  const isItem = (v: any): boolean => !!v && typeof v === 'object' && typeof v.entryId === 'string' && 'speakerDisplayName' in v
+  function teamsItems(anchor: Element): any[] | null {
+    let f = fiberOf(anchor)
+    for (let i = 0; i < 40 && f; i++, f = f.return) {
+      const items = f.memoizedProps?.items
+      if (Array.isArray(items) && items.length > 0 && isItem(items[0])) return items
+    }
+    return null
+  }
+  function teamsItem(el: Element): any | null {
+    let f = fiberOf(el)
+    for (let i = 0; i < 8 && f; i++, f = f.return) if (isItem(f.memoizedProps?.item)) return f.memoizedProps.item
+    return null
+  }
+  const clock = (iso: unknown): string | undefined => {
+    const d = typeof iso === 'string' ? new Date(iso) : null
+    return d && !isNaN(d.getTime()) ? d.toLocaleTimeString(navigator.language || 'de-DE', { hour: '2-digit', minute: '2-digit' }) : undefined
+  }
+  const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+
+  function lineFromItem(it: any, el: Element | null): Line | null {
+    if (it.type === 'Text') {
+      const text = str(it.text) || str(el?.querySelector('[data-tid="call-transcript-panel-message"]')?.textContent)
+      return text ? { speaker: str(it.speakerDisplayName) || str(it.roomDisplayName) || undefined, time: clock(it.timestamp), text } : null
+    }
+    // Hinweise wie „… hat die Transkription gestartet“ formuliert Teams erst beim Zeichnen
+    const text = str((el as HTMLElement | null)?.innerText)
+    return text ? { text, event: true } : null
+  }
+
   function readTranscript(): void {
-    const items = document.querySelectorAll(`[data-tid^="${ENTRY_PREFIX}"]`)
-    if (items.length === 0) return
-    const changed: any[] = []
-    let speaker: string | undefined
-    let time: string | undefined
-    for (const el of Array.from(items)) {
-      const id = (el.getAttribute('data-tid') || '').slice(ENTRY_PREFIX.length)
-      if (!id) continue
-      const prev = transcript.get(id)
-      const message = el.querySelector('[data-tid="call-transcript-panel-message"]')
-      let entry: { speaker?: string; time?: string; text: string; event?: boolean }
-      if (message) {
+    const els = Array.from(document.querySelectorAll(`[data-tid^="${ENTRY_PREFIX}"]`))
+    if (els.length === 0) return
+    const byId = new Map(els.map((el) => [(el.getAttribute('data-tid') || '').slice(ENTRY_PREFIX.length), el] as const))
+    const lines: [string, Line][] = []
+    const items = teamsItems(els[0])
+    if (items) {
+      // Teams hält die Liste mit der neuesten Zeile zuerst. Wir brauchen sie der Zeit nach.
+      const seq = (it: any): number => Number(String(it.entryId).split('/').pop()) || 0
+      const sorted = items.filter(isItem).sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)) || seq(a) - seq(b))
+      for (const it of sorted.slice(-3000)) {
+        const line = lineFromItem(it, byId.get(it.entryId) ?? null)
+        if (line) lines.push([it.entryId, line])
+      }
+    } else {
+      // Ohne Liste aus dem DOM: Name und Uhrzeit stehen nur an der ersten Zeile einer Folge
+      let speaker: string | undefined
+      let time: string | undefined
+      for (const [id, el] of byId) {
+        if (!id) continue
+        const it = teamsItem(el)
+        if (it) {
+          const line = lineFromItem(it, el)
+          if (line) lines.push([id, line])
+          continue
+        }
+        const message = el.querySelector('[data-tid="call-transcript-panel-message"]')
+        if (!message) {
+          const text = str((el as HTMLElement).innerText)
+          if (text) lines.push([id, { text, event: true }])
+          continue
+        }
         const author = el.querySelector('[data-tid="transcript-item-author"]')
-        const name = author?.textContent?.trim()
+        const name = str(author?.textContent)
+        const prev = transcript.get(id)
         if (name) {
           speaker = name
-          time = author?.parentElement?.nextElementSibling?.textContent?.trim() || undefined
+          time = str(author?.parentElement?.nextElementSibling?.textContent) || undefined
         } else if (prev?.speaker) {
           speaker = prev.speaker
           time = prev.time
         }
-        entry = { speaker, time, text: (message.textContent || '').trim() }
-      } else {
-        entry = { text: ((el as HTMLElement).innerText || '').trim(), event: true }
+        const text = str(message.textContent)
+        if (text) lines.push([id, { speaker, time, text }])
       }
-      if (!entry.text) continue
-      if (prev && prev.text === entry.text && prev.speaker === entry.speaker && prev.time === entry.time) continue
-      transcript.set(id, entry)
-      changed.push({ id, ...entry })
+    }
+    const changed: any[] = []
+    for (const [id, line] of lines) {
+      const prev = transcript.get(id)
+      if (prev && prev.text === line.text && prev.speaker === line.speaker && prev.time === line.time && prev.event === line.event) continue
+      transcript.set(id, line)
+      changed.push({ id, ...line })
     }
     if (changed.length) post({ ch: 'transcript', entries: changed })
   }
