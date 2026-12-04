@@ -534,6 +534,8 @@ export interface AppSettings {
   runAllAccounts: boolean
   compactChatList: boolean
   chatPreviews?: boolean
+  // Kürzel wie :D beim Tippen in das Emoji verwandeln, wie Teams. Fehlt: an.
+  emojiShortcuts?: boolean
   preferredCamera?: string
   preferredMic?: string
   preferredSpeaker?: string

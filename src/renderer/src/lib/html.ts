@@ -208,6 +208,9 @@ export function emojiText(de: string, en: string): string {
   return getLocale() === 'de' ? de : en
 }
 
+// Text-Kürzel → Emoji (:D → 😄), siehe lib/emoji-shortcuts.ts
+export const EMOJI_SHORTCUTS: ReadonlyMap<string, string> = new Map(Object.entries(catalog.shortcuts as Record<string, string>))
+
 const CATALOG = new Map<string, string>(Object.entries(catalog.aliases))
 for (const c of EMOJI_CATEGORIES) for (const e of c.items) CATALOG.set(e.id, e.emoji)
 

@@ -19,9 +19,11 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, us
 import { t } from '@shared/i18n'
 import type { ChatFile, Gif, Message, Person } from '@shared/types'
 import { getDraft, setDraft } from '../lib/drafts'
+import { shortcutAt } from '../lib/emoji-shortcuts'
 import { gifHtml } from '../lib/gif'
-import { EMOJI_PICKER } from '../lib/html'
+import { EMOJI_PICKER, EMOJI_SHORTCUTS } from '../lib/html'
 import { fileSize } from '../lib/mail'
+import { useStore } from '../store'
 import { PersonAvatar } from './Avatars'
 import { GifPicker } from './GifPicker'
 
@@ -173,6 +175,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
 ) {
   const editor = useRef<HTMLDivElement>(null)
   const [empty, setEmpty] = useState(true)
+  // In den Einstellungen abschaltbar, fehlt der Wert: an
+  const emojiShortcuts = useStore((s) => s.settings?.emojiShortcuts !== false)
   const [subject, setSubjectState] = useState('')
   const subjectRef = useRef('')
   const setSubject = (v: string) => {
@@ -285,6 +289,30 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     document.execCommand('insertHTML', false, gifHtml(gif, gif.title || 'GIF'))
     setEmpty(false)
     saveDraft()
+  }
+
+  // Kürzel wie :D vor der Schreibmarke in das Emoji verwandeln, wie Teams beim Tippen. gap ist das
+  // Leerzeichen, das gerade dahinter getippt wurde (1), beim Senden oder Zeilenumbruch 0. Über
+  // insertText, damit ⌘Z das Kürzel zurückholt.
+  const replaceShortcut = (gap: 0 | 1) => {
+    if (!emojiShortcuts) return
+    const el = editor.current
+    const sel = window.getSelection()
+    if (!el || !sel || sel.rangeCount === 0 || !sel.isCollapsed) return
+    const caret = sel.getRangeAt(0)
+    const node = caret.startContainer
+    if (node.nodeType !== Node.TEXT_NODE || !el.contains(node)) return
+    const end = caret.startOffset - gap
+    const text = node.textContent ?? ''
+    if (end < 0 || (gap && !/[\s\u00a0]/.test(text[end] ?? ''))) return
+    const hit = shortcutAt(text.slice(0, end), EMOJI_SHORTCUTS)
+    if (!hit) return
+    const range = document.createRange()
+    range.setStart(node, end - hit.length)
+    range.setEnd(node, caret.startOffset)
+    sel.removeAllRanges()
+    sel.addRange(range)
+    document.execCommand('insertText', false, hit.emoji + (gap ? ' ' : ''))
   }
 
   // Gespeicherten Entwurf zurückholen: beim Öffnen und wenn das Bearbeiten einer Nachricht endet
@@ -418,6 +446,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   }, [draftKey])
 
   const send = async () => {
+    // Ein Kürzel ganz am Ende („ok :D“ und gleich Enter) zählt wie in Teams auch
+    replaceShortcut(0)
     const key = keyRef.current
     const draftAtEnter = draftId.current
     await inserting.current
@@ -526,7 +556,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           suppressContentEditableWarning
           data-placeholder={placeholder ?? t('Nachricht eingeben')}
           autoFocus={autoFocus}
-          onInput={() => {
+          onInput={(e) => {
+            const input = e.nativeEvent as InputEvent
+            if (input.inputType === 'insertText' && (input.data === ' ' || input.data === '\u00a0')) replaceShortcut(1)
             const el = editor.current
             const isEmpty = !el || (el.innerText.trim() === '' && !el.querySelector('img'))
             if (isEmpty && el) el.innerHTML = ''
@@ -558,6 +590,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             } else if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
               void send()
+            } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              // Zeilenumbruch: Kürzel davor noch umwandeln, der Umbruch selbst passiert danach wie gewohnt
+              replaceShortcut(0)
             } else if (e.metaKey && e.key === 'b') {
               e.preventDefault()
               document.execCommand('bold')

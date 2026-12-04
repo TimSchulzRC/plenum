@@ -10,6 +10,8 @@ export default {
   'Hell': 'Light',
   'Dunkel': 'Dark',
   'Nachrichtenvorschau in der Chatliste': 'Message preview in the chat list',
+  'Emoji-Kürzel beim Tippen umwandeln': 'Turn emoji shortcuts into emojis as you type',
+  'Aus :D, <3 oder (like) wird beim Tippen das Emoji, wie in Teams.': 'Typing :D, <3 or (like) turns it into the emoji, as in Teams.',
   'Heute': 'Today',
   'Gestern': 'Yesterday',
   'Gestern {time}': 'Yesterday {time}'
