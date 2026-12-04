@@ -690,7 +690,8 @@ export class CallManager {
     if (typeof sound.volume === 'number' && Number.isFinite(sound.volume)) this.sound.volume = Math.round(Math.min(100, Math.max(0, sound.volume)))
     const acct = this.activeAccount()
     if (!acct || !this.state) return
-    this.applySound(acct)
+    // Beim Verbinden lädt die Web-App womöglich gerade neu. Dann übernimmt der erste Zustand aus Teams den Ton.
+    if (this.state.phase !== 'connecting') this.applySound(acct)
     this.state = { ...this.state, soundMuted: this.sound.muted, volume: this.sound.volume }
     this.broadcast('call-state', this.state)
   }

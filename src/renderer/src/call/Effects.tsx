@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX } from 'react'
+import { useEffect, useState, type JSX, type KeyboardEvent } from 'react'
 import { Menu, MenuDivider, MenuGroup, MenuGroupHeader, MenuItemCheckbox, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, MenuItem, Slider, Spinner } from '@fluentui/react-components'
 import { Add20Regular, Checkmark16Filled, ChevronDown16Regular, Dismiss20Regular, Prohibited24Regular, BlurRegular, ImageEdit20Regular, Speaker020Regular, Speaker220Regular } from '@fluentui/react-icons'
 import type { BackgroundList, CallDevices } from '@shared/types'
@@ -105,12 +105,22 @@ export function EffectsPanel({ onClose }: { onClose: () => void }): JSX.Element 
 
 const LABELS = { video: msg('Videooptionen'), mic: msg('Mikrofonoptionen'), speaker: msg('Lautsprecheroptionen') }
 
+// Tab schließt ein Fluent-Menü. Zwischen Regler und Geräteliste soll es stattdessen wechseln.
+function tabTo(e: KeyboardEvent<HTMLElement>, back: boolean, selector: string): void {
+  if (e.key !== 'Tab' || e.shiftKey !== back) return
+  const target = e.currentTarget.closest('.fui-MenuPopover')?.querySelector<HTMLElement>(selector)
+  if (!target) return
+  e.preventDefault()
+  e.stopPropagation()
+  target.focus()
+}
+
 // Lautstärke des Anrufs, schickt jede Änderung sofort, damit man sie beim Ziehen hört
 function VolumeSlider({ volume }: { volume: number }): JSX.Element {
   const [value, setValue] = useState(volume)
   useEffect(() => setValue(volume), [volume])
   return (
-    <div className="cw-volume">
+    <div className="cw-volume" onKeyDown={(e) => tabTo(e, false, '[role="menuitemradio"]')}>
       <span className="cw-volume-head">{t('Lautstärke')}</span>
       <div className="cw-volume-row">
         {value === 0 ? <Speaker020Regular /> : <Speaker220Regular />}
@@ -168,7 +178,7 @@ export function DeviceChevron({ kind, onEffects, volume, disabled }: { kind: 'vi
       </MenuTrigger>
       <MenuPopover style={{ minWidth: 300 }}>
         {kind === 'speaker' && volume !== undefined && <VolumeSlider volume={volume} />}
-        <MenuList>
+        <MenuList onKeyDown={kind === 'speaker' ? (e) => tabTo(e, true, '.cw-volume-slider input') : undefined}>
           {!devices && (
             <div style={{ padding: 16, display: 'flex', justifyContent: 'center' }}>
               <Spinner size="tiny" />

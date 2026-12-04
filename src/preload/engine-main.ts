@@ -216,7 +216,7 @@ export function engineMainWorld(): void {
   const wantedVolume = new WeakMap<HTMLMediaElement, number>()
   const mediaEls = new Set<WeakRef<HTMLMediaElement>>()
   const seenMedia = new WeakSet<HTMLMediaElement>()
-  const masterGains = new Map<WeakRef<AudioContext>, GainNode>()
+  const masterGains = new Set<WeakRef<GainNode>>()
   const gainOf = new WeakMap<BaseAudioContext, GainNode>()
   const volDesc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume')
 
@@ -240,9 +240,10 @@ export function engineMainWorld(): void {
       if (el) applyVolume(el)
       else mediaEls.delete(ref)
     }
-    for (const [ref, g] of masterGains) {
-      if (!ref.deref()) masterGains.delete(ref)
-      else g.gain.value = outGain
+    for (const ref of masterGains) {
+      const g = ref.deref()
+      if (g) g.gain.value = outGain
+      else masterGains.delete(ref)
     }
   }
 
@@ -285,7 +286,7 @@ export function engineMainWorld(): void {
         g.gain.value = outGain
         origConnect.call(g, ctx.destination)
         gainOf.set(ctx, g)
-        masterGains.set(new WeakRef(ctx), g)
+        masterGains.add(new WeakRef(g))
       }
       return g
     }
