@@ -63,6 +63,17 @@ export interface Person {
   type?: 'user' | 'bot' | 'phone' | 'guest'
 }
 
+// GIF aus der Giphy-Suche von Teams
+export interface Gif {
+  // Das GIF, das in die Nachricht kommt
+  url: string
+  // Kleinere Vorschau für die Auswahl
+  preview: string
+  width: number
+  height: number
+  title: string
+}
+
 export type ConversationKind = 'oneOnOne' | 'group' | 'meeting' | 'channel' | 'self' | 'system'
 
 export interface MessagePreview {

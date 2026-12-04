@@ -124,6 +124,14 @@ export default {
   'Als wichtig markieren': 'Mark as important',
   'Verwerfen': 'Discard',
   'Senden (Eingabetaste)': 'Send (Enter)',
+  'GIF': 'GIF',
+
+  // components/GifPicker.tsx
+  'GIFs suchen': 'Search GIFs',
+  'GIFs konnten nicht geladen werden. Vielleicht sind sie in deiner Organisation abgeschaltet.': 'Couldn’t load GIFs. Your organization may have turned them off.',
+  'Keine GIFs gefunden': 'No GIFs found',
+  'Suchbegriff eingeben': 'Enter a search term',
+  'Bereitgestellt von GIPHY': 'Powered by GIPHY',
 
   // components/ImageViewer.tsx
   'Verkleinern (−)': 'Zoom out (−)',

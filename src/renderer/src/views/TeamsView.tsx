@@ -221,6 +221,7 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
           placeholder={t('Nachricht in {channel}', { channel: channel.displayName })}
           draftKey={draftKey(accountId, channel.id)}
           mentionSearch={(q) => searchMentions(accountId, q)}
+          gifSearch={(q) => api.searchGifs(accountId, q)}
           onSend={async (p) => {
             await api.sendMessage(accountId, channel.id, p.html, { subject: p.subject, importance: p.importance, files: p.files })
             stick.current = true
@@ -358,6 +359,7 @@ function ThreadPane({ thread, accountId, channelId, myMri, myName, names, compos
         placeholder={t('Im Thread antworten')}
         draftKey={draftKey(accountId, `${channelId};${thread.id}`)}
         mentionSearch={(q) => searchMentions(accountId, q)}
+        gifSearch={(q) => api.searchGifs(accountId, q)}
         onSend={async (p) => {
           const msg = await api.sendMessage(accountId, channelId, p.html, { replyToId: thread.id, importance: p.importance, files: p.files })
           stick.current = true

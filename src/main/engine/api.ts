@@ -4,6 +4,7 @@ import { OUTLOOK_AUDIENCES, type Family } from './tokens'
 import { guestSession } from '../tenants'
 import { log } from '../log'
 import { uploadAmsImage } from './ams'
+import { GIPHY_PATH, giphyRequest } from './giphy'
 import { firstWriter, graphEventBody, mayTryNextWriter, outlookEventBody } from './events'
 import {
   attachmentBody,
@@ -224,6 +225,11 @@ export class TeamsApi {
 
   fetchFederated(mris: string[]): Promise<any> {
     return this.json('mt', `${this.base('mt')}/beta/users/fetchFederated`, { method: 'POST', body: mris })
+  }
+
+  // GIFs über die Giphy-Erweiterung von Teams (engine/giphy.ts)
+  searchGiphy(query: string, lang: string): Promise<any> {
+    return this.json('mt', `${this.base('mt')}${GIPHY_PATH}`, { method: 'POST', body: giphyRequest(query, lang) })
   }
 
   searchUsersMt(query: string): Promise<any> {

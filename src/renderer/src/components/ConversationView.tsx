@@ -470,6 +470,7 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
         onCancelReply={() => setReplyTo(null)}
         draftKey={editing ? undefined : draftKey(accountId, chat.id)}
         mentionSearch={mentionMembers}
+        gifSearch={(q) => api.searchGifs(accountId, q)}
       />
     </div>
   )

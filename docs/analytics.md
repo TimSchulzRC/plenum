@@ -60,10 +60,11 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | --- | --- | --- |
 | `conversation_opened` | Chat oder Kanal geöffnet | `kind` (`oneOnOne`, `group`, `meeting`, `channel` …), `view` |
 | `new_chat_opened`, `chat_created` | neuer Chat | `members`, `has_topic` |
-| `message_sent` | Nachricht gesendet | `conversation_kind`, `is_thread_reply`, `has_subject`, `importance`, `has_images`, `has_quote`, `has_code`, `has_list`, `has_link` |
+| `message_sent` | Nachricht gesendet | `conversation_kind`, `is_thread_reply`, `has_subject`, `importance`, `has_images`, `has_gif`, `has_quote`, `has_code`, `has_list`, `has_link` |
 | `message_edited`, `message_deleted` | Nachricht bearbeitet oder gelöscht | `conversation_kind` |
 | `reaction_added`, `reaction_removed` | Reaktion | `reaction` (z. B. `like`, `heart`), `conversation_kind` |
 | `people_searched` | Personensuche, höchstens einmal pro Minute | |
+| `gifs_searched` | GIF-Auswahl geöffnet oder gesucht, höchstens einmal pro Minute | |
 | `presence_changed` | eigener Status gesetzt | `availability` |
 | `chat_section_changed` | Favoriten und Abschnitte | `action` |
 | `image_action` | Bild kopiert oder gespeichert | `action` |

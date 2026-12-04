@@ -27,6 +27,7 @@ type Mapper<K extends ApiName> = (args: Args<K>, ctx: UsageContext) => UsageSpec
 export function messageFeatures(html: string): AnalyticsProps {
   return {
     has_images: /<img\b/i.test(html),
+    has_gif: /schema\.skype\.com\/Giphy/i.test(html),
     has_quote: /schema\.skype\.com\/Reply/i.test(html),
     has_code: /<(pre|code)\b/i.test(html),
     has_list: /<(ul|ol)\b/i.test(html),
@@ -70,6 +71,7 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
     props: { reaction: reactionKey(key), conversation_kind: ctx.conversationKind(accountId, conversationId) }
   }),
   searchPeople: () => ({ event: 'people_searched', throttleMs: 60_000 }),
+  searchGifs: () => ({ event: 'gifs_searched', throttleMs: 60_000 }),
   setMyPresence: ([, availability]) => ({ event: 'presence_changed', props: { availability } }),
   createChat: ([, mris, topic]) => ({ event: 'chat_created', props: { members: mris.length, has_topic: !!topic } }),
   openChatWith: ([, , from]) => ({ event: from === 'chat' ? 'chat_opened_from_message' : 'chat_opened_from_call' }),
