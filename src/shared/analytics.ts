@@ -187,6 +187,8 @@ export function settingsChanges(prev: AppSettings, next: AppSettings): TrackedEv
   if (prev.theme !== next.theme) add('theme', next.theme)
   if ((prev.language ?? 'system') !== (next.language ?? 'system')) add('language', next.language ?? 'system')
   if (prev.callVideoFit !== next.callVideoFit) add('callVideoFit', next.callVideoFit ?? 'contain')
+  if (prev.mailSwipeLeft !== next.mailSwipeLeft) add('mailSwipeLeft', next.mailSwipeLeft ?? 'default')
+  if (prev.mailSwipeRight !== next.mailSwipeRight) add('mailSwipeRight', next.mailSwipeRight ?? 'default')
   // Fehlt der Wert, ist die Signatursuche mit Apple Intelligence an
   if ((prev.mailSignatureModel !== false) !== (next.mailSignatureModel !== false)) add('mailSignatureModel', next.mailSignatureModel !== false)
   for (const k of BOOLEAN_SETTINGS) if (!!prev[k] !== !!next[k]) add(k, !!next[k])

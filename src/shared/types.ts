@@ -546,7 +546,16 @@ export interface AppSettings {
   mailSignatureModel?: boolean
   // Signaturen je Konto aus Outlook, die zuletzt geladene Fassung. Fehlt ein Konto: noch nie geladen.
   mailSignatures?: Record<string, MailSignatures>
+  // Wischen in der Mailliste (Trackpad oder seitliches Mausrad), wie in Outlook für Mac einstellbar.
+  // Fehlt: MAIL_SWIPE_DEFAULTS.
+  mailSwipeLeft?: MailSwipeAction
+  mailSwipeRight?: MailSwipeAction
 }
+
+// Was Wischen über eine Mail tut, dieselbe Auswahl wie in Outlook für Mac (Einstellungen › Lesen).
+// Standard wie in Outlook: nach links archivieren, nach rechts löschen.
+export type MailSwipeAction = 'delete' | 'archive' | 'read' | 'flag' | 'none'
+export const MAIL_SWIPE_DEFAULTS: { left: MailSwipeAction; right: MailSwipeAction } = { left: 'archive', right: 'delete' }
 
 // Eine Signatur, wie sie in Outlook hinterlegt ist. html mit eingebetteten Bildern (data:), text ohne Formatierung.
 export interface OutlookSignature {

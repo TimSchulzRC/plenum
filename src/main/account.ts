@@ -1685,6 +1685,15 @@ export class AccountService extends EventEmitter<AccountEvents> {
     this.mailFoldersRun = undefined
   }
 
+  async archiveMail(id: string): Promise<void> {
+    await this.api.moveMail(id, 'archive')
+    this.mailFoldersRun = undefined
+  }
+
+  async setMailFlag(id: string, flagged: boolean): Promise<void> {
+    await this.api.setMailFlag(id, flagged)
+  }
+
   async sendMail(draft: MailDraft, reply?: { id: string; kind: MailReplyKind }): Promise<void> {
     if (!draft.to.length && !draft.cc.length) throw new Error(t('Mindestens ein Empfänger fehlt'))
     const big = draft.attachments.find((f) => Buffer.from(f.data, 'base64').length > MAX_ATTACHMENT_BYTES)

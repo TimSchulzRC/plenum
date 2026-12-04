@@ -89,6 +89,8 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
     }
   }),
   deleteMail: () => ({ event: 'mail_deleted' }),
+  archiveMail: () => ({ event: 'mail_archived' }),
+  setMailFlag: ([, , flagged]) => ({ event: 'mail_flagged', props: { flagged } }),
   setMailRead: ([, , isRead]) => ({ event: 'mail_marked', props: { read: isRead } }),
   openMailAttachment: ([, , , mode]) => ({ event: 'mail_attachment_opened', props: { mode } }),
   saveMailAttachments: ([, , ids, target]) => ({ event: 'mail_attachments_saved', props: { count: ids.length, target } }),

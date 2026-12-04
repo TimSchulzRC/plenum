@@ -113,6 +113,9 @@ export interface ApiMethods {
   loadMailSignatures(accountId: string): MailSignatures
   setMailRead(accountId: string, messageId: string, isRead: boolean): void
   deleteMail(accountId: string, messageId: string): void
+  // In den Archivordner des Postfachs
+  archiveMail(accountId: string, messageId: string): void
+  setMailFlag(accountId: string, messageId: string, flagged: boolean): void
   sendMail(accountId: string, draft: MailDraft, reply?: { id: string; kind: MailReplyKind }): void
   // Signaturen mit Apple Intelligence: erste Signaturzeile je Teil, null wenn das Modell fehlt oder aus ist
   findSignaturesWithModel(parts: MailSignaturePart[]): (number | null)[] | null

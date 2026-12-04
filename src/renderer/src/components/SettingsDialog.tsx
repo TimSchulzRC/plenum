@@ -15,7 +15,7 @@ import {
 } from '@fluentui/react-icons'
 import { Fragment, useEffect, useRef, useState, type ComponentType } from 'react'
 import { FEEDBACK_MAX_LENGTH, type FeedbackKind } from '@shared/analytics'
-import type { AccountInfo, AppSettings, DebugInfo, SettingsPage, TenantInfo } from '@shared/types'
+import { MAIL_SWIPE_DEFAULTS, type AccountInfo, type AppSettings, type DebugInfo, type MailSwipeAction, type SettingsPage, type TenantInfo } from '@shared/types'
 import { api } from '../api'
 import { USAGE_DATA_DOC } from '../analytics'
 import { PersonAvatar } from './Avatars'
@@ -300,7 +300,38 @@ function MailPage(): JSX.Element | null {
           onChange={(_e, d) => set({ mailSignatureModel: d.checked })}
         />
       </div>
+      <SwipeRow label={t('Nach links wischen')} value={settings.mailSwipeLeft ?? MAIL_SWIPE_DEFAULTS.left} onChange={(mailSwipeLeft) => set({ mailSwipeLeft })} />
+      <SwipeRow label={t('Nach rechts wischen')} value={settings.mailSwipeRight ?? MAIL_SWIPE_DEFAULTS.right} onChange={(mailSwipeRight) => set({ mailSwipeRight })} />
+      <div className="hint">{t('Mit zwei Fingern auf dem Trackpad oder dem seitlichen Scrollrad der Maus über eine Mail in der Liste.')}</div>
     </section>
+  )
+}
+
+// Auswahl wie in Outlook für Mac unter Einstellungen › Lesen
+function SwipeRow({ label, value, onChange }: { label: string; value: MailSwipeAction; onChange: (v: MailSwipeAction) => void }): JSX.Element {
+  const options: { id: MailSwipeAction; label: string }[] = [
+    { id: 'delete', label: t('Löschen') },
+    { id: 'archive', label: t('Archivieren') },
+    { id: 'read', label: t('Als gelesen markieren') },
+    { id: 'flag', label: t('Kennzeichnen') },
+    { id: 'none', label: t('Keine##Wischaktion') }
+  ]
+  return (
+    <div className="row">
+      <div className="grow">{label}</div>
+      <Dropdown
+        aria-label={label}
+        value={options.find((o) => o.id === value)?.label ?? ''}
+        selectedOptions={[value]}
+        onOptionSelect={(_e, d) => d.optionValue && onChange(d.optionValue as MailSwipeAction)}
+      >
+        {options.map((o) => (
+          <Option key={o.id} value={o.id}>
+            {o.label}
+          </Option>
+        ))}
+      </Dropdown>
+    </div>
   )
 }
 

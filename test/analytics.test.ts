@@ -179,3 +179,9 @@ test('Update-Fehler mit Schritt', () => {
   assert.deepEqual(updateEvents({ ...update, status: 'downloading' }, failed), [{ event: 'update_failed', props: { step: 'download', error: 'Download fehlgeschlagen: 404' } }])
   assert.deepEqual(updateEvents(failed, failed), [])
 })
+
+test('Wischaktionen der Mailliste zählen als geänderte Einstellung', () => {
+  const base = { theme: 'system', notifications: true, notificationSound: true, showMessagePreview: true, runAllAccounts: false, compactChatList: false } as const
+  assert.deepEqual(settingsChanges(base, { ...base, mailSwipeLeft: 'archive' }), [{ event: 'setting_changed', props: { setting: 'mailSwipeLeft', value: 'archive' } }])
+  assert.deepEqual(settingsChanges({ ...base, mailSwipeRight: 'flag' }, base), [{ event: 'setting_changed', props: { setting: 'mailSwipeRight', value: 'default' } }])
+})

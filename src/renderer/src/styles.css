@@ -2069,7 +2069,58 @@ button {
   gap: 10px;
   padding: 9px 14px 10px 14px;
   border-bottom: 1px solid var(--border);
+  /* deckend, damit beim Wischen nur die Aktion daneben zu sehen ist */
+  background: var(--content);
   cursor: pointer;
+}
+/* Wischen wie in Outlook für Mac: Die Zeile gleitet zur Seite, darunter Farbe, Symbol und Aktion */
+.mail-swipe {
+  position: relative;
+  overflow: hidden;
+}
+.swipe-pane {
+  position: absolute;
+  inset: 0 0 1px 0;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 0 22px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.55;
+  transition: opacity 0.12s;
+}
+.swipe-pane svg {
+  flex-shrink: 0;
+  transition: transform 0.12s;
+}
+/* Nach links gewischt: Aktion am rechten Rand, nach rechts: am linken. Das Symbol steht außen und
+   ist als Erstes zu sehen. */
+.swipe-pane.left {
+  flex-direction: row-reverse;
+}
+.mail-swipe[data-side='left'] .swipe-pane.left,
+.mail-swipe[data-side='right'] .swipe-pane.right {
+  display: flex;
+}
+.mail-swipe[data-armed] .swipe-pane {
+  opacity: 1;
+}
+.mail-swipe[data-armed] .swipe-pane svg {
+  transform: scale(1.2);
+}
+.swipe-pane.delete {
+  background: #d13438;
+}
+.swipe-pane.archive {
+  background: #107c10;
+}
+.swipe-pane.read {
+  background: #0f6cbd;
+}
+.swipe-pane.flag {
+  background: #ca5010;
 }
 .mail-item > .fui-Avatar {
   flex-shrink: 0;
@@ -2080,10 +2131,10 @@ button {
   min-width: 0;
 }
 .mail-item:hover {
-  background: var(--hover-soft);
+  background: linear-gradient(var(--hover-soft), var(--hover-soft)), var(--content);
 }
 .mail-item.selected {
-  background: var(--selected);
+  background: linear-gradient(var(--selected), var(--selected)), var(--content);
 }
 .mail-item.unread::before {
   content: '';
