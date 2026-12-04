@@ -285,7 +285,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       // Vergleichswert im Log: Stand der Chatliste eine Minute nach dem Start
       if (!this.minuteLogged && this.firstListLogged && Date.now() - this.engine.startedAt > 60_000) {
         this.minuteLogged = true
-        log.info(`[${this.id}] Chatliste nach ${this.sinceStart()} s: ${this.chatCounts(-1).replace(', CSA -1', '')}`)
+        log.info(`[${this.id}] Chatliste nach ${this.sinceStart()} s: ${this.chatCounts()}`)
       }
       // Erster Abgleich lief mit eigenen Werten: einmal mit denen der Web-App wiederholen, sobald sie
       // ihren Mandanten bestätigt hat. CSA antwortet je nach Kopfzeilen der Web-App etwas anders.
@@ -407,10 +407,10 @@ export class AccountService extends EventEmitter<AccountEvents> {
   }
 
   // Zahlen fürs Log: alle Chats, davon sichtbar, davon aus CSA
-  private chatCounts(csa: number): string {
+  private chatCounts(csa?: number): string {
     let visible = 0
     for (const c of this.chats.values()) if (!c.hidden) visible++
-    return `${this.chats.size} Chats (${visible} sichtbar, CSA ${csa})`
+    return `${this.chats.size} Chats (${visible} sichtbar${csa === undefined ? '' : `, CSA ${csa}`})`
   }
 
   // resync: einmal nach dem ersten Abgleich mit eigenen Werten, sobald die Web-App ihre geliefert hat
