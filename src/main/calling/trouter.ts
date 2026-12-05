@@ -3,12 +3,17 @@
 // der des Chat-Dienstes, registriert als SkypeSpacesWeb). Über sie kommen eingehende Anrufe (evt 107) und alle
 // Rückrufe des Anrufdienstes an die callAgent-Adressen, die Plenum in seinen Anfragen angibt.
 //
-// Ablauf (Socket.io 0.9 über WebSocket):
-//  1. POST <trouter>/v4/a?epid=…&tc=… mit X-Skypetoken: socketio, surl (Adresse dieses Endpunkts), ccid,
-//     signierte connectparams.
-//  2. GET <socketio>socket.io/1/?<connectparams>&v=v4&tc=…&epid=…&auth=true&timeout=40 liefert die Sitzungs-ID.
-//  3. WebSocket auf <socketio>socket.io/1/websocket/<Sitzung>?<dieselbe Abfrage>.
-//  4. Server sendet „1::“, Client meldet sich mit user.authenticate an und registriert surl beim Registrar.
+// Zwei Wege wie in der Trouter-Bibliothek der Web-App (Socket.io 0.9 über WebSocket):
+//  v4c (Standard mit Skype-Token): WebSocket direkt auf wss://<trouter>/v4/c?tc=…&timeout=40&epid=…&cor_id=…&con_num=…
+//     ohne Anmeldung und ohne Handshake. Nach „1::“ schickt der Client user.authenticate mit dem Skype-Token
+//     (und den connectparams der letzten Verbindung), der Server antwortet mit dem Ereignis trouter.connected:
+//     surl (Adresse dieses Endpunkts), ccid, signierte connectparams. Dann surl beim Registrar eintragen.
+//  v4a (Rückfall, wenn der WebSocket von v4c scheitert):
+//   1. POST <trouter>/v4/a?epid=…&tc=… mit X-Skypetoken: socketio, surl, ccid, connectparams.
+//   2. GET <socketio>socket.io/1/?<connectparams>&v=v4&tc=…&epid=…&auth=true&timeout=40 liefert die Sitzungs-ID.
+//   3. WebSocket auf <socketio>socket.io/1/websocket/<Sitzung>?<dieselbe Abfrage>.
+//   4. Server sendet „1::“, Client meldet sich mit user.authenticate an und registriert surl beim Registrar.
+//  Danach für beide:
 //  5. Anfragen kommen als „3:::{id, method, url, headers, body}“ und bekommen „3:::{id, status, headers, body}“.
 //     Ohne Antwort binnen 5 s antwortet Trouter selbst mit 504 und stellt erneut zu.
 //  6. Lebenszeichen: „5:<n>+::{"name":"ping"}“ alle 30 s.
@@ -19,6 +24,7 @@ import { gunzipSync } from 'node:zlib'
 import { mayReceiveTokens } from '../engine/hosts'
 
 export const CALLS_TROUTER_URL = 'https://go.trouter.teams.microsoft.com/v4/a'
+export type TrouterProtocol = 'v4c' | 'v4a'
 export const CALLS_REGISTRAR_URL = 'https://teams.microsoft.com/registrar/prod/V2/registrations'
 // Registrierung des Anruf-Stacks im Browser (notificationStack.incomingCalls in der Web-App)
 export const CALLS_APP_ID = 'SkypeSpacesWeb'
@@ -90,6 +96,27 @@ export function connectQuery(info: TrouterInfo, epid: string, clientVersion: str
   return q.toString()
 }
 
+// Adresse für v4c: /v3/c (Konfiguration des Chat-Dienstes) und /v4/a werden zu /v4/c, https zu wss
+export function v4cBase(base: string): string {
+  return base
+    .replace(/\/v3\/c\/?$/, '/v4/c')
+    .replace(/\/v4\/a\b/, '/v4/c')
+    .replace(/^https:\/\//, 'wss://')
+    .replace(/^http:\/\//, 'ws://')
+}
+
+export function v4cUrl(base: string, epid: string, clientVersion: string, conNum: string, corId: string, ccid?: string): string {
+  const q = new URLSearchParams()
+  q.set('tc', clientInfo(clientVersion))
+  q.set('timeout', '40')
+  q.set('epid', epid)
+  if (ccid) q.set('ccid', ccid)
+  q.set('cor_id', corId)
+  q.set('con_num', conNum)
+  const b = v4cBase(base)
+  return `${b}${b.includes('?') ? '&' : '?'}${q.toString()}`
+}
+
 export function handshakeUrl(info: TrouterInfo, query: string): string {
   return `${info.socketio}socket.io/1/?${query}`
 }
@@ -105,11 +132,19 @@ export function parseHandshake(text: string): { sessionId: string } | null {
   return { sessionId: parts[0] }
 }
 
+// Aufbau einer unlesbaren Handshake-Antwort fürs Log, ohne Inhalt
+export function handshakeShape(text: string): string {
+  const t = (text ?? '').trim()
+  const parts = t.split(':')
+  const json = /^[[{]/.test(t)
+  return `${t.length} Zeichen, ${parts.length} Teile, Sitzung lesbar ${/^[\w.-]+$/.test(parts[0] ?? '')}, websocket ${t.includes('websocket')}, JSON ${json}, HTML ${/^</.test(t)}`
+}
+
 export type Frame =
   | { type: 'disconnect' }
   | { type: 'connect' }
   | { type: 'heartbeat' }
-  | { type: 'event'; name: string }
+  | { type: 'event'; name: string; args: unknown[] }
   | { type: 'request'; request: TrouterRequest }
   | { type: 'other' }
 
@@ -126,7 +161,7 @@ export function parseFrame(text: string): Frame {
   }
   if (type === '5') {
     const ev = safeJson(data)
-    return ev && typeof ev.name === 'string' ? { type: 'event', name: ev.name } : { type: 'other' }
+    return ev && typeof ev.name === 'string' ? { type: 'event', name: ev.name, args: Array.isArray(ev.args) ? ev.args : [] } : { type: 'other' }
   }
   return { type: 'other' }
 }
@@ -152,8 +187,10 @@ export function responseFrame(req: TrouterRequest, status = 200, tookMs = 0, bod
   return `3:::${JSON.stringify({ id: req.id, status, headers, body })}`
 }
 
-export function authenticateFrame(skypeToken: string, connectparams: Record<string, string>): string {
-  return `5:::${JSON.stringify({ name: 'user.authenticate', args: [{ headers: { 'X-Skypetoken': skypeToken }, connectparams }] })}`
+export function authenticateFrame(skypeToken: string, connectparams?: Record<string, string>): string {
+  const arg: Record<string, unknown> = { headers: { 'X-Skypetoken': skypeToken } }
+  if (connectparams) arg.connectparams = connectparams
+  return `5:::${JSON.stringify({ name: 'user.authenticate', args: [arg] })}`
 }
 
 export function eventFrame(n: number, name: string): string {
@@ -225,6 +262,8 @@ export interface CallsTrouterDeps {
   clientVersion(): string
   trouterUrl?: () => string | undefined
   registrarUrl?: () => string | undefined
+  // Erster Weg, Standard v4c wie die Web-App mit Skype-Token
+  protocol?: TrouterProtocol
   http(url: string, init: { method: string; headers: Record<string, string>; body?: string }): Promise<HttpResult>
   socket(url: string, headers: Record<string, string>): SocketLike
   // Jede Anfrage einmal. Die Antwort geht sofort zurück, daher synchron.
@@ -240,6 +279,9 @@ export interface CallsTrouterDeps {
 class Conn {
   socket?: SocketLike
   info?: TrouterInfo
+  proto: TrouterProtocol = 'v4c'
+  // Was der Server während des Aufbaus geschickt hat (nur Rahmenarten und Ereignisnamen), fürs Log
+  seen: string[] = []
   registered = false
   closed = false
   lastFrameAt = 0
@@ -260,6 +302,11 @@ export class CallsTrouter {
   private retryTimer?: ReturnType<typeof setTimeout>
   private everUp = false
   private lastFailure?: string
+  // Nächster Versuch über v4a, weil der WebSocket von v4c beim Aufbau scheiterte (wie fallbackReason in der Web-App)
+  private fallback = false
+  // Von der letzten v4c-Verbindung, für user.authenticate und ccid beim nächsten Aufbau
+  private lastParams?: TrouterInfo
+  private readonly corId: string
   private readonly backoff: Backoff
   private readonly now: () => number
   private readonly startedAt: number
@@ -270,6 +317,7 @@ export class CallsTrouter {
     this.now = deps.now ?? Date.now
     this.backoff = new Backoff(deps.random)
     this.startedAt = this.now()
+    this.corId = randomId(deps.random ?? Math.random)
   }
 
   get epid(): string {
@@ -343,6 +391,11 @@ export class CallsTrouter {
       return
     }
     this.lastFailure = stage
+    // v4c kam nicht hoch: nächster Versuch über v4a, danach wieder v4c
+    if (conn.proto === 'v4c' && !conn.registered && stage !== 'token') this.fallback = true
+    if (!conn.registered && conn.seen.length && (stage === 'timeout' || stage === 'closed' || stage === 'socket')) {
+      detail = `${detail ? `${detail}, ` : ''}gesehen: ${conn.seen.join(' ')}`
+    }
     this.drop(conn)
     if (wasNext) this.next = undefined
     if (wasCurrent) {
@@ -358,7 +411,7 @@ export class CallsTrouter {
     if (this.current || this.next) return
     const wait = this.backoff.next()
     if (this.backoff.attempts <= 3 || this.backoff.attempts % 10 === 0) {
-      this.deps.log(`Anruf-Trouter: ${stage}${detail ? ` (${detail})` : ''}, neuer Versuch in ${Math.round(wait / 1000)} s`)
+      this.deps.log(`Anruf-Trouter (${conn.proto}): ${stage}${detail ? ` (${detail})` : ''}, neuer Versuch in ${Math.round(wait / 1000)} s`)
     }
     clearTimeout(this.retryTimer)
     this.retryTimer = setTimeout(() => void this.open(false), wait)
@@ -397,6 +450,9 @@ export class CallsTrouter {
     let base = this.deps.trouterUrl?.() || CALLS_TROUTER_URL
     base = base.replace(/\/v3\/c\/?$/, '/v4/a')
     if (!mayReceiveTokens(base)) base = CALLS_TROUTER_URL
+    conn.proto = this.fallback ? 'v4a' : (this.deps.protocol ?? 'v4c')
+    this.fallback = false
+    if (conn.proto === 'v4c') return this.openV4c(conn, base, version)
 
     let info: TrouterInfo | null = null
     try {
@@ -413,10 +469,11 @@ export class CallsTrouter {
     const query = connectQuery(info, this.epid, version, `${this.startedAt}_${conn.no}`)
     let sessionId: string
     try {
-      const res = await this.deps.http(handshakeUrl(info, query), { method: 'GET', headers: { 'X-Skypetoken': skype } })
+      const res = await this.deps.http(handshakeUrl(info, query), { method: 'GET', headers: { 'X-Skypetoken': skype, accept: '*/*' } })
       if (conn.closed) return
-      const hs = res.status >= 200 && res.status < 300 ? parseHandshake(res.text) : null
-      if (!hs) return this.fail(conn, 'handshake', `HTTP ${res.status}`)
+      const ok = res.status >= 200 && res.status < 300
+      const hs = ok ? parseHandshake(res.text) : null
+      if (!hs) return this.fail(conn, 'handshake', ok ? `HTTP ${res.status}, ${handshakeShape(res.text)}` : `HTTP ${res.status}`)
       sessionId = hs.sessionId
     } catch (e) {
       return this.fail(conn, 'handshake', errName(e))
@@ -427,6 +484,26 @@ export class CallsTrouter {
     let socket: SocketLike
     try {
       const headers: Record<string, string> = { 'X-Skypetoken': skype }
+      if (this.deps.userAgent) headers['User-Agent'] = this.deps.userAgent
+      socket = this.deps.socket(url, headers)
+    } catch (e) {
+      return this.fail(conn, 'socket', errName(e))
+    }
+    conn.socket = socket
+    conn.lastFrameAt = this.now()
+    socket.onmessage = (ev) => this.onFrame(conn, typeof ev.data === 'string' ? ev.data : String(ev.data))
+    socket.onclose = (ev) => this.fail(conn, 'closed', ev?.code ? `Code ${ev.code}` : undefined)
+    socket.onerror = () => this.fail(conn, 'socket', 'Fehler')
+  }
+
+  // v4c: WebSocket ohne Anmeldung, die Anmeldung folgt nach „1::“ als Ereignis
+  private openV4c(conn: Conn, base: string, version: string): void {
+    const prev = this.lastParams
+    const url = v4cUrl(base, this.epid, version, `${this.startedAt}_${conn.no}`, this.corId, prev?.ccid)
+    if (!mayReceiveTokens(url.replace(/^ws/, 'http'))) return this.fail(conn, 'socket', 'fremder Host')
+    let socket: SocketLike
+    try {
+      const headers: Record<string, string> = { Origin: 'https://teams.microsoft.com' }
       if (this.deps.userAgent) headers['User-Agent'] = this.deps.userAgent
       socket = this.deps.socket(url, headers)
     } catch (e) {
@@ -451,7 +528,9 @@ export class CallsTrouter {
     if (conn.closed) return
     conn.lastFrameAt = this.now()
     const f = parseFrame(text)
-    if (f.type === 'connect') return void this.onConnected(conn)
+    if (!conn.registered && conn.seen.length < 8) conn.seen.push(f.type === 'event' ? `ev:${/^[\w.-]{1,40}$/.test(f.name) ? f.name : '?'}` : f.type)
+    if (f.type === 'connect') return conn.proto === 'v4c' ? this.authenticateV4c(conn) : void this.onConnected(conn)
+    if (f.type === 'event' && f.name === 'trouter.connected') return this.onTrouterConnected(conn, f.args[0])
     if (f.type === 'heartbeat') return this.send(conn, '2::')
     if (f.type === 'disconnect') return this.fail(conn, 'closed', 'Server')
     if (f.type === 'request') return this.onRequest(conn, f.request)
@@ -461,10 +540,33 @@ export class CallsTrouter {
     }
   }
 
+  private authenticateV4c(conn: Conn): void {
+    const skype = this.deps.skypeToken()
+    if (!skype) return this.fail(conn, 'token', 'kein Skype-Token')
+    // connectparams der letzten Verbindung nur, solange sie noch mindestens eine Stunde gelten (wie die Web-App)
+    const prev = this.lastParams
+    const exp = prev ? connectExpiry(prev) : undefined
+    this.send(conn, authenticateFrame(skype, prev && exp && exp > this.now() + 3_600_000 ? prev.connectparams : undefined))
+  }
+
+  // trouter.connected: bei v4c die Adresse dieses Endpunkts, bei v4a nur neue connectparams
+  private onTrouterConnected(conn: Conn, arg: unknown): void {
+    const info = parseTrouterInfo(arg)
+    if (conn.proto !== 'v4c') {
+      if (info && conn.info) conn.info = { ...conn.info, connectparams: info.connectparams, ccid: info.ccid ?? conn.info.ccid }
+      return
+    }
+    if (conn.info) return
+    if (!info) return this.fail(conn, 'connected', 'Antwort unlesbar')
+    conn.info = info
+    this.lastParams = info
+    void this.onConnected(conn)
+  }
+
   private async onConnected(conn: Conn): Promise<void> {
     const skype = this.deps.skypeToken()
     if (!skype || !conn.info) return this.fail(conn, 'token', 'kein Skype-Token')
-    this.send(conn, authenticateFrame(skype, conn.info.connectparams))
+    if (conn.proto === 'v4a') this.send(conn, authenticateFrame(skype, conn.info.connectparams))
     const ok = await this.register(conn)
     if (!ok || conn.closed) return
     conn.registered = true
@@ -550,6 +652,11 @@ export class CallsTrouter {
     const body = reply?.body ?? ''
     this.send(conn, responseFrame(req, status, this.now() - t0, body, body ? { 'Content-Type': 'application/json' } : {}))
   }
+}
+
+function randomId(random: () => number): string {
+  const hex = Array.from({ length: 32 }, () => Math.floor(random() * 16).toString(16)).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
 function safeJson(s: string): any {

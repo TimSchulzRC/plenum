@@ -7,13 +7,16 @@ import {
   CALLS_TROUTER_URL,
   CallsTrouter,
   connectExpiry,
+  handshakeShape,
   parseFrame,
   parseHandshake,
   parseTrouterInfo,
   type CallsTrouterDeps,
   type RequestReply,
   type SocketLike,
-  type TrouterRequest
+  type TrouterRequest,
+  v4cBase,
+  v4cUrl
 } from '../src/main/calling/trouter.ts'
 
 // Ausgedachte Adressen, IDs und Token
@@ -110,6 +113,7 @@ function harness(t: TestContext, o: { routes?: Partial<Record<Kind, Route>>; dep
     log: (l) => logs.push(l),
     now: () => Date.now(),
     random: () => 0.5,
+    protocol: 'v4a',
     ...o.deps
   })
   const flush = async (): Promise<void> => {
@@ -150,7 +154,7 @@ test('Frames von Socket.io 0.9 lesen', () => {
   assert.deepEqual(parseFrame('1::'), { type: 'connect' })
   assert.deepEqual(parseFrame('2::'), { type: 'heartbeat' })
   assert.deepEqual(parseFrame('0::'), { type: 'disconnect' })
-  assert.deepEqual(parseFrame('5:3+::{"name":"trouter.message_loss"}'), { type: 'event', name: 'trouter.message_loss' })
+  assert.deepEqual(parseFrame('5:3+::{"name":"trouter.message_loss"}'), { type: 'event', name: 'trouter.message_loss', args: [] })
   const req = parseFrame('3:::{"id":7,"method":"POST","url":"/v4/f/x/callAgent/s/0badf00d/call/end/","body":"{}"}')
   assert.equal(req.type, 'request')
   assert.equal((req as any).request.id, 7)
@@ -477,4 +481,119 @@ test('Alte Verbindung schließt während des Wechsels: kein weiterer Wechsel', a
   await h.live(2 * 60_000)
   assert.equal(h.of('allocate').length, 2)
   await h.trouter.stop()
+})
+
+// ---------- v4c: WebSocket ohne Handshake, Anmeldung als Ereignis ----------
+
+const connectedFrame = (n = 1, extra: Record<string, unknown> = {}) => `5:::${JSON.stringify({ name: 'trouter.connected', args: [{ ...info(n), ...extra }] })}`
+
+test('v4c-Adresse: /v3/c und /v4/a werden zu wss://…/v4/c, Abfrage ohne Token', () => {
+  assert.equal(v4cBase('wss://go.trouter.teams.microsoft.com/v3/c'), 'wss://go.trouter.teams.microsoft.com/v4/c')
+  assert.equal(v4cBase('https://go.trouter.teams.microsoft.com/v4/a'), 'wss://go.trouter.teams.microsoft.com/v4/c')
+  const u = new URL(v4cUrl(CALLS_TROUTER_URL, EPID, '1.0.0.0', '1_1', 'kor-1'))
+  assert.equal(`${u.protocol}//${u.host}${u.pathname}`, 'wss://go.trouter.teams.microsoft.com/v4/c')
+  assert.equal(u.searchParams.get('epid'), EPID)
+  assert.equal(u.searchParams.get('timeout'), '40')
+  assert.equal(u.searchParams.get('cor_id'), 'kor-1')
+  assert.equal(u.searchParams.get('con_num'), '1_1')
+  assert.equal(u.searchParams.has('ccid'), false)
+  assert.equal(JSON.parse(u.searchParams.get('tc') ?? '{}').ua, 'SkypeSpaces')
+  assert.equal(new URL(v4cUrl(CALLS_TROUTER_URL, EPID, '1', '1_2', 'k', 'ccid-9')).searchParams.get('ccid'), 'ccid-9')
+})
+
+test('Unlesbarer Handshake: nur Aufbau der Antwort, kein Inhalt', () => {
+  assert.equal(handshakeShape('<html>x</html>'), '14 Zeichen, 1 Teile, Sitzung lesbar false, websocket false, JSON false, HTML true')
+  assert.equal(handshakeShape('{"sid":"geheim"}'), '16 Zeichen, 2 Teile, Sitzung lesbar false, websocket false, JSON true, HTML false')
+  assert.ok(!handshakeShape('geheim+wert:40:60:websocket').includes('geheim'))
+})
+
+test('v4c verbindet: WebSocket ohne Token, user.authenticate nach 1::, Registrierung erst nach trouter.connected', async (t) => {
+  const h = harness(t, { deps: { protocol: 'v4c', userAgent: 'TestAgent' } })
+  h.trouter.start()
+  await h.flush()
+  assert.equal(h.of('allocate').length + h.of('handshake').length, 0)
+  const s = h.sockets[0]
+  assert.ok(s.url.startsWith('wss://go.trouter.teams.microsoft.com/v4/c?'))
+  assert.equal(Object.keys(s.headers).some((k) => k.toLowerCase() === 'x-skypetoken'), false)
+  assert.ok(!s.url.includes(TOKEN))
+  assert.equal(s.headers.Origin, 'https://teams.microsoft.com')
+  assert.equal(s.headers['User-Agent'], 'TestAgent')
+  s.receive('1::')
+  await h.flush()
+  const auth = JSON.parse(s.sent[0].slice(4))
+  assert.equal(auth.name, 'user.authenticate')
+  assert.deepEqual(auth.args[0], { headers: { 'X-Skypetoken': TOKEN } })
+  assert.equal(h.of('register').length, 0)
+  assert.equal(h.trouter.up, false)
+  s.receive(connectedFrame(1))
+  await h.flush()
+  const reg = h.of('register')
+  assert.equal(reg.length, 1)
+  assert.equal(JSON.parse(reg[0].body ?? '{}').transports.TROUTER[0].path, info(1).surl)
+  assert.equal(h.trouter.surl, info(1).surl)
+  assert.deepEqual(h.ups, [info(1).surl])
+  assert.ok(h.logs.includes('Anruf-Trouter: verbunden und registriert'))
+})
+
+test('v4c nach Abbruch: ccid in der Adresse, connectparams der letzten Verbindung in user.authenticate', async (t) => {
+  const h = harness(t, { deps: { protocol: 'v4c' } })
+  h.trouter.start()
+  await h.flush()
+  const first = info(1)
+  h.sockets[0].receive('1::')
+  h.sockets[0].receive(`5:::${JSON.stringify({ name: 'trouter.connected', args: [first] })}`)
+  await h.flush()
+  h.sockets[0].onclose?.({ code: 1006 })
+  await h.tick(2_000)
+  const s = h.sockets[1]
+  assert.ok(s, 'kein neuer Versuch')
+  // War verbunden: kein Rückfall auf v4a
+  assert.ok(s.url.includes('/v4/c?'))
+  assert.equal(new URL(s.url).searchParams.get('ccid'), 'ccid-1')
+  s.receive('1::')
+  await h.flush()
+  assert.deepEqual(JSON.parse(s.sent[0].slice(4)).args[0].connectparams, first.connectparams)
+  s.receive(connectedFrame(2))
+  await h.flush()
+  assert.equal(h.trouter.surl, info(2).surl)
+})
+
+test('v4c scheitert beim Aufbau: nächster Versuch über v4a, danach wieder v4c; Log nennt den Weg', async (t) => {
+  const h = harness(t, { deps: { protocol: 'v4c' }, routes: { handshake: () => ({ status: 200, text: '<html></html>' }) } })
+  h.trouter.start()
+  await h.flush()
+  h.sockets[0].onclose?.({ code: 1006 })
+  assert.ok(h.logs.some((l) => l.startsWith('Anruf-Trouter (v4c): closed (Code 1006)')))
+  await h.tick(2_000)
+  assert.equal(h.of('allocate').length, 1)
+  assert.equal(h.of('handshake').length, 1)
+  assert.equal(h.of('handshake')[0].headers.accept, '*/*')
+  assert.ok(h.logs.some((l) => l.startsWith('Anruf-Trouter (v4a): handshake (HTTP 200, 13 Zeichen, 1 Teile') && l.includes('HTML true')))
+  await h.tick(4_000)
+  assert.equal(h.sockets.length, 2)
+  assert.ok(h.sockets[1].url.includes('/v4/c?'))
+  assert.equal(h.of('allocate').length, 1)
+})
+
+test('v4c ohne trouter.connected: nach 30 s Abbruch, Log zeigt die gesehenen Rahmen', async (t) => {
+  const h = harness(t, { deps: { protocol: 'v4c' } })
+  h.trouter.start()
+  await h.flush()
+  h.sockets[0].receive('1::')
+  h.sockets[0].receive('5:::{"name":"irgendwas"}')
+  await h.tick(30_000)
+  assert.ok(h.logs.some((l) => l.startsWith('Anruf-Trouter (v4c): timeout (gesehen: connect ev:irgendwas)')), h.logs.join('\n'))
+  assert.equal(h.trouter.up, false)
+})
+
+test('v4c: trouter.connected mit fremder Adresse wird verworfen', async (t) => {
+  const h = harness(t, { deps: { protocol: 'v4c' } })
+  h.trouter.start()
+  await h.flush()
+  h.sockets[0].receive('1::')
+  h.sockets[0].receive(connectedFrame(1, { surl: 'https://trouter.example.org/v4/f/X/' }))
+  await h.flush()
+  assert.equal(h.of('register').length, 0)
+  assert.equal(h.trouter.up, false)
+  assert.ok(h.logs.some((l) => l.startsWith('Anruf-Trouter (v4c): connected (Antwort unlesbar)')))
 })

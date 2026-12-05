@@ -79,6 +79,8 @@ function harness(t: TestContext, o: { api?: (c: Call) => Reply | Promise<Reply>;
     sleep: async (ms) => {
       sleeps.push(ms)
     },
+    // Diese Tests prüfen Sitzungen, der Weg über /v4/a braucht keine Trouter-Ereignisse
+    trouterProtocol: 'v4a',
     ...o.deps
   })
   const flush = async (): Promise<void> => {

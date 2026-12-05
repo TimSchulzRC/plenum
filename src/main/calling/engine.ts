@@ -5,7 +5,7 @@
 //
 // Tokens gehen nur an Hosts von Microsoft (mayReceiveTokens) und nie ins Log.
 import { mayReceiveTokens } from '../engine/hosts'
-import { CallsTrouter, header, type RequestReply, type SocketLike, type TrouterRequest } from './trouter'
+import { CallsTrouter, header, type RequestReply, type SocketLike, type TrouterProtocol, type TrouterRequest } from './trouter'
 import { DEFAULT_CONVERSATION_SERVICE, INCOMING_CALL_EVENTS, decodePush, parseIncoming, requestHeaders, sessionOfUrl, type IncomingInvite, type LocalParticipant } from './ngc'
 import { CallSession, type HttpReply, type SessionDeps, type SessionKind } from './session'
 
@@ -37,6 +37,8 @@ export interface CallingEngineDeps {
   onIncoming(invite: IncomingInvite): void
   onUp?(up: boolean): void
   userAgent?: string
+  // Erster Weg des Anruf-Trouters (Standard v4c)
+  trouterProtocol?: TrouterProtocol
   sleep?: (ms: number) => Promise<void>
   now?: () => number
 }
@@ -79,7 +81,8 @@ export class CallingEngine {
       onRequest: (req, body) => this.onRequest(req, body),
       onUp: (surl) => this.onUp(surl),
       log: deps.log,
-      userAgent: deps.userAgent
+      userAgent: deps.userAgent,
+      protocol: deps.trouterProtocol
     })
   }
 

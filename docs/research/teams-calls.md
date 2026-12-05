@@ -66,7 +66,7 @@ Signaling runs in the main process with its own Trouter connection for calls (`s
 | Skype token and region URLs | `POST https://teams.microsoft.com/api/authsvc/v1.0/authz` | already in Plenum (`teams-auth.ts`) | Bearer `api.spaces.skype.com` |
 | Conversation service (start, join) | default `https://api.flightproxy.teams.microsoft.com/api/v2/epconv/`; overridden by `regionGtms.calling_conversationServiceUrl` or ECS `conversationServiceUrl` | shared chunk (default), `calling-pluginless` | `X-Skypetoken` |
 | Call controller | any URL from `links.*` in responses and pushes | runtime | `X-Skypetoken` |
-| Trouter for calls | `regionGtms.calling_trouterUrl` or `wss://go.trouter.teams.microsoft.com/v3/c`, rewritten to `…/v4/a` | shared chunk `buildTrouterConfigWith` | `X-Skypetoken` |
+| Trouter for calls | `regionGtms.calling_trouterUrl` or `wss://go.trouter.teams.microsoft.com/v3/c`, rewritten to `…/v4/a`; the Trouter library connects to `…/v4/c` and uses `/v4/a` only as a fallback | shared chunk `buildTrouterConfigWith`, `cmd-trouter` | `X-Skypetoken` in `user.authenticate` |
 | Registrar for calls | `regionGtms.calling_registrarUrl` or `https://teams.microsoft.com/registrar/prod/V2/registrations` | same | `X-Skypetoken` |
 | TURN credentials | `GET https://teams.microsoft.com/trap/tokens` (header `api-version: 2`) | `config-prod` `relayConfig` | `X-Skypetoken` |
 | TURN servers | `turn:<relay>:3478?transport=udp`, `turn:<relay>:443?transport=tcp`, `turns:<relay>:443` | `relayConfig.Relay.Turn` | long-term credentials from TRAP |
@@ -96,6 +96,13 @@ The web app opens a second Trouter connection just for calls and registers it at
 | `registrationId` | the calling endpoint ID (a UUID per client) |
 | TTL | 3600 s, re-register 300 s before expiry |
 | Trouter connect timeout | 20 s, ready timeout 60 s |
+
+The Trouter library in `cmd-trouter` has two ways to connect, and with a Skype token it picks `v4c` unless the config forces `v4a` (`tokenTypeProtocolSelector`):
+
+- **v4c** (default). WebSocket straight to `wss://<trouter>/v4/c?tc=…&timeout=40&epid=…&ccid=…&cor_id=…&con_num=…`, with no token and no socket.io handshake. After `1::` the client emits `user.authenticate` with `{headers: {X-Skypetoken}, connectparams}` (the connectparams of the previous connection, if they are valid for more than an hour). The server answers with the event `trouter.connected`, which carries `surl`, `ccid`, `ttl` and new `connectparams`.
+- **v4a** (fallback after a v4c WebSocket failure, for the next attempt only). `POST /v4/a` for socketio, surl and connectparams, socket.io handshake `GET <socketio>socket.io/1/?…`, WebSocket to `…/socket.io/1/websocket/<sid>`.
+
+A first live run with only v4a got HTTP 200 from the handshake but a body Plenum could not parse. Plenum now connects like the library: v4c first, v4a for one attempt after a v4c failure, and the log line for a failed handshake reports the shape of the body (length, parts, JSON or HTML), never its content.
 
 Registrar body (same format Plenum already sends for `TeamsCDLWebWorker`):
 
