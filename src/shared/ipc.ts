@@ -31,7 +31,6 @@ import type {
   Person,
   Presence,
   Availability,
-  BackgroundList,
   CallDevices,
   TenantInfo,
   UpdateState
@@ -39,6 +38,7 @@ import type {
 import type { McpInfo } from './mcp'
 import type { Locale } from './i18n'
 import type { AnalyticsProps, FeedbackKind, UiErrorReport } from './analytics'
+import type { MediaCommand, MediaHostMessage } from './calling/media-host'
 
 // Methoden, die die Oberfläche über ipcRenderer.invoke('api', name, ...args) aufruft.
 export interface ApiMethods {
@@ -134,14 +134,9 @@ export interface ApiMethods {
   openCallChat(): void
   popoutStream(streamId: string, label: string): void
   setCallCompact(compact: boolean): void
-  showCallInTeams(): void
   pickDisplaySource(sourceId: string | null): void
   // macOS: Systemeinstellungen › Bildschirmaufnahme öffnen
   openScreenCaptureSettings(): void
-  getBackgrounds(): BackgroundList
-  setBackground(id: string): void
-  addBackground(): BackgroundList | null
-  closeBackgrounds(): void
   getCallDevices(): CallDevices
   setCallDevice(kind: 'camera' | 'mic' | 'speaker' | 'noise', id: string): void
   // Ton des laufenden Anrufs stumm schalten oder die Lautstärke (0–100) ändern
@@ -210,6 +205,10 @@ export interface EventMap {
   mcp: McpInfo
   // Klick auf einen Anhang in der Chat-Ansicht einer Mail (MAIL_FILE_LINK)
   'mail-file-link': string
+  // Nur an das Medienfenster eines Anrufs: Befehl mit Antwort über mediaSend
+  'media-cmd': { id: number; cmd: MediaCommand }
+  // Nur an das Medienfenster: Nachricht eines Empfängers der Medienbrücke
+  'bridge-in': BridgeMessage
 }
 
 export type EventName = keyof EventMap
@@ -221,6 +220,8 @@ export interface TeamsBridge {
   ): Promise<ReturnType<ApiMethods[K]>>
   on<K extends EventName>(event: K, cb: (payload: EventMap[K]) => void): () => void
   bridgeSend(msg: BridgeMessage): void
+  // Medienfenster eines Anrufs an den Hauptprozess
+  mediaSend(msg: MediaHostMessage): void
   // Nutzungsereignis und Fehler der Oberfläche, ohne Antwort
   track(event: string, props?: AnalyticsProps): void
   reportError(report: UiErrorReport): void

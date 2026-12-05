@@ -16,7 +16,6 @@ import {
   MicOff24Regular,
   MicOff16Filled,
   MoreHorizontal24Regular,
-  Open24Regular,
   People24Regular,
   PersonAdd20Regular,
   Search20Regular,
@@ -33,7 +32,8 @@ import {
   VideoOff24Regular,
   Dismiss20Regular,
   HandRight16Filled,
-  ImageEdit20Regular,
+  Mic16Regular,
+  Record16Filled,
   ScaleFill24Regular,
   ScaleFit24Regular
 } from '@fluentui/react-icons'
@@ -45,7 +45,7 @@ import { PersonAvatar } from '../components/Avatars'
 import { useBridge, type BridgeStream } from './bridge'
 import { StreamVideo, VideoTile, type VideoFit, type VideoTileProps } from './VideoTile'
 import { PersonPopover } from './PersonCard'
-import { DeviceChevron, EffectsPanel } from './Effects'
+import { DeviceChevron } from './Effects'
 import { compactMain, OWN_SCREEN_LABEL, shownStreams, stageModel, type TileModel } from './layout'
 import './call.css'
 
@@ -202,7 +202,7 @@ function Centered({ children }: { children: ReactNode }): JSX.Element {
   return <div className="cw-center">{children}</div>
 }
 
-function Prejoin({ state, self, onEffects }: { state: CallState; self?: BridgeStream; onEffects: () => void }): JSX.Element {
+function Prejoin({ state, self }: { state: CallState; self?: BridgeStream }): JSX.Element {
   return (
     <Centered>
       <div className="cw-prejoin">
@@ -226,10 +226,6 @@ function Prejoin({ state, self, onEffects }: { state: CallState; self?: BridgeSt
           <button className={`cw-toggle${!state.muted ? ' on' : ''}`} onClick={() => act('toggleMute')}>
             {state.muted ? <MicOff20Regular /> : <Mic20Regular />}
             <span>{state.muted ? t('Mikrofon aus') : t('Mikrofon an')}</span>
-          </button>
-          <button className="cw-toggle" onClick={onEffects} disabled={!state.cameraOn} title={state.cameraOn ? undefined : t('Schalte zuerst die Kamera ein')}>
-            <ImageEdit20Regular />
-            <span>{t('Hintergrund')}</span>
           </button>
         </div>
         <div className="cw-prejoin-actions">
@@ -433,8 +429,11 @@ function AddPeople({ state, onAdded }: { state: CallState; onAdded: (text: strin
 
 function PeoplePanel({ state, onClose, onNotice }: { state: CallState; onClose: () => void; onNotice: (text: string) => void }): JSX.Element {
   const list = [...state.participants].sort((a, b) => Number(!!b.handRaised) - Number(!!a.handRaised) || compareText(a.name, b.name))
+  const lobby = state.lobby ?? []
   const [adding, setAdding] = useState(false)
   const canAdd = state.phase === 'in-call'
+  const canAdmit = !!state.available.admit
+  const canMute = !!state.available.muteParticipant
   return (
     <aside className="cw-panel">
       <div className="cw-panel-head">
@@ -458,6 +457,37 @@ function PeoplePanel({ state, onClose, onNotice }: { state: CallState; onClose: 
             }}
           />
         )}
+        {lobby.length > 0 && (
+          <section className="cw-lobby">
+            <div className="cw-section-head">
+              <span>{t('Im Wartebereich ({n})', { n: lobby.length })}</span>
+              {canAdmit && lobby.length > 1 && (
+                <Button size="small" appearance="subtle" onClick={() => act('admit', 'all')}>
+                  {t('Alle einlassen')}
+                </Button>
+              )}
+            </div>
+            {lobby.map((p) => (
+              <div key={p.id} className="cw-person">
+                <Avatar name={p.name} size={32} color="colorful" />
+                <span className="cw-person-name">{p.name}</span>
+                {canAdmit && (
+                  <Button size="small" appearance="primary" onClick={() => act('admit', p.id)}>
+                    {t('Einlassen')}
+                  </Button>
+                )}
+              </div>
+            ))}
+          </section>
+        )}
+        {canMute && list.some((p) => !p.isMe && !p.muted) && (
+          <div className="cw-section-head">
+            <span>{t('In der Besprechung')}</span>
+            <Button size="small" appearance="subtle" onClick={() => act('muteParticipant', 'all')}>
+              {t('Alle stummschalten')}
+            </Button>
+          </div>
+        )}
         {list.length === 0 && <p className="cw-muted">{t('Die Teilnehmerliste ist noch nicht verfügbar.')}</p>}
         {list.map((p) => {
           const row = (
@@ -472,11 +502,20 @@ function PeoplePanel({ state, onClose, onNotice }: { state: CallState; onClose: 
           // Die Personensuche findet das eigene Konto nicht, daher keine Karte für sich selbst
           if (p.isMe) return <div key={p.id} className="cw-person">{row}</div>
           return (
-            <PersonPopover key={p.id} accountId={state.accountId} name={p.name} external={p.external} positioning="before-top">
-              <button className="cw-person" title={t('Profil anzeigen')}>
-                {row}
-              </button>
-            </PersonPopover>
+            <div key={p.id} className="cw-person-row">
+              <PersonPopover accountId={state.accountId} name={p.name} external={p.external} positioning="before-top">
+                <button className="cw-person" title={t('Profil anzeigen')}>
+                  {row}
+                </button>
+              </PersonPopover>
+              {canMute && !p.muted && (
+                <Tooltip content={t('Stummschalten')} relationship="label">
+                  <button className="cw-icon-btn cw-person-action" onClick={() => act('muteParticipant', p.id)}>
+                    <Mic16Regular />
+                  </button>
+                </Tooltip>
+              )}
+            </div>
           )
         })}
       </div>
@@ -528,7 +567,6 @@ export default function CallApp(): JSX.Element {
   const [view, setView] = useState<'gallery' | 'speaker'>('gallery')
   const [pinned, setPinned] = useState<string | null>(null)
   const [showPeople, setShowPeople] = useState(false)
-  const [showEffects, setShowEffects] = useState(false)
   const [sources, setSources] = useState<DisplaySource[] | 'loading' | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [fit, setFit] = useVideoFit()
@@ -553,6 +591,17 @@ export default function CallApp(): JSX.Element {
       offNotice()
     }
   }, [])
+
+  // Neue Personen im Wartebereich melden, wie Teams
+  const lobbyKey = (state?.lobby ?? []).map((p) => p.id).join('|')
+  const [seenLobby, setSeenLobby] = useState<string[]>([])
+  useEffect(() => {
+    const lobby = state?.lobby ?? []
+    const fresh = lobby.filter((p) => !seenLobby.includes(p.id))
+    if (fresh.length && state?.available.admit) setNotice(fresh.length === 1 ? t('{name} wartet im Wartebereich.', { name: fresh[0].name }) : t('{n} Personen warten im Wartebereich.', { n: fresh.length }))
+    setSeenLobby(lobby.map((p) => p.id))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lobbyKey])
 
   useEffect(() => {
     if (!notice) return
@@ -609,19 +658,12 @@ export default function CallApp(): JSX.Element {
   } else if (!state || state.phase === 'connecting' || state.phase === 'idle') {
     body = (
       <Centered>
-        <Spinner size="large" label={t('Verbindung wird hergestellt …')} labelPosition="below" />
+        <Spinner size="large" label={state?.title || t('Verbindung wird hergestellt …')} labelPosition="below" />
       </Centered>
     )
   } else if (state.phase === 'prejoin') {
     body = (
-      <Prejoin
-        state={state}
-        self={streams.find((s) => s.kind === 'self')}
-        onEffects={() => {
-          setShowPeople(false)
-          setShowEffects(true)
-        }}
-      />
+      <Prejoin state={state} self={streams.find((s) => s.kind === 'self')} />
     )
   } else if (state.phase === 'lobby') {
     body = (
@@ -637,7 +679,7 @@ export default function CallApp(): JSX.Element {
     body = (
       <Centered>
         <div className="cw-alone">
-          <h2>{t('Anruf beendet')}</h2>
+          <h2>{state.endText || t('Anruf beendet')}</h2>
         </div>
       </Centered>
     )
@@ -651,6 +693,14 @@ export default function CallApp(): JSX.Element {
         <div className="cw-bar-title">
           <span className="cw-title-text">{state?.title || t('Besprechung')}</span>
           {state?.startedAt ? <span className="cw-timer">{duration(Math.max(0, (now - state.startedAt) / 1000))}</span> : null}
+          {(state?.recording || state?.transcribing) && (
+            <Tooltip content={state.recording ? t('Dieser Anruf wird aufgezeichnet.') : t('Dieser Anruf wird transkribiert.')} relationship="label">
+              <span className="cw-rec">
+                <Record16Filled />
+                {state.recording ? t('Aufnahme') : t('Transkription')}
+              </span>
+            </Tooltip>
+          )}
         </div>
         <div className="cw-bar-group">
           <BarButton icon={<Chat24Regular />} label={t('Chat')} disabled={!state || (!state.conversationId && !can('toggleChat'))} onClick={() => void api.openCallChat()} />
@@ -658,12 +708,9 @@ export default function CallApp(): JSX.Element {
             icon={<People24Regular />}
             label={t('Personen')}
             active={showPeople}
-            badge={state?.participants.length || undefined}
+            badge={(state?.participants.length ?? 0) + (state?.available.admit ? (state?.lobby?.length ?? 0) : 0) || undefined}
             disabled={!state}
-            onClick={() => {
-              setShowEffects(false)
-              setShowPeople((v) => !v)
-            }}
+            onClick={() => setShowPeople((v) => !v)}
           />
           <BarButton
             icon={state?.handRaised ? <HandRight24Filled /> : <HandRight24Regular />}
@@ -733,9 +780,6 @@ export default function CallApp(): JSX.Element {
                 <MenuItem icon={<ArrowMinimize24Regular />} onClick={() => void api.setCallCompact(true)}>
                   {t('Kompaktansicht')}
                 </MenuItem>
-                <MenuItem icon={<Open24Regular />} onClick={() => void api.showCallInTeams()}>
-                  {t('In Teams-Webansicht öffnen')}
-                </MenuItem>
               </MenuList>
             </MenuPopover>
           </Menu>
@@ -749,14 +793,7 @@ export default function CallApp(): JSX.Element {
             disabled={!state || !can('toggleCamera')}
             onClick={() => act('toggleCamera')}
           />
-          <DeviceChevron
-            kind="video"
-            disabled={!state || state.phase === 'connecting'}
-            onEffects={() => {
-              setShowPeople(false)
-              setShowEffects(true)
-            }}
-          />
+          <DeviceChevron kind="video" disabled={!state || state.phase === 'connecting'} />
           <BarButton
             icon={state?.muted ? <MicOff24Regular /> : <Mic24Regular />}
             label={t('Mikrofon##Anruf')}
@@ -806,7 +843,6 @@ export default function CallApp(): JSX.Element {
       <main className="cw-main">
         {body}
         {showPeople && state && <PeoplePanel state={state} onClose={() => setShowPeople(false)} onNotice={setNotice} />}
-        {showEffects && state && <EffectsPanel onClose={() => setShowEffects(false)} />}
       </main>
       {sources && <ScreenPicker key={sources === 'loading' ? 'loading' : 'list'} sources={sources} onDone={pickSource} />}
     </div>

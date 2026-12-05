@@ -277,6 +277,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       const gone = [a, ...[...accounts.values()].filter((c) => c.record.parentId === id)]
       for (const acct of gone) accounts.delete(acct.id)
       for (const acct of gone) {
+        await calls.removeAccount(acct.id)
         await acct.engine.clearData().catch(() => undefined)
         acct.stop()
       }
@@ -438,15 +439,10 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       }),
     popoutStream: (streamId, label) => calls.popout(streamId, label),
     setCallCompact: (on) => calls.setCompact(on),
-    showCallInTeams: () => calls.showInTeams(),
     pickDisplaySource: (sid) => calls.pickDisplaySource(sid),
     openScreenCaptureSettings: () => {
       if (process.platform === 'darwin') void shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture')
     },
-    getBackgrounds: () => calls.getBackgrounds(),
-    setBackground: (bid) => calls.setBackground(bid),
-    addBackground: () => calls.addBackground(sender()),
-    closeBackgrounds: () => calls.closeBackgrounds(),
     getCallDevices: () => calls.getDevices(),
     setCallDevice: (kind, did) => calls.setDevice(kind, did),
     setCallSound: (sound) => calls.setSound(sound),
@@ -541,10 +537,9 @@ function startMcp(): void {
   void mcp.start()
 }
 
+// Bevorzugte Geräte aus den Einstellungen für Anrufe
 function pushPrefs(): void {
-  for (const a of accounts.values()) {
-    a.engine.send('engine:cmd', { ch: 'prefs', prefs: { camera: settings.preferredCamera, mic: settings.preferredMic, speaker: settings.preferredSpeaker } })
-  }
+  calls?.setPreferredDevices({ camera: settings.preferredCamera, mic: settings.preferredMic, speaker: settings.preferredSpeaker })
 }
 
 const usage = usageContext(() => accounts)
@@ -688,6 +683,8 @@ app.on('before-quit', () => {
   if (quitting) return
   quitting = true
   for (const a of accounts.values()) void a.engine.ses.cookies.flushStore().catch(() => undefined)
+  // Laufenden Anruf beenden und die Anruf-Endpunkte abmelden, damit Teams nicht weiter hierher klingelt
+  void calls?.stopAll()
   for (const a of accounts.values()) a.stop()
   void mcp?.stop()
   signatureModel.stop()
@@ -750,6 +747,7 @@ void app.whenReady().then(() => {
   buildMenu()
   setupIpc()
   calls = new CallManager(() => [...accounts.values()], broadcast, () => quitting)
+  pushPrefs()
   handleMediaProtocol((id) => accounts.get(id))
 
   const records = store.loadAccounts()

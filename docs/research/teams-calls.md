@@ -2,7 +2,7 @@
 
 Research notes for running calls in Plenum without the hidden Teams web app. Today Plenum remote-controls the web app for every call (`src/main/calls.ts`, `src/preload/engine-*.ts`) and bridges its media into its own call windows (`src/renderer/src/call/`). The goal is a client that places, receives and runs calls itself, so that the switches from #92 (guest tenants without web app) and #94 (main account web app on demand) can go away.
 
-Status: research only, December 2026. Nothing here is implemented yet.
+Status: implemented in December 2026 from these notes, not yet tested against the live service. Signaling lives in `src/main/calling/` (Trouter for calls, NGC sessions, TURN), media in a hidden media window (`src/renderer/src/media/host.ts`), the SDP conversion in `src/shared/calling/sdp-ngc.ts`, the data channel protocol in `src/shared/calling/media-control.ts` and the roster in `src/shared/calling/roster.ts`. `src/main/calls.ts` ties them to the existing call windows.
 
 ## Sources and confidence
 
@@ -30,8 +30,11 @@ Authentication is not a problem. In production the browser calling stack still a
 flowchart LR
   subgraph Plenum
     M[Main process<br/>Trouter client<br/>call signaling]
-    W[Call window renderer<br/>RTCPeerConnection<br/>getUserMedia / getDisplayMedia]
-    M <-- IPC: SDP blobs, call state --> W
+    W[Hidden media window<br/>RTCPeerConnection<br/>getUserMedia / getDisplayMedia]
+    U[Call and pop-out windows]
+    M <-- IPC: SDP, commands, media events --> W
+    W -- media bridge --> U
+    M -- call state --> U
   end
   subgraph Microsoft
     A[authsvc /authz<br/>skype token, regionGtms]
@@ -54,7 +57,7 @@ flowchart LR
   N --> X
 ```
 
-Signaling fits the main process next to the existing Trouter client (`src/main/engine/trouter-client.ts`). Media must run in a renderer, because `RTCPeerConnection` and capture APIs exist only there. The call window already holds a peer connection today (the media bridge in `src/renderer/src/call/bridge.ts`), so the place exists.
+Signaling runs in the main process with its own Trouter connection for calls (`src/main/calling/trouter.ts`, one per account). Media must run in a renderer, because `RTCPeerConnection` and capture APIs exist only there. It runs in a hidden media window rather than the call window, so the call survives closing or compacting the window, and the media window feeds the call and pop-out windows through the existing media bridge (`src/renderer/src/call/bridge.ts`), which used to receive from the web app.
 
 ## Services and endpoints
 
@@ -271,35 +274,37 @@ Peer connection settings: `bundlePolicy: 'max-bundle'`, `rtcpMuxPolicy: 'require
 
 Who offers: the caller offers in `callInvitation.mediaContent`; the callee answers via `links.mediaAnswer` and `links.acceptance`. The service can send renegotiation offers later.
 
+Before `setLocalDescription` Teams edits Chromium's own SDP: it adds `CN/48000` as the first audio payload (in answers too), moves RED to payload 97, adds `sps-pps-idr-in-keyframe` to H.264, and filters video codecs to H.264, AV1 and rtx (it edits the SDP and does not call `setCodecPreferences`). Plenum does the same in `mungeLocal`.
+
 Outgoing (Chromium → service), in this order:
 
-- `m=application … webrtc-datachannel` becomes `m=x-data <port> RTP/SAVP 127 126` with `a=rtpmap:127 x-data/90000`, `a=rtpmap:126 rtx/90000`, `a=fmtp:126 apt=127`, `a=x-data-protocol:sctp`.
+- `m=application … webrtc-datachannel` becomes `m=x-data <port> RTP/SAVP 127 126` with `a=rtpmap:127 x-data/90000`, `a=rtpmap:126 rtx/90000`, `a=fmtp:126 apt=127`, `a=x-data-protocol:sctp`. It keeps `sctp-port` and `max-message-size` and also gets an `x-ssrc-range` and a direction.
 - Every m-line gets protocol `RTP/SAVP` and the session fingerprint; `a=msid-semantic: WMS *` is added.
 - `a=label:` per m-line: `main-audio`, `main-video`, `applicationsharing-video`, `data`.
-- `a=ssrc` lines are replaced by `a=x-ssrc-range:<ssrc>-<ssrc>` (or a range of 100 with simulcast); `a=rid`/`a=simulcast` are removed.
-- `/` in the abs-send-time and transport-cc extension URIs becomes `\`; csrc-audio-level and playout-delay extensions are removed.
-- rtcp-fb lines are collapsed to `*`; `a=x-signaling-fb:* x-message app recv:dsh` on audio and `… send:src recv:src,vc` on video.
-- `b=CT:<kbps>` is added; Opus gets `usedtx=1`; `CN/48000` is added.
-- Video codecs are filtered to H.264 (plus rtx; AV1 is allowed but off). Send profile `42C02A` with `max-fs`, `max-mbps`, `max-fps`.
-- Candidates lose `generation`, `network-id`, `network-cost`; TCP candidates use `tcp-act`, `tcp-pass`, `tcp-so`; `c=` and the m-line port point at the default candidate (relay first).
+- `a=ssrc` lines stay; `a=x-ssrc-range:<first>-<last>` is added on top (a range of 0, or 99 on a simulcast line). `a=rid`/`a=simulcast` are removed, only on simulcast lines, which only meetings use.
+- `/` in the abs-send-time and transport-cc extension URIs becomes `\`; csrc-audio-level and playout-delay extensions are removed. In 1:1 calls video-layers-allocation (VLA) is removed too; meetings keep it.
+- Video rtcp-fb (goog-remb, transport-cc, ccm fir, nack, nack pli) is collapsed to `*`; audio rtcp-fb stays. `a=x-signaling-fb:* x-message app recv:dsh` on audio and `… send:src recv:src,vc` on video.
+- `b=CT:<kbps>` is added (default 7000).
+- H.264: `profile-level-id` is added if missing in 1:1 calls and replaced by `64001f` in meetings; `max-fs`, `max-mbps` and `max-fps` are receive limits (8160/244800/3000 for video, 8160/135000/1500 for sharing). AV1 stays in offers.
+- Candidates lose `generation`, `network-id`, `network-cost`, are sorted and deduplicated per foundation and component; TCP candidates use `tcp-act`, `tcp-pass`, `tcp-so`. `c=` and the m-line port change only if `c=` is an mDNS name or matches no candidate.
 - Disabled m-lines are reduced to port 0, payload `34`, mid and label.
 
-Incoming (service → Chromium) reverses this: `RTP/SAVP` becomes `UDP/TLS/RTP/SAVPF`, `m=x-data` becomes `m=application … UDP/DTLS/SCTP webrtc-datachannel` with `a=sctp-port:5000`, `x-ssrc-range` becomes `a=ssrc` lines, backslashes go back to slashes, labels and `x-signaling-fb` are removed, `a=extmap-allow-mixed` is added, unsupported extensions are dropped, `setup:actpass` is set on offers, and `a=simulcast:recv` / `a=rid` lines are added when the server accepts simulcast.
+Incoming (service → Chromium) reverses this: `RTP/SAVP` becomes `UDP/TLS/RTP/SAVPF`, `m=x-data` becomes `m=application … UDP/DTLS/SCTP webrtc-datachannel` with `a=sctp-port:5000`, `x-ssrc-range` becomes `a=ssrc` lines with msid prefixes `mainAudio-`, `mainVideo-`, `applicationsharingVideo-`, backslashes go back to slashes, labels and `x-signaling-fb` are removed, `a=extmap-allow-mixed` is added, `setup:actpass` is set on offers, Opus gets `usedtx=1`, and the first H.264 fmtp is reduced to `level-asymmetry-allowed`, `packetization-mode` and `profile-level-id 42C02A` (so Chromium sends that profile). Disabled lines are rebuilt with port 0, payload 36, `c=IN IP4 10.10.10.10` and `a=inactive`. `b=AS` is the smaller of 7000 and the remote `b=CT`, minus 90 for audio, split 0.3/0.7 when camera and sharing both send. `a=simulcast:recv` / `a=rid` lines are added when the server accepts simulcast.
 
-m-line order: audio, video × N, screen sharing (`applicationsharing-video`), data. In 1:1 calls video and sharing are created inactive up front. In meetings N is a runtime setting (`numVideoChannelsGvc`, not in the bundles).
+m-line order: audio, video × N, screen sharing (`applicationsharing-video`), data. In 1:1 calls video and sharing are created inactive up front. In meetings N is `numVideoChannelsGvc` (`mediaAgentSettings`, default 6). Meetings on Chromium desktop also use 3-layer simulcast for the camera, RED (payload 97, written `RED/8000` in the dialect) and transport-cc for Opus; Teams starts all simulcast layers paused and resumes them through media control messages. In meetings Teams uses host candidates only.
 
 Audio: Opus (with DTX), CN, RED in meetings. Teams can also run its own wasm codecs (SATIN, "x-much") through insertable streams, signalled as `L16/48000/2`; that path is gated by `useInsertableStreams` and Plenum should not advertise it. Video: H.264 is required (`requiredVideoCodecs: ['h264']`); an offer without a supported codec disables video. Header extensions kept: abs-send-time, transport-wide-cc, video-layers-allocation, sdes:mid, rtp-stream-id, repaired-rtp-stream-id, AV1 dependency descriptor.
 
 ### Data channel and video subscription (meetings)
 
-The client opens one reliable channel `main-channel`. Messages use a binary frame: 11 + 4·n header bytes (version/length, data ID, sequence number, fragment count, source ID, recipient list), then the payload. Data ID 18 is the "media control plane": byte `0x01` plus a JSON array. It starts with `{type:"syn", client_capabilities:["dsh","bwe","sr","vdclc",…]}` and expects `{type:"ack"}`. Messages:
+The client opens one ordered, reliable channel `main-channel`. If the server opens a channel with the same label, Teams takes it only when its ID is even. Messages use a binary frame: 11 + 4·n header bytes (version/length, data ID, sequence number, fragment count, source ID, recipient list), then the payload. Data ID 18 is the "media control plane": byte `0x01` plus a JSON array. It starts with `{type:"syn", client_capabilities:["dsh","bwe","sr"]}` (`vdclc` only behind a flag) and expects `{type:"ack"}`, which also lists what the server sends and accepts. Messages:
 
-- `sr` (source request): `{type:"sr", controlVideoStreaming:{sequenceNumber, controlInfo:{sourceId /* participant MSI */, streamMsid /* a=x-source-streamid */, fmtParams, subStreamIndex}}}`, the way to pick which participant's video arrives on which video m-line.
-- `dsh`: dominant speaker history.
+- `sr` (source request): `{type:"sr", controlVideoStreaming:{sequenceNumber, controlInfo:{sourceId /* participant MSI, -1 unsubscribes */, streamMsid, fmtParams, subStreamIndex}}}`, the way to pick which participant's video arrives on which video m-line. `controlInfo` is an object, not an array. `streamMsid` is the number from the receive m-line's `a=x-source-streamid`, otherwise the m-line index + 10. `fmtParams` is an array with `max-fs`, `max-mbps`, `max-fps` (in 1/100 frames per second) and `profile-level-id 64001f`.
+- `dsh`: dominant speaker history (list of MSIs, most recent first).
 - `vdclc`: server limits for the client's send resolution, frame rate and bitrate.
 - `bwe`, `heartbeat`.
 
-If the data channel is down, the same source request goes as signaling (`applyChannelParameters`). Source IDs (MSI) of participants come from the roster (`endpoints[].call.mediaStreams[].sourceId`).
+If the data channel is down, the same source request goes as signaling (`POST links.applyChannelParameters`). Source IDs (MSI) of participants come from the roster (`endpoints[].call.mediaStreams[].sourceId`); the client also tells the server its own data stream MSI.
 
 In a 1:1 peer-to-peer call none of this is needed: the remote video simply arrives on the video m-line.
 
@@ -323,12 +328,12 @@ Not available without Teams code: Teams' noise suppression and echo cancellation
 ## Meetings and group calls
 
 - **Join.** Same request as a 1:1 call, sent to the conversation service, but without `participants.to`. It carries `groupChat: { threadId, messageId }`, `meetingInfo: { tenantId, organizerId, meetingType?, replyChainMessageId? }` and, for `/meet/` links, `meetingData: { meetingUrl, meetingCode, passcode }`. Joining an existing conversation (a running group call) POSTs to its conversation URL. A "roster only" subscribe (`subscribe: true`, no `callInvitation`) is what the prejoin screen uses to show who is already there.
-- **Lobby.** The acceptance arrives with `controllerName: "lobby"`, or the own roster endpoint has a `lobby` entry instead of `call`. Admission is a roster or local participant update that moves the endpoint into the call; there is no separate "admitted" message. Organizers admit with `links.admit` / `links.admitAll`.
-- **Roster.** Pushed to `/conversation/rosterUpdate/` as deltas with `sequenceNumber`; participants have `details { id, displayName, tenantId }`, `role`, `endpoints { participantId, endpointCapabilities, call { mediaStreams [{ type, label, sourceId, direction, serverMuted }] } }` and `publishedStates`.
-- **Mute by others.** `POST links.mute { from, scope, muteParticipants, mediaTypes:['audio'] }`; the muted person sees `serverMuted` in the roster. "Hard mute" is the published state `attendeeAudioRestricted`, unmute requests use `confirmUnmute`.
+- **Lobby.** The acceptance arrives with `controllerName: "lobby"`, or the own roster endpoint has a `lobby` entry instead of `call`. Admission arrives only through the roster: the own endpoint moves from `lobby` to `call`; there is no separate "admitted" message. Organizers admit with `links.admit` (with success and failure callbacks) / `links.admitAll`.
+- **Roster.** Pushed to `/conversation/rosterUpdate/` as deltas with `sequenceNumber`; a roster inside a `conversationUpdate` is a full roster. Participants have `details { id, displayName, tenantId }`, `role`, `endpoints { participantId, endpointCapabilities, call { mediaStreams [{ type, label, sourceId, direction, serverMuted }] } }` and `publishedStates`. In peer-to-peer calls the roster has no `mediaStreams`; who has video then follows from the media itself.
+- **Mute by others.** `POST links.mute { from, scope, muteParticipants, mediaTypes:['audio'] }`; the muted person sees `serverMuted` in the roster and unmutes with `POST links.unmute { from, mediaTypes:['audio'] }`. "Hard mute" is the published state `attendeeAudioRestricted`, unmute requests use `confirmUnmute`.
 - **Raise hand.** `POST links.publishState { publishedState: { stateType: 'raiseHands', … } }`, lowered with `links.removeState`. Other people's hands arrive in roster `publishedStates`. Spotlight is the state `spotlight`.
 - **Reactions.** `POST links.sendMessage { messageContent: [{ type: 'Reaction', … }] }`, received at `/conversation/receiveMessage/`.
-- **Recording and transcription.** Reported in conversation updates (`meetingStates`, `complianceRecordingContent`, `consentToRecording`). Plenum must show a notice when a recording starts; this is a legal requirement in many places.
+- **Recording and transcription.** The state comes from the recording bot's roster endpoint: endpoint metadata `processingModes.recording.state === 'Active'`, `realTimeTranscript` for transcription, and `__platform.recording.compliance` for compliance recording. `complianceRecordingContent` in conversation updates only carries the banner text; `consentToRecording` asks for consent. Plenum must show a notice when a recording starts; this is a legal requirement in many places.
 - **Breakout rooms.** `breakoutDetails` in local participant updates plus `joinMeetingGroup` / `leaveMeetingGroup` links. The breakout room service itself is not in the bundles read.
 - **Adding people / escalation.** `POST links.addParticipant` (or `addParticipantAndModality` with a chat). A 1:1 peer-to-peer call then becomes a server-mixed call: the server sends a renegotiation offer with `isTwoPartyToMultiPartyEscalation`, then `/call/retargetCompletion/`.
 
@@ -359,7 +364,7 @@ What the capture should confirm or correct:
 
 ## Implementation plan
 
-Each step is one PR with a clear benefit and a live test. The steps build on each other; estimates assume one developer with an agent and include tests and one live test round on the Mac.
+The plan below had one PR per step. Steps 1 to 6 were then built together in one PR, because each needs the others before a real call works end to end; the live tests in the last column are still to do. The "later" row is open.
 
 | # | PR | Benefit | Effort | Risks | Live test |
 |---|---|---|---|---|---|

@@ -100,22 +100,22 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `call_start_clicked` | Anruf gestartet | `video`, `target` (`chat` oder `people`), `people` |
 | `meeting_join_clicked` | Besprechung beigetreten | |
 | `meeting_opened_in_browser` | Zoom- oder Webex-Link | |
-| `call_connected` | Anruf verbunden | `origin` (`call`, `meeting`, `incoming`, `web_view`), `seconds_to_connect`, `waited_in_lobby`, `camera_on`, `participants` |
+| `call_connected` | Anruf verbunden | `origin` (`call`, `meeting`, `incoming`; ältere Versionen auch `web_view`), `seconds_to_connect`, `waited_in_lobby`, `camera_on`, `participants` |
 | `call_ended` | Anruf beendet | `origin`, `duration_s`, `max_participants`, `shared_screen`, `camera_used` |
-| `call_start_failed` | Start gescheitert | `origin`, `reason` (`timeout`, `web_app`), `seconds` |
+| `call_start_failed` | Start gescheitert | `origin`, `reason`: `trouter` (Anrufdienst nicht erreichbar), `service` (Dienst lehnt ab), `timeout`, `link` (Besprechungslink unlesbar), `target` (niemand zum Anrufen), `permission` (kein Mikrofon), `media` (Medienfenster antwortet nicht), `answer` (Annehmen gescheitert), `other`; ältere Versionen `web_app`; `seconds` |
 | `call_start_cancelled` | Start abgebrochen | `origin`, `seconds` |
 | `call_not_joined` | Vorschau oder Wartebereich verlassen, ohne beizutreten | `origin`, `last_phase`, `seconds` |
 | `call_action` | Knopf im Anruf | `action`, `reaction` |
 | `incoming_call_received`, `incoming_call_missed` | eingehender Anruf | `video` |
 | `incoming_call_answered` | angenommen oder abgelehnt | `mode` |
 | `screen_share_source_picked` | Freigabe gewählt | `kind` (`screen`, `window`, `cancelled`) |
-| `screen_share_failed` | Teilen gescheitert | `reason`: `permission` (keine Quellen, macOS-Berechtigung fehlt), `sources` (keine Quellen trotz Berechtigung), `disabled` (Teams sperrt Teilen, Anruf noch nicht verbunden), `no_tray` (Teams öffnet sein Teilen-Menü nicht), `no_request` (Teams fragt keine Quelle an), `source` (Electron lehnt die gewählte Quelle ab) |
+| `screen_share_failed` | Teilen gescheitert | `reason`: `permission` (keine Quellen, macOS-Berechtigung fehlt), `sources` (keine Quellen trotz Berechtigung), `disabled` (Anruf noch nicht verbunden), `source` (Electron lehnt die gewählte Quelle ab), `unknown` (Freigabe startet nicht); ältere Versionen `no_tray`, `no_request` |
 | `screen_capture_settings_opened` | Systemeinstellungen für Bildschirmaufnahme aus der Quellenauswahl geöffnet | |
 | `permission_requested` | Freigabe unter Einstellungen › Berechtigungen vorab angefragt | `kind` (`microphone`, `camera`, `screen`), `state` (Zustand danach: `granted`, `denied`, `not-determined`, `restricted`, `unsupported`) |
 | `permission_settings_opened` | Systemeinstellungen für eine Freigabe aus Einstellungen › Berechtigungen geöffnet | `kind` |
-| `call_background_changed`, `call_background_uploaded`, `call_device_changed` | Hintergrund und Geräte | `kind` |
-| `call_participant_added` | Person im Personen-Bereich des Anrufs hinzugefügt | `ok`, `reason` bei Fehlschlag: `no_call` (Anruf nicht verbunden), `no_entry` (Teams bietet kein Hinzufügen an), `no_result` (Teams findet die Person nicht), `already_in_call`, `ambiguous` (mehrere Treffer mit diesem Namen), `busy` (ein anderes Hinzufügen läuft), `unknown`, `error` (keine Antwort der Web-App) |
-| `call_video_popped_out`, `call_compact_view`, `call_opened_in_web_view`, `call_window_close_prompt` | Fenster des Anrufs | `on`, `choice` |
+| `call_device_changed` | Gerät im Anruf gewechselt | `kind`; ältere Versionen auch `call_background_changed`, `call_background_uploaded` |
+| `call_participant_added` | Person im Personen-Bereich des Anrufs hinzugefügt | `ok`, `reason` bei Fehlschlag: `no_call` (Anruf nicht verbunden), `no_entry` (Anruf erlaubt kein Hinzufügen), `already_in_call`, `unknown`; ältere Versionen auch `no_result`, `ambiguous`, `busy`, `error` |
+| `call_video_popped_out`, `call_compact_view`, `call_window_close_prompt` | Fenster des Anrufs | `on`, `choice`; ältere Versionen auch `call_opened_in_web_view` |
 
 ### MCP-Server für Claude Code und Codex
 

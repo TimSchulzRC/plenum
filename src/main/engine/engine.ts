@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { TokenStore, type Family } from './tokens'
 import { loginCookieToSet, mayReceiveTokens, teamsStartUrl } from './hosts'
 import { redactAuthUrl } from './silent-auth'
-import type { AccountStatus, BridgeMessage, CallState, IncomingCall, MediaStreamInfo } from '@shared/types'
+import type { AccountStatus } from '@shared/types'
 import { log } from '../log'
 import { analytics } from '../analytics'
 import { t } from '@shared/i18n'
@@ -55,10 +55,6 @@ export interface EngineEvents {
   ready: []
   realtime: [string]
   'endpoint-changed': [Family]
-  'call-state': [CallState | null]
-  'incoming-call': [IncomingCall | null]
-  bridge: [BridgeMessage]
-  streams: [MediaStreamInfo[]]
 }
 
 export class Engine extends EventEmitter<EngineEvents> {
@@ -222,7 +218,9 @@ export class Engine extends EventEmitter<EngineEvents> {
     })
 
     const wc = win.webContents
-    wc.setAudioMuted(false)
+    // Die Web-App bleibt stumm: Anrufe laufen über Plenum selbst. Ihr eigener Anruf-Endpunkt würde sonst
+    // unsichtbar mitklingeln.
+    wc.setAudioMuted(true)
     wc.setWindowOpenHandler(({ url, frameName, features }) => {
       log.info(`[${this.accountId}] window.open ${redactAuthUrl(url).slice(0, 160)} name=${frameName} features=${features}`)
       try {
@@ -484,18 +482,6 @@ export class Engine extends EventEmitter<EngineEvents> {
       /* ignore */
     }
     return 'https://teams.microsoft.com'
-  }
-
-  // Datei in ein <input type=file> der Web-App legen (z.B. eigenes Hintergrundbild).
-  async setFileInput(selector: string, path: string): Promise<boolean> {
-    const wc = this.webContents
-    if (!wc || !this.debuggerAttached) return false
-    const dbg = wc.debugger
-    const doc = (await dbg.sendCommand('DOM.getDocument', { depth: 0 })) as { root: { nodeId: number } }
-    const found = (await dbg.sendCommand('DOM.querySelector', { nodeId: doc.root.nodeId, selector })) as { nodeId: number }
-    if (!found.nodeId) return false
-    await dbg.sendCommand('DOM.setFileInputFiles', { files: [path], nodeId: found.nodeId })
-    return true
   }
 
   destroy(): void {

@@ -7,10 +7,49 @@ import { api, onEvent } from '../api'
 import { avatarUrl } from '../lib/media'
 import './call.css'
 
+// Klingelton: zwei kurze Dreiklänge, dann Pause, bis der Anruf angenommen, abgelehnt oder vorbei ist.
+// WebAudio statt einer Tondatei, damit das Paket keine Audiodatei braucht.
+function useRingtone(active: boolean): void {
+  useEffect(() => {
+    if (!active) return
+    const ctx = new AudioContext()
+    const master = ctx.createGain()
+    master.gain.value = 0.18
+    master.connect(ctx.destination)
+    const chime = (at: number) => {
+      ;[659.25, 830.61, 987.77].forEach((f, i) => {
+        const o = ctx.createOscillator()
+        const g = ctx.createGain()
+        o.type = 'sine'
+        o.frequency.value = f
+        const start = at + i * 0.14
+        g.gain.setValueAtTime(0, start)
+        g.gain.linearRampToValueAtTime(1, start + 0.02)
+        g.gain.exponentialRampToValueAtTime(0.001, start + 0.6)
+        o.connect(g).connect(master)
+        o.start(start)
+        o.stop(start + 0.65)
+      })
+    }
+    const ring = () => {
+      const now = ctx.currentTime + 0.05
+      chime(now)
+      chime(now + 0.75)
+    }
+    ring()
+    const iv = setInterval(ring, 3500)
+    return () => {
+      clearInterval(iv)
+      void ctx.close()
+    }
+  }, [active])
+}
+
 // Kleines Fenster oben rechts für eingehende Anrufe.
 export default function IncomingApp(): JSX.Element {
   const [call, setCall] = useState<IncomingCall | null>(null)
   const seen = useRef(false)
+  useRingtone(!!call)
 
   useEffect(() => {
     const off = onEvent('incoming-call', (c) => {
