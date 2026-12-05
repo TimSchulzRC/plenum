@@ -2,6 +2,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { TeamsBridge } from '@shared/ipc'
 import type { BridgeMessage } from '@shared/types'
+import type { MediaHostMessage } from '@shared/calling/media-host'
 
 const listeners = new Map<string, Set<(p: unknown) => void>>()
 ipcRenderer.on('event', (_e, name: string, payload: unknown) => {
@@ -17,6 +18,8 @@ const bridge: TeamsBridge & { setFocusContext(ctx: { accountId?: string; convers
     return () => listeners.get(event)?.delete(cb)
   }) as TeamsBridge['on'],
   bridgeSend: (msg: BridgeMessage) => ipcRenderer.send('bridge:send', msg),
+  // Nur das Medienfenster eines Anrufs (Route /media)
+  mediaSend: (msg: MediaHostMessage) => ipcRenderer.send('media:msg', msg),
   track: (event, props) => ipcRenderer.send('analytics:track', event, props),
   reportError: (report) => ipcRenderer.send('analytics:error', report),
   webContentsId: 0,

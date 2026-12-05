@@ -138,6 +138,8 @@ export class TokenStore {
   // Sie gelten nur, solange die Sitzung in diesem Mandanten läuft (ownUsable). reset() lässt sie stehen.
   ownSkype?: { token: string; exp: number; at: number; tid?: string }
   ownBases = new Map<Family, string>()
+  // Adressen für Anrufe aus authz (calling_*), siehe src/main/calling
+  ownCalling?: { conversationService?: string; trouter?: string; registrar?: string }
   // Versionskennung, mit der sich die Web-App bei den Teams-Diensten meldet (kein Geheimnis)
   clientVersion?: string
   me: JwtInfo = {}
@@ -176,6 +178,7 @@ export class TokenStore {
     this.own.clear()
     this.ownSkype = undefined
     this.ownBases.clear()
+    this.ownCalling = undefined
     if (this.meFromOwn) {
       this.me = {}
       this.meFromOwn = false
@@ -183,9 +186,10 @@ export class TokenStore {
   }
 
   // Skype-Token und Adressen aus authz übernehmen
-  setOwnAuthz(a: { skypeToken: string; exp: number; tid?: string; bases: Partial<Record<Family, string>> }): void {
+  setOwnAuthz(a: { skypeToken: string; exp: number; tid?: string; bases: Partial<Record<Family, string>>; calling?: { conversationService?: string; trouter?: string; registrar?: string } }): void {
     this.ownSkype = { token: a.skypeToken, exp: a.exp, at: Date.now(), tid: a.tid }
     this.ownBases = new Map(Object.entries(a.bases) as [Family, string][])
+    this.ownCalling = a.calling
     this.onOwn?.()
   }
 
@@ -227,6 +231,11 @@ export class TokenStore {
   // Adresse der Familie aus authz, wenn sie für die Sitzung gilt
   ownBase(family: Family): string | undefined {
     return this.ownSkype && this.ownUsable(this.ownSkype.tid) ? this.ownBases.get(family) : undefined
+  }
+
+  // Adressen für Anrufe, wenn sie für die Sitzung gelten (sonst nimmt src/main/calling die globalen)
+  callingUrls(): { conversationService?: string; trouter?: string; registrar?: string } {
+    return this.ownSkype && this.ownUsable(this.ownSkype.tid) ? (this.ownCalling ?? {}) : {}
   }
 
   // Kann die Familie mit eigenen Werten angesprochen werden (Adresse und Anmeldung)?

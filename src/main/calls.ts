@@ -1,62 +1,97 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { BrowserWindow, desktopCapturer, dialog, ipcMain, screen, shell, systemPreferences, webContents, type DesktopCapturerSource } from 'electron'
+// Anrufe ohne Teams-Web-App. Signalisierung je Konto in src/main/calling (eigener Trouter, Anrufdienst),
+// Medien im versteckten Medienfenster (src/renderer/src/media/host.ts). Anruf- und Pop-out-Fenster bekommen
+// die Videos über die Medienbrücke, Zustand und Befehle laufen wie bisher über call-state und callAction.
+import { BrowserWindow, desktopCapturer, dialog, ipcMain, screen, session, shell, systemPreferences, webContents, type DesktopCapturerSource } from 'electron'
+import { createHash, randomUUID } from 'node:crypto'
+import { release } from 'node:os'
 import type { AccountService } from './account'
-import type { BackgroundList, BridgeMessage, CallAction, CallDevices, CallParticipant, CallState, IncomingCall, MediaStreamInfo, Person } from '@shared/types'
-import { createCallWindow, createIncomingWindow, createPopoutWindow, uiWindows } from './windows'
+import type { BridgeMessage, CallAction, CallDevices, CallParticipant, CallState, IncomingCall, MediaStreamInfo, Person } from '@shared/types'
+import { createCallWindow, createIncomingWindow, createMediaWindow, createPopoutWindow, uiWindows } from './windows'
 import { log } from './log'
 import { analytics } from './analytics'
 import { isTeamsUrl } from './engine/hosts'
-import { cleanCallName } from '@shared/call-names'
+import { chromeUserAgent } from './engine/engine'
+import { TEAMS_CLIENT_VERSION } from './engine/teams-auth'
 import { msg, t, type Msg } from '@shared/i18n'
 import { displayResponse } from './display-response'
+import { CallingEngine } from './calling/engine'
+import { addParticipantBody, callbackUrl, clientInformation, CONVERSATION_PATHS, modalities, newId, parseMeetingLink, type IncomingInvite, type LocalParticipant, type MeetingLink } from './calling/ngc'
+import type { CallSession, EndReason, SessionEvent } from './calling/session'
+import { TRAP_URL, TurnCredentials } from './calling/turn'
+import type { SocketLike } from './calling/trouter'
+import { localToNgc, ngcToLocal, offerPlan, type MediaLabel } from '@shared/calling/sdp-ngc'
+import { admitBody, muteOthersBody, publishHandBody, reactionBody, removeHandBody, Roster } from '@shared/calling/roster'
+import {
+  remoteStreamId,
+  SELF_SCREEN_STREAM,
+  SELF_STREAM,
+  type LocalDescription,
+  type MediaCommand,
+  type MediaCommandResult,
+  type MediaEvent,
+  type MediaHostMessage,
+  type MidInfo,
+  type StreamLabel,
+  type TrackInfo,
+  type VideoRequest
+} from '@shared/calling/media-host'
 
 type Broadcast = (event: string, payload: unknown) => void
 
 // Electron 45 wirft bei cb({}) "Video was requested, but no video stream was provided".
-// Mit null lehnt es die Anfrage ab, und getDisplayMedia() in der Web-App scheitert sauber.
+// Mit null lehnt es die Anfrage ab, und getDisplayMedia() scheitert sauber.
 function denyDisplay(cb: (s: any) => void): void {
   cb(null)
 }
 
-// Namen aus den aria-labels bereinigen. Gleiche Personen nach der Bereinigung nur einmal.
-function cleanParticipants(list: CallParticipant[] | undefined): CallParticipant[] {
-  const out: CallParticipant[] = []
-  for (const p of list ?? []) {
-    const { name, external } = cleanCallName(p.name)
-    const id = p.isMe ? p.id : name
-    const prev = out.find((x) => x.id.toLowerCase() === id.toLowerCase())
-    if (prev) {
-      // Dieselbe Person aus zwei Quellen der Seite: Hinweis auf extern nicht verlieren
-      prev.external ||= external
-      continue
-    }
-    out.push({ ...p, id, name, external: external || p.external })
-  }
-  return out
-}
-
-// Hinweise im Anruffenster, wenn Teams nach "Teilen" keine Quelle anfragt
 const SHARE_FAILED: Record<string, Msg> = {
   disabled: msg('Teilen geht erst, wenn der Anruf verbunden ist.'),
-  no_tray: msg('Teams hat das Teilen-Menü nicht geöffnet. Versuch es gleich noch einmal.'),
   source: msg('Diese Quelle ließ sich nicht teilen. Nimm ein anderes Fenster oder den ganzen Bildschirm.'),
-  unknown: msg('Teams hat das Teilen nicht gestartet. Versuch es gleich noch einmal.')
+  unknown: msg('Das Teilen ließ sich nicht starten. Versuch es gleich noch einmal.')
 }
 
-// Hinweise, wenn Teams eine Person nicht in den Anruf holt. Schlüssel: Schritt, an dem es scheiterte.
 const ADD_FAILED: Record<string, Msg> = {
   no_call: msg('Personen lassen sich erst hinzufügen, wenn der Anruf verbunden ist.'),
-  no_entry: msg('Teams bietet in diesem Anruf kein Hinzufügen an.'),
-  no_result: msg('Teams hat die Person in seiner Suche nicht gefunden.'),
+  no_entry: msg('In diesem Anruf lassen sich keine Personen hinzufügen.'),
   already_in_call: msg('Die Person ist schon im Anruf.'),
-  ambiguous: msg('Teams findet mehrere Personen mit diesem Namen. Füge sie in der Teams-Webansicht hinzu.'),
-  busy: msg('Teams fügt gerade schon jemanden hinzu.'),
-  unknown: msg('Teams hat die Person nicht hinzugefügt.')
+  unknown: msg('Die Person wurde nicht hinzugefügt.')
 }
 
-type CallOrigin = 'meeting' | 'call' | 'incoming' | 'web_view'
+// Text im Anruffenster, wenn der Anruf ohne Verbindung endet
+const END_TEXT: Partial<Record<EndReason, Msg>> = {
+  declined: msg('Der Anruf wurde abgelehnt.'),
+  busy: msg('Besetzt.'),
+  unavailable: msg('Die Person ist gerade nicht erreichbar.'),
+  'no-answer': msg('Niemand hat abgenommen.'),
+  timeout: msg('Der Anruf kam nicht zustande.'),
+  // Vom Dienst beendet, bevor der Anruf stand (z. B. Ziel unbekannt)
+  remote: msg('Der Anruf kam nicht zustande.'),
+  failed: msg('Der Anruf konnte nicht gestartet werden.')
+}
 
-// Ein Anruf von Start bis Ende, nur für die Nutzungsdaten
+// Reaktionen im Menü des Anruffensters (Suchmuster) → Name bei Teams
+const REACTION_NAMES: [RegExp, string][] = [
+  [/like|gefällt/, 'like'],
+  [/heart|love|herz/, 'heart'],
+  [/applause|applaus|klatsch/, 'applause'],
+  [/laugh|lachen/, 'laugh'],
+  [/surprise|wow|überrasch/, 'surprised']
+]
+
+type CallOrigin = 'meeting' | 'call' | 'incoming'
+
+// Grund für call_start_failed (Nutzungsdaten): nur feste Werte, nie Fehlertexte
+function failReason(m: string): string {
+  if (m === 'trouter-down') return 'trouter'
+  if (m === 'bad-link') return 'link'
+  if (m === 'no-target') return 'target'
+  if (/NotAllowed|NotFound|Permission/i.test(m)) return 'permission'
+  if (/^media-/.test(m)) return 'media'
+  if (/^(attach|accept)-|^no-offer$/.test(m)) return 'answer'
+  return 'other'
+}
+
 interface CallStats {
   origin: CallOrigin
   requestedAt: number
@@ -66,8 +101,170 @@ interface CallStats {
   sharedScreen: boolean
   cameraUsed: boolean
   lobby: boolean
-  // Start gescheitert oder abgebrochen, schon gemeldet
   reported: boolean
+}
+
+// Ein laufender oder startender Anruf
+interface Call {
+  id: string
+  acct: AccountService
+  origin: CallOrigin
+  session?: CallSession
+  roster: Roster
+  meeting: boolean
+  title: string
+  conversationId?: string
+  // 1:1: Gegenseite
+  remote?: { id: string; name: string }
+  // Besprechung: Link und Ziel des Beitritts
+  link?: MeetingLink
+  phase: CallState['phase']
+  startedAt?: number
+  muted: boolean
+  cameraOn: boolean
+  sharing: boolean
+  error?: string
+  endText?: string
+  // Medien
+  mediaReady?: Promise<void>
+  localSdp?: string
+  midInfo: MidInfo[]
+  tracks: TrackInfo[]
+  dtlsRole?: 'active' | 'passive'
+  levels: { remote: number; self: number }
+  dominant: number[]
+  // Besprechung: Quelle (MSI) je Empfangs-m-Zeile
+  subscriptions: Map<string, number>
+  self: LocalParticipant
+  renegotiating: Promise<void>
+  mcpSourceSent?: number
+  recordingNoticed: boolean
+  connectionLost?: NodeJS.Timeout
+}
+
+interface Ring {
+  acct: AccountService
+  session: CallSession
+  invite: IncomingInvite
+  attached: Promise<string | undefined>
+  info: IncomingCall
+}
+
+// Kennung dieses Geräts beim Registrar je Konto: gleich über Neustarts, ohne sie speichern zu müssen
+function endpointIdFor(accountId: string): string {
+  const h = createHash('sha256').update(`plenum-calls:${accountId}`).digest('hex')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${((parseInt(h[16], 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`
+}
+
+function osName(): string {
+  return process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux'
+}
+
+// DTLS-Rolle nach einer Aushandlung, für Folgeangebote (localToNgc ersetzt damit actpass)
+function dtlsRoleAfter(offerer: 'local' | 'remote', localSdp: string | undefined, remoteSdp: string): 'active' | 'passive' | undefined {
+  const setup = (sdp: string | undefined) => /a=setup:(active|passive)/.exec(sdp ?? '')?.[1] as 'active' | 'passive' | undefined
+  if (offerer === 'local') {
+    const r = setup(remoteSdp)
+    return r === 'active' ? 'passive' : r === 'passive' ? 'active' : undefined
+  }
+  return setup(localSdp)
+}
+
+// ---------- Medienfenster ----------
+
+class MediaHost {
+  win: BrowserWindow | null = null
+  private ready?: Promise<void>
+  private readyResolve?: () => void
+  private seq = 0
+  private pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>()
+
+  constructor(
+    private readonly onEvent: (e: MediaEvent) => void,
+    private readonly onStreams: (s: MediaStreamInfo[]) => void,
+    private readonly onBridge: (m: BridgeMessage) => void,
+    private readonly onReady: () => void
+  ) {}
+
+  get wcId(): number | undefined {
+    return this.win && !this.win.isDestroyed() ? this.win.webContents.id : undefined
+  }
+
+  open(): Promise<void> {
+    if (this.win && !this.win.isDestroyed() && this.ready) return this.ready
+    this.ready = new Promise<void>((resolve) => (this.readyResolve = resolve))
+    const win = createMediaWindow()
+    this.win = win
+    win.on('closed', () => {
+      if (this.win !== win) return
+      this.win = null
+      this.ready = undefined
+      for (const [id, p] of this.pending) {
+        clearTimeout(p.timer)
+        p.reject(new Error('media-window-closed'))
+        this.pending.delete(id)
+      }
+    })
+    return this.ready
+  }
+
+  handle(m: MediaHostMessage): void {
+    switch (m.type) {
+      case 'ready':
+        this.readyResolve?.()
+        this.onReady()
+        break
+      case 'result': {
+        const p = this.pending.get(m.id)
+        if (!p) break
+        this.pending.delete(m.id)
+        clearTimeout(p.timer)
+        if (m.ok) p.resolve(m.value)
+        else p.reject(new Error(m.error))
+        break
+      }
+      case 'event':
+        this.onEvent(m.event)
+        break
+      case 'streams':
+        this.onStreams(m.streams)
+        break
+      case 'bridge':
+        this.onBridge(m.msg)
+        break
+    }
+  }
+
+  async cmd<K extends MediaCommand['op']>(cmd: Extract<MediaCommand, { op: K }>, timeout = 20_000): Promise<MediaCommandResult[K]> {
+    await this.open()
+    const win = this.win
+    if (!win || win.isDestroyed()) throw new Error('media-window-closed')
+    const id = ++this.seq
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id)
+        reject(new Error(`media-timeout:${cmd.op}`))
+      }, timeout)
+      this.pending.set(id, { resolve, reject, timer })
+      win.webContents.send('event', 'media-cmd', { id, cmd })
+    })
+  }
+
+  send(name: string, payload: unknown): void {
+    if (this.win && !this.win.isDestroyed()) this.win.webContents.send('event', name, payload)
+  }
+
+  close(): void {
+    const win = this.win
+    if (!win || win.isDestroyed()) return
+    void this.cmd({ op: 'close' }, 3000)
+      .catch(() => undefined)
+      .finally(() => {
+        if (!win.isDestroyed()) win.destroy()
+      })
+    this.win = null
+    this.ready = undefined
+  }
 }
 
 export class CallManager {
@@ -77,51 +274,139 @@ export class CallManager {
   callWindow: BrowserWindow | null = null
   incomingWindow: BrowserWindow | null = null
   popouts = new Set<BrowserWindow>()
-  private activeAccountId?: string
+  private call?: Call
+  private readonly rings = new Map<string, Ring>()
+  // Anruf- und Pop-out-Fenster, die abonniert haben, bevor es ein Medienfenster gab
+  private readonly waitingReceivers = new Set<number>()
+  private readonly engines = new Map<string, { engine: CallingEngine; turn: TurnCredentials }>()
+  private readonly media: MediaHost
   private compact = false
   // Ton im Anruf. Die Lautstärke bleibt für den nächsten Anruf, stumm nur bis zum Auflegen.
   private sound = { muted: false, volume: 100 }
-  // Konto, in dessen Web-App der Ton gerade geregelt ist
-  private soundAccountId?: string
-
-  // Läuft oder startet gerade ein Anruf in diesem Konto (auch ein angenommener, bevor Teams ihn meldet)?
-  // Dann darf seine Web-App nicht neu laden.
-  busy(accountId: string): boolean {
-    return this.activeAccountId === accountId
-  }
+  // Geräte, die im Anruf gewählt wurden, für den nächsten Anruf
+  private devices: { mic?: string; camera?: string; speaker?: string } = {}
+  // Geräte aus den Einstellungen (Namen)
+  private preferred: { mic?: string; camera?: string; speaker?: string } = {}
   private normalBounds?: Electron.Rectangle
   private closeTimer?: NodeJS.Timeout
   private pendingDisplay?: { cb: (s: any) => void; sources: DesktopCapturerSource[] }
   private loadingDisplay?: { cb: (s: any) => void }
-  private probes = new Map<string, (r: unknown) => void>()
-  // Zählt Anrufstarts, damit alte Zeitgeber einen neueren Start nicht beenden
-  private pendingSeq = 0
-  // Nach einem abgebrochenen Start: Klickt die Web-App doch noch auf "Anrufen", sofort wieder auflegen
-  private cancelled?: { accountId: string; until: number }
   private stats?: CallStats
-  // Zuletzt angenommener eingehender Anruf: verschwindet ein anderer, war er verpasst
-  private answeredIncoming?: string
-  private rpcSeq = 0
-  private rpcPending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>()
+  private displayReady = false
 
   constructor(
     private readonly accounts: () => AccountService[],
     private readonly broadcast: Broadcast,
     private readonly isQuitting: () => boolean = () => false
   ) {
-    ipcMain.on('engine:msg', (e, msg) => this.onEngineMessage(e.sender.id, msg))
-    ipcMain.on('bridge:send', (e, msg: BridgeMessage) => this.onReceiverMessage(e.sender.id, msg))
+    this.media = new MediaHost(
+      (e) => this.onMediaEvent(e),
+      (s) => this.onStreams(s),
+      (m) => this.onMediaBridge(m),
+      () => this.onMediaReady()
+    )
+    ipcMain.on('bridge:send', (e, m: BridgeMessage) => this.onReceiverMessage(e.sender.id, m))
+    ipcMain.on('media:msg', (e, m: MediaHostMessage) => {
+      if (e.sender.id === this.media.wcId) this.media.handle(m)
+    })
   }
 
+  // Läuft oder startet gerade ein Anruf in diesem Konto? Dann darf seine Web-App nicht neu laden: Gastkonten
+  // nehmen den Skype-Token noch aus ihr.
+  busy(accountId: string): boolean {
+    return this.call?.acct.id === accountId || [...this.rings.values()].some((r) => r.acct.id === accountId)
+  }
+
+  // ---------- Konten ----------
+
+  // Beim Anlegen eines Kontos: Anruf-Trouter des Kontos. Er startet, sobald es einen Skype-Token gibt.
   setupSession(acct: AccountService): void {
-    acct.engine.ses.setDisplayMediaRequestHandler(
+    this.setupDisplayMedia()
+    if (this.engines.has(acct.id)) return
+    const tokens = acct.engine.tokens
+    const engine = new CallingEngine({
+      accountId: acct.id,
+      epid: endpointIdFor(acct.id),
+      skypeToken: () => tokens.skype(),
+      clientVersion: () => tokens.clientVersion || TEAMS_CLIENT_VERSION,
+      clientInfo: () => clientInformation(tokens.clientVersion || TEAMS_CLIENT_VERSION, { os: osName(), osVer: release(), browserVer: process.versions.chrome ?? '' }),
+      urls: () => tokens.callingUrls(),
+      fetch: async (url, init) => {
+        // Kleinschreibung: request() ergänzt accept und content-type sonst ein zweites Mal
+        const headers = Object.fromEntries(Object.entries(init.headers).map(([k, v]) => [k.toLowerCase(), v]))
+        const res = await acct.engine.request('other', url, { method: init.method, headers, body: init.body, raw: true, bare: true, timeout: init.timeout })
+        return { status: res.status, text: await res.text().catch(() => '') }
+      },
+      socket: (url, headers) => new WebSocket(url, { headers } as any) as unknown as SocketLike,
+      log: (line) => log.info(`[${acct.id}] ${line}`),
+      onIncoming: (inv) => this.onIncoming(acct, inv),
+      userAgent: chromeUserAgent()
+    })
+    const turn = new TurnCredentials(
+      async () => {
+        const token = tokens.skype()
+        if (!token) return { status: 401 }
+        const res = await acct.engine.request('other', TRAP_URL, { method: 'GET', headers: { 'X-Skypetoken': token, 'api-version': '2', accept: 'application/json' }, bare: true, timeout: 15_000 })
+        return { status: res.status, json: await res.json().catch(() => undefined) }
+      },
+      (line) => log.info(`[${acct.id}] ${line}`)
+    )
+    this.engines.set(acct.id, { engine, turn })
+    // Starten, sobald ein Skype-Token da ist (eigener aus authz oder der der Web-App)
+    const tryStart = () => {
+      if (tokens.skype() && !engine.up) engine.start()
+      else engine.tokensChanged()
+    }
+    const prevOwn = tokens.onOwn
+    tokens.onOwn = () => {
+      prevOwn?.()
+      tryStart()
+    }
+    const prevChange = tokens.onChange
+    tokens.onChange = (family) => {
+      prevChange?.(family)
+      if (!engine.up && tokens.skype()) engine.start()
+    }
+    acct.engine.on('ready', tryStart)
+    tryStart()
+  }
+
+  // Konto entfernt oder App beendet: abmelden
+  async removeAccount(accountId: string): Promise<void> {
+    const e = this.engines.get(accountId)
+    this.engines.delete(accountId)
+    await e?.engine.stop().catch(() => undefined)
+  }
+
+  async stopAll(): Promise<void> {
+    await Promise.all([...this.engines.keys()].map((id) => this.removeAccount(id)))
+  }
+
+  private engineOf(acct: AccountService): { engine: CallingEngine; turn: TurnCredentials } {
+    let e = this.engines.get(acct.id)
+    if (!e) {
+      this.setupSession(acct)
+      e = this.engines.get(acct.id)!
+    }
+    return e
+  }
+
+  private selfOf(acct: AccountService, engine: CallingEngine, participantId = newId()): LocalParticipant {
+    const mri = acct.record.mri ?? (acct.engine.tokens.me.oid ? `8:orgid:${acct.engine.tokens.me.oid}` : '')
+    return engine.participant(mri, acct.record.displayName || acct.me?.displayName, participantId)
+  }
+
+  // ---------- Bildschirmfreigabe ----------
+
+  // Das Medienfenster läuft in der Standardsitzung. Die Quellenauswahl zeigt das Anruffenster.
+  private setupDisplayMedia(): void {
+    if (this.displayReady) return
+    this.displayReady = true
+    session.defaultSession.setDisplayMediaRequestHandler(
       (_req, cb) => {
         void (async () => {
-          // Eine ältere Anfrage ohne Antwort zuerst ablehnen. Sonst wartet die Web-App ewig auf sie.
           this.denyPendingDisplay()
           const t0 = Date.now()
-          // Die Quellen zu lesen dauert ein paar Sekunden. So lange zeigt die Auswahl, dass sie lädt.
-          // Wer währenddessen abbricht, lehnt die Anfrage sofort ab (denyPendingDisplay).
           const req = { cb }
           this.loadingDisplay = req
           const target = this.callWindow && !this.callWindow.isDestroyed() ? this.callWindow : BrowserWindow.getFocusedWindow()
@@ -131,21 +416,17 @@ export class CallManager {
             target.focus()
           }
           this.broadcast('display-sources-loading', true)
-          // Ohne Freigabe in den Systemeinstellungen liefert macOS keine Quellen. Die Auswahl zeigt dann
-          // einen Hinweis. getSources trotzdem aufrufen: Erst das fragt beim ersten Mal nach der
-          // Berechtigung und trägt die App in die Liste ein. Vorher meldet macOS schon "denied".
+          // Ohne Freigabe in den Systemeinstellungen liefert macOS keine Quellen. getSources trotzdem aufrufen:
+          // Erst das fragt beim ersten Mal nach der Berechtigung und trägt die App in die Liste ein.
           const access = process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted'
-          log.info('display media requested, screen access', access)
           let sources: DesktopCapturerSource[] = []
           try {
             sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 }, fetchWindowIcons: false })
             log.info(`display sources: ${sources.length} after ${Date.now() - t0} ms`)
           } catch (e) {
-            // Electron lehnt hier mit einem String ab, nicht mit einem Error
             log.warn('desktopCapturer.getSources failed', e instanceof Error ? e.message : String(e))
           }
           if (!sources.length) analytics.track('screen_share_failed', { reason: access === 'granted' ? 'sources' : 'permission' })
-          // Während des Ladens abgebrochen, das Anruffenster geschlossen oder eine neue Anfrage: schon abgelehnt
           if (this.loadingDisplay !== req) return
           this.loadingDisplay = undefined
           this.pendingDisplay = { cb, sources }
@@ -172,7 +453,6 @@ export class CallManager {
     const p = this.pendingDisplay
     this.pendingDisplay = undefined
     if (!p) {
-      // Abbrechen, solange die Quellen noch laden
       this.denyPendingDisplay()
       return
     }
@@ -184,305 +464,882 @@ export class CallManager {
     try {
       p.cb(displayResponse(src))
     } catch (e) {
-      // Electron hat die Anfrage dann schon abgelehnt, getDisplayMedia scheitert in Teams
       log.warn(`display source ${src.id.startsWith('screen') ? 'screen' : 'window'} rejected`, e instanceof Error ? e.message : String(e))
       analytics.track('screen_share_failed', { reason: 'source' })
       this.broadcast('call-notice', t(SHARE_FAILED.source))
     }
   }
 
-  private accountByWc(id: number): AccountService | undefined {
-    return this.accounts().find((a) => a.engine.webContents?.id === id)
-  }
-
-  private activeAccount(): AccountService | undefined {
-    if (this.activeAccountId) return this.accounts().find((a) => a.id === this.activeAccountId)
-    return undefined
-  }
-
-  private onEngineMessage(wcId: number, msg: any): void {
-    const acct = this.accountByWc(wcId)
-    if (!acct || !msg) return
-    switch (msg.ch) {
-      case 'call-state':
-        this.onCallState(acct, msg.state)
-        break
-      case 'incoming-call':
-        this.onIncoming(acct, msg.call)
-        break
-      case 'streams':
-        if (this.activeAccountId === acct.id || !this.activeAccountId) {
-          const streams = (msg.streams as MediaStreamInfo[]).map((s) => {
-            const { name, external } = cleanCallName(s.label)
-            return { ...s, label: name, external }
-          })
-          this.streams = streams
-          this.broadcast('bridge', { type: 'streams', streams })
-        }
-        break
-      case 'bridge': {
-        const m = msg.msg as BridgeMessage & { receiverId: number }
-        const wc = webContents.fromId(m.receiverId)
-        if (wc && !wc.isDestroyed()) wc.send('event', 'bridge', m)
-        break
-      }
-      case 'probe': {
-        const cb = this.probes.get(acct.id)
-        this.probes.delete(acct.id)
-        cb?.(msg.result)
-        break
-      }
-      case 'call-start-failed':
-        // reason: Text, mit dem Teams die Anrufart sperrt, z.B. "Keine verfügbare Kamera gefunden"
-        if (this.activeAccountId === acct.id && this.state?.phase === 'connecting') this.failPending('web_app', typeof msg.reason === 'string' ? msg.reason.slice(0, 120) : undefined)
-        break
-      case 'display-media-requested':
-        break
-      case 'share-failed': {
-        // Teams hat nach "Teilen" keine Quelle angefragt
-        const reason = typeof msg.reason === 'string' ? msg.reason : 'unknown'
-        analytics.track('screen_share_failed', { reason })
-        if (this.activeAccountId === acct.id) this.broadcast('call-notice', t(SHARE_FAILED[reason] ?? SHARE_FAILED.unknown))
-        break
-      }
-      case 'log':
-        log.info(`[engine ${acct.id}] ${String(msg.text).slice(0, 800)}`)
-        break
-      case 'rpc-result': {
-        const p = this.rpcPending.get(msg.id)
-        if (!p) break
-        this.rpcPending.delete(msg.id)
-        clearTimeout(p.timer)
-        if (msg.error) p.reject(new Error(msg.error))
-        else p.resolve(msg.result)
-        break
-      }
-    }
-  }
-
-  private conversationId?: string
+  // ---------- Starten ----------
 
   // Thread-ID aus einem Besprechungslink lesen
   static threadFromJoinUrl(url: string): string | undefined {
-    const m = decodeURIComponent(url).match(/(19:meeting_[^/@]+@thread\.v2)/)
-    return m?.[1]
+    return parseMeetingLink(url)?.threadId ?? decodeURIComponent(url).match(/(19:meeting_[^/@]+@thread\.v2)/)?.[1]
   }
 
-  openCallChat(openMain: (accountId: string, conversationId: string) => void): void {
-    const acct = this.activeAccount()
-    if (acct && this.conversationId) openMain(acct.id, this.conversationId)
-    else this.action('toggleChat')
+  private newCall(acct: AccountService, origin: CallOrigin, title: string, engine: CallingEngine, meeting: boolean): Call {
+    return {
+      id: randomUUID(),
+      acct,
+      origin,
+      roster: new Roster({ selfMri: acct.record.mri ?? '' }),
+      meeting,
+      title,
+      phase: 'connecting',
+      muted: false,
+      cameraOn: false,
+      sharing: false,
+      midInfo: [],
+      tracks: [],
+      levels: { remote: 0, self: 0 },
+      dominant: [],
+      subscriptions: new Map(),
+      self: this.selfOf(acct, engine),
+      renegotiating: Promise.resolve(),
+      recordingNoticed: false
+    }
   }
 
-  private onCallState(acct: AccountService, raw: any): void {
-    const phase = raw?.phase ?? 'idle'
-    // Solange ein Anruf/Beitritt angestoßen wird, meldet die Seite noch "idle". Ob der Start scheitert,
-    // entscheiden setPending und failPending.
-    if (phase === 'idle' && this.activeAccountId === acct.id && this.state?.phase === 'connecting') return
-    if (phase === 'idle') {
-      if (this.activeAccountId === acct.id) {
-        // Ein angenommener Anruf meldet „idle“, bis Teams verbunden hat: dann noch kein Ende
-        if (this.state) this.finishStats()
-        this.resetSound()
-        this.denyPendingDisplay()
-        this.activeAccountId = undefined
-        this.conversationId = undefined
-        this.state = null
-        this.streams = []
-        this.broadcast('call-state', null)
-        clearTimeout(this.closeTimer)
-        this.closeTimer = setTimeout(() => this.closeCallWindows(), 1200)
-      }
+  async startCall(acct: AccountService, target: { mris?: string[]; conversationId?: string }, video: boolean): Promise<void> {
+    if (this.call) {
+      this.openCallWindow()
       return
     }
-    if (this.activeAccountId && this.activeAccountId !== acct.id) return
-    if (!this.state && this.cancelled?.accountId === acct.id && Date.now() < this.cancelled.until) {
-      log.info('call started after cancel, leaving', phase)
-      acct.engine.send('engine:cmd', { ch: 'action', action: phase === 'prejoin' ? 'cancelJoin' : 'hangup' })
-      return
+    const { engine, turn } = this.engineOf(acct)
+    const chat = target.conversationId ? acct.chats.get(target.conversationId) : undefined
+    // Besprechungschat: der Besprechung beitreten
+    if (chat?.kind === 'meeting' || /^19:meeting_/.test(target.conversationId ?? '')) {
+      const url = chat?.meeting?.joinUrl
+      if (url) return this.joinMeeting(acct, url)
     }
-    clearTimeout(this.closeTimer)
-    const wasIdle = !this.state
-    this.activeAccountId = acct.id
-    const state: CallState = {
-      accountId: acct.id,
-      ...raw,
-      soundMuted: this.sound.muted,
-      volume: this.sound.volume,
-      participants: cleanParticipants(raw?.participants),
-      conversationId: this.conversationId
+    let mris = target.mris ?? []
+    if (chat && chat.kind !== 'oneOnOne') mris = chat.members
+    else if (chat) mris = chat.members.slice(0, 1)
+    const oneOnOne = mris.length === 1
+    const existing = oneOnOne ? [...acct.chats.values()].find((c) => c.kind === 'oneOnOne' && c.members[0] === mris[0]) : undefined
+    const names = mris.map((m) => acct.people.get(m)?.displayName ?? chat?.memberNames?.[m] ?? '')
+    const title = (chat && chat.kind !== 'oneOnOne' && chat.title) || names.filter(Boolean).join(', ') || t('Anruf')
+    const call = this.newCall(acct, 'call', title, engine, false)
+    call.conversationId = chat?.id ?? existing?.id
+    call.cameraOn = video
+    if (oneOnOne) call.remote = { id: mris[0], name: names[0] || t('Unbekannt') }
+    this.call = call
+    this.beginStats('call')
+    log.info('call start', video ? 'video' : 'audio', oneOnOne ? '1:1' : `group ${mris.length}`)
+    this.publish()
+    this.openCallWindow()
+    try {
+      if (!mris.length) throw new Error('no-target')
+      await this.prepareMedia(call, turn, { video, plan: true })
+      const surl = await engine.waitUp()
+      if (!surl) throw new Error('trouter-down')
+      if (this.call !== call) return
+      const offer = await this.ownOffer(call)
+      const session = this.createSession(call, engine, 'outgoing')
+      this.media.cmd({ op: 'ringback', on: true }).catch(() => undefined)
+      const groupChat = chat && chat.kind !== 'oneOnOne' ? { threadId: chat.id, messageId: null } : null
+      await session.start({ offer, modalities: modalities({ video }), to: mris.map((id, i) => ({ id, displayName: names[i] || undefined })), groupChat, subject: groupChat ? chat?.title : undefined })
+    } catch (e) {
+      this.fail(call, e as Error)
     }
-    this.state = state
-    if (this.soundAccountId !== acct.id) this.applySound(acct)
-    this.updateStats(state)
-    this.broadcast('call-state', state)
-    if (wasIdle) this.openCallWindow()
-  }
-
-  private onIncoming(acct: AccountService, call: any): void {
-    if (call) {
-      if (this.incoming?.id !== call.id) analytics.track('incoming_call_received', { video: !!call.isVideo })
-      this.incoming = { accountId: acct.id, ...call, callerName: call.callerName === 'Unbekannt' ? t('Unbekannt') : call.callerName }
-      if (!this.incomingWindow || this.incomingWindow.isDestroyed()) {
-        const win = createIncomingWindow()
-        this.incomingWindow = win
-        win.on('closed', () => (this.incomingWindow = null))
-        // Das Fenster lädt erst nach dem Broadcast – Zustand nach dem Laden erneut senden.
-        win.webContents.once('did-finish-load', () => {
-          if (!win.isDestroyed()) win.webContents.send('event', 'incoming-call', this.incoming)
-        })
-      } else {
-        this.incomingWindow.showInactive()
-      }
-      this.broadcast('incoming-call', this.incoming)
-    } else if (this.incoming && this.incoming.accountId === acct.id) {
-      if (this.incoming.id !== this.answeredIncoming) analytics.track('incoming_call_missed', { video: !!this.incoming.isVideo })
-      // Die ID ist der Name des Anrufers: gilt nur für dieses Klingeln
-      this.answeredIncoming = undefined
-      this.incoming = null
-      this.broadcast('incoming-call', null)
-      if (this.incomingWindow && !this.incomingWindow.isDestroyed()) this.incomingWindow.close()
-    }
-  }
-
-  private onReceiverMessage(receiverId: number, msg: BridgeMessage): void {
-    const acct = this.activeAccount() ?? this.accounts().find((a) => a.engine.status === 'ready')
-    if (!acct) return
-    acct.engine.send('engine:cmd', { ch: 'bridge', msg: { ...msg, receiverId } })
-  }
-
-  answer(call: IncomingCall, mode: 'video' | 'audio' | 'decline'): void {
-    const acct = this.accounts().find((a) => a.id === call.accountId)
-    if (!acct) return
-    const action = mode === 'video' ? 'acceptVideo' : mode === 'audio' ? 'acceptAudio' : 'decline'
-    acct.engine.send('engine:cmd', { ch: 'action', action })
-    this.answeredIncoming = call.id
-    if (mode !== 'decline') {
-      this.cancelled = undefined
-      this.activeAccountId = acct.id
-      this.beginStats('incoming')
-      // Verbindet Teams den angenommenen Anruf nicht, zählt er als nicht beigetreten
-      const st = this.stats
-      setTimeout(() => {
-        if (this.stats === st && !st?.connectedAt && !this.state) this.finishStats()
-      }, 60_000)
-    }
-  }
-
-  action(action: CallAction | 'startVideoCall' | 'startAudioCall', arg?: string, accountId?: string): void {
-    // Solange der Anruf erst gestartet wird, gibt es in der Web-App noch nichts zum Auflegen
-    if ((action === 'hangup' || action === 'cancelJoin') && !accountId && (!this.state || this.state.phase === 'connecting')) {
-      this.cancelPending(true)
-      return
-    }
-    const acct = (accountId && this.accounts().find((a) => a.id === accountId)) || this.activeAccount()
-    if (!acct) return
-    acct.engine.send('engine:cmd', { ch: 'action', action, arg })
   }
 
   joinMeeting(acct: AccountService, joinUrl: string): void {
-    // Zoom- oder Webex-Links aus dem Kalender gehören in den Browser, nicht in die Teams-Web-App
+    // Zoom- oder Webex-Links aus dem Kalender gehören in den Browser
     if (!isTeamsUrl(joinUrl)) {
       if (/^https:/.test(joinUrl)) void shell.openExternal(joinUrl)
       analytics.track('meeting_opened_in_browser', {}, { active: true })
       return
     }
-    if (this.state && this.activeAccountId) {
+    if (this.call) {
       this.openCallWindow()
       return
     }
-    this.cancelled = undefined
-    this.activeAccountId = acct.id
-    this.conversationId = CallManager.threadFromJoinUrl(joinUrl)
-    acct.engine.navigate(joinUrl)
+    const link = parseMeetingLink(joinUrl)
+    const { engine, turn } = this.engineOf(acct)
+    const call = this.newCall(acct, 'meeting', t('Besprechung'), engine, true)
+    call.link = link ?? undefined
+    call.conversationId = link?.threadId
+    const chat = link?.threadId ? acct.chats.get(link.threadId) : undefined
+    if (chat?.title) call.title = chat.title
+    call.phase = 'prejoin'
+    this.call = call
     this.beginStats('meeting')
+    this.publish()
     this.openCallWindow()
-    this.setPending(acct.id, t('Besprechung wird geöffnet …'), false)
+    if (!link) {
+      this.fail(call, new Error('bad-link'))
+      return
+    }
+    void this.prepareMedia(call, turn, { video: false, plan: true }).catch((e) => this.fail(call, e as Error))
   }
 
-  async startCall(acct: AccountService, target: { mris?: string[]; conversationId?: string }, video: boolean): Promise<void> {
-    if (this.state) {
-      this.openCallWindow()
-      return
+  // Beitreten aus der Vorschau
+  private async join(call: Call): Promise<void> {
+    if (call.phase !== 'prejoin' || !call.link) return
+    const { engine } = this.engineOf(call.acct)
+    call.phase = 'connecting'
+    this.publish()
+    try {
+      await call.mediaReady
+      const surl = await engine.waitUp()
+      if (!surl) throw new Error('trouter-down')
+      if (this.call !== call) return
+      const offer = await this.ownOffer(call)
+      const session = this.createSession(call, engine, 'meeting')
+      const l = call.link
+      await session.start({
+        join: true,
+        offer,
+        modalities: modalities({ video: call.cameraOn }),
+        muted: call.muted,
+        groupChat: l.threadId ? { threadId: l.threadId, messageId: l.messageId ?? '0' } : null,
+        meetingInfo: l.tenantId || l.organizerId ? { tenantId: l.tenantId, organizerId: l.organizerId, replyChainMessageId: l.messageId } : null,
+        meetingData: l.meetingData ?? null
+      })
+    } catch (e) {
+      this.fail(call, e as Error)
     }
-    this.cancelled = undefined
-    this.activeAccountId = acct.id
-    this.conversationId = target.conversationId
-    const origin = acct.engine.webOrigin()
-    let url: string
-    if (target.conversationId) {
-      url = `${origin}/l/chat/${encodeURIComponent(target.conversationId)}/0?tenantId=${acct.record.tenantId ?? ''}`
-    } else {
-      const mris = target.mris ?? []
-      // Vorhandenen 1:1-Chat bevorzugen
-      const existing = mris.length === 1 ? [...acct.chats.values()].find((c) => c.kind === 'oneOnOne' && c.members[0] === mris[0]) : undefined
-      if (existing) url = `${origin}/l/chat/${encodeURIComponent(existing.id)}/0?tenantId=${acct.record.tenantId ?? ''}`
-      else {
-        const people = await acct.getPeople(mris)
-        const users = people.map((p) => p.upn || p.email || p.mri).join(',')
-        url = `${origin}/l/chat/0/0?users=${encodeURIComponent(users)}`
+  }
+
+  // Medienfenster und Verbindung vorbereiten. plan: eigenes Angebot (Reihenfolge der m-Zeilen von Teams)
+  private prepareMedia(call: Call, turn: TurnCredentials, o: { video: boolean; plan: boolean }): Promise<void> {
+    call.mediaReady = (async () => {
+      const iceServers = await turn.get()
+      if (!iceServers.length) log.warn('call: kein TURN-Zugang, nur direkte Verbindungen')
+      await this.media.open()
+      const plan = o.plan ? offerPlan({ meeting: call.meeting, video: o.video ? 'sendrecv' : call.meeting ? 'recvonly' : 'inactive' }) : undefined
+      await this.media.cmd({
+        op: 'setup',
+        setup: { iceServers, plan, meeting: call.meeting, camera: o.video, muted: call.muted, devices: this.devices, preferred: this.preferred, volume: this.sound.volume, soundMuted: this.sound.muted }
+      })
+      call.cameraOn = o.video
+      this.publish()
+    })()
+    return call.mediaReady
+  }
+
+  private async ownOffer(call: Call): Promise<string> {
+    await call.mediaReady
+    const local = await this.media.cmd({ op: 'offer', meeting: call.meeting }, 30_000)
+    call.localSdp = local.sdp
+    return localToNgc(local.sdp, { type: 'offer', labels: local.labels as Record<string, MediaLabel>, meeting: call.meeting, dtlsRole: call.dtlsRole })
+  }
+
+  private toNgcAnswer(call: Call, local: LocalDescription): string {
+    call.localSdp = local.sdp
+    return localToNgc(local.sdp, { type: 'answer', labels: local.labels as Record<string, MediaLabel>, meeting: call.meeting })
+  }
+
+  private createSession(call: Call, engine: CallingEngine, kind: 'outgoing' | 'meeting'): CallSession {
+    const session = engine.createSession(kind, {
+      self: call.self,
+      applyAnswer: (sdp, provisional) => this.applyAnswer(call, sdp, provisional),
+      answerOffer: (sdp) => this.answerOffer(call, sdp),
+      onEvent: (e) => this.onSessionEvent(call, e)
+    })
+    call.session = session
+    return session
+  }
+
+  private async applyAnswer(call: Call, sdp: string, provisional: boolean): Promise<void> {
+    const local = ngcToLocal(sdp, { type: 'answer', meeting: call.meeting || !!call.session?.multiParty, localSdp: call.localSdp })
+    call.midInfo = local.media
+    await this.media.cmd({ op: 'applyAnswer', sdp: local.sdp, provisional, media: local.media })
+    if (!provisional) call.dtlsRole = dtlsRoleAfter('local', call.localSdp, local.sdp)
+    this.updateMediaMapping(call)
+  }
+
+  // Neues Angebot der Gegenseite (Kamera der Gegenseite, Wechsel auf den Medienserver, Einlass aus dem Wartebereich)
+  private async answerOffer(call: Call, sdp: string): Promise<string | null> {
+    if (call.session?.multiParty) call.meeting = true
+    const remote = ngcToLocal(sdp, { type: 'offer', meeting: call.meeting, localSdp: call.localSdp })
+    call.midInfo = remote.media
+    const local = await this.media.cmd({ op: 'answer', sdp: remote.sdp, media: remote.media, meeting: call.meeting }, 30_000)
+    call.dtlsRole = dtlsRoleAfter('remote', local.sdp, remote.sdp)
+    this.updateMediaMapping(call)
+    return this.toNgcAnswer(call, local)
+  }
+
+  // Eigenes neues Angebot (Kamera, Freigabe), eins nach dem anderen
+  private renegotiate(call: Call): Promise<void> {
+    const run = async () => {
+      const s = call.session
+      if (!s || !s.connected || this.call !== call) return
+      try {
+        const offer = await this.ownOffer(call)
+        const answer = await s.renegotiate(offer, modalities({ video: call.cameraOn, sharing: call.sharing }))
+        await this.applyAnswer(call, answer, false)
+      } catch (e) {
+        log.warn('call renegotiation failed', (e as Error).message)
+        await this.media.cmd({ op: 'rollback' }).catch(() => undefined)
       }
     }
-    // Der Befehl reist im Link mit: Teams leitet beim Laden um, die endgültige Seite führt ihn aus.
-    const action = video ? 'startVideoCall' : 'startAudioCall'
-    log.info('call start', video ? 'video' : 'audio')
-    acct.engine.navigate(`${url}${url.includes('?') ? '&' : '?'}tmAction=${action}`)
-    this.beginStats('call')
-    this.openCallWindow()
-    this.setPending(acct.id, t('Anruf wird gestartet …'), video)
+    call.renegotiating = call.renegotiating.then(run, run)
+    return call.renegotiating
   }
 
-  private resetCall(): void {
-    this.finishStats()
-    this.denyPendingDisplay()
-    this.resetSound()
-    this.conversationId = undefined
-    this.state = null
-    this.activeAccountId = undefined
-    this.streams = []
-    this.broadcast('call-state', null)
-  }
+  // ---------- Eingehend ----------
 
-  private setPending(accountId: string, title: string, video: boolean): void {
-    const seq = ++this.pendingSeq
-    this.state = { accountId, phase: 'connecting', title, muted: false, cameraOn: video, sharing: false, handRaised: false, soundMuted: this.sound.muted, volume: this.sound.volume, participants: [], available: {}, conversationId: this.conversationId }
-    this.broadcast('call-state', this.state)
-    // Falls nichts passiert, Fehler zeigen und das Fenster schließen
-    setTimeout(() => {
-      if (seq === this.pendingSeq && this.state?.phase === 'connecting' && !this.state.error) this.failPending('timeout')
-    }, 46_000)
-  }
-
-  // Start gescheitert: Fehler kurz zeigen, dann wie "Verlassen"
-  private failPending(reason: 'timeout' | 'web_app', detail?: string): void {
-    if (!this.state) return
-    if (this.stats && !this.stats.reported) {
-      analytics.track('call_start_failed', { origin: this.stats.origin, reason, seconds: Math.round((Date.now() - this.stats.requestedAt) / 1000) })
-      this.stats.reported = true
+  private onIncoming(acct: AccountService, inv: IncomingInvite): void {
+    const { engine } = this.engineOf(acct)
+    const self = this.selfOf(acct, engine, inv.ownParticipantId)
+    let ring: Ring | undefined
+    const session = engine.createSession('incoming', {
+      self,
+      callId: inv.callId,
+      applyAnswer: async () => undefined,
+      answerOffer: async (sdp) => (this.call?.session === session ? this.answerOffer(this.call, sdp) : null),
+      onEvent: (e) => {
+        if (this.call?.session === session) this.onSessionEvent(this.call, e)
+        else if (e.type === 'ended' && ring) this.ringEnded(ring, e.reason)
+      }
+    })
+    session.setInvite(inv)
+    const caller = inv.callerName || acct.people.get(inv.callerId)?.displayName || t('Unbekannt')
+    const chat = inv.groupChat ? acct.chats.get(inv.groupChat.threadId) : undefined
+    const info: IncomingCall = {
+      accountId: acct.id,
+      id: session.sessionId,
+      callerName: caller,
+      callerMri: inv.callerId || undefined,
+      isVideo: inv.video,
+      detail: inv.meeting ? t('Besprechung') : inv.multiParty ? chat?.title || t('Gruppenanruf') : undefined
     }
-    const seq = this.pendingSeq
-    this.state = { ...this.state, error: detail ? t('Der Anruf konnte nicht gestartet werden. Teams meldet: {detail}', { detail }) : t('Der Anruf konnte nicht gestartet werden.') }
-    this.broadcast('call-state', this.state)
-    setTimeout(() => {
-      if (seq === this.pendingSeq && this.state?.phase === 'connecting') this.cancelPending(true)
-    }, 5000)
+    ring = { acct, session, invite: inv, info, attached: session.attach() }
+    ring.attached.catch((e) => {
+      log.warn('incoming attach failed', (e as Error).message)
+      this.ringEnded(ring!, 'failed')
+    })
+    this.rings.set(session.sessionId, ring)
+    if (!inv.callerName && inv.callerId && !acct.people.has(inv.callerId)) {
+      void acct
+        .getPeople([inv.callerId])
+        .then((p) => {
+          if (p[0]?.displayName && this.incoming?.id === info.id) {
+            info.callerName = p[0].displayName
+            this.showIncoming(info)
+          }
+        })
+        .catch(() => undefined)
+    }
+    analytics.track('incoming_call_received', { video: inv.video })
+    this.showIncoming(info)
   }
 
-  // Anruf, der noch nicht verbunden ist, abbrechen. Die Web-App bricht ihren Start ab.
-  private cancelPending(closeWindow: boolean): void {
-    if (this.stats && !this.stats.reported) {
+  private showIncoming(info: IncomingCall): void {
+    this.incoming = { ...info }
+    if (!this.incomingWindow || this.incomingWindow.isDestroyed()) {
+      const win = createIncomingWindow()
+      this.incomingWindow = win
+      win.on('closed', () => {
+        if (this.incomingWindow === win) this.incomingWindow = null
+      })
+      win.webContents.once('did-finish-load', () => {
+        if (!win.isDestroyed()) win.webContents.send('event', 'incoming-call', this.incoming)
+      })
+    } else {
+      this.incomingWindow.showInactive()
+    }
+    this.broadcast('incoming-call', this.incoming)
+  }
+
+  private ringEnded(ring: Ring, reason: EndReason): void {
+    if (!this.rings.delete(ring.session.sessionId)) return
+    if (reason !== 'declined' && reason !== 'local') analytics.track('incoming_call_missed', { video: ring.invite.video, answered_elsewhere: reason === 'answered-elsewhere' })
+    if (this.incoming?.id === ring.session.sessionId) {
+      // Klingelt noch ein anderer Anruf, den zeigen
+      const next = [...this.rings.values()].pop()
+      if (next) this.showIncoming(next.info)
+      else {
+        this.incoming = null
+        this.broadcast('incoming-call', null)
+        if (this.incomingWindow && !this.incomingWindow.isDestroyed()) this.incomingWindow.close()
+      }
+    }
+  }
+
+  async answer(info: IncomingCall, mode: 'video' | 'audio' | 'decline'): Promise<void> {
+    const ring = this.rings.get(info.id)
+    if (!ring) return
+    if (mode === 'decline') {
+      this.ringEnded(ring, 'declined')
+      await ring.session.decline()
+      return
+    }
+    this.rings.delete(info.id)
+    if (this.incoming?.id === info.id) {
+      this.incoming = null
+      this.broadcast('incoming-call', null)
+    }
+    // Läuft schon ein Anruf: auflegen, wie Teams beim Annehmen eines zweiten
+    if (this.call) await this.hangup(this.call)
+    const { engine, turn } = this.engineOf(ring.acct)
+    const video = mode === 'video'
+    const call = this.newCall(ring.acct, 'incoming', ring.info.callerName, engine, ring.invite.multiParty || ring.invite.meeting)
+    call.self = ring.session.self
+    call.session = ring.session
+    call.cameraOn = video
+    call.conversationId = ring.invite.groupChat?.threadId ?? [...ring.acct.chats.values()].find((c) => c.kind === 'oneOnOne' && c.members[0] === ring.invite.callerId)?.id
+    if (!ring.invite.multiParty) call.remote = { id: ring.invite.callerId, name: ring.info.callerName }
+    else if (ring.info.detail) call.title = ring.info.detail
+    this.call = call
+    this.beginStats('incoming')
+    this.publish()
+    this.openCallWindow()
+    try {
+      const offerNgc = await ring.attached
+      if (!offerNgc) throw new Error('no-offer')
+      await this.prepareMedia(call, turn, { video, plan: false })
+      if (this.call !== call || ring.session.ended) return
+      const remote = ngcToLocal(offerNgc, { type: 'offer', meeting: call.meeting })
+      call.midInfo = remote.media
+      const local = await this.media.cmd({ op: 'answer', sdp: remote.sdp, media: remote.media, meeting: call.meeting }, 30_000)
+      call.dtlsRole = dtlsRoleAfter('remote', local.sdp, remote.sdp)
+      this.updateMediaMapping(call)
+      await ring.session.accept(this.toNgcAnswer(call, local), modalities({ video }))
+    } catch (e) {
+      this.fail(call, e as Error)
+    }
+  }
+
+  // ---------- Ereignisse der Sitzung ----------
+
+  private onSessionEvent(call: Call, e: SessionEvent): void {
+    if (this.call !== call) return
+    switch (e.type) {
+      case 'phase':
+        if (e.phase === 'ringing') call.phase = 'connecting'
+        if (e.phase === 'connected' || e.phase === 'lobby') {
+          this.media.cmd({ op: 'ringback', on: false }).catch(() => undefined)
+          call.phase = e.phase === 'lobby' ? 'lobby' : 'in-call'
+          if (e.phase === 'connected') call.startedAt ??= Date.now()
+          if (call.muted) call.session?.setMuted(true)
+        }
+        this.publish()
+        return
+      case 'conversation':
+        call.roster.setSelf({ participantId: call.self.participantId, endpointId: call.self.endpointId })
+        if (call.roster.applyConversationUpdate(e.json)) this.rosterChanged(call)
+        if (call.session?.multiParty && !call.meeting) call.meeting = true
+        return
+      case 'roster':
+        if (call.roster.applyDelta(e.json)) this.rosterChanged(call)
+        return
+      case 'localParticipant':
+        if (call.roster.applyLocalParticipantUpdate(e.json)) this.rosterChanged(call)
+        return
+      case 'message':
+        return
+      case 'operation':
+        if (/Failure$/.test(e.kind)) {
+          log.info('call operation failed', e.kind)
+          if (e.kind === 'addParticipantFailure') this.broadcast('call-notice', t(ADD_FAILED.unknown))
+        }
+        return
+      case 'ended':
+        this.ended(call, e.reason, e.end)
+        return
+      default:
+        return
+    }
+  }
+
+  private rosterChanged(call: Call): void {
+    const self = call.roster.self()
+    if (self) {
+      // Eingelassen: aus dem Wartebereich in den Anruf
+      if (call.phase === 'lobby' && self.inCall && !self.inLobby) {
+        call.phase = 'in-call'
+        call.startedAt ??= Date.now()
+      } else if (call.phase === 'in-call' && self.inLobby) call.phase = 'lobby'
+      // Vom Organisator stummgeschaltet
+      if (self.serverMuted && !call.muted) {
+        call.muted = true
+        this.media.cmd({ op: 'mute', muted: true }).catch(() => undefined)
+        this.broadcast('call-notice', t('Jemand hat dich stummgeschaltet.'))
+      }
+    }
+    const rec = call.roster.recording()
+    if ((rec.recording || rec.transcribing || rec.compliance) && !call.recordingNoticed) {
+      call.recordingNoticed = true
+      this.broadcast('call-notice', rec.recording || rec.compliance ? t('Dieser Anruf wird aufgezeichnet.') : t('Dieser Anruf wird transkribiert.'))
+    }
+    this.sendSourceId(call)
+    this.updateMediaMapping(call)
+  }
+
+  // Eigene Datenstrom-Quelle (MSI) für den Datenkanal
+  private sendSourceId(call: Call): void {
+    const me = call.roster.participant(call.self.id)
+    const own = me?.endpoints.find((e) => e.endpointId === call.self.endpointId || e.participantId === call.self.participantId)
+    const data = own?.mediaStreams.find((s) => s.type === 'data')
+    if (data && data.sourceId !== call.mcpSourceSent) {
+      call.mcpSourceSent = data.sourceId
+      this.media.cmd({ op: 'sourceId', id: data.sourceId }).catch(() => undefined)
+    }
+  }
+
+  // Wer auf welcher Empfangs-m-Zeile zu sehen ist (Namen der Streams) und in Besprechungen die Quellanfragen
+  private updateMediaMapping(call: Call): void {
+    if (this.call !== call) return
+    const labels: Record<string, StreamLabel> = {}
+    const videoMids = call.midInfo.filter((m) => m.kind === 'video' && !(m as any).disabled)
+    const multi = call.meeting || !!call.session?.multiParty
+    // Namen der Streams bleiben deutsch wie bei der alten Engine: Das Anruffenster übersetzt sie (layout.ts tileLabel)
+    if (!multi) {
+      const name = call.roster.participants()[0]?.displayName || call.remote?.name || 'Teilnehmer'
+      for (const m of videoMids) labels[remoteStreamId(m.mid)] = m.label === 'applicationsharing-video' ? { label: `${name} (Bildschirm)`, kind: 'screen' } : { label: name, kind: 'camera', speaking: call.levels.remote > 0.1 }
+    } else {
+      const people = call.roster.participants().filter((p) => !p.inLobby)
+      const speakerRank = (msiList: number[]) => {
+        const i = call.dominant.findIndex((d) => msiList.includes(d))
+        return i < 0 ? 1000 : i
+      }
+      // Kameras nach letztem Sprechen, Freigabe auf die Freigabe-m-Zeile
+      const cams = people.filter((p) => p.hasVideo && p.videoSourceIds.length).sort((a, b) => speakerRank(a.audioSourceIds) - speakerRank(b.audioSourceIds))
+      const recvVideo = videoMids.filter((m) => m.label === 'main-video' && /send/.test(m.direction))
+      const shareMid = videoMids.find((m) => m.label === 'applicationsharing-video' && /send/.test(m.direction))
+      const sharer = people.find((p) => p.sharing && p.sharingSourceIds.length)
+      const want = new Map<string, { sourceId: number; sharing: boolean; name: string; external?: boolean; speaking: boolean }>()
+      const myTenant = call.acct.record.tenantId?.toLowerCase()
+      const ext = (tid?: string) => !!tid && !!myTenant && tid.toLowerCase() !== myTenant
+      recvVideo.forEach((m, i) => {
+        const p = cams[i]
+        if (p) want.set(m.mid, { sourceId: p.videoSourceIds[0], sharing: false, name: p.displayName || 'Teilnehmer', external: ext(p.tenantId), speaking: speakerRank(p.audioSourceIds) === 0 })
+      })
+      if (shareMid && sharer) want.set(shareMid.mid, { sourceId: sharer.sharingSourceIds[0], sharing: true, name: `${sharer.displayName || 'Teilnehmer'} (Bildschirm)`, external: ext(sharer.tenantId), speaking: false })
+      const subs: VideoRequest[] = []
+      for (const m of [...recvVideo, ...(shareMid ? [shareMid] : [])]) {
+        const w = want.get(m.mid)
+        const prev = call.subscriptions.get(m.mid)
+        const streamMsid = m.sourceStreamId !== undefined ? Number(m.sourceStreamId) : call.midInfo.indexOf(m) + 10
+        if (w && prev !== w.sourceId) {
+          subs.push({ sourceId: w.sourceId, streamMsid, mid: m.mid, sharing: w.sharing })
+          call.subscriptions.set(m.mid, w.sourceId)
+        } else if (!w && prev !== undefined && prev !== -1) {
+          subs.push({ sourceId: -1, streamMsid, mid: m.mid })
+          call.subscriptions.set(m.mid, -1)
+        }
+        if (w) labels[remoteStreamId(m.mid)] = { label: w.name, kind: w.sharing ? 'screen' : 'camera', external: w.external, speaking: w.speaking }
+      }
+      if (subs.length) this.media.cmd({ op: 'requestVideo', subs }).catch(() => undefined)
+    }
+    this.media.cmd({ op: 'labels', labels }).catch(() => undefined)
+    this.publish()
+  }
+
+  // ---------- Ereignisse des Medienfensters ----------
+
+  private onMediaEvent(e: MediaEvent): void {
+    const call = this.call
+    switch (e.ev) {
+      case 'log':
+        log.info(`[media] ${e.text.slice(0, 300)}`)
+        return
+      case 'connection':
+        if (!call) return
+        log.info('call media', e.state)
+        clearTimeout(call.connectionLost)
+        if (e.state === 'failed' || e.state === 'disconnected') {
+          // Kurz warten: Chromium findet oft selbst einen neuen Weg
+          call.connectionLost = setTimeout(() => {
+            if (this.call !== call) return
+            this.broadcast('call-notice', t('Die Verbindung ist abgebrochen.'))
+            void this.hangup(call)
+          }, e.state === 'failed' ? 5000 : 20_000)
+        }
+        return
+      case 'tracks':
+        if (!call) return
+        call.tracks = e.tracks
+        this.publish()
+        return
+      case 'levels':
+        if (!call) return
+        call.levels = { remote: e.remote, self: e.self }
+        if (!call.meeting) this.updateMediaMapping(call)
+        else this.publish()
+        return
+      case 'dominantSpeakers':
+        if (!call) return
+        call.dominant = e.history
+        this.updateMediaMapping(call)
+        return
+      case 'shareEnded':
+        if (call?.sharing) void this.setShare(call, false)
+        return
+      default:
+        return
+    }
+  }
+
+  private onStreams(streams: MediaStreamInfo[]): void {
+    this.streams = streams
+    this.broadcast('bridge', { type: 'streams', streams })
+  }
+
+  private onMediaBridge(m: BridgeMessage): void {
+    if (!('receiverId' in m)) return
+    const wc = webContents.fromId(m.receiverId)
+    if (wc && !wc.isDestroyed()) wc.send('event', 'bridge', m)
+  }
+
+  private onReceiverMessage(receiverId: number, m: BridgeMessage): void {
+    if (m.type === 'unsubscribe') this.waitingReceivers.delete(receiverId)
+    if (!this.media.wcId) {
+      // Noch kein Medienfenster: merken und neu abonnieren lassen, sobald es bereit ist
+      if (m.type === 'subscribe') {
+        this.waitingReceivers.add(receiverId)
+        webContents.fromId(receiverId)?.send('event', 'bridge', { type: 'streams', streams: [] })
+      }
+      return
+    }
+    this.media.send('bridge-in', { ...m, receiverId })
+  }
+
+  private onMediaReady(): void {
+    for (const id of this.waitingReceivers) {
+      const wc = webContents.fromId(id)
+      if (wc && !wc.isDestroyed()) wc.send('event', 'bridge', { type: 'failed', receiverId: id })
+    }
+    this.waitingReceivers.clear()
+  }
+
+  // ---------- Zustand für die Oberfläche ----------
+
+  private participants(call: Call): CallParticipant[] {
+    const me: CallParticipant = {
+      id: call.self.id || 'me',
+      name: call.self.displayName || t('Du'),
+      isMe: true,
+      muted: call.muted,
+      handRaised: !!call.roster.self()?.handRaised,
+      hasVideo: call.cameraOn,
+      streamId: call.cameraOn ? SELF_STREAM : undefined,
+      speaking: call.levels.self > 0.1
+    }
+    const streamOf = (sourceId: number | undefined) => {
+      if (sourceId === undefined) return undefined
+      for (const [mid, sid] of call.subscriptions) if (sid === sourceId) return remoteStreamId(mid)
+      return undefined
+    }
+    const people = call.roster.participants().filter((p) => !p.inLobby)
+    const myTenant = call.acct.record.tenantId?.toLowerCase()
+    if (!call.meeting && !call.session?.multiParty) {
+      const p = people[0]
+      const name = p?.displayName || call.remote?.name || t('Teilnehmer')
+      const videoMid = call.midInfo.find((m) => m.label === 'main-video')?.mid
+      const receiving = !!videoMid && call.tracks.some((tr) => tr.mid === videoMid && tr.receiving)
+      const remote: CallParticipant = {
+        id: p?.id || call.remote?.id || 'remote',
+        name,
+        muted: p?.muted,
+        speaking: call.levels.remote > 0.1,
+        hasVideo: receiving,
+        streamId: receiving && videoMid ? remoteStreamId(videoMid) : undefined,
+        external: !!p?.tenantId && !!myTenant && p.tenantId.toLowerCase() !== myTenant
+      }
+      return call.phase === 'in-call' || p ? [me, remote] : [me]
+    }
+    const top = call.dominant[0]
+    return [
+      me,
+      ...people.map((p) => ({
+        id: p.id,
+        name: p.displayName || t('Teilnehmer'),
+        muted: p.muted || p.serverMuted,
+        handRaised: p.handRaised,
+        hasVideo: p.hasVideo,
+        speaking: top !== undefined && p.audioSourceIds.includes(top),
+        streamId: streamOf(p.videoSourceIds[0]),
+        external: !!p.tenantId && !!myTenant && p.tenantId.toLowerCase() !== myTenant
+      }))
+    ]
+  }
+
+  private publish(): void {
+    const call = this.call
+    if (!call) {
+      this.state = null
+      this.broadcast('call-state', null)
+      return
+    }
+    const s = call.session
+    const connected = call.phase === 'in-call'
+    const ringing = s?.phase === 'ringing'
+    const title =
+      call.phase === 'connecting' && !call.error
+        ? call.origin === 'meeting'
+          ? t('Besprechung wird geöffnet …')
+          : ringing
+            ? t('Klingelt bei {name} …', { name: call.title })
+            : call.origin === 'incoming'
+              ? t('Verbindung wird hergestellt …')
+              : t('Anruf wird gestartet …')
+        : call.title
+    const rec = call.roster.recording()
+    const lobby = call.roster.lobby()
+    const state: CallState = {
+      accountId: call.acct.id,
+      phase: call.phase,
+      title,
+      startedAt: call.startedAt,
+      muted: call.muted,
+      cameraOn: call.cameraOn,
+      sharing: call.sharing,
+      handRaised: !!call.roster.self()?.handRaised,
+      soundMuted: this.sound.muted,
+      volume: this.sound.volume,
+      participants: this.participants(call),
+      available: {
+        toggleMute: true,
+        toggleCamera: true,
+        hangup: true,
+        share: connected,
+        stopShare: call.sharing,
+        raiseHand: connected && !!s?.hasLink('publishState'),
+        react: connected && !!s?.hasLink('sendMessage'),
+        join: call.phase === 'prejoin',
+        toggleChat: !!call.conversationId,
+        toggleRoster: true,
+        admit: connected && !!s?.hasLink('admit'),
+        muteParticipant: connected && !!s?.hasLink('mute')
+      },
+      conversationId: call.conversationId,
+      error: call.error,
+      endText: call.endText,
+      lobby: lobby.map((p) => ({ id: p.id, name: p.displayName || t('Teilnehmer') })),
+      recording: rec.recording || rec.compliance,
+      transcribing: rec.transcribing
+    }
+    this.state = state
+    this.updateStats(state)
+    this.broadcast('call-state', state)
+  }
+
+  // ---------- Befehle aus dem Anruffenster ----------
+
+  action(action: CallAction, arg?: string): void {
+    const call = this.call
+    if (!call) return
+    switch (action) {
+      case 'hangup':
+      case 'cancelJoin':
+        void this.hangup(call)
+        return
+      case 'join':
+        void this.join(call)
+        return
+      case 'toggleMute':
+        void this.setMuted(call, !call.muted)
+        return
+      case 'toggleCamera':
+        void this.setCamera(call, !call.cameraOn)
+        return
+      case 'share':
+        void this.setShare(call, true)
+        return
+      case 'stopShare':
+        void this.setShare(call, false)
+        return
+      case 'raiseHand':
+        void this.toggleHand(call)
+        return
+      case 'react':
+        void this.react(call, arg ?? '')
+        return
+      case 'admit':
+        void this.admit(call, arg)
+        return
+      case 'muteParticipant':
+        void this.muteOther(call, arg)
+        return
+      default:
+        return
+    }
+  }
+
+  private async setMuted(call: Call, muted: boolean): Promise<void> {
+    // Vom Organisator stummgeschaltet: erst beim Dienst die Stummschaltung aufheben
+    if (!muted && call.roster.self()?.serverMuted && call.session?.hasLink('unmute')) {
+      await call.session.post('unmute', { from: call.self, mediaTypes: ['audio'] }).catch(() => undefined)
+    }
+    call.muted = muted
+    this.publish()
+    await this.media.cmd({ op: 'mute', muted }).catch(() => undefined)
+    call.session?.setMuted(muted)
+  }
+
+  private async setCamera(call: Call, on: boolean): Promise<void> {
+    try {
+      await call.mediaReady
+      const r = await this.media.cmd({ op: 'camera', on })
+      call.cameraOn = r.on
+      if (!r.on && on) this.broadcast('call-notice', t('Die Kamera ließ sich nicht einschalten.'))
+      this.publish()
+      if (r.changed) await this.renegotiate(call)
+    } catch (e) {
+      log.warn('camera toggle failed', (e as Error).message)
+    }
+  }
+
+  private async setShare(call: Call, on: boolean): Promise<void> {
+    if (on && call.phase !== 'in-call') {
+      analytics.track('screen_share_failed', { reason: 'disabled' })
+      this.broadcast('call-notice', t(SHARE_FAILED.disabled))
+      return
+    }
+    try {
+      const r = await this.media.cmd({ op: 'share', on }, 120_000)
+      call.sharing = r.on
+      if (r.on) this.stats && (this.stats.sharedScreen = true)
+      this.publish()
+      if (r.changed) await this.renegotiate(call)
+    } catch (e) {
+      const m = (e as Error).message
+      // Abgebrochen in der Auswahl: kein Hinweis
+      if (!/NotAllowed|AbortError|Permission/i.test(m)) {
+        log.warn('share failed', m)
+        analytics.track('screen_share_failed', { reason: 'unknown' })
+        this.broadcast('call-notice', t(SHARE_FAILED.unknown))
+      }
+    }
+  }
+
+  private async toggleHand(call: Call): Promise<void> {
+    const s = call.session
+    if (!s) return
+    const self = call.roster.self()
+    try {
+      if (self?.handRaised && self.handStateId) await s.post('removeState', removeHandBody(call.self, s.nextPublishSeq(), self.handStateId))
+      else await s.post('publishState', publishHandBody(call.self, s.nextPublishSeq()))
+    } catch (e) {
+      log.warn('raise hand failed', (e as Error).message)
+    }
+  }
+
+  private async react(call: Call, match: string): Promise<void> {
+    const s = call.session
+    if (!s) return
+    const name = REACTION_NAMES.find(([rx]) => rx.test(match.toLowerCase()))?.[1] ?? 'like'
+    await s.post('sendMessage', reactionBody(call.self, { name, operationId: newId() })).catch((e) => log.warn('reaction failed', (e as Error).message))
+  }
+
+  private async admit(call: Call, mri?: string): Promise<void> {
+    const s = call.session
+    const surl = this.engineOf(call.acct).engine.surl
+    if (!s || !surl) return
+    const people = call.roster.lobby().filter((p) => !mri || mri === 'all' || p.id.toLowerCase() === mri.toLowerCase())
+    for (const p of people) {
+      const links = {
+        admitSuccess: callbackUrl(surl, s.sessionId, CONVERSATION_PATHS.admitParticipantSuccess),
+        admitFailure: callbackUrl(surl, s.sessionId, CONVERSATION_PATHS.admitParticipantFailure)
+      }
+      await s.post('admit', admitBody(call.self, [{ id: p.id, displayName: p.displayName }], links)).catch((e) => log.warn('admit failed', (e as Error).message))
+    }
+  }
+
+  private async muteOther(call: Call, mri?: string): Promise<void> {
+    const s = call.session
+    if (!s) return
+    await s.post('mute', muteOthersBody(call.self, !mri || mri === 'all' ? 'all' : [mri])).catch((e) => log.warn('mute others failed', (e as Error).message))
+  }
+
+  async addParticipant(person: Pick<Person, 'mri' | 'displayName' | 'email' | 'upn'>): Promise<{ ok: boolean; reason?: string; error?: string }> {
+    const call = this.call
+    if (!call || call.phase !== 'in-call' || !call.session) return { ok: false, reason: 'no_call', error: t(ADD_FAILED.no_call) }
+    if (!call.session.hasLink('addParticipant')) return { ok: false, reason: 'no_entry', error: t(ADD_FAILED.no_entry) }
+    if (call.roster.participant(person.mri) && !call.roster.participant(person.mri)?.inLobby) return { ok: false, reason: 'already_in_call', error: t(ADD_FAILED.already_in_call) }
+    try {
+      const res = await call.session.post('addParticipant', addParticipantBody(call.self, [{ id: person.mri, displayName: person.displayName }]))
+      log.info('add participant', res.status)
+      if (res.status < 300) return { ok: true }
+    } catch (e) {
+      log.warn('add participant failed', (e as Error).message)
+    }
+    return { ok: false, reason: 'unknown', error: t(ADD_FAILED.unknown) }
+  }
+
+  private async hangup(call: Call): Promise<void> {
+    if (call.session && !call.session.ended) {
+      await call.session.hangup()
+      return
+    }
+    // Noch keine Sitzung (Vorschau, Start) oder schon beendet
+    if (this.stats && !this.stats.reported && !this.stats.connectedAt && call.phase !== 'prejoin') {
       analytics.track('call_start_cancelled', { origin: this.stats.origin, seconds: Math.round((Date.now() - this.stats.requestedAt) / 1000) }, { active: true })
       this.stats.reported = true
     }
-    const acct = this.activeAccount()
-    if (acct) {
-      acct.engine.send('engine:cmd', { ch: 'action', action: 'cancelJoin' })
-      this.cancelled = { accountId: acct.id, until: Date.now() + 45_000 }
+    this.finish(call, 0)
+  }
+
+  // Start gescheitert: Fehler kurz zeigen, dann schließen
+  private fail(call: Call, e: Error): void {
+    if (this.call !== call) return
+    const m = e.message
+    log.warn('call failed', m.slice(0, 120))
+    if (this.stats && !this.stats.reported) {
+      analytics.track('call_start_failed', { origin: this.stats.origin, reason: failReason(m), seconds: Math.round((Date.now() - this.stats.requestedAt) / 1000) })
+      this.stats.reported = true
     }
-    log.info('call start cancelled')
-    this.pendingSeq++
-    this.resetCall()
-    if (closeWindow) this.closeCallWindows()
+    if (call.session && !call.session.ended) void call.session.hangup()
+    call.error =
+      m === 'trouter-down'
+        ? t('Der Anrufdienst von Teams ist gerade nicht erreichbar.')
+        : m === 'bad-link'
+          ? t('Dieser Besprechungslink lässt sich nicht öffnen.')
+          : /NotAllowed|NotFound/.test(m)
+            ? t('Plenum hat keinen Zugriff auf das Mikrofon.')
+            : t('Der Anruf konnte nicht gestartet werden.')
+    call.phase = 'connecting'
+    this.publish()
+    this.finish(call, 5000)
+  }
+
+  private ended(call: Call, reason: EndReason, end?: { code?: number; subCode?: number }): void {
+    if (this.call !== call) return
+    // Nur Codes, keine Inhalte
+    log.info('call ended', reason, end?.code ?? '-', end?.subCode ?? '-')
+    // Vom Dienst abgewiesen oder Zeit abgelaufen, bevor der Anruf stand
+    if (!call.startedAt && (reason === 'failed' || reason === 'timeout') && this.stats && !this.stats.reported) {
+      analytics.track('call_start_failed', { origin: this.stats.origin, reason: reason === 'timeout' ? 'timeout' : 'service', seconds: Math.round((Date.now() - this.stats.requestedAt) / 1000) })
+      this.stats.reported = true
+    }
+    const text = !call.startedAt ? END_TEXT[reason] : undefined
+    if (text && reason !== 'local') {
+      call.endText = t(text)
+      call.phase = 'ended'
+      this.publish()
+      this.finish(call, 2500)
+    } else this.finish(call, 0)
+  }
+
+  // Anruf abschließen: Medien zu, Zustand weg, Fenster nach kurzer Zeit schließen
+  private finish(call: Call, delay: number): void {
+    if (this.call !== call) return
+    clearTimeout(call.connectionLost)
+    const done = () => {
+      if (this.call !== call) return
+      this.call = undefined
+      this.finishStats()
+      this.denyPendingDisplay()
+      this.media.close()
+      this.streams = []
+      this.sound.muted = false
+      this.state = null
+      this.broadcast('call-state', null)
+      clearTimeout(this.closeTimer)
+      this.closeTimer = setTimeout(() => this.closeCallWindows(), 400)
+    }
+    this.media.cmd({ op: 'ringback', on: false }).catch(() => undefined)
+    if (delay) setTimeout(done, delay)
+    else done()
+  }
+
+  openCallChat(openMain: (accountId: string, conversationId: string) => void): void {
+    const call = this.call
+    if (call?.conversationId) openMain(call.acct.id, call.conversationId)
   }
 
   openCallWindow(): void {
@@ -491,22 +1348,17 @@ export class CallManager {
       this.callWindow.focus()
       return
     }
+    clearTimeout(this.closeTimer)
     this.compact = false
     this.callWindow = createCallWindow()
     const win = this.callWindow
     win.on('close', (e) => {
-      const phase = this.state?.phase
-      if (!phase || phase === 'idle' || phase === 'ended') return
-      // Beim Beenden der App nicht nachfragen: preventDefault würde das Beenden abbrechen,
-      // nachdem die Konten schon gestoppt sind.
+      const call = this.call
+      const phase = call?.phase
+      if (!call || !phase || phase === 'idle' || phase === 'ended') return
       if (this.isQuitting()) return
-      if (phase === 'connecting') {
-        this.cancelPending(false)
-        return
-      }
-      if (phase === 'prejoin') {
-        this.action('cancelJoin')
-        this.resetCall()
+      if (phase === 'connecting' || phase === 'prejoin') {
+        void this.hangup(call)
         return
       }
       // Laufender Anruf: wie in Teams nachfragen
@@ -521,19 +1373,16 @@ export class CallManager {
       })
       analytics.track('call_window_close_prompt', { choice: ['leave', 'compact', 'cancel'][choice] ?? 'cancel' }, { active: true })
       if (choice === 0) {
-        this.action('hangup')
-        setTimeout(() => {
-          this.resetCall()
+        void this.hangup(call).finally(() => {
           if (!win.isDestroyed()) win.destroy()
-        }, 800)
+        })
       } else if (choice === 1) {
         this.setCompact(true)
       }
     })
-    this.callWindow.on('closed', () => {
-      // Die Quellenauswahl lebt in diesem Fenster
+    win.on('closed', () => {
       this.denyPendingDisplay()
-      this.callWindow = null
+      if (this.callWindow === win) this.callWindow = null
       this.compact = false
     })
   }
@@ -541,16 +1390,13 @@ export class CallManager {
   // ---------- Nutzungsdaten ----------
 
   private beginStats(origin: CallOrigin): void {
-    // Ein angenommener Anruf, der nie verbunden hat, zählt vor dem nächsten als nicht beigetreten
     if (this.stats) this.finishStats()
     this.stats = { origin, requestedAt: Date.now(), lastPhase: 'connecting', maxParticipants: 0, sharedScreen: false, cameraUsed: false, lobby: false, reported: false }
   }
 
   private updateStats(state: CallState): void {
-    // Anruf, den die Web-App selbst gestartet hat (z. B. in der Webansicht)
-    if (!this.stats) this.beginStats('web_view')
-    const st = this.stats!
-    // Fürs Log: wie lange jeder Schritt vom Klick bis zum Anruf dauert
+    const st = this.stats
+    if (!st) return
     if (st.lastPhase !== state.phase) log.info(`call phase ${state.phase} after ${((Date.now() - st.requestedAt) / 1000).toFixed(1)} s (${st.origin})`)
     st.lastPhase = state.phase
     st.maxParticipants = Math.max(st.maxParticipants, state.participants.length)
@@ -582,10 +1428,11 @@ export class CallManager {
         camera_used: st.cameraUsed
       })
     } else if (!st.reported) {
-      // Vorschau geschlossen, im Wartebereich aufgegeben oder vor dem Verbinden beendet
       analytics.track('call_not_joined', { origin: st.origin, last_phase: st.lastPhase, seconds: Math.round((Date.now() - st.requestedAt) / 1000) })
     }
   }
+
+  // ---------- Fenster, Ton, Geräte ----------
 
   setCompact(on: boolean): void {
     const win = this.callWindow
@@ -611,145 +1458,32 @@ export class CallManager {
     win.on('closed', () => this.popouts.delete(win))
   }
 
-  showInTeams(): void {
-    this.activeAccount()?.engine.showWindow()
-  }
-
   private closeCallWindows(): void {
-    if (this.state) return
+    if (this.call) return
     if (this.callWindow && !this.callWindow.isDestroyed()) this.callWindow.destroy()
     for (const p of this.popouts) if (!p.isDestroyed()) p.close()
     this.popouts.clear()
-    // Engine nach dem Anruf zurück auf die Startseite, damit der nächste Anruf sauber startet
-    const acct = this.accounts().find((a) => !a.engine.currentUrl.includes('/v2/'))
-    void acct
   }
 
-  // Anfrage an das Skript in der Web-App mit Antwort
-  rpc<T>(method: string, args: Record<string, unknown> = {}, timeout = 15000): Promise<T> {
-    const acct = this.activeAccount() ?? this.accounts().find((a) => a.engine.status === 'ready')
-    if (!acct) return Promise.reject(new Error(t('Kein aktives Konto')))
-    const id = ++this.rpcSeq
-    return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.rpcPending.delete(id)
-        reject(new Error(t('Zeitüberschreitung')))
-      }, timeout)
-      this.rpcPending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer })
-      acct.engine.send('engine:cmd', { ch: 'rpc', id, method, args })
-    })
+  async getDevices(): Promise<CallDevices> {
+    if (!this.media.wcId) return { cameras: [], mics: [], speakers: [] }
+    return this.media.cmd({ op: 'devices' }, 10_000)
   }
 
-  // Die Engine (preload/engine-main.ts) kann nicht übersetzen und liefert ihre eigenen Texte auf Deutsch
-  async getBackgrounds(): Promise<BackgroundList> {
-    const list = await this.rpc<BackgroundList>('listBackgrounds', {}, 20000)
-    return {
-      ...list,
-      error: list.error && t('Hintergründe sind erst verfügbar, wenn die Kamera eingeschaltet ist.'),
-      items: list.items.map((b) => (b.kind === 'none' ? { ...b, label: t('Keiner##Hintergrund') } : b.kind === 'blur' ? { ...b, label: t('Weichzeichnen') } : b))
-    }
+  async setDevice(kind: 'camera' | 'mic' | 'speaker' | 'noise', id: string): Promise<void> {
+    if (kind === 'camera' || kind === 'mic' || kind === 'speaker') this.devices[kind] = id
+    if (this.media.wcId) await this.media.cmd({ op: 'device', kind, id })
   }
 
-  async setBackground(id: string): Promise<void> {
-    await this.rpc('setBackground', { id }).catch((e: Error) => {
-      throw e.message === 'Hintergrund nicht gefunden' ? new Error(t('Hintergrund nicht gefunden')) : e
-    })
-  }
-
-  async addBackground(parent?: BrowserWindow | null): Promise<BackgroundList | null> {
-    const options: Electron.OpenDialogOptions = {
-      title: t('Eigenen Hintergrund hinzufügen'),
-      properties: ['openFile'],
-      filters: [{ name: t('Bilder'), extensions: ['png', 'jpg', 'jpeg', 'bmp'] }]
-    }
-    const res = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
-    if (res.canceled || !res.filePaths[0]) return null
-    const acct = this.activeAccount()
-    if (!acct) return null
-    await this.rpc('openBackgrounds')
-    const ok = await acct.engine.setFileInput('input[type=file][accept*=".png"]', res.filePaths[0])
-    if (!ok) throw new Error(t('Hochladen in Teams nicht möglich'))
-    await new Promise((r) => setTimeout(r, 2500))
-    return this.getBackgrounds()
-  }
-
-  async closeBackgrounds(): Promise<void> {
-    await this.rpc('closeBackgrounds').catch(() => undefined)
-  }
-
-  getDevices(): Promise<CallDevices> {
-    return this.rpc<CallDevices>('listDevices', {}, 10000)
-  }
-
-  async setDevice(kind: string, id: string): Promise<void> {
-    await this.rpc('selectDevice', { kind, id })
+  setPreferredDevices(p: { mic?: string; camera?: string; speaker?: string }): void {
+    this.preferred = { ...p }
   }
 
   setSound(sound: { muted?: boolean; volume?: number }): void {
     if (typeof sound.muted === 'boolean') this.sound.muted = sound.muted
     if (typeof sound.volume === 'number' && Number.isFinite(sound.volume)) this.sound.volume = Math.round(Math.min(100, Math.max(0, sound.volume)))
-    const acct = this.activeAccount()
-    if (!acct || !this.state) return
-    // Beim Verbinden lädt die Web-App womöglich gerade neu. Dann übernimmt der erste Zustand aus Teams den Ton.
-    if (this.state.phase !== 'connecting') this.applySound(acct)
-    this.state = { ...this.state, soundMuted: this.sound.muted, volume: this.sound.volume }
-    this.broadcast('call-state', this.state)
-  }
-
-  // Stumm schaltet Electron die ganze Web-App, das trifft jeden Ton. Die Lautstärke regelt das Skript
-  // in der Web-App (preload/engine-main.ts), außerhalb eines Anrufs steht sie dort wieder auf 100 %.
-  private applySound(acct: AccountService): void {
-    this.soundAccountId = acct.id
-    acct.engine.webContents?.setAudioMuted(this.sound.muted)
-    acct.engine.send('engine:cmd', { ch: 'volume', volume: this.sound.volume / 100 })
-  }
-
-  // Nach dem Anruf: Klingeltöne und der nächste Anruf sollen wieder hörbar sein
-  private resetSound(): void {
-    this.sound.muted = false
-    const acct = this.accounts().find((a) => a.id === this.soundAccountId)
-    this.soundAccountId = undefined
-    if (!acct) return
-    acct.engine.webContents?.setAudioMuted(false)
-    acct.engine.send('engine:cmd', { ch: 'volume', volume: 1 })
-  }
-
-  private addingParticipant = false
-
-  // Teams sucht die Person in seiner eigenen Auswahl, per Adresse: Sie ist eindeutig, Namen nicht.
-  async addParticipant(person: Pick<Person, 'mri' | 'displayName' | 'email' | 'upn'>): Promise<{ ok: boolean; reason?: string; error?: string }> {
-    if (this.state?.phase !== 'in-call') return { ok: false, reason: 'no_call', error: t(ADD_FAILED.no_call) }
-    // Zwei Aufträge gleichzeitig würden in dasselbe Suchfeld von Teams tippen
-    if (this.addingParticipant) return { ok: false, reason: 'busy', error: t(ADD_FAILED.busy) }
-    // Nach dem Namen nur suchen, wenn es keine Adresse gibt: Sonst fände Teams womöglich eine gleichnamige andere Person
-    const addresses = [person.upn, person.email].filter((v, i, all): v is string => !!v && all.indexOf(v) === i)
-    let res: { ok: boolean; reason?: string }
-    this.addingParticipant = true
-    try {
-      res = await this.rpc<{ ok: boolean; reason?: string }>('addParticipant', { addresses, name: person.displayName }, 45000)
-    } catch (e) {
-      log.warn('add participant failed', e instanceof Error ? e.message : String(e))
-      res = { ok: false, reason: 'error' }
-    } finally {
-      this.addingParticipant = false
-    }
-    log.info('add participant', res.ok ? 'ok' : res.reason)
-    if (res.ok) return { ok: true }
-    const reason = res.reason ?? 'unknown'
-    return { ok: false, reason, error: t(ADD_FAILED[reason] ?? ADD_FAILED.unknown) }
-  }
-
-  probe(acct: AccountService): Promise<unknown> {
-    return new Promise((resolve) => {
-      this.probes.set(acct.id, resolve)
-      acct.engine.send('engine:cmd', { ch: 'probe' })
-      setTimeout(() => {
-        if (this.probes.has(acct.id)) {
-          this.probes.delete(acct.id)
-          resolve(null)
-        }
-      }, 3000)
-    })
+    if (this.media.wcId) this.media.cmd({ op: 'sound', volume: this.sound.volume, muted: this.sound.muted }).catch(() => undefined)
+    if (this.call) this.publish()
   }
 
   isUiWindow(win: BrowserWindow): boolean {
@@ -757,6 +1491,6 @@ export class CallManager {
   }
 
   logState(): void {
-    log.info('call state', this.state?.phase, this.streams.length)
+    log.info('call state', this.state?.phase, this.streams.length, `trouter ${[...this.engines.values()].filter((e) => e.engine.up).length}/${this.engines.size}`)
   }
 }

@@ -35,12 +35,17 @@ for (const type of ['dragover', 'drop'] as const) {
 
 installErrorReporting()
 
-void initLocale()
-  .catch(() => undefined)
-  .then(() =>
-    createRoot(document.getElementById('root')!, reactErrorHandlers).render(
-      <Suspense fallback={null}>
-        <Root />
-      </Suspense>
+// Medienfenster eines Anrufs: unsichtbar, ohne Oberfläche
+if (routeInfo().path === '/media') {
+  void import('./media/host').then((m) => m.startMediaHost())
+} else {
+  void initLocale()
+    .catch(() => undefined)
+    .then(() =>
+      createRoot(document.getElementById('root')!, reactErrorHandlers).render(
+        <Suspense fallback={null}>
+          <Root />
+        </Suspense>
+      )
     )
-  )
+}

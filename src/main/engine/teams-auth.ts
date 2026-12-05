@@ -39,6 +39,22 @@ export interface AuthzResult {
   exp: number
   region?: string
   bases: Partial<Record<Family, string>>
+  // Adressen für Anrufe in der Region (Unterhaltungsdienst, Trouter, Registrar), nur Hosts von Microsoft
+  calling?: { conversationService?: string; trouter?: string; registrar?: string }
+}
+
+const CALLING_KEYS = { conversationService: 'calling_conversationServiceUrl', trouter: 'calling_trouterUrl', registrar: 'calling_registrarUrl' } as const
+
+function callingUrls(gtms: Record<string, unknown>): AuthzResult['calling'] {
+  const out: NonNullable<AuthzResult['calling']> = {}
+  for (const [k, key] of Object.entries(CALLING_KEYS) as [keyof typeof CALLING_KEYS, string][]) {
+    const v = gtms[key]
+    if (typeof v !== 'string') continue
+    // Der Trouter für Anrufe spricht /v4/a (wie die Web-App: /v3/c wird ersetzt)
+    const url = k === 'trouter' ? v.replace(/^wss:/, 'https:').replace(/\/v3\/c\/?$/, '/v4/a') : v
+    if (mayReceiveTokens(url)) out[k] = url
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 // Antwort von /authz lesen. undefined, wenn kein Skype-Token drin ist. Adressen nur, wenn sie zu einer
@@ -73,7 +89,7 @@ export function parseAuthz(json: unknown, now: number): AuthzResult | undefined 
   }
   const region = typeof j.region === 'string' && /^[a-z0-9-]+$/i.test(j.region) ? j.region : undefined
   if (!bases.csa && region) bases.csa = CSA_FALLBACK + region
-  return { skypeToken, exp, region, bases }
+  return { skypeToken, exp, region, bases, calling: callingUrls(gtms) }
 }
 
 // Basis-URL einer Familie aus einer Adresse in regionGtms, so wie classify sie aus Anfragen der
