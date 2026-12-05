@@ -504,8 +504,10 @@ class CallMedia {
   // mit der Lautstärke des Anrufs
   ringback(on: boolean): void {
     if (!on) {
-      this.ring?.stop()
+      if (!this.ring) return
+      this.ring.stop()
       this.ring = undefined
+      log('Freiton aus')
       return
     }
     if (this.ring) return
