@@ -27,7 +27,7 @@ import { useStore } from '../store'
 import { cleanSignature } from '../lib/mail-html'
 import { defaultSignature, useMailSignatures } from '../lib/mail-signatures'
 import { SignaturePreview } from './SignaturePreview'
-import { accountTitle } from '@shared/accounts'
+import { accountTitle, primaryAccountId } from '@shared/accounts'
 import { LOCALES, intlLocale, msg, t, tn, type LanguageSetting, type Locale, type Msg } from '@shared/i18n'
 
 interface PageInfo {
@@ -179,25 +179,55 @@ function useSet(): (patch: Partial<AppSettings>) => void {
 
 function AccountsPage(): JSX.Element {
   const accounts = useStore((s) => s.accounts)
+  const settings = useStore((s) => s.settings)
+  const set = useSet()
+  const top = accounts.filter((a) => !a.parentId || !accounts.some((p) => p.id === a.parentId))
+  const own = top.filter((a) => !a.parentId)
+  const primary = primaryAccountId(accounts, settings?.primaryAccountId)
   return (
     <section>
-      {accounts
-        .filter((a) => !a.parentId || !accounts.some((p) => p.id === a.parentId))
-        .map((a) => (
-          <Fragment key={a.id}>
-            <div className="row acct-row">
-              <PersonAvatar mri={a.mri} name={a.label} size={36} accountId={a.id} />
-              <div className="grow">
-                <div style={{ fontWeight: 600 }}>{a.label}</div>
-                <div className="hint">
-                  {a.upn} · <AccountStatusBadge account={a} />
-                </div>
-                <AccountButtons account={a} />
+      {own.length > 1 && (
+        <div className="row">
+          <div className="grow">
+            {t('Hauptkonto')}
+            <div className="hint">{t('Das Profilbild oben zeigt das Hauptkonto. Neue Mails, Termine und Chats beginnen darin, du kannst das Konto dort aber jedes Mal wählen. Alles andere zeigt die App für alle Konten gleich.')}</div>
+          </div>
+          <Dropdown
+            className="primary-account"
+            value={own.find((a) => a.id === primary)?.upn ?? own.find((a) => a.id === primary)?.label ?? ''}
+            selectedOptions={primary ? [primary] : []}
+            onOptionSelect={(_e, d) => d.optionValue && d.optionValue !== primary && set({ primaryAccountId: d.optionValue })}
+          >
+            {own.map((a) => (
+              <Option key={a.id} value={a.id} text={a.upn ?? a.label}>
+                {a.upn ?? a.label}
+              </Option>
+            ))}
+          </Dropdown>
+        </div>
+      )}
+      {top.map((a) => (
+        <Fragment key={a.id}>
+          <div className="row acct-row">
+            <PersonAvatar mri={a.mri} name={a.label} size={36} accountId={a.id} />
+            <div className="grow">
+              <div style={{ fontWeight: 600 }}>
+                {a.label}
+                {own.length > 1 && a.id === primary && (
+                  <Badge appearance="tint" color="brand" size="small" style={{ marginLeft: 8, verticalAlign: 'middle' }}>
+                    {t('Hauptkonto')}
+                  </Badge>
+                )}
               </div>
+              <div className="hint">
+                {a.upn} · <AccountStatusBadge account={a} />
+              </div>
+              <AccountButtons account={a} />
             </div>
-            {!a.parentId && <Tenants account={a} />}
-          </Fragment>
-        ))}
+          </div>
+          {!a.parentId && <Tenants account={a} />}
+        </Fragment>
+      ))}
       <div className="row">
         <Button appearance="primary" onClick={() => void api.addAccount()}>
           {t('Konto hinzufügen')}

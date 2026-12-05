@@ -119,7 +119,7 @@ export function TeamAvatar({ team, size = 32 }: { team: Team; size?: 20 | 24 | 2
 // Im Chatkopf: zu welchem Konto oder Mandanten die Unterhaltung gehört. Nur bei mehreren Konten,
 // denn dann zeigt die Chatliste alle untereinander und Nachrichten gehen über das Konto des Chats.
 export function AccountChip(): JSX.Element | null {
-  const account = useStore((s) => (s.accounts.length > 1 ? s.accounts.find((a) => a.id === s.activeAccountId) : undefined))
+  const account = useStore((s) => (s.accounts.length > 1 ? s.accounts.find((a) => a.id === s.currentAccountId) : undefined))
   if (!account) return null
   const { name } = accountTitle(account)
   return (

@@ -33,3 +33,19 @@ export interface FromAccount<T> {
 export function mergeByTime<T extends { time: number }>(lists: { accountId: string; items: T[] }[]): FromAccount<T>[] {
   return lists.flatMap(({ accountId, items }) => items.map((item) => ({ accountId, item }))).sort((a, b) => b.item.time - a.item.time)
 }
+
+// Hauptkonto: das in den Einstellungen gewählte Konto. Gastmandanten können es nicht sein, eine alte
+// Einstellung mit einem Gastmandanten zählt als dessen Konto. Fehlt es, gilt das erste Konto.
+export function primaryAccountId(accounts: Pick<AccountInfo, 'id' | 'parentId'>[], chosen: string | undefined): string | undefined {
+  const top = accounts.filter((a) => !a.parentId || !accounts.some((p) => p.id === a.parentId))
+  const picked = accounts.find((a) => a.id === chosen)
+  const own = picked?.parentId ? top.find((a) => a.id === picked.parentId) : picked
+  return (own && top.includes(own) ? own : top[0])?.id
+}
+
+// Gespeicherte Einstellungen von vor dem Hauptkonto: Das zuletzt im Kontowechsler gewählte Konto
+// (activeAccountId) wird Hauptkonto, solange keins gewählt ist.
+export function migrateAccountSettings<T extends { primaryAccountId?: string }>(raw: T & { activeAccountId?: string }): T {
+  const { activeAccountId, ...rest } = raw
+  return (rest.primaryAccountId || !activeAccountId ? rest : { ...rest, primaryAccountId: activeAccountId }) as T
+}

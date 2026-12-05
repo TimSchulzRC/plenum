@@ -24,7 +24,7 @@ import { api } from '../api'
 import { clock, fmt } from '../lib/format'
 import { accountTitle } from '@shared/accounts'
 import { accountColor, allDayOn, dragRange, findMeetingChat, ipcErrorText, joinSources, mergeCalendars, wallHours, type MergedEvent } from '../lib/calendar'
-import { useStore } from '../store'
+import { usePrimaryAccount, useStore } from '../store'
 import { NewEventDialog, type EventDraft } from '../components/NewEventDialog'
 import { MailAvatar } from '../components/Avatars'
 
@@ -51,7 +51,8 @@ export function CalendarView(): JSX.Element {
   const all = useStore((s) => s.accounts)
   const accounts = useMemo(() => all.filter((a) => !a.parentId), [all])
   // Ist gerade ein Gastmandant aktiv, zählt sein Konto
-  const activeAccountId = useStore((s) => s.accounts.find((a) => a.id === s.activeAccountId)?.parentId ?? s.activeAccountId)
+  // Hauptkonto: Standard für neue Termine und bevorzugt beim Beitreten
+  const primaryId = usePrimaryAccount()?.id
   const [anchor, setAnchor] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }))
   const [workWeek, setWorkWeek] = useState(true)
   const [results, setResults] = useState<Record<string, Result>>({})
@@ -152,7 +153,7 @@ export function CalendarView(): JSX.Element {
   }
 
   // Konto für Teilnehmen und Chat: das aktive, wenn es eingeladen ist, sonst das erste
-  const preferred = (m: Merged) => m.sources.find((s) => s.accountId === activeAccountId) ?? m.sources[0]
+  const preferred = (m: Merged) => m.sources.find((s) => s.accountId === primaryId) ?? m.sources[0]
 
   const openChat = (target: { accountId: string; chatId: string }) => {
     // Konto und Chat in einem Schritt, damit „Zurück“ direkt in den Kalender führt
@@ -172,7 +173,7 @@ export function CalendarView(): JSX.Element {
 
   const defaultAccount = () => {
     const ready = accounts.filter((a) => a.status === 'ready')
-    return (ready.find((a) => a.id === activeAccountId) ?? ready[0] ?? accounts.find((a) => a.id === activeAccountId) ?? accounts[0])?.id
+    return (ready.find((a) => a.id === primaryId) ?? ready[0] ?? accounts.find((a) => a.id === primaryId) ?? accounts[0])?.id
   }
 
   const newEvent = (start?: number, end?: number) => {
@@ -393,7 +394,7 @@ export function CalendarView(): JSX.Element {
           <PopoverSurface style={{ width: 360 }}>
             <EventDetails m={open.m} multi={multi} byId={byId} color={color} accountId={preferred(open.m).accountId} />
             <div style={{ display: 'flex', gap: 8 }}>
-              {open.m.sources.some((s) => s.event.joinUrl) && <JoinButton m={open.m} active={activeAccountId} byId={byId} onJoin={(id) => join(open.m, id)} />}
+              {open.m.sources.some((s) => s.event.joinUrl) && <JoinButton m={open.m} active={primaryId} byId={byId} onJoin={(id) => join(open.m, id)} />}
               <ChatButton m={open.m} preferred={preferred(open.m).accountId} onOpen={openChat} />
             </div>
           </PopoverSurface>

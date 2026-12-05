@@ -10,10 +10,13 @@ import { MessageItem } from '../components/MessageItem'
 import { draftKey } from '../lib/drafts'
 import { dayLabel, listTime, sameDay } from '../lib/format'
 import { cacheKey, channelCache, fetchChannel, fetchReplies, prefetchChannel, replyCache, prefetchReplies, useHoverPrefetch } from '../lib/prefetch'
-import { conversationVisible, personName, setConversationFocus, useActive, useStore } from '../store'
+import { AccountGroups, useAccounts } from '../components/AccountGroups'
+import { conversationVisible, personName, setConversationFocus, useCurrent, useStore, type Selection } from '../store'
 
+// Teams aller Konten und Gastmandanten, je Konto ein Block wie in der Chatliste. Rechts der Kanal im
+// Konto seines Teams.
 export function TeamsView(): JSX.Element {
-  const { snapshot, selection } = useActive()
+  const { snapshot, selection } = useCurrent()
   const team = snapshot?.teams.find((t) => t.id === selection.teamId)
   const channel = team?.channels.find((c) => c.id === selection.channelId)
   return (
@@ -34,7 +37,30 @@ export function TeamsView(): JSX.Element {
 }
 
 function TeamsList(): JSX.Element {
-  const { snapshot, selection } = useActive()
+  const { accounts, multi } = useAccounts()
+  const single = accounts[0]
+  return (
+    <div className="list-pane">
+      <div className="list-header">
+        <h1>{t('Teams')}</h1>
+      </div>
+      <div className={`list-scroll ${multi ? 'multi' : ''}`}>
+        {multi ? (
+          <AccountGroups accounts={accounts} storageKey="teams-closed-accounts" count={(a) => a.teamsUnread}>
+            {(a) => <AccountTeams accountId={a.id} />}
+          </AccountGroups>
+        ) : (
+          single && <AccountTeams accountId={single.id} />
+        )}
+      </div>
+    </div>
+  )
+}
+
+function AccountTeams({ accountId }: { accountId: string }): JSX.Element {
+  const snapshot = useStore((s) => s.snapshots[accountId])
+  const selection = useStore((s) => (s.currentAccountId === accountId ? s.selection[accountId] : undefined)) ?? NO_SELECTION
+  const multi = useStore((s) => s.accounts.length > 1)
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const teams = (snapshot?.teams ?? []).filter((t) => !t.isArchived)
   const archived = (snapshot?.teams ?? []).filter((t) => t.isArchived)
@@ -56,32 +82,39 @@ function TeamsList(): JSX.Element {
           t.channels
             .filter((c) => c.isFavorite || c.id === selection.channelId || c.isGeneral)
             .map((c) => (
-              <TeamChannelRow key={c.id} team={t} channel={c} selected={c.id === selection.channelId} />
+              <TeamChannelRow key={c.id} accountId={accountId} team={t} channel={c} selected={c.id === selection.channelId} />
             ))}
         {isOpen && t.channels.some((c) => !c.isFavorite && !c.isGeneral && c.id !== selection.channelId) && (
-          <HiddenChannels team={t} selected={selection.channelId} />
+          <HiddenChannels accountId={accountId} team={t} selected={selection.channelId} />
         )}
       </div>
     )
   }
 
+  const note = multi ? 'group-note' : undefined
+  const pad = multi ? undefined : { padding: 20, color: 'var(--fg-3)', fontSize: 13 }
   return (
-    <div className="list-pane">
-      <div className="list-header">
-        <h1>{t('Teams')}</h1>
-      </div>
-      <div className="list-scroll">
-        {!snapshot && <div style={{ padding: 20, color: 'var(--fg-3)' }}>{t('Teams werden geladen …')}</div>}
-        {snapshot && teams.length === 0 && <div style={{ padding: 20, color: 'var(--fg-3)', fontSize: 13 }}>{t('Du bist in keinem Team.')}</div>}
-        {teams.map(renderTeam)}
-        {archived.length > 0 && <div className="section-title">{t('Archiviert')}</div>}
-        {archived.map(renderTeam)}
-      </div>
-    </div>
+    <>
+      {!snapshot && (
+        <div className={note} style={pad}>
+          {t('Teams werden geladen …')}
+        </div>
+      )}
+      {snapshot && teams.length === 0 && (
+        <div className={note} style={pad}>
+          {t('Du bist in keinem Team.')}
+        </div>
+      )}
+      {teams.map(renderTeam)}
+      {archived.length > 0 && <div className="section-title">{t('Archiviert')}</div>}
+      {archived.map(renderTeam)}
+    </>
   )
 }
 
-function HiddenChannels({ team, selected }: { team: Team; selected?: string }): JSX.Element {
+const NO_SELECTION: Selection = {}
+
+function HiddenChannels({ accountId, team, selected }: { accountId: string; team: Team; selected?: string }): JSX.Element {
   const [show, setShow] = useState(false)
   const hidden = team.channels.filter((c) => !c.isFavorite && !c.isGeneral && c.id !== selected)
   if (!show)
@@ -93,19 +126,18 @@ function HiddenChannels({ team, selected }: { team: Team; selected?: string }): 
   return (
     <>
       {hidden.map((c) => (
-        <TeamChannelRow key={c.id} team={team} channel={c} dim />
+        <TeamChannelRow key={c.id} accountId={accountId} team={team} channel={c} dim />
       ))}
     </>
   )
 }
 
-function TeamChannelRow({ team, channel, selected, dim }: { team: Team; channel: Channel; selected?: boolean; dim?: boolean }): JSX.Element {
-  const accountId = useStore((s) => s.activeAccountId ?? '')
+function TeamChannelRow({ accountId, team, channel, selected, dim }: { accountId: string; team: Team; channel: Channel; selected?: boolean; dim?: boolean }): JSX.Element {
   const hover = useHoverPrefetch(() => prefetchChannel(accountId, team.id, channel.id))
   return (
     <div
       className={`channel-row ${selected ? 'selected' : ''} ${channel.unread ? 'unread' : ''}`}
-      onClick={() => useStore.getState().select({ teamId: team.id, channelId: channel.id })}
+      onClick={() => useStore.getState().open(accountId, { teamId: team.id, channelId: channel.id })}
       {...hover}
     >
       <span style={dim ? { flex: 1, opacity: 0.8 } : { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{channel.displayName}</span>
@@ -115,7 +147,7 @@ function TeamChannelRow({ team, channel, selected, dim }: { team: Team; channel:
 }
 
 export function ChannelView({ team, channel }: { team: Team; channel: Channel }): JSX.Element {
-  const accountId = useStore((s) => s.activeAccountId ?? '')
+  const accountId = useStore((s) => s.currentAccountId ?? '')
   const snapshot = useStore((s) => s.snapshots[accountId])
   const me = snapshot?.me
   const [threads, setThreads] = useState<ChannelThread[]>(() => channelCache.peek(cacheKey(accountId, channel.id)) ?? [])
