@@ -2,7 +2,7 @@
 
 Research notes for running calls in Plenum without the hidden Teams web app. Today Plenum remote-controls the web app for every call (`src/main/calls.ts`, `src/preload/engine-*.ts`) and bridges its media into its own call windows (`src/renderer/src/call/`). The goal is a client that places, receives and runs calls itself, so that the switches from #92 (guest tenants without web app) and #94 (main account web app on demand) can go away.
 
-Status: implemented in December 2026 from these notes, not yet tested against the live service. Signaling lives in `src/main/calling/` (Trouter for calls, NGC sessions, TURN), media in a hidden media window (`src/renderer/src/media/host.ts`), the SDP conversion in `src/shared/calling/sdp-ngc.ts`, the data channel protocol in `src/shared/calling/media-control.ts` and the roster in `src/shared/calling/roster.ts`. `src/main/calls.ts` ties them to the existing call windows.
+Status: implemented in December 2026 from these notes. Live so far: the calling Trouter connects over `/v4/c` and registers, an outgoing 1:1 call to Microsoft's echo bot connects with media, and a call to an unknown user ends at once. Incoming calls and meetings are not live-tested yet. Signaling lives in `src/main/calling/` (Trouter for calls, NGC sessions, TURN), media in a hidden media window (`src/renderer/src/media/host.ts`), the SDP conversion in `src/shared/calling/sdp-ngc.ts`, the data channel protocol in `src/shared/calling/media-control.ts` and the roster in `src/shared/calling/roster.ts`. `src/main/calls.ts` ties them to the existing call windows.
 
 ## Sources and confidence
 
@@ -101,6 +101,8 @@ The Trouter library in `cmd-trouter` has two ways to connect, and with a Skype t
 
 - **v4c** (default). WebSocket straight to `wss://<trouter>/v4/c?tc=…&timeout=40&epid=…&ccid=…&cor_id=…&con_num=…`, with no token and no socket.io handshake. After `1::` the client emits `user.authenticate` with `{headers: {X-Skypetoken}, connectparams}` (the connectparams of the previous connection, if they are valid for more than an hour). The server answers with the event `trouter.connected`, which carries `surl`, `ccid`, `ttl` and new `connectparams`.
 - **v4a** (fallback after a v4c WebSocket failure, for the next attempt only). `POST /v4/a` for socketio, surl and connectparams, socket.io handshake `GET <socketio>socket.io/1/?…`, WebSocket to `…/socket.io/1/websocket/<sid>`.
+
+The server sends `trouter.message_loss` with `droppedIndicators: [{tag, etag}]` several times right after connecting. The library answers each with the event `trouter.processed_message_loss` and the same indicators; without that answer the server repeats it. Pushes with `evt` 115 (`ACTIVE_CALL_STARTED_NOTIFICATION`) and 116 (`NO_ACTIVE_CALLS_NOTIFICATION`) arrive during a call and only drive the web app's "call on another device" banner.
 
 A first live run with only v4a got HTTP 200 from the handshake but a body Plenum could not parse. Plenum now connects like the library: v4c first, v4a for one attempt after a v4c failure, and the log line for a failed handshake reports the shape of the body (length, parts, JSON or HTML), never its content.
 

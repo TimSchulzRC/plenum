@@ -443,6 +443,8 @@ export function addParticipantBody(from: LocalParticipant, people: { id: string;
 
 // Trouter-Ereignisse, die einen eingehenden Anruf melden
 export const INCOMING_CALL_EVENTS = new Set([107, 109, 111, 119, 125, 126])
+// Anruf auf einem anderen Gerät begonnen (115) bzw. keiner mehr aktiv (116): Banner der Web-App, für Plenum ohne Bedeutung
+export const ACTIVE_CALL_EVENTS = new Set([115, 116])
 
 // Inhalt eines eingehenden Anrufs aus dem Push: gp ist Base64-JSON, cp Base64-zlib
 export function decodePush(body: any): any | null {

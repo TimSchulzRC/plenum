@@ -388,16 +388,21 @@ test('Registrierung scheitert: nicht verbunden, neuer Versuch', async (t) => {
   await h.trouter.stop()
 })
 
-test('Registrierung wird 5 min vor Ablauf der TTL erneuert, auch nach verlorenen Ereignissen', async (t) => {
+test('Registrierung wird 5 min vor Ablauf der TTL erneuert; verlorene Ereignisse werden bestätigt', async (t) => {
   const h = harness(t)
   const s = await h.connect()
   assert.equal(h.of('register').length, 1)
   await h.live(55 * 60_000)
   assert.equal(h.of('register').length, 2)
   assert.equal(h.trouter.up, true)
-  s.receive('5:::{"name":"trouter.message_loss"}')
+  s.receive('5:::{"name":"trouter.message_loss","args":[{"droppedIndicators":[{"tag":"t1","etag":"e1"},{"kein":"tag"}]}]}')
   await h.flush()
-  assert.equal(h.of('register').length, 3)
+  // Bestätigung wie die Web-App, keine neue Registrierung
+  assert.equal(h.of('register').length, 2)
+  const ack = s.sent.filter((f) => f.includes('trouter.processed_message_loss'))
+  assert.equal(ack.length, 1)
+  assert.deepEqual(JSON.parse(ack[0].replace(/^5:\d+\+::/, '')).args, [{ droppedIndicators: [{ tag: 't1', etag: 'e1' }] }])
+  assert.ok(h.logs.includes('Anruf-Trouter: Server meldet verlorene Ereignisse (1)'))
   await h.trouter.stop()
 })
 

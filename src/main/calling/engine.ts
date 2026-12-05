@@ -6,7 +6,7 @@
 // Tokens gehen nur an Hosts von Microsoft (mayReceiveTokens) und nie ins Log.
 import { mayReceiveTokens } from '../engine/hosts'
 import { CallsTrouter, header, type RequestReply, type SocketLike, type TrouterProtocol, type TrouterRequest } from './trouter'
-import { DEFAULT_CONVERSATION_SERVICE, INCOMING_CALL_EVENTS, decodePush, parseIncoming, requestHeaders, sessionOfUrl, type IncomingInvite, type LocalParticipant } from './ngc'
+import { ACTIVE_CALL_EVENTS, DEFAULT_CONVERSATION_SERVICE, INCOMING_CALL_EVENTS, decodePush, parseIncoming, requestHeaders, sessionOfUrl, type IncomingInvite, type LocalParticipant } from './ngc'
 import { CallSession, type HttpReply, type SessionDeps, type SessionKind } from './session'
 
 export interface CallingUrls {
@@ -206,7 +206,14 @@ export class CallingEngine {
       queueMicrotask(() => this.deps.onIncoming(inv))
       return { status: 200 }
     }
-    this.deps.log(`Anruf-Trouter: unbekannte Anfrage (${(url.split('?')[0].split('/').slice(-3).join('/') || '-').replace(/[0-9a-f-]{16,}/gi, '{id}')}, evt ${Number.isFinite(evt) ? evt : '-'})`)
+    if (ACTIVE_CALL_EVENTS.has(evt)) return { status: 200 }
+    this.deps.log(`Anruf-Trouter: unbekannte Anfrage (${redactPath(url)}, evt ${Number.isFinite(evt) ? evt : '-'})`)
     return { status: 200 }
   }
+}
+
+// Letzte Pfadteile fürs Log, IDs (auch base64url) als {id}
+export function redactPath(url: string): string {
+  const parts = url.split('?')[0].split('/').slice(-3)
+  return parts.map((p) => (/^[\w=+.%-]{12,}$/.test(p) || /\d{4,}/.test(p) ? '{id}' : p)).join('/') || '-'
 }

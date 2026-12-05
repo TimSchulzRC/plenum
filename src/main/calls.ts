@@ -65,6 +65,8 @@ const END_TEXT: Partial<Record<EndReason, Msg>> = {
   unavailable: msg('Die Person ist gerade nicht erreichbar.'),
   'no-answer': msg('Niemand hat abgenommen.'),
   timeout: msg('Der Anruf kam nicht zustande.'),
+  // Vom Dienst beendet, bevor der Anruf stand (z. B. Ziel unbekannt)
+  remote: msg('Der Anruf kam nicht zustande.'),
   failed: msg('Der Anruf konnte nicht gestartet werden.')
 }
 
@@ -836,7 +838,7 @@ export class CallManager {
         }
         return
       case 'ended':
-        this.ended(call, e.reason)
+        this.ended(call, e.reason, e.end)
         return
       default:
         return
@@ -1295,9 +1297,10 @@ export class CallManager {
     this.finish(call, 5000)
   }
 
-  private ended(call: Call, reason: EndReason): void {
+  private ended(call: Call, reason: EndReason, end?: { code?: number; subCode?: number }): void {
     if (this.call !== call) return
-    log.info('call ended', reason)
+    // Nur Codes, keine Inhalte
+    log.info('call ended', reason, end?.code ?? '-', end?.subCode ?? '-')
     // Vom Dienst abgewiesen oder Zeit abgelaufen, bevor der Anruf stand
     if (!call.startedAt && (reason === 'failed' || reason === 'timeout') && this.stats && !this.stats.reported) {
       analytics.track('call_start_failed', { origin: this.stats.origin, reason: reason === 'timeout' ? 'timeout' : 'service', seconds: Math.round((Date.now() - this.stats.requestedAt) / 1000) })

@@ -193,8 +193,15 @@ export function authenticateFrame(skypeToken: string, connectparams?: Record<str
   return `5:::${JSON.stringify({ name: 'user.authenticate', args: [arg] })}`
 }
 
-export function eventFrame(n: number, name: string): string {
-  return `5:${n}+::${JSON.stringify({ name })}`
+export function eventFrame(n: number, name: string, arg?: unknown): string {
+  return `5:${n}+::${JSON.stringify(arg === undefined ? { name } : { name, args: [arg] })}`
+}
+
+// Verlorene Ereignisse aus trouter.message_loss: [{tag, etag}]
+export function droppedIndicators(arg: unknown): { tag: string; etag?: string }[] {
+  const list = (arg as { droppedIndicators?: unknown })?.droppedIndicators
+  if (!Array.isArray(list)) return []
+  return list.filter((d) => d && typeof d === 'object' && typeof d.tag === 'string').map((d) => (typeof d.etag === 'string' ? { tag: d.tag, etag: d.etag } : { tag: d.tag }))
 }
 
 export function registrationBody(epid: string, surl: string, clientVersion: string, platform = 'chrome', languageId = 'en-US'): Record<string, unknown> {
@@ -534,9 +541,12 @@ export class CallsTrouter {
     if (f.type === 'heartbeat') return this.send(conn, '2::')
     if (f.type === 'disconnect') return this.fail(conn, 'closed', 'Server')
     if (f.type === 'request') return this.onRequest(conn, f.request)
+    // Wie die Web-App: verlorene Ereignisse als verarbeitet bestätigen, sonst meldet der Server sie erneut.
+    // Einen Abgleich braucht der Anruf-Stack nicht, laufende Anrufe erneuern ihre Rückrufe selbst.
     if (f.type === 'event' && f.name === 'trouter.message_loss') {
-      this.deps.log('Anruf-Trouter: Server meldet verlorene Ereignisse')
-      void this.register(conn)
+      const dropped = droppedIndicators(f.args[0])
+      this.deps.log(`Anruf-Trouter: Server meldet verlorene Ereignisse (${dropped.length})`)
+      if (dropped.length) this.send(conn, eventFrame(conn.ackNo++, 'trouter.processed_message_loss', { droppedIndicators: dropped }))
     }
   }
 

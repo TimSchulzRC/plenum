@@ -311,6 +311,15 @@ test('Push ohne lesbaren Inhalt und unbekannte Anfragen: 200 und Logzeile ohne I
   const unknown = h.logs.find((l) => l.includes('unbekannte Anfrage') && l.includes('evt 3'))
   assert.ok(unknown)
   assert.ok(!unknown.includes('00000000-0000-4000-8000-0000000000aa'))
+  // base64url-ID der Trouter-Adresse wird ebenfalls geschwärzt
+  assert.equal(h.request('/v4/f/Ab3dEf_gH1jK-lMn0pQ/', { evt: 4 }).status, 200)
+  const b64 = h.logs.find((l) => l.includes('evt 4'))
+  assert.ok(b64?.includes('(f/{id}/, evt 4)'), b64)
+  // Anruf auf anderem Gerät (115/116): beantwortet, ohne Logzeile
+  const before = h.logs.length
+  assert.equal(h.request('/v4/f/Ab3dEf_gH1jK-lMn0pQ/', { evt: 115 }).status, 200)
+  assert.equal(h.request('/v4/f/Ab3dEf_gH1jK-lMn0pQ/', { evt: 116 }).status, 200)
+  assert.equal(h.logs.length, before)
   await h.engine.stop()
 })
 
