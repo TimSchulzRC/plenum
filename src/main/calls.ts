@@ -58,6 +58,9 @@ const ADD_FAILED: Record<string, Msg> = {
   unknown: msg('Die Person wurde nicht hinzugefügt.')
 }
 
+// Freiton im Gruppenanruf höchstens so lange, wenn niemand abnimmt
+const GROUP_RING_MS = 60_000
+
 // Text im Anruffenster, wenn der Anruf ohne Verbindung endet
 const END_TEXT: Partial<Record<EndReason, Msg>> = {
   declined: msg('Der Anruf wurde abgelehnt.'),
@@ -140,6 +143,9 @@ interface Call {
   mcpSourceSent?: number
   recordingNoticed: boolean
   connectionLost?: NodeJS.Timeout
+  // Freiton läuft (ausgehend, bis jemand abnimmt)
+  ringing: boolean
+  ringCap?: NodeJS.Timeout
 }
 
 interface Ring {
@@ -496,7 +502,8 @@ export class CallManager {
       subscriptions: new Map(),
       self: this.selfOf(acct, engine),
       renegotiating: Promise.resolve(),
-      recordingNoticed: false
+      recordingNoticed: false,
+      ringing: false
     }
   }
 
@@ -536,6 +543,7 @@ export class CallManager {
       if (this.call !== call) return
       const offer = await this.ownOffer(call)
       const session = this.createSession(call, engine, 'outgoing')
+      call.ringing = true
       this.media.cmd({ op: 'ringback', on: true }).catch(() => undefined)
       const groupChat = chat && chat.kind !== 'oneOnOne' ? { threadId: chat.id, messageId: null } : null
       await session.start({ offer, modalities: modalities({ video }), to: mris.map((id, i) => ({ id, displayName: names[i] || undefined })), groupChat, subject: groupChat ? chat?.title : undefined })
@@ -811,9 +819,10 @@ export class CallManager {
       case 'phase':
         if (e.phase === 'ringing') call.phase = 'connecting'
         if (e.phase === 'connected' || e.phase === 'lobby') {
-          this.media.cmd({ op: 'ringback', on: false }).catch(() => undefined)
           call.phase = e.phase === 'lobby' ? 'lobby' : 'in-call'
           if (e.phase === 'connected') call.startedAt ??= Date.now()
+          if (!this.awaitingCallee(call)) this.stopRingback(call)
+          else call.ringCap ??= setTimeout(() => this.stopRingback(call), GROUP_RING_MS)
           if (call.muted) call.session?.setMuted(true)
         }
         this.publish()
@@ -845,7 +854,23 @@ export class CallManager {
     }
   }
 
+  // Gruppenanruf: Der Dienst nimmt sofort an, Teams lässt den Freiton aber laufen, bis die erste
+  // angerufene Person beitritt, höchstens eine Minute (callRingingService, isGroupCallConnecting)
+  private awaitingCallee(call: Call): boolean {
+    if (call.origin !== 'call' || call.remote || call.phase !== 'in-call') return false
+    if (Date.now() - (call.startedAt ?? 0) >= GROUP_RING_MS) return false
+    return !call.roster.participants().some((p) => p.endpoints.some((e) => e.inCall))
+  }
+
+  private stopRingback(call: Call): void {
+    clearTimeout(call.ringCap)
+    if (!call.ringing) return
+    call.ringing = false
+    this.media.cmd({ op: 'ringback', on: false }).catch(() => undefined)
+  }
+
   private rosterChanged(call: Call): void {
+    if (call.ringing && !this.awaitingCallee(call)) this.stopRingback(call)
     const self = call.roster.self()
     if (self) {
       // Eingelassen: aus dem Wartebereich in den Anruf
@@ -1332,6 +1357,8 @@ export class CallManager {
       clearTimeout(this.closeTimer)
       this.closeTimer = setTimeout(() => this.closeCallWindows(), 400)
     }
+    clearTimeout(call.ringCap)
+    call.ringing = false
     this.media.cmd({ op: 'ringback', on: false }).catch(() => undefined)
     if (delay) setTimeout(done, delay)
     else done()

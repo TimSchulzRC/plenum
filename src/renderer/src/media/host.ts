@@ -22,6 +22,7 @@ import {
   type StreamLabel
 } from '@shared/calling/media-host'
 import type { BridgeMessage, CallDevices, MediaStreamInfo } from '@shared/types'
+import { playTeamsSound, type SoundLoop } from '../lib/teams-sound'
 
 const ICE_MAX_WAIT = 8000
 const ICE_AFTER_RELAY = 1200
@@ -40,6 +41,26 @@ function log(text: string): void {
 }
 
 // ---------- Anrufverbindung ----------
+
+// Ersatz-Freiton, falls der Teams-Ton fehlt: 425 Hz, 1 s an, 4 s aus (europäischer Standard)
+function beeps(ctx: AudioContext, out: AudioNode): () => void {
+  const beep = () => {
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    const t0 = ctx.currentTime
+    osc.frequency.value = 425
+    gain.gain.setValueAtTime(0, t0)
+    gain.gain.linearRampToValueAtTime(0.08, t0 + 0.02)
+    gain.gain.setValueAtTime(0.08, t0 + 0.98)
+    gain.gain.linearRampToValueAtTime(0, t0 + 1)
+    osc.connect(gain).connect(out)
+    osc.start()
+    osc.stop(t0 + 1.05)
+  }
+  beep()
+  const timer = setInterval(beep, 5000)
+  return () => clearInterval(timer)
+}
 
 interface Slot {
   label: string
@@ -63,7 +84,7 @@ class CallMedia {
   private audioEls = new Map<string, HTMLAudioElement>()
   private levelTimer?: ReturnType<typeof setInterval>
   private lastLevels = { remote: -1, self: -1 }
-  private ring?: { ctx: AudioContext; timer: ReturnType<typeof setInterval> }
+  private ring?: SoundLoop
 
   async init(setup: MediaSetup): Promise<void> {
     this.close()
@@ -406,6 +427,7 @@ class CallMedia {
     this.volume = volume
     this.soundMuted = muted
     for (const el of this.audioEls.values()) this.applySoundTo(el)
+    this.ring?.setGain(this.ringGain())
   }
 
   private applySoundTo(el: HTMLAudioElement): void {
@@ -431,6 +453,7 @@ class CallMedia {
     if (kind === 'speaker') {
       this.devices.speaker = id
       for (const el of this.audioEls.values()) this.applySoundTo(el)
+      this.ring?.setSink(id)
       return { changed: false }
     }
     if (kind === 'mic' || kind === 'noise') {
@@ -477,32 +500,24 @@ class CallMedia {
     }
   }
 
-  // Freiton beim Klingeln: 425 Hz, 1 s an, 4 s aus (europäischer Standard)
+  // Freiton, solange ein ausgehender Anruf klingelt: der Teams-Ton auf dem gewählten Lautsprecher,
+  // mit der Lautstärke des Anrufs
   ringback(on: boolean): void {
     if (!on) {
-      if (this.ring) {
-        clearInterval(this.ring.timer)
-        void this.ring.ctx.close().catch(() => undefined)
-      }
+      this.ring?.stop()
       this.ring = undefined
       return
     }
     if (this.ring) return
-    const ctx = new AudioContext()
-    const beep = () => {
-      const osc = ctx.createOscillator()
-      const gain = ctx.createGain()
-      osc.frequency.value = 425
-      gain.gain.setValueAtTime(0, ctx.currentTime)
-      gain.gain.linearRampToValueAtTime(this.soundMuted ? 0 : 0.08 * (this.volume / 100), ctx.currentTime + 0.02)
-      gain.gain.setValueAtTime(this.soundMuted ? 0 : 0.08 * (this.volume / 100), ctx.currentTime + 0.98)
-      gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 1)
-      osc.connect(gain).connect(ctx.destination)
-      osc.start()
-      osc.stop(ctx.currentTime + 1.05)
-    }
-    beep()
-    this.ring = { ctx, timer: setInterval(beep, 5000) }
+    const ring = playTeamsSound('ringback', { gain: this.ringGain(), sink: this.devices.speaker, fallback: beeps })
+    this.ring = ring
+    void ring.source.then((s) => {
+      if (this.ring === ring) log(s === 'teams' ? 'Freiton: Teams-Ton' : 'Freiton: Ersatzton, Teams-Ton fehlt')
+    })
+  }
+
+  private ringGain(): number {
+    return this.soundMuted ? 0 : Math.max(0, Math.min(1, this.volume / 100))
   }
 
   private need(): RTCPeerConnection {

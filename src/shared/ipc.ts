@@ -39,6 +39,7 @@ import type { McpInfo } from './mcp'
 import type { Locale } from './i18n'
 import type { AnalyticsProps, FeedbackKind, UiErrorReport } from './analytics'
 import type { MediaCommand, MediaHostMessage } from './calling/media-host'
+import type { TeamsSound } from './teams-sounds'
 
 // Methoden, die die Oberfläche über ipcRenderer.invoke('api', name, ...args) aufruft.
 export interface ApiMethods {
@@ -129,6 +130,8 @@ export interface ApiMethods {
   callAction(action: CallAction, arg?: string): void
   getCallState(): CallState | null
   getIncomingCall(): IncomingCall | null
+  // Klassischer Teams-Ton (src/shared/teams-sounds.ts) als MP3, null ohne Datei
+  teamsSound(sound: TeamsSound): Uint8Array | null
   answerIncoming(call: IncomingCall, mode: 'video' | 'audio' | 'decline'): void
   openCallWindow(): void
   openCallChat(): void

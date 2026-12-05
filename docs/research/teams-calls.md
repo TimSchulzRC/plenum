@@ -181,6 +181,12 @@ sequenceDiagram
 - "Answered on another device" is a `callEnd` with `acceptedElsewhereBy: { id, displayName }`. The web app shows its "call accepted elsewhere" screen when that field is present. There is no message for "declined elsewhere".
 - Ring duration is set by the service. The push carries `routingTimeout`, and the service ends the call with code 408. The client keeps a 75 s fallback timer.
 
+### Sounds
+
+The web app plays its call sounds from the public Teams CDN: `getStaticsPath` turns `assets/audio/<file>` into `https://statics.teams.cdn.office.net/evergreen-assets/audio/<file>` (the same files are also on `teams.public.onecdn.static.microsoft`). An incoming call rings with `ring.mp3`. While an outgoing call rings, `callRingingService` loops `Teams_Call_Ringing.mp3` on the selected speaker, from the moment the call starts until it connects. In a group call it keeps ringing after the service accepts, until the first callee joins (`isGroupCallConnecting`). Both files are currently byte-identical (7.6 s, looped). The consumer variants under `tfl-tactile-sounds/` are used only when `enableRingtoneAndNotificationTactileSounds` is on, which `config-prod` leaves off. Other sounds there: `Teams_Call_Ended.mp3`, `Teams_Call_Reconnecting.mp3`, `Teams_Meet_Up_Jump_In.mp3`, `Teams_Meet_Up_Leave.mp3`.
+
+Plenum downloads the two ring files once into its data folder and plays them with WebAudio, falling back to a synthesized tone when they can't be fetched. The files belong to Microsoft and are not in the repo.
+
 ## Outgoing 1:1 call
 
 `POST <conversationServiceUrl>` (no path suffix) with:

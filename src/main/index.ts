@@ -1,10 +1,11 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { AccountService, type AccountRecord, type NotifyPayload } from './account'
 import { copyLoginCookies, engineSession } from './engine/engine'
 import { CallManager } from './calls'
+import { TeamsSounds } from './teams-sounds'
 import { handleMediaProtocol, registerMediaScheme } from './media-protocol'
 import { imageAction } from './image-actions'
 import { chooseFolder, deliverAttachment, downloadsDir, saveAttachmentsTo, showSavedFile, type AttachmentFile } from './mail-files'
@@ -89,6 +90,8 @@ let mainWindow: BrowserWindow | null = null
 let settings: AppSettings
 const accounts = new Map<string, AccountService>()
 let calls: CallManager
+// Klassische Teams-Töne für Klingeln und Freiton
+let sounds: TeamsSounds
 let updater: Updater
 let mcp: McpServer
 let quitting = false
@@ -430,6 +433,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     callAction: (action, arg) => calls.action(action, arg),
     getCallState: () => calls.state,
     getIncomingCall: () => calls.incoming,
+    teamsSound: (sound) => sounds.get(sound),
     answerIncoming: (call, mode) => calls.answer(call, mode),
     openCallWindow: () => calls.openCallWindow(),
     openCallChat: () =>
@@ -747,6 +751,8 @@ void app.whenReady().then(() => {
   buildMenu()
   setupIpc()
   calls = new CallManager(() => [...accounts.values()], broadcast, () => quitting)
+  sounds = new TeamsSounds({ dir: join(app.getPath('userData'), 'sounds'), fetch: (url) => net.fetch(url), log: (text) => log.info(text) })
+  setTimeout(() => void sounds.warm(), 20_000)
   pushPrefs()
   handleMediaProtocol((id) => accounts.get(id))
 
