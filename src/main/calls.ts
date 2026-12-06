@@ -691,14 +691,17 @@ export class CallManager {
   // Neues Angebot der Gegenseite (Kamera der Gegenseite, Wechsel auf den Medienserver, Einlass aus dem Wartebereich)
   private async answerOffer(call: Call, sdp: string, o?: { fresh: boolean; escalation: boolean }): Promise<string | null> {
     if (o?.fresh) return this.answerStaged(call, sdp, o.escalation)
-    if (call.session?.multiParty) call.meeting = true
+    // Während des Umzugs gelten Folgeangebote der neuen Verbindung (Teams: getCurrentSession() ist dann die
+    // reconnectSession). Der Medienserver schickt kurz nach dem ersten Angebot oft noch eins.
+    const staged = call.staged
+    if (!staged && call.session?.multiParty) call.meeting = true
     try {
-      return await this.answerOn(call, sdp)
+      return await this.answerOn(call, sdp, !!staged)
     } catch (e) {
       // Chromium nimmt ein Folgeangebot nur mit den m-Zeilen in der bisherigen Reihenfolge
       if (!/order of m-lines/i.test((e as Error).message)) throw e
-      log.info('call: Angebot passt nicht zur Verbindung, neue Verbindung')
-      return this.answerStaged(call, sdp, false)
+      log.info(`call: Angebot passt nicht zur ${staged ? 'neuen ' : ''}Verbindung, neue Verbindung`)
+      return this.answerStaged(call, sdp, staged?.escalation ?? false)
     }
   }
 
