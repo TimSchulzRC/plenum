@@ -98,8 +98,9 @@ class CallMedia {
     this.pc = pc
     pc.onconnectionstatechange = () => {
       if (pc !== this.pc) return
-      emit({ ev: 'connection', state: pc.connectionState })
-      if (pc.connectionState === 'connected') log(`Verbindung steht (${this.slots.length} m-Zeilen)`)
+      const staged = this === stagedMedia
+      emit({ ev: staged ? 'stagedConnection' : 'connection', state: pc.connectionState })
+      if (pc.connectionState === 'connected') log(`${staged ? 'Neue Verbindung' : 'Verbindung'} steht (${this.slots.length} m-Zeilen)`)
     }
     pc.ontrack = (e) => this.onTrack(e)
     pc.ondatachannel = (e) => {
@@ -190,7 +191,7 @@ class CallMedia {
   }
 
   tracksChanged(): void {
-    if (!this.pc) return
+    if (!this.pc || this !== media) return
     const tracks = this.pc
       .getTransceivers()
       .filter((t) => t.mid && t.receiver.track)
@@ -479,7 +480,7 @@ class CallMedia {
   // Pegel: Gegenseite (1:1) und eigenes Mikrofon, 0–1
   private async levels(): Promise<void> {
     const pc = this.pc
-    if (!pc || pc.connectionState === 'closed') return
+    if (!pc || pc.connectionState === 'closed' || this !== media) return
     let remote = 0
     let self = 0
     try {
@@ -556,7 +557,41 @@ class CallMedia {
   }
 }
 
-const media = new CallMedia()
+let media = new CallMedia()
+// Zweite Verbindung, solange der Dienst den Anruf umzieht (Wechsel zum Gruppenanruf). Wie Teams'
+// reconnectManager: die bisherige läuft weiter, bis feststeht, ob der Umzug geklappt hat.
+let stagedMedia: CallMedia | null = null
+
+async function stage(setup: MediaSetup): Promise<void> {
+  stagedMedia?.close()
+  const next = new CallMedia()
+  stagedMedia = next
+  await next.init(setup)
+}
+
+// Die neue Verbindung übernimmt, die bisherige endet
+function commitStaged(): void {
+  const next = stagedMedia
+  if (!next) return
+  stagedMedia = null
+  const old = media
+  media = next
+  old.close()
+  if (next.pc) emit({ ev: 'connection', state: next.pc.connectionState })
+  next.tracksChanged()
+}
+
+function discardStaged(): void {
+  const s = stagedMedia
+  stagedMedia = null
+  s?.close()
+}
+
+// Einstellungen gelten für beide Verbindungen
+async function both<T>(fn: (m: CallMedia) => T | Promise<T>): Promise<T> {
+  if (stagedMedia) await Promise.resolve(fn(stagedMedia)).catch((e: unknown) => log(`Neue Verbindung: ${String(e).slice(0, 80)}`))
+  return fn(media)
+}
 
 // ---------- Medienbrücke (Senderseite) ----------
 
@@ -829,33 +864,43 @@ async function run(cmd: MediaCommand): Promise<unknown> {
       return media.offer(cmd.meeting)
     case 'applyAnswer':
       return media.applyAnswer(cmd.sdp, cmd.provisional)
-    case 'answer':
-      return media.answer(cmd.sdp, cmd.media, cmd.meeting)
+    case 'answer': {
+      const target = cmd.staged ? stagedMedia : media
+      if (!target) throw new Error('no-staged-call')
+      return target.answer(cmd.sdp, cmd.media, cmd.meeting)
+    }
+    case 'stage':
+      return stage(cmd.setup)
+    case 'commit':
+      return commitStaged()
+    case 'discard':
+      return discardStaged()
     case 'rollback':
       return media.rollback()
     case 'mute':
-      return media.setMuted(cmd.muted)
+      return both((m) => m.setMuted(cmd.muted))
     case 'camera':
       return media.setCamera(cmd.on)
     case 'share':
       return media.setShare(cmd.on)
     case 'sound':
-      return media.setSound(cmd.volume, cmd.muted)
+      return both((m) => m.setSound(cmd.volume, cmd.muted))
     case 'devices':
       return media.listDevices()
     case 'device':
-      return media.setDevice(cmd.kind, cmd.id)
+      return both((m) => m.setDevice(cmd.kind, cmd.id))
     case 'labels':
       return bridge.setLabels(cmd.labels)
     case 'requestVideo':
-      media.mcp?.requestVideo(cmd.subs)
+      (stagedMedia ?? media).mcp?.requestVideo(cmd.subs)
       return
     case 'sourceId':
-      media.mcp?.setSourceId(cmd.id)
+      (stagedMedia ?? media).mcp?.setSourceId(cmd.id)
       return
     case 'ringback':
       return media.ringback(cmd.on)
     case 'close':
+      discardStaged()
       return media.close()
   }
 }

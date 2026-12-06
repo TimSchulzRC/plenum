@@ -52,7 +52,7 @@ function harness(kind: SessionKind, o: { reply?: Responder; surl?: string | null
   const logs: string[] = []
   const applied: { sdp: string; provisional: boolean }[] = []
   const offers: string[] = []
-  const fresh: boolean[] = []
+  const fresh: { fresh: boolean; escalation: boolean }[] = []
   const timers: Timer[] = []
   const deps: SessionDeps = {
     self: SELF,
@@ -71,7 +71,7 @@ function harness(kind: SessionKind, o: { reply?: Responder; surl?: string | null
     },
     answerOffer: async (sdp, x) => {
       offers.push(sdp)
-      fresh.push(x?.fresh === true)
+      fresh.push({ fresh: x?.fresh === true, escalation: x?.escalation === true })
       return o.answerOffer ? o.answerOffer(sdp) : 'v=0 eigene-antwort'
     },
     onEvent: (e) => events.push(e),
@@ -485,9 +485,31 @@ test('Wechsel zum Gruppenanruf: der Dienst schickt ein ganz neues Angebot, das e
   h.session.handle(cb('/call/mediaRenegotiation/'), { mediaNegotiation: { mediaContent: { blob: 'v=0 gruppe', newOffer: true, isTwoPartyToMultiPartyEscalation: true }, links } }, 'mn-2')
   await settle(h.session)
   assert.deepEqual(h.offers, ['v=0 kamera', 'v=0 gruppe'])
-  assert.deepEqual(h.fresh, [false, true])
+  assert.deepEqual(h.fresh, [
+    { fresh: false, escalation: false },
+    { fresh: true, escalation: true }
+  ])
   assert.equal(h.named('renegotiationAnswer').length, 2)
   assert.ok(h.logs.includes('Anruf: neues Angebot (Wechsel zum Gruppenanruf), neue Verbindung'))
+})
+
+test('Umzug auf den Medienserver: Code 0 heißt geklappt, alles andere gescheitert', async () => {
+  const h = await connectedOutgoing()
+  h.session.handle(cb('/call/retargetCompletion/'), { retargetCompleted: { code: 0 } }, 'rt-1')
+  h.session.handle(cb('/call/retargetCompletion/'), { retargetCompleted: { code: 480, subCode: 10 } }, 'rt-2')
+  h.session.handle(cb('/call/retargetCompletion/'), { retargetCompleted: {} }, 'rt-3')
+  await settle(h.session)
+  assert.deepEqual(
+    h.events.filter((e) => e.type === 'retarget'),
+    [
+      { type: 'retarget', ok: true },
+      { type: 'retarget', ok: false },
+      { type: 'retarget', ok: false }
+    ]
+  )
+  assert.ok(h.logs.includes('Anruf: Umleitung auf den Medienserver abgeschlossen'))
+  assert.ok(h.logs.includes('Anruf: Umleitung auf den Medienserver gescheitert (Code 480)'))
+  assert.ok(h.logs.includes('Anruf: Umleitung auf den Medienserver gescheitert (Code ?)'))
 })
 
 test('Neues Angebot der Gegenseite ohne Antwort der Medien: Ablehnung 488', async () => {

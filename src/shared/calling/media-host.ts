@@ -70,7 +70,12 @@ export type MediaCommand =
   | { op: 'setup'; setup: MediaSetup }
   | { op: 'offer'; meeting: boolean }
   | { op: 'applyAnswer'; sdp: string; provisional: boolean; media: MidInfo[] }
-  | { op: 'answer'; sdp: string; media: MidInfo[]; meeting: boolean }
+  // staged: auf der zweiten Verbindung aus stage beantworten
+  | { op: 'answer'; sdp: string; media: MidInfo[]; meeting: boolean; staged?: boolean }
+  // Zweite Verbindung neben der bisherigen aufbauen; commit macht sie zur Anrufverbindung, discard verwirft sie
+  | { op: 'stage'; setup: MediaSetup }
+  | { op: 'commit' }
+  | { op: 'discard' }
   | { op: 'rollback' }
   | { op: 'mute'; muted: boolean }
   | { op: 'camera'; on: boolean }
@@ -89,6 +94,9 @@ export type MediaCommandResult = {
   offer: LocalDescription
   applyAnswer: void
   answer: LocalDescription
+  stage: void
+  commit: void
+  discard: void
   rollback: void
   mute: void
   camera: { changed: boolean; on: boolean }
@@ -113,6 +121,7 @@ export interface TrackInfo {
 
 export type MediaEvent =
   | { ev: 'connection'; state: string }
+  | { ev: 'stagedConnection'; state: string }
   | { ev: 'tracks'; tracks: TrackInfo[] }
   | { ev: 'levels'; remote: number; self: number }
   | { ev: 'dominantSpeakers'; history: number[] }

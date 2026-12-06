@@ -31,6 +31,7 @@ import {
   type MediaCommandResult,
   type MediaEvent,
   type MediaHostMessage,
+  type MediaSetup,
   type MidInfo,
   type StreamLabel,
   type TrackInfo,
@@ -146,7 +147,25 @@ interface Call {
   // Freiton läuft (ausgehend, bis jemand abnimmt)
   ringing: boolean
   ringCap?: NodeJS.Timeout
+  // Zweite Verbindung, solange der Dienst den Anruf umzieht
+  staged?: StagedConnection
 }
+
+// Teams' reconnectManager: Ein ganz neues Angebot des Dienstes (Wechsel zum Gruppenanruf) bekommt eine zweite
+// Verbindung, die bisherige läuft weiter. retargetCompleted entscheidet, welche bleibt, sonst übernimmt die neue,
+// sobald sie steht. prev: Zustand der bisherigen Verbindung, falls sie bleibt.
+interface StagedConnection {
+  escalation: boolean
+  camera: boolean
+  connected: boolean
+  prev: Pick<Call, 'localSdp' | 'dtlsRole' | 'midInfo' | 'meeting' | 'mcpSourceSent' | 'subscriptions'>
+  timer: NodeJS.Timeout
+  settled: Promise<void>
+  settle: () => void
+}
+
+// So lange wartet die zweite Verbindung höchstens auf das Ergebnis des Umzugs
+const STAGE_MS = 30_000
 
 interface Ring {
   acct: AccountService
@@ -619,14 +638,15 @@ export class CallManager {
       if (!iceServers.length) log.warn('call: kein TURN-Zugang, nur direkte Verbindungen')
       await this.media.open()
       const plan = o.plan ? offerPlan({ meeting: call.meeting, video: o.video ? 'sendrecv' : call.meeting ? 'recvonly' : 'inactive' }) : undefined
-      await this.media.cmd({
-        op: 'setup',
-        setup: { iceServers, plan, meeting: call.meeting, camera: o.video, muted: call.muted, devices: this.devices, preferred: this.preferred, volume: this.sound.volume, soundMuted: this.sound.muted }
-      })
+      await this.media.cmd({ op: 'setup', setup: this.mediaSetup(call, iceServers, o.video, plan) })
       call.cameraOn = o.video
       this.publish()
     })()
     return call.mediaReady
+  }
+
+  private mediaSetup(call: Call, iceServers: MediaSetup['iceServers'], camera: boolean, plan?: MediaSetup['plan']): MediaSetup {
+    return { iceServers, plan, meeting: call.meeting, camera, muted: call.muted, devices: this.devices, preferred: this.preferred, volume: this.sound.volume, soundMuted: this.sound.muted }
   }
 
   private async ownOffer(call: Call): Promise<string> {
@@ -645,7 +665,7 @@ export class CallManager {
     const session = engine.createSession(kind, {
       self: call.self,
       applyAnswer: (sdp, provisional) => this.applyAnswer(call, sdp, provisional),
-      answerOffer: (sdp, o) => this.answerOffer(call, sdp, o?.fresh),
+      answerOffer: (sdp, o) => this.answerOffer(call, sdp, o),
       onEvent: (e) => this.onSessionEvent(call, e)
     })
     call.session = session
@@ -661,36 +681,95 @@ export class CallManager {
   }
 
   // Neues Angebot der Gegenseite (Kamera der Gegenseite, Wechsel auf den Medienserver, Einlass aus dem Wartebereich)
-  private async answerOffer(call: Call, sdp: string, fresh = false): Promise<string | null> {
+  private async answerOffer(call: Call, sdp: string, o?: { fresh: boolean; escalation: boolean }): Promise<string | null> {
+    if (o?.fresh) return this.answerStaged(call, sdp, o.escalation)
     if (call.session?.multiParty) call.meeting = true
-    if (fresh) await this.freshConnection(call)
     try {
       return await this.answerOn(call, sdp)
     } catch (e) {
       // Chromium nimmt ein Folgeangebot nur mit den m-Zeilen in der bisherigen Reihenfolge
-      if (fresh || !/order of m-lines/i.test((e as Error).message)) throw e
+      if (!/order of m-lines/i.test((e as Error).message)) throw e
       log.info('call: Angebot passt nicht zur Verbindung, neue Verbindung')
-      await this.freshConnection(call)
-      return this.answerOn(call, sdp)
+      return this.answerStaged(call, sdp, false)
     }
   }
 
-  // Ganz neues Angebot des Dienstes: Teams beantwortet es auf einer neuen Verbindung und gibt die alte danach auf
-  // (reconnectManager). Hier wie bei einem eingehenden Anruf: neue Verbindung ohne eigene m-Zeilen, Kamera und
-  // Stummschaltung wie bisher. Eine Bildschirmfreigabe endet dabei.
-  private async freshConnection(call: Call): Promise<void> {
+  // Ganz neues Angebot auf einer zweiten Verbindung beantworten (StagedConnection). Sie entsteht wie bei einem
+  // eingehenden Anruf aus dem Angebot, mit Kamera und Stummschaltung wie bisher.
+  private async answerStaged(call: Call, sdp: string, escalation: boolean): Promise<string> {
+    this.discardStaged(call)
+    const { localSdp, dtlsRole, midInfo, meeting, mcpSourceSent, subscriptions } = call
+    let settle = (): void => undefined
+    const settled = new Promise<void>((r) => (settle = r))
+    const staged: StagedConnection = {
+      escalation,
+      camera: call.cameraOn,
+      connected: false,
+      prev: { localSdp, dtlsRole, midInfo, meeting, mcpSourceSent, subscriptions },
+      timer: setTimeout(() => this.stagedTimeout(call), STAGE_MS),
+      settled,
+      settle
+    }
+    call.staged = staged
     call.localSdp = undefined
     call.dtlsRole = undefined
     call.mcpSourceSent = undefined
-    call.subscriptions.clear()
-    call.sharing = false
-    await this.prepareMedia(call, this.engineOf(call.acct).turn, { video: call.cameraOn, plan: false })
+    call.subscriptions = new Map()
+    // Teams führt die neue Verbindung beim Wechsel zum Gruppenanruf als Konferenz (isReconnectConference)
+    if (escalation || call.session?.multiParty) call.meeting = true
+    try {
+      const iceServers = await this.engineOf(call.acct).turn.get()
+      await this.media.cmd({ op: 'stage', setup: this.mediaSetup(call, iceServers, staged.camera) })
+      return await this.answerOn(call, sdp, true)
+    } catch (e) {
+      if (call.staged === staged) this.discardStaged(call)
+      throw e
+    }
   }
 
-  private async answerOn(call: Call, sdp: string): Promise<string> {
+  // Die zweite Verbindung wird zur Anrufverbindung. Eine Bildschirmfreigabe der bisherigen endet dabei.
+  private commitStaged(call: Call): void {
+    const s = call.staged
+    if (!s) return
+    this.endStaged(call, s)
+    log.info('call: neue Verbindung übernommen')
+    call.sharing = false
+    this.media.cmd({ op: 'commit' }).catch(() => undefined)
+    this.sendSourceId(call)
+    this.updateMediaMapping(call)
+    this.publish()
+    if (call.cameraOn !== s.camera) void this.setCamera(call, call.cameraOn)
+  }
+
+  // Der Anruf bleibt auf der bisherigen Verbindung
+  private discardStaged(call: Call): void {
+    const s = call.staged
+    if (!s) return
+    this.endStaged(call, s)
+    Object.assign(call, s.prev)
+    this.media.cmd({ op: 'discard' }).catch(() => undefined)
+    this.updateMediaMapping(call)
+  }
+
+  private endStaged(call: Call, s: StagedConnection): void {
+    clearTimeout(s.timer)
+    call.staged = undefined
+    s.settle()
+  }
+
+  // Kein Ergebnis vom Dienst: Steht die neue Verbindung, übernimmt sie, sonst bleibt die bisherige
+  private stagedTimeout(call: Call): void {
+    const s = call.staged
+    if (!s || this.call !== call) return
+    log.info(`call: Umzug ohne Ergebnis, ${s.connected ? 'neue Verbindung übernommen' : 'bisherige Verbindung bleibt'}`)
+    if (s.connected) this.commitStaged(call)
+    else this.discardStaged(call)
+  }
+
+  private async answerOn(call: Call, sdp: string, staged = false): Promise<string> {
     const remote = ngcToLocal(sdp, { type: 'offer', meeting: call.meeting, localSdp: call.localSdp })
     call.midInfo = remote.media
-    const local = await this.media.cmd({ op: 'answer', sdp: remote.sdp, media: remote.media, meeting: call.meeting }, 30_000)
+    const local = await this.media.cmd({ op: 'answer', sdp: remote.sdp, media: remote.media, meeting: call.meeting, staged }, 30_000)
     call.dtlsRole = dtlsRoleAfter('remote', local.sdp, remote.sdp)
     this.updateMediaMapping(call)
     return this.toNgcAnswer(call, local)
@@ -699,6 +778,8 @@ export class CallManager {
   // Eigenes neues Angebot (Kamera, Freigabe), eins nach dem anderen
   private renegotiate(call: Call): Promise<void> {
     const run = async () => {
+      // Teams hält eigene Angebote zurück, solange der Anruf umzieht
+      if (call.staged) await call.staged.settled
       const s = call.session
       if (!s || !s.connected || this.call !== call) return
       try {
@@ -724,7 +805,7 @@ export class CallManager {
       self,
       callId: inv.callId,
       applyAnswer: async () => undefined,
-      answerOffer: async (sdp, o) => (this.call?.session === session ? this.answerOffer(this.call, sdp, o?.fresh) : null),
+      answerOffer: async (sdp, o) => (this.call?.session === session ? this.answerOffer(this.call, sdp, o) : null),
       onEvent: (e) => {
         if (this.call?.session === session) this.onSessionEvent(this.call, e)
         else if (e.type === 'ended' && ring) this.ringEnded(ring, e.reason)
@@ -873,6 +954,11 @@ export class CallManager {
           if (e.kind === 'addParticipantFailure') this.broadcast('call-notice', t(ADD_FAILED.unknown))
         }
         return
+      case 'retarget':
+        // Teams: onReTargetCompletedSuccess übernimmt die neue Verbindung, sonst zurück zur bisherigen
+        if (e.ok) this.commitStaged(call)
+        else this.discardStaged(call)
+        return
       case 'ended':
         this.ended(call, e.reason, e.end)
         return
@@ -1003,6 +1089,16 @@ export class CallManager {
           }, e.state === 'failed' ? 5000 : 20_000)
         }
         return
+      case 'stagedConnection': {
+        const s = call?.staged
+        if (!call || !s) return
+        log.info('call media (neue Verbindung)', e.state)
+        if (e.state === 'connected') {
+          s.connected = true
+          if (!s.escalation) this.commitStaged(call)
+        } else if (e.state === 'failed' && !s.escalation) this.discardStaged(call)
+        return
+      }
       case 'tracks':
         if (!call) return
         call.tracks = e.tracks
@@ -1372,6 +1468,7 @@ export class CallManager {
   private finish(call: Call, delay: number): void {
     if (this.call !== call) return
     clearTimeout(call.connectionLost)
+    if (call.staged) this.endStaged(call, call.staged)
     const done = () => {
       if (this.call !== call) return
       this.call = undefined

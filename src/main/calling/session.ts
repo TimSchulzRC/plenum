@@ -59,6 +59,8 @@ export type SessionEvent =
   | { type: 'dominantSpeaker'; json: any }
   | { type: 'operation'; kind: string; json: any }
   | { type: 'remoteHold'; on: boolean }
+  // Der Dienst hat den Anruf auf den Medienserver umgezogen (ok) oder ist damit gescheitert
+  | { type: 'retarget'; ok: boolean }
   | { type: 'ended'; reason: EndReason; end: CallEndInfo }
 
 export interface SessionDeps {
@@ -70,10 +72,10 @@ export interface SessionDeps {
   // Ein Aufruf mit Kopfzeilen, Token und Wiederholungen. name nur fürs Log.
   http(method: 'POST' | 'DELETE', url: string, body: unknown, opts: { callId: string; name: string }): Promise<HttpReply>
   // Medien: Antwort der Gegenseite anwenden, neues Angebot der Gegenseite beantworten (null = ablehnen).
-  // fresh: Der Dienst schickt ein ganz neues Angebot (mediaContent.newOffer, etwa beim Wechsel vom 1:1- zum
-  // Gruppenanruf). Teams beantwortet es auf einer neuen Verbindung.
+  // fresh: Der Dienst schickt ein ganz neues Angebot (mediaContent.newOffer). Teams beantwortet es auf einer
+  // neuen Verbindung. escalation: Wechsel vom 1:1- zum Gruppenanruf, ob er klappt, sagt erst retarget.
   applyAnswer(sdp: string, provisional: boolean): Promise<void>
-  answerOffer(sdp: string, o?: { fresh: boolean }): Promise<string | null>
+  answerOffer(sdp: string, o?: { fresh: boolean; escalation: boolean }): Promise<string | null>
   onEvent(e: SessionEvent): void
   log(line: string): void
   setTimer?: (fn: () => void, ms: number) => () => void
@@ -483,9 +485,14 @@ export class CallSession {
       case 'dominantSpeakerInfo':
         this.deps.onEvent({ type: 'dominantSpeaker', json: body })
         return
-      case 'retargetCompleted':
-        this.deps.log('Anruf: Umleitung auf den Medienserver abgeschlossen')
+      case 'retargetCompleted': {
+        // Wie Teams (handleRetargetCompleted): Code 0 heißt geklappt, sonst bleibt der Anruf, wo er war
+        const code = body?.retargetCompleted?.code
+        const ok = code === 0
+        this.deps.log(`Anruf: Umleitung auf den Medienserver ${ok ? 'abgeschlossen' : `gescheitert (Code ${typeof code === 'number' ? code : '?'})`}`)
+        this.deps.onEvent({ type: 'retarget', ok })
         return
+      }
       default:
         if (kind !== 'unknown') this.deps.onEvent({ type: 'operation', kind, json: body })
         else this.deps.log(`Anruf: unbekannter Rückruf (${body && typeof body === 'object' ? Object.keys(body).slice(0, 6).join(',') : typeof body})`)
@@ -561,7 +568,7 @@ export class CallSession {
     if (fresh) this.deps.log(`Anruf: neues Angebot${escalation ? ' (Wechsel zum Gruppenanruf)' : ''}, neue Verbindung`)
     let answer: string | null = null
     try {
-      answer = await this.deps.answerOffer(blob, { fresh })
+      answer = await this.deps.answerOffer(blob, { fresh, escalation })
     } catch (e) {
       this.deps.log(`Anruf: neues Angebot nicht beantwortet (${(e as Error).message})`)
     }
