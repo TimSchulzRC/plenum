@@ -185,6 +185,14 @@ function osName(): string {
   return process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux'
 }
 
+// Form eines SDP fürs Log: nur Zahlen und Aufzählungswerte, keine Adressen oder Schlüssel
+function sdpShape(sdp: string): string {
+  const setups = [...new Set(sdp.match(/a=setup:\w+/g) ?? [])].map((s) => s.slice(8))
+  const lines = (sdp.match(/^m=/gm) ?? []).length
+  const ufrags = new Set(sdp.match(/a=ice-ufrag:\S+/g) ?? []).size
+  return `${lines} m-Zeilen, setup ${setups.join('/') || '-'}, ${ufrags} ice-ufrag`
+}
+
 // DTLS-Rolle nach einer Aushandlung, für Folgeangebote (localToNgc ersetzt damit actpass)
 function dtlsRoleAfter(offerer: 'local' | 'remote', localSdp: string | undefined, remoteSdp: string): 'active' | 'passive' | undefined {
   const setup = (sdp: string | undefined) => /a=setup:(active|passive)/.exec(sdp ?? '')?.[1] as 'active' | 'passive' | undefined
@@ -720,7 +728,9 @@ export class CallManager {
     try {
       const iceServers = await this.engineOf(call.acct).turn.get()
       await this.media.cmd({ op: 'stage', setup: this.mediaSetup(call, iceServers, staged.camera) })
-      return await this.answerOn(call, sdp, true)
+      const answer = await this.answerOn(call, sdp, true)
+      log.info(`call: neue Verbindung, Angebot ${sdpShape(sdp)}; Antwort ${sdpShape(answer)}`)
+      return answer
     } catch (e) {
       if (call.staged === staged) this.discardStaged(call)
       throw e
