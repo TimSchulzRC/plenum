@@ -9,6 +9,7 @@
 // - eingehend: Push → attach → progress → acceptance mit Antwort → callAcceptanceAcknowledgement
 import {
   acceptanceAckBody,
+  addParticipantBody,
   acceptanceBody,
   attachBody,
   CALL_TIMEOUTS,
@@ -142,6 +143,8 @@ export class CallSession {
   conversationController?: string
   inLobby = false
   multiParty = false
+  // Chat des Anrufs (Meeting oder Gruppenchat), für Einladungen
+  private groupChat: GroupChat | null = null
   private readonly deps: SessionDeps
   private readonly setTimer: (fn: () => void, ms: number) => () => void
   private readonly seen = new Set<string>()
@@ -211,6 +214,7 @@ export class CallSession {
     if (this.phase !== 'new') throw new Error('already-started')
     this.setPhase('starting')
     this.armSetupTimer(CALL_TIMEOUTS.outgoingSetup)
+    this.groupChat = o.groupChat ?? null
     if (o.muted) this.pendingMute = true
     let res: HttpReply
     try {
@@ -246,6 +250,7 @@ export class CallSession {
     this.callId = inv.callId
     this.multiParty = inv.multiParty
     this.conversationController = inv.conversationController
+    this.groupChat = inv.groupChat ?? null
     this.setPhase('incoming')
   }
 
@@ -390,6 +395,18 @@ export class CallSession {
 
   hasLink(link: string): boolean {
     return !!this.convLinks[link]
+  }
+
+  canAddParticipants(): boolean {
+    return this.hasLink('addParticipant') || this.hasLink('addParticipantAndModality')
+  }
+
+  // Weitere Personen einladen. In Meetings und Gruppenchats nimmt die Web-App addParticipantAndModality mit dem
+  // Chat, sonst addParticipant (aus 1:1 wird dabei ein Gruppenanruf).
+  addParticipants(to: { id: string; displayName?: string }[]): Promise<HttpReply> {
+    const viaChat = !!this.groupChat && this.hasLink('addParticipantAndModality')
+    const link = viaChat || !this.hasLink('addParticipant') ? 'addParticipantAndModality' : 'addParticipant'
+    return this.post(link, addParticipantBody({ surl: this.surl(), session: this.sessionId, from: this.deps.self, to, groupChat: viaChat ? this.groupChat : null }))
   }
 
   // ---------- Rückrufe ----------

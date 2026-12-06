@@ -435,8 +435,21 @@ export function renegotiationRejectBody(from: LocalParticipant, end: Transaction
   return { mediaNegotiationFailure: { sender: participant(from), ...end } }
 }
 
-export function addParticipantBody(from: LocalParticipant, people: { id: string; displayName?: string }[]): Record<string, unknown> {
-  return { participants: { from: participant(from), to: people.map((p) => (p.displayName ? { id: p.id, displayName: p.displayName } : { id: p.id })) } }
+// Weitere Personen einladen wie die Web-App: mit den Rückruf-Links für Erfolg und Fehler, in Meetings und
+// Gruppenchats (über links.addParticipantAndModality) zusätzlich mit dem Chat. Ohne die Links lehnte der Dienst
+// im Live-Test mit 400 ab.
+export function addParticipantBody(o: {
+  surl: string
+  session: string
+  from: LocalParticipant
+  to: { id: string; displayName?: string }[]
+  groupChat?: GroupChat | null
+}): Record<string, unknown> {
+  return {
+    participants: { from: participant(o.from), to: o.to.map((p) => (p.displayName ? { id: p.id, displayName: p.displayName } : { id: p.id })) },
+    ...(o.groupChat ? { groupContext: null, groupChat: o.groupChat } : {}),
+    links: linkSet(o.surl, o.session, CONVERSATION_PATHS, ['addParticipantSuccess', 'addParticipantFailure'])
+  }
 }
 
 // ---------- Eingehender Anruf ----------

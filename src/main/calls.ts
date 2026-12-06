@@ -16,7 +16,7 @@ import { TEAMS_CLIENT_VERSION } from './engine/teams-auth'
 import { msg, t, type Msg } from '@shared/i18n'
 import { displayResponse } from './display-response'
 import { CallingEngine } from './calling/engine'
-import { addParticipantBody, callbackUrl, clientInformation, CONVERSATION_PATHS, modalities, newId, parseMeetingLink, type IncomingInvite, type LocalParticipant, type MeetingLink } from './calling/ngc'
+import { callbackUrl, clientInformation, CONVERSATION_PATHS, modalities, newId, parseMeetingLink, type IncomingInvite, type LocalParticipant, type MeetingLink } from './calling/ngc'
 import type { CallSession, EndReason, SessionEvent } from './calling/session'
 import { TRAP_URL, TurnCredentials } from './calling/turn'
 import type { SocketLike } from './calling/trouter'
@@ -538,13 +538,15 @@ export class CallManager {
     try {
       if (!mris.length) throw new Error('no-target')
       await this.prepareMedia(call, turn, { video, plan: true })
+      if (this.call !== call) return
+      // Freiton ab dem Wählen wie in Teams (CallState.Connecting), nicht erst nach dem Angebot
+      call.ringing = true
+      this.media.cmd({ op: 'ringback', on: true }).catch(() => undefined)
       const surl = await engine.waitUp()
       if (!surl) throw new Error('trouter-down')
       if (this.call !== call) return
       const offer = await this.ownOffer(call)
       const session = this.createSession(call, engine, 'outgoing')
-      call.ringing = true
-      this.media.cmd({ op: 'ringback', on: true }).catch(() => undefined)
       const groupChat = chat && chat.kind !== 'oneOnOne' ? { threadId: chat.id, messageId: null } : null
       await session.start({ offer, modalities: modalities({ video }), to: mris.map((id, i) => ({ id, displayName: names[i] || undefined })), groupChat, subject: groupChat ? chat?.title : undefined })
     } catch (e) {
@@ -870,7 +872,8 @@ export class CallManager {
   }
 
   private rosterChanged(call: Call): void {
-    if (call.ringing && !this.awaitingCallee(call)) this.stopRingback(call)
+    // Nur im Anruf: Die erste Teilnehmerliste kommt schon mit der Antwort auf den Start
+    if (call.ringing && call.phase === 'in-call' && !this.awaitingCallee(call)) this.stopRingback(call)
     const self = call.roster.self()
     if (self) {
       // Eingelassen: aus dem Wartebereich in den Anruf
@@ -1274,10 +1277,10 @@ export class CallManager {
   async addParticipant(person: Pick<Person, 'mri' | 'displayName' | 'email' | 'upn'>): Promise<{ ok: boolean; reason?: string; error?: string }> {
     const call = this.call
     if (!call || call.phase !== 'in-call' || !call.session) return { ok: false, reason: 'no_call', error: t(ADD_FAILED.no_call) }
-    if (!call.session.hasLink('addParticipant')) return { ok: false, reason: 'no_entry', error: t(ADD_FAILED.no_entry) }
+    if (!call.session.canAddParticipants()) return { ok: false, reason: 'no_entry', error: t(ADD_FAILED.no_entry) }
     if (call.roster.participant(person.mri) && !call.roster.participant(person.mri)?.inLobby) return { ok: false, reason: 'already_in_call', error: t(ADD_FAILED.already_in_call) }
     try {
-      const res = await call.session.post('addParticipant', addParticipantBody(call.self, [{ id: person.mri, displayName: person.displayName }]))
+      const res = await call.session.addParticipants([{ id: person.mri, displayName: person.displayName }])
       log.info('add participant', res.status)
       if (res.status < 300) return { ok: true }
     } catch (e) {

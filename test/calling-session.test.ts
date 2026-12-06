@@ -649,3 +649,49 @@ test('Im Gespräch auflegen (eingehend): leave mit Code 0', async () => {
   assert.equal(leave.url, CONV_LINKS.leave)
   assert.equal(leave.body.callTransactionEnd.code, 0)
 })
+
+// ---------- Personen einladen ----------
+
+const ADD_LINKS = { ...CONV_LINKS, addParticipant: `${API}/addParticipant`, addParticipantAndModality: `${API}/addParticipantAndModality` }
+
+function addReply(s: Sent): HttpReply {
+  return s.name === 'startCall' || s.name === 'join' ? { ...START_REPLY, json: { ...START_REPLY.json, links: ADD_LINKS } } : { status: 202 }
+}
+
+function assertAddLinks(body: any): void {
+  assert.match(body.links.addParticipantSuccess, new RegExp(`^${SURL}callAgent/${SESSION}/[0-9a-f]{8}/conversation/addParticipantSuccess/$`))
+  assert.match(body.links.addParticipantFailure, new RegExp(`^${SURL}callAgent/${SESSION}/[0-9a-f]{8}/conversation/addParticipantFailure/$`))
+}
+
+test('Einladen im 1:1-Anruf: addParticipant mit Rückruf-Links, ohne Chat', async () => {
+  const h = harness('outgoing', { reply: addReply })
+  await h.session.start({ offer: 'v=0 angebot', modalities: ['Audio'], to: [{ id: PEER }] })
+  assert.equal(h.session.canAddParticipants(), true)
+  const res = await h.session.addParticipants([{ id: '28:bot', displayName: 'Bot' }])
+  assert.equal(res.status, 202)
+  const [add] = h.named('addParticipant')
+  assert.equal(add.url, ADD_LINKS.addParticipant)
+  assert.deepEqual(add.body.participants.to, [{ id: '28:bot', displayName: 'Bot' }])
+  assert.equal(add.body.participants.from.id, SELF.id)
+  assert.equal(add.body.groupChat, undefined)
+  assertAddLinks(add.body)
+})
+
+test('Einladen im Meeting: addParticipantAndModality mit dem Chat', async () => {
+  const h = harness('meeting', { reply: addReply })
+  const groupChat = { threadId: '19:meeting_test@thread.v2', messageId: '0' }
+  await h.session.start({ offer: 'v=0 angebot', modalities: ['Audio'], groupChat, join: true })
+  await h.session.addParticipants([{ id: '28:bot' }])
+  const [add] = h.named('addParticipantAndModality')
+  assert.equal(add.url, ADD_LINKS.addParticipantAndModality)
+  assert.deepEqual(add.body.groupChat, groupChat)
+  assert.equal(add.body.groupContext, null)
+  assert.deepEqual(add.body.participants.to, [{ id: '28:bot' }])
+  assertAddLinks(add.body)
+})
+
+test('ohne Einladungs-Link kein Einladen', async () => {
+  const h = await outgoing()
+  assert.equal(h.session.canAddParticipants(), false)
+  await assert.rejects(h.session.addParticipants([{ id: '28:bot' }]), /no-link:addParticipant/)
+})
