@@ -100,7 +100,7 @@ class CallMedia {
       if (pc !== this.pc) return
       const staged = this === stagedMedia
       emit({ ev: staged ? 'stagedConnection' : 'connection', state: pc.connectionState })
-      if (pc.connectionState === 'connected') log(`${staged ? 'Neue Verbindung' : 'Verbindung'} steht (${this.slots.length} m-Zeilen)`)
+      if (pc.connectionState === 'connected') log(`${staged ? 'Neue Verbindung' : 'Verbindung'} steht (${this.slots.length} Ton- und Bild-m-Zeilen${this.dc ? ', Datenkanal' : ''})`)
     }
     pc.ontrack = (e) => this.onTrack(e)
     pc.ondatachannel = (e) => {
@@ -159,7 +159,7 @@ class CallMedia {
         if (dc.readyState === 'open') dc.send(b as Uint8Array<ArrayBuffer>)
         else throw new Error('closed')
       },
-      log: (l) => log(`MCP: ${l}`),
+      log,
       onDominantSpeakers: (history) => emit({ ev: 'dominantSpeakers', history }),
       onSendLimits: (limits) => emit({ ev: 'sendLimits', limits }),
       onState: (state) => emit({ ev: 'mcp', state })
