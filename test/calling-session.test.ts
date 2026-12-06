@@ -52,6 +52,7 @@ function harness(kind: SessionKind, o: { reply?: Responder; surl?: string | null
   const logs: string[] = []
   const applied: { sdp: string; provisional: boolean }[] = []
   const offers: string[] = []
+  const fresh: boolean[] = []
   const timers: Timer[] = []
   const deps: SessionDeps = {
     self: SELF,
@@ -68,8 +69,9 @@ function harness(kind: SessionKind, o: { reply?: Responder; surl?: string | null
       applied.push({ sdp, provisional })
       if (o.applyAnswer) await o.applyAnswer(sdp, provisional)
     },
-    answerOffer: async (sdp) => {
+    answerOffer: async (sdp, x) => {
       offers.push(sdp)
+      fresh.push(x?.fresh === true)
       return o.answerOffer ? o.answerOffer(sdp) : 'v=0 eigene-antwort'
     },
     onEvent: (e) => events.push(e),
@@ -97,7 +99,7 @@ function harness(kind: SessionKind, o: { reply?: Responder; surl?: string | null
   const phases = (): string[] => events.filter((e) => e.type === 'phase').map((e: any) => e.phase)
   const ended = () => events.find((e) => e.type === 'ended') as Extract<SessionEvent, { type: 'ended' }> | undefined
   const named = (name: string) => sent.filter((s) => s.name === name)
-  return { session, opts: o, sent, events, logs, applied, offers, timers, fire, active, phases, ended, named }
+  return { session, opts: o, sent, events, logs, applied, offers, fresh, timers, fire, active, phases, ended, named }
 }
 
 // Mikrotasks und eingereihte Rückrufe abarbeiten
@@ -473,6 +475,19 @@ test('Neues Angebot der Gegenseite: beantworten an links.mediaAnswer, leere Moda
   assert.equal(ans.url, `${API}/answer`)
   assert.equal(ans.body.mediaAnswer.mediaContent.blob, 'v=0 eigene-antwort')
   assert.deepEqual(h.events.find((e) => e.type === 'remoteHold'), { type: 'remoteHold', on: true })
+})
+
+test('Wechsel zum Gruppenanruf: der Dienst schickt ein ganz neues Angebot, das eine neue Verbindung braucht', async () => {
+  const h = await connectedOutgoing()
+  const links = { mediaAnswer: `${API}/answer`, rejection: `${API}/reject` }
+  h.session.handle(cb('/call/mediaRenegotiation/'), { mediaNegotiation: { mediaContent: { blob: 'v=0 kamera' }, links } }, 'mn-1')
+  await settle(h.session)
+  h.session.handle(cb('/call/mediaRenegotiation/'), { mediaNegotiation: { mediaContent: { blob: 'v=0 gruppe', newOffer: true, isTwoPartyToMultiPartyEscalation: true }, links } }, 'mn-2')
+  await settle(h.session)
+  assert.deepEqual(h.offers, ['v=0 kamera', 'v=0 gruppe'])
+  assert.deepEqual(h.fresh, [false, true])
+  assert.equal(h.named('renegotiationAnswer').length, 2)
+  assert.ok(h.logs.includes('Anruf: neues Angebot (Wechsel zum Gruppenanruf), neue Verbindung'))
 })
 
 test('Neues Angebot der Gegenseite ohne Antwort der Medien: Ablehnung 488', async () => {

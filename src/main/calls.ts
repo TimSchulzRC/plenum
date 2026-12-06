@@ -645,7 +645,7 @@ export class CallManager {
     const session = engine.createSession(kind, {
       self: call.self,
       applyAnswer: (sdp, provisional) => this.applyAnswer(call, sdp, provisional),
-      answerOffer: (sdp) => this.answerOffer(call, sdp),
+      answerOffer: (sdp, o) => this.answerOffer(call, sdp, o?.fresh),
       onEvent: (e) => this.onSessionEvent(call, e)
     })
     call.session = session
@@ -661,8 +661,33 @@ export class CallManager {
   }
 
   // Neues Angebot der Gegenseite (Kamera der Gegenseite, Wechsel auf den Medienserver, Einlass aus dem Wartebereich)
-  private async answerOffer(call: Call, sdp: string): Promise<string | null> {
+  private async answerOffer(call: Call, sdp: string, fresh = false): Promise<string | null> {
     if (call.session?.multiParty) call.meeting = true
+    if (fresh) await this.freshConnection(call)
+    try {
+      return await this.answerOn(call, sdp)
+    } catch (e) {
+      // Chromium nimmt ein Folgeangebot nur mit den m-Zeilen in der bisherigen Reihenfolge
+      if (fresh || !/order of m-lines/i.test((e as Error).message)) throw e
+      log.info('call: Angebot passt nicht zur Verbindung, neue Verbindung')
+      await this.freshConnection(call)
+      return this.answerOn(call, sdp)
+    }
+  }
+
+  // Ganz neues Angebot des Dienstes: Teams beantwortet es auf einer neuen Verbindung und gibt die alte danach auf
+  // (reconnectManager). Hier wie bei einem eingehenden Anruf: neue Verbindung ohne eigene m-Zeilen, Kamera und
+  // Stummschaltung wie bisher. Eine Bildschirmfreigabe endet dabei.
+  private async freshConnection(call: Call): Promise<void> {
+    call.localSdp = undefined
+    call.dtlsRole = undefined
+    call.mcpSourceSent = undefined
+    call.subscriptions.clear()
+    call.sharing = false
+    await this.prepareMedia(call, this.engineOf(call.acct).turn, { video: call.cameraOn, plan: false })
+  }
+
+  private async answerOn(call: Call, sdp: string): Promise<string> {
     const remote = ngcToLocal(sdp, { type: 'offer', meeting: call.meeting, localSdp: call.localSdp })
     call.midInfo = remote.media
     const local = await this.media.cmd({ op: 'answer', sdp: remote.sdp, media: remote.media, meeting: call.meeting }, 30_000)
@@ -699,7 +724,7 @@ export class CallManager {
       self,
       callId: inv.callId,
       applyAnswer: async () => undefined,
-      answerOffer: async (sdp) => (this.call?.session === session ? this.answerOffer(this.call, sdp) : null),
+      answerOffer: async (sdp, o) => (this.call?.session === session ? this.answerOffer(this.call, sdp, o?.fresh) : null),
       onEvent: (e) => {
         if (this.call?.session === session) this.onSessionEvent(this.call, e)
         else if (e.type === 'ended' && ring) this.ringEnded(ring, e.reason)

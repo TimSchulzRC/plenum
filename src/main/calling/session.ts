@@ -69,9 +69,11 @@ export interface SessionDeps {
   conversationServiceUrl(): string
   // Ein Aufruf mit Kopfzeilen, Token und Wiederholungen. name nur fürs Log.
   http(method: 'POST' | 'DELETE', url: string, body: unknown, opts: { callId: string; name: string }): Promise<HttpReply>
-  // Medien: Antwort der Gegenseite anwenden, neues Angebot der Gegenseite beantworten (null = ablehnen)
+  // Medien: Antwort der Gegenseite anwenden, neues Angebot der Gegenseite beantworten (null = ablehnen).
+  // fresh: Der Dienst schickt ein ganz neues Angebot (mediaContent.newOffer, etwa beim Wechsel vom 1:1- zum
+  // Gruppenanruf). Teams beantwortet es auf einer neuen Verbindung.
   applyAnswer(sdp: string, provisional: boolean): Promise<void>
-  answerOffer(sdp: string): Promise<string | null>
+  answerOffer(sdp: string, o?: { fresh: boolean }): Promise<string | null>
   onEvent(e: SessionEvent): void
   log(line: string): void
   setTimer?: (fn: () => void, ms: number) => () => void
@@ -554,9 +556,12 @@ export class CallSession {
       if (rejectUrl) await this.http('POST', rejectUrl, renegotiationRejectBody(this.deps.self, { code: this.renegotiation ? 491 : 488, subCode: 0, phrase: 'RenegotiationRejected' }), 'rejectRenegotiation').catch(() => undefined)
       return
     }
+    const escalation = n?.mediaContent?.isTwoPartyToMultiPartyEscalation === true
+    const fresh = n?.mediaContent?.newOffer === true || escalation
+    if (fresh) this.deps.log(`Anruf: neues Angebot${escalation ? ' (Wechsel zum Gruppenanruf)' : ''}, neue Verbindung`)
     let answer: string | null = null
     try {
-      answer = await this.deps.answerOffer(blob)
+      answer = await this.deps.answerOffer(blob, { fresh })
     } catch (e) {
       this.deps.log(`Anruf: neues Angebot nicht beantwortet (${(e as Error).message})`)
     }
