@@ -190,7 +190,17 @@ function sdpShape(sdp: string): string {
   const setups = [...new Set(sdp.match(/a=setup:\w+/g) ?? [])].map((s) => s.slice(8))
   const lines = (sdp.match(/^m=/gm) ?? []).length
   const ufrags = new Set(sdp.match(/a=ice-ufrag:\S+/g) ?? []).size
-  return `${lines} m-Zeilen, setup ${setups.join('/') || '-'}, ${ufrags} ice-ufrag`
+  // Richtung je m-Zeile, etwa "audio sendrecv, video 1 sendrecv 10 recvonly"
+  const dirs = new Map<string, Map<string, number>>()
+  for (const section of sdp.split(/\r?\n(?=m=)/).slice(1)) {
+    const kind = /^m=(\S+)/.exec(section)?.[1] ?? '?'
+    const dir = /a=(sendrecv|sendonly|recvonly|inactive)\b/.exec(section)?.[1] ?? (/^m=\S+ 0 /.test(section) ? 'aus' : '-')
+    const k = dirs.get(kind) ?? new Map<string, number>()
+    k.set(dir, (k.get(dir) ?? 0) + 1)
+    dirs.set(kind, k)
+  }
+  const directions = [...dirs].map(([kind, k]) => `${kind} ${[...k].map(([d, n]) => (n > 1 ? `${n} ${d}` : d)).join(' ')}`).join(', ')
+  return `${lines} m-Zeilen, setup ${setups.join('/') || '-'}, ${ufrags} ice-ufrag, ${directions}`
 }
 
 // DTLS-Rolle nach einer Aushandlung, für Folgeangebote (localToNgc ersetzt damit actpass)
