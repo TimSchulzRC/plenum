@@ -347,6 +347,11 @@ class CallMedia {
     if (pc.signalingState === 'have-local-offer') await pc.setLocalDescription({ type: 'rollback' })
     await pc.setRemoteDescription({ type: 'offer', sdp })
     this.bindRemoteSlots(media)
+    // Wie Teams (PluginlessDataChannel): Bietet die Gegenseite einen Datenkanal an, öffnen wir main-channel selbst.
+    // Der Medienserver öffnet keinen. Als DTLS-Client bekommt unserer eine gerade ID.
+    if (!this.dc && media.some((m) => m.kind === 'application' && !m.disabled && m.direction !== 'inactive')) {
+      this.attachChannel(pc.createDataChannel(MAIN_CHANNEL_LABEL, MAIN_CHANNEL_OPTIONS))
+    }
     const answer = await pc.createAnswer()
     await pc.setLocalDescription({ type: 'answer', sdp: mungeLocal(answer.sdp ?? '', { type: 'answer', meeting }) })
     await this.gather()

@@ -1046,7 +1046,7 @@ export class CallManager {
   private updateMediaMapping(call: Call): void {
     if (this.call !== call) return
     const labels: Record<string, StreamLabel> = {}
-    const videoMids = call.midInfo.filter((m) => m.kind === 'video' && !(m as any).disabled)
+    const videoMids = call.midInfo.filter((m) => m.kind === 'video' && !m.disabled)
     const multi = call.meeting || !!call.session?.multiParty
     // Namen der Streams bleiben deutsch wie bei der alten Engine: Das Anruffenster übersetzt sie (layout.ts tileLabel)
     if (!multi) {

@@ -40,6 +40,8 @@ export interface MidInfo {
   kind: 'audio' | 'video' | 'application'
   direction: string
   sourceStreamId?: string
+  // Abgelehnte m-Zeile (Port 0)
+  disabled?: boolean
 }
 
 export interface LocalDescription {
