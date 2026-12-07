@@ -1,4 +1,4 @@
-// Empfängerseite der Medienbrücke: Die versteckte Teams-Web-App schickt die
+// Empfängerseite der Medienbrücke: Das versteckte Medienfenster (media/host.ts) schickt die
 // Video-Tracks eines Anrufs per lokaler WebRTC-Verbindung an dieses Fenster.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { BridgeMessage, CallState, MediaStreamInfo } from '@shared/types'

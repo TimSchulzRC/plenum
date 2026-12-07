@@ -1,5 +1,5 @@
-// Misst RAM und CPU der App in festen Fenstern: je Web-App (Hauptkonto, Gastmandant), eigene
-// Fenster, Hauptprozess, GPU- und Hilfsprozesse. Ergebnis als Ereignis resource_usage und als
+// Misst RAM und CPU der App in festen Fenstern: je Konto mit offenem Fenster in seiner Sitzung (heute nur
+// das Anmeldefenster), eigene Fenster, Hauptprozess, GPU- und Hilfsprozesse. Ergebnis als Ereignis resource_usage und als
 // Zeile im Log (Dev- und PR-Builds senden keine Nutzungsdaten).
 //
 // Messfenster: app.getAppMetrics() zu Beginn und am Ende, CPU aus der Differenz der CPU-Sekunden
@@ -14,7 +14,7 @@ import { log } from './log'
 import { summarizeUsage, usageLine, usageProps, type Ownership, type ProcSample } from './resource-usage'
 
 const DEFAULT_WINDOW_S = 600
-// Erstes Fenster erst nach dem Start, wenn die Web-Apps geladen sind
+// Erstes Fenster erst nach dem Start, wenn die Konten verbunden sind
 const START_DELAY_S = 120
 const CHECK_MS = 30_000
 // Ab so vielen Sekunden ohne Eingabe gilt die Person als abwesend (wie bei der Präsenz)
@@ -59,10 +59,9 @@ function ownership(deps: Deps): Ownership {
   const all = webContents.getAllWebContents()
   const apps: Ownership['apps'] = []
   for (const acct of deps.accounts()) {
-    if (!acct.engine.webContents) continue
-    // Web-App und ihre Anmeldefenster teilen sich die Session des Kontos
     const pids = new Set<number>()
     for (const wc of all) if (wc.session === acct.engine.ses) pidsOf(wc, pids)
+    if (pids.size === 0) continue
     apps.push({ guest: !!acct.record.parentId, ready: acct.engine.status === 'ready', pids: [...pids] })
   }
   const ui = new Set<number>()

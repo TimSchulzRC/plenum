@@ -10,7 +10,7 @@
 [![Neuester Nightly](https://img.shields.io/github/v/release/TimSchulzRC/plenum?include_prereleases&label=nightly)](https://github.com/TimSchulzRC/plenum/releases)
 [![Lizenz: MIT](https://img.shields.io/github/license/TimSchulzRC/plenum)](LICENSE)
 
-Eigener Client für Microsoft Teams mit Mail und Kalender, mit einer selbst gebauten Oberfläche im Stil der Teams-Desktop-App. Daten, Anmeldung und Anrufe kommen aus der Teams-Web-App, die pro Konto unsichtbar im Hintergrund läuft. Die App kann deshalb genau das, was die Web-App auf diesem Gerät kann.
+Eigener Client für Microsoft Teams mit Mail und Kalender, mit einer selbst gebauten Oberfläche im Stil der Teams-Desktop-App. Plenum spricht die Dienste von Teams, Outlook und Microsoft Graph direkt an, mit eigenen Tokens aus der Microsoft-Anmeldung. Eine Teams-Web-App läuft dabei nicht mit, auch nicht unsichtbar.
 
 Aktuell läuft Plenum auf macOS. Windows und Linux sind geplant.
 
@@ -61,9 +61,9 @@ Danach reicht eine Frage wie „Was gab es heute Neues in Teams?“, „Welche A
 
 Der Server lauscht nur auf `127.0.0.1`, Port 47311 (Dev: 47312), und läuft, solange die App offen ist. Die Adresse enthält einen geheimen Schlüssel. „Neuer Schlüssel“ in den Einstellungen macht alte Einträge ungültig. Danach den alten Eintrag entfernen (`claude mcp remove --scope user plenum` bzw. `codex mcp remove plenum`) und den neuen Befehl ausführen. Ist der Port belegt, nimmt die App einen freien Port und zeigt die neue Adresse an.
 
-Werkzeuge: `list_accounts`, `list_conversations`, `list_teams`, `get_messages`, `search_messages`, `list_files`, `read_file`, `get_call_history`, `get_activity`, `get_calendar`, `search_people`, `list_mail_folders`, `list_mail`, `search_mail`, `get_mail`, `read_mail_attachment`. `search_messages` und `list_files` lesen die zuletzt aktiven Unterhaltungen ab einem Datum (Standard: 30 Tage) und durchsuchen sie lokal, eine Volltextsuche über das ganze Archiv ist das nicht. `read_file` legt jede Datei zusätzlich im Temp-Ordner unter „Plenum MCP“ ab, damit der Agent auch PDFs und Office-Dateien lesen kann. Dateien aus SharePoint und OneDrive holt die App über Microsoft Graph mit dem Token der Teams-Web-App.
+Werkzeuge: `list_accounts`, `list_conversations`, `list_teams`, `get_messages`, `search_messages`, `list_files`, `read_file`, `get_call_history`, `get_activity`, `get_calendar`, `search_people`, `list_mail_folders`, `list_mail`, `search_mail`, `get_mail`, `read_mail_attachment`. `search_messages` und `list_files` lesen die zuletzt aktiven Unterhaltungen ab einem Datum (Standard: 30 Tage) und durchsuchen sie lokal, eine Volltextsuche über das ganze Archiv ist das nicht. `read_file` legt jede Datei zusätzlich im Temp-Ordner unter „Plenum MCP“ ab, damit der Agent auch PDFs und Office-Dateien lesen kann. Dateien aus SharePoint und OneDrive holt die App über Microsoft Graph.
 
-Bei E-Mail sucht dagegen Exchange selbst: `search_mail` durchsucht das ganze Postfach mit Wörtern oder KQL (`from:`, `subject:`, `hasattachments:true`). `get_mail` gibt HTML-Mails als lesbaren Text zurück, Tabellenzellen mit „|“ getrennt und Links mit ihrem Ziel. `read_mail_attachment` legt Anhänge wie `read_file` im Temp-Ordner ab. Die Mail-Werkzeuge gehen wie die E-Mail-Ansicht über Graph oder Outlook REST. Solange die Teams-Web-App für ein Konto noch keinen Mail-Token angefordert hat, melden sie das als Hinweis.
+Bei E-Mail sucht dagegen Exchange selbst: `search_mail` durchsucht das ganze Postfach mit Wörtern oder KQL (`from:`, `subject:`, `hasattachments:true`). `get_mail` gibt HTML-Mails als lesbaren Text zurück, Tabellenzellen mit „|“ getrennt und Links mit ihrem Ziel. `read_mail_attachment` legt Anhänge wie `read_file` im Temp-Ordner ab. Die Mail-Werkzeuge gehen wie die E-Mail-Ansicht über Graph oder Outlook REST. Solange ein Konto noch keinen Mail-Token hat, melden sie das als Hinweis.
 
 ## Datenschutz
 
@@ -71,8 +71,9 @@ Die App sendet anonyme Nutzungsdaten und Fehlerberichte an PostHog (EU). Nachric
 
 ## Aufbau
 
-- **Engine pro Konto** (`src/main/engine/`): ein verstecktes Fenster mit `teams.microsoft.com` in einer eigenen Sitzung (`persist:acct-<id>`). Die App liest die Auth-Header der Web-App mit (`tokens.ts`) und ruft dieselben internen Dienste auf wie sie: Chat-Dienst, CSA (Teams, Kanäle, Ordner), Middle Tier (Personen, Kalender), Präsenz. E-Mail läuft über Microsoft Graph mit dem Graph-Token der Web-App, sonst über Outlook REST. Senden geht immer über Outlook, nur dessen Token hat `Mail.Send`.
-- **Skript in der Web-App** (`src/preload/engine-main.ts`): hält die Seite „sichtbar“, liest Anrufzustand, Teilnehmer und Videostreams aus, bedient Knöpfe (Stummschalten, Kamera, Hand, Hintergründe, Geräte) und schickt Video über eine lokale WebRTC-Verbindung an die eigenen Fenster.
+- **Engine pro Konto** (`src/main/engine/`): eine eigene Sitzung (`persist:acct-<id>`) mit den Anmelde-Cookies und ohne Fenster. `silent-auth.ts` holt die Tokens still per Autorisierungscode mit PKCE, `teams-auth.ts` damit Skype-Token und Dienstadressen. Die App ruft dieselben internen Dienste auf wie die Teams-Web-App: Chat-Dienst, CSA (Teams, Kanäle, Ordner), Middle Tier (Personen, Kalender), Präsenz. Neue Nachrichten und Anrufe meldet ein eigener Trouter. E-Mail läuft über Microsoft Graph, sonst über Outlook REST. Senden geht immer über Outlook, nur dessen Token hat `Mail.Send`.
+- **Anmeldefenster** (`src/main/sign-in.ts`): zeigt nur die Anmeldeseite von Microsoft. Die Weiterleitung danach lädt es nicht, es löst den Code selbst ein. Es öffnet sich nur, wenn Microsoft eine Eingabe verlangt.
+- **Anrufe** (`src/main/calls.ts`, `src/main/calling/`): Signalisierung und Medien laufen selbst, ohne Teams-Web-App.
 - **Oberfläche** (`src/renderer/`): React mit Fluent UI. Hauptfenster, Anruffenster, Pop-out-Fenster für einzelne Videos, Klingelfenster.
 - **MCP-Server** (`src/main/mcp/`): HTTP-Server auf 127.0.0.1 mit JSON-RPC nach MCP (Streamable HTTP, ohne SSE). `tools.ts` enthält die lesenden Werkzeuge, `source.ts` verbindet sie mit den Konten. Einstellungen und Schlüssel liegen in `mcp.json` im Datenordner.
 
@@ -103,7 +104,6 @@ Wie Versionen und Releases entstehen, steht in [docs/releasing.md](docs/releasin
 ## Bekannte Grenzen
 
 - **Passkeys/Touch ID** bei der Microsoft-Anmeldung funktionieren in Electron nicht. Die App bricht diese Abfrage ab, dann bietet Microsoft andere Wege an (z. B. Authenticator-App).
-- Die Anrufsteuerung bedient die Knöpfe der Web-App. Ändert Microsoft deren Kennungen (`data-tid`, `id`), muss `engine-main.ts` angepasst werden.
 - Die interne Teams-API ist nicht dokumentiert und kann sich ändern.
 
 ## Lizenz

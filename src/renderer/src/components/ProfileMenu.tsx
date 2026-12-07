@@ -2,7 +2,7 @@
 // einmal. Gewechselt wird hier nichts, alle Konten stehen ohnehin nebeneinander in den Listen.
 // Jedes Konto ist eine Zeile, aufgeklappt zeigt sie Statusauswahl und die Knöpfe des Kontos.
 import { Avatar, Popover, PopoverSurface, PopoverTrigger } from '@fluentui/react-components'
-import { ArrowSync16Regular, Checkmark16Regular, ChevronDown16Regular, ChevronRight16Regular, PeopleList20Regular, PersonAdd20Regular, Settings16Regular, Window16Regular } from '@fluentui/react-icons'
+import { ArrowSync16Regular, Checkmark16Regular, ChevronDown16Regular, ChevronRight16Regular, PeopleList20Regular, PersonAdd20Regular, Settings16Regular } from '@fluentui/react-icons'
 import { useState } from 'react'
 import { accountTitle, orderAccounts } from '@shared/accounts'
 import type { AccountInfo, Availability, Presence } from '@shared/types'
@@ -268,10 +268,6 @@ function AccountActions({ account: a, onDone }: { account: AccountInfo; onDone: 
       <button className="pm-action" onClick={run(() => api.refresh(a.id))}>
         <ArrowSync16Regular />
         {t('Daten neu laden')}
-      </button>
-      <button className="pm-action" onClick={run(() => api.showEngine(a.id))}>
-        <Window16Regular />
-        {t('Teams-Webansicht')}
       </button>
     </div>
   )

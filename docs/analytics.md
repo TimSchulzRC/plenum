@@ -44,16 +44,14 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | Ereignis | Wann | Eigenschaften |
 | --- | --- | --- |
 | `account_add_started`, `account_removed` | Konto hinzugefügt, entfernt (`account_switched` gab es bis zum Wegfall des Kontowechslers) | |
-| `tenant_added` | Gastmandant als eigener Block in der Chatliste angelegt | `cookies` (Anmelde-Cookies des Kontos übernommen) |
+| `tenant_added` | Gastmandant als eigener Block in der Chatliste angelegt | (bis Dezember 2026 `cookies`) |
 | `sign_in_required` | neues Konto muss sich anmelden | |
 | `sign_in_expired` | Anmeldung eines bekannten Kontos ist abgelaufen | |
 | `account_connected` | Konto ist verbunden | `seconds`, `after` (`start`, `sign_in`, `reconnect`), `first_sign_in`, `complete` (Teams und Kanäle verfügbar) |
 | `account_connect_slow` | Konto ist nach 2 Minuten noch nicht verbunden | `status`, `seconds` |
-| `web_app_fallback` | Konto läuft doch mit Teams-Web-App, weil die eigene Anmeldung nicht geht | `reason` (`interaction`: Microsoft will eine Eingabe, `config`: Anmeldung abgelehnt, `denied`: Teams lehnt ab, `identity`: Token aus einem anderen Mandanten, `timeout`: nach 90 s nicht verbunden), `guest` |
-| `web_app_load_failed` | Teams-Web-App lädt nicht | `code`, `error` |
-| `web_app_crashed` | Teams-Web-App abgestürzt | `reason`, `exit_code` |
+| `sign_in_needed` | stille Anmeldung geht nicht, höchstens alle 30 Minuten je Konto und Grund | `reason` (`interaction`: Microsoft will eine Eingabe, `config`: Anmeldung abgelehnt, `denied`: Teams lehnt ab, `identity`: Token aus einem anderen Mandanten), `guest` |
 | `sync_failed` | Synchronisierung gescheitert, höchstens alle 30 Minuten | `kind`, `status`, `error` |
-| `sign_in_window_opened`, `web_view_opened`, `account_reconnect_clicked`, `connection_details_opened` | Knöpfe in Einstellungen und Menü | |
+| `sign_in_window_opened`, `account_reconnect_clicked`, `connection_details_opened` | Knöpfe in Einstellungen und Menü | |
 
 ### Chats und Kanäle
 
@@ -146,10 +144,10 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 
 Die Messung steht in [src/main/resource-monitor.ts](../src/main/resource-monitor.ts), die Zuordnung der Prozesse in [src/main/resource-usage.ts](../src/main/resource-usage.ts). Zu Beginn und am Ende jedes Fensters liest die App `app.getAppMetrics()`. CPU ist die Differenz der CPU-Sekunden je Prozess über das Fenster, in Prozent eines Kerns. RAM (`workingSetSize`) gilt am Ende des Fensters, in MB. Jeder Prozess zählt zu genau einer Rolle:
 
-- Web-App eines Kontos: alle Prozesse der WebContents in der Session des Kontos (die versteckte Web-App und ihre Anmeldefenster) samt den Prozessen ihrer Frames
+- Fenster eines Kontos: alle Prozesse der WebContents in der Session des Kontos samt den Prozessen ihrer Frames. Seit Dezember 2026 ist das nur das Anmeldefenster, davor die versteckte Teams-Web-App.
 - `ui`: die eigenen Fenster der App (Hauptfenster, Anruf, eingehender Anruf, ausgekoppeltes Video)
 - `browser`: Hauptprozess, `gpu`: GPU-Prozess, `utility`: Hilfsprozesse wie Netzwerk und Audio
-- `other`: Renderer ohne bekanntes Fenster, meist Worker der Web-Apps in einem eigenen Prozess
+- `other`: Renderer ohne bekanntes Fenster, etwa Worker in einem eigenen Prozess
 
 Eigenschaften:
 
@@ -157,15 +155,15 @@ Eigenschaften:
 - `in_call`: im Fenster lief oder klingelte ein Anruf (alle 30 Sekunden geprüft). Für den Leerlauf auf `false` filtern.
 - `user_active`: die Person hat den Rechner im Fenster bedient (weniger als 2 Minuten ohne Eingabe)
 - `ui_visible`: ein eigenes Fenster war sichtbar
-- `main_apps`, `guest_apps`: laufende Web-Apps von Hauptkonten und Gastmandanten
-- `apps_loading`: Web-Apps, die am Ende des Fensters nicht verbunden waren (laden, Anmeldung nötig)
-- `main_app_mb`, `main_app_cpu`, `main_app_procs`: Mittel je Web-App eines Hauptkontos, fehlt ohne Hauptkonto
-- `guest_app_mb`, `guest_app_cpu`, `guest_app_procs`: Mittel je Web-App eines Gastmandanten, fehlt ohne Gastmandant
-- `apps_mb`, `apps_cpu`: alle Web-Apps zusammen
+- `main_apps`, `guest_apps`: Hauptkonten und Gastmandanten mit offenem Fenster (bis Dezember 2026: laufende Web-Apps, heute meist 0)
+- `apps_loading`: davon Konten, die am Ende des Fensters nicht verbunden waren (laden, Anmeldung nötig)
+- `main_app_mb`, `main_app_cpu`, `main_app_procs`: Mittel je Konto mit Fenster, Hauptkonto, fehlt ohne
+- `guest_app_mb`, `guest_app_cpu`, `guest_app_procs`: Mittel je Konto mit Fenster, Gastmandant, fehlt ohne
+- `apps_mb`, `apps_cpu`: alle Fenster der Konten zusammen
 - `browser_mb`, `browser_cpu`, `ui_mb`, `ui_cpu`, `gpu_mb`, `gpu_cpu`, `utility_mb`, `utility_cpu`, `other_mb`, `other_cpu`, `other_procs`: Summe je Rolle
 - `total_mb`, `total_cpu`: die ganze App
 
-Dieselben Werte schreibt die App als Zeile `Ressourcen …` in `logs/main.log` im Datenordner, auch in Builds ohne Projektschlüssel. Dort steht jede Web-App einzeln. `PLENUM_RESOURCE_WINDOW_S` setzt die Länge des Fensters zum Testen (mindestens 10 Sekunden).
+Dieselben Werte schreibt die App als Zeile `Ressourcen …` in `logs/main.log` im Datenordner, auch in Builds ohne Projektschlüssel. Dort steht jedes Anmeldefenster einzeln. `PLENUM_RESOURCE_WINDOW_S` setzt die Länge des Fensters zum Testen (mindestens 10 Sekunden).
 
 ### Fehler
 
@@ -178,7 +176,7 @@ Dieselben Werte schreibt die App als Zeile `Ressourcen …` in `logs/main.log` i
 
 Derselbe Fehler geht höchstens einmal pro Minute raus. Bei einem unbehandelten Fehler im Hauptprozess zeigt Electron wie bisher einen Fehlerdialog. Der Dialog hält die App an, der Bericht geht erst nach dem Schließen raus.
 
-Fehler aus der Teams-Web-App selbst erfasst die App nicht, nur ob sie lädt oder abstürzt.
+Bis Dezember 2026 gab es außerdem `web_app_fallback`, `web_app_load_failed`, `web_app_crashed` und `web_view_opened`. Seitdem lädt die App keine Teams-Web-App mehr.
 
 ## Einrichten
 

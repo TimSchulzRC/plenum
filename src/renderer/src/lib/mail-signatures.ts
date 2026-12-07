@@ -20,8 +20,8 @@ const valid = (v: unknown): MailSignatures | undefined => (v && Array.isArray((v
 
 export type SignatureStatus = 'loading' | 'done' | 'error'
 
-// Kurz nach dem Start fehlt oft nur der Outlook-Token, den die Web-App erst noch anfordert: still weiter
-// versuchen, solange Entwurf oder Einstellungen offen sind
+// Kurz nach dem Start kann der Outlook-Token noch fehlen: still weiter versuchen, solange Entwurf oder
+// Einstellungen offen sind
 const RETRY_MS = 15_000
 const RETRIES = 8
 

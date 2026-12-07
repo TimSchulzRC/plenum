@@ -60,7 +60,7 @@ export function handleMediaProtocol(getAccount: (id: string) => AccountService |
         try {
           let target: string
           let family: Parameters<typeof acct.engine.request>[0] = 'mt'
-          // Nach dem Start kurz auf die Tokens der Web-App warten
+          // Nach dem Start kurz auf die eigenen Tokens warten
           for (let i = 0; i < 40 && u.host !== 'proxy' && !acct.engine.tokens.has('mt'); i++) await new Promise((r) => setTimeout(r, 500))
           if (u.host === 'avatar' || u.host === 'mailavatar') {
             if (!acct.engine.tokens.has('mt')) return { body: new ArrayBuffer(0), type: 'text/plain', at: 0, status: 503 }

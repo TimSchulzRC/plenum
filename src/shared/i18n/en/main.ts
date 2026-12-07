@@ -41,9 +41,9 @@ export default {
   // main/account.ts
   'Das ist der Mandant des Hauptkontos. In den Einstellungen entfernen.': 'This is the organization of the main account. Remove it in Settings.',
   'Neues Konto': 'New account',
-  'Teams hat {tenant} nicht geöffnet.': 'Teams did not open {tenant}.',
-  'Teams hat den Mandanten nicht geöffnet.': 'Teams did not open the organization.',
-  'Teams hat das Konto in einem fremden Mandanten geöffnet.': 'Teams opened the account in another organization.',
+  'Microsoft hat die Anmeldung abgelehnt ({reason}).': 'Microsoft rejected the sign-in ({reason}).',
+  'Teams lässt das Konto nicht zu ({reason}).': 'Teams does not accept this account ({reason}).',
+  'Microsoft hat ein Konto aus einem anderen Mandanten angemeldet.': 'Microsoft signed in an account from another organization.',
   'Neuer Beitrag': 'New post',
   'Gruppenchat': 'Group chat',
   '{name} (Du)': '{name} (You)',
@@ -141,18 +141,18 @@ export default {
   'Kein Entwurf angelegt': 'No draft was created',
 
   // main/engine/events.ts
-  'Termin nicht angelegt: Die Teams-Web-App hat für dieses Konto noch keinen Kalenderzugriff angefordert. Versuche es in ein paar Minuten erneut.':
-    'Event not created: The Teams web app has not requested calendar access for this account yet. Try again in a few minutes.',
+  'Termin nicht angelegt: Für dieses Konto gibt es noch keinen Kalenderzugriff. Versuche es in ein paar Minuten erneut.':
+    'Event not created: There is no calendar access for this account yet. Try again in a few minutes.',
   'Termin nicht angelegt': 'Event not created',
   'Unklar, ob der Termin angelegt wurde ({errors}). Sieh im Kalender nach, bevor du es noch einmal versuchst.':
     'Not sure whether the event was created ({errors}). Check your calendar before you try again.',
 
   // main/engine/mail.ts
   '(Kein Betreff)': '(No subject)',
-  'Die Teams-Web-App hat für dieses Konto noch keinen Zugriff auf E-Mails angefordert. Versuche es in ein paar Minuten erneut.':
-    'The Teams web app has not requested email access for this account yet. Try again in a few minutes.',
-  'Nicht gesendet: Die Teams-Web-App hat für dieses Konto noch keinen Zugriff zum Senden angefordert. Die Mail liegt unter „Entwürfe“.':
-    'Not sent: The Teams web app has not requested permission to send for this account yet. The email is in “Drafts”.',
+  'Für dieses Konto gibt es noch keinen Zugriff auf E-Mails. Versuche es in ein paar Minuten erneut.':
+    'There is no email access for this account yet. Try again in a few minutes.',
+  'Nicht gesendet: Für dieses Konto gibt es noch keinen Zugriff zum Senden. Die Mail liegt unter „Entwürfe“.':
+    'Not sent: There is no permission to send for this account yet. The email is in “Drafts”.',
   'Nicht gesendet, die Mail liegt unter „Entwürfe“': 'Not sent, the email is in “Drafts”',
   'Unklar, ob die Mail gesendet wurde ({errors}). Sieh unter „Gesendete Elemente“ nach, bevor du sie noch einmal schickst.':
     'Not sure whether the email was sent ({errors}). Check “Sent Items” before you send it again.',
@@ -169,9 +169,7 @@ export default {
   'OneDrive hat den Upload nicht bestätigt': 'OneDrive did not confirm the upload',
   'Freigabe fehlgeschlagen': 'Sharing failed',
 
-  // main/engine/engine.ts
-  'Teams konnte nicht geladen werden ({error}).': 'Could not load Teams ({error}).',
-  'Die Teams-Web-App ist abgestürzt, sie wird neu geladen.': 'The Teams web app crashed and is reloading.',
+  // main/account.ts (Anmeldung)
   'Anmeldung bei Microsoft erforderlich': 'Microsoft sign-in required',
   '{account} – Anmeldung': '{account} – Sign in',
 

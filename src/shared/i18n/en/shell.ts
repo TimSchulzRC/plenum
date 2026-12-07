@@ -9,8 +9,8 @@ export default {
   'Daten werden synchronisiert …': 'Syncing data…',
   'Anmeldefenster öffnen': 'Open sign-in window',
   'Willkommen bei Teams': 'Welcome to Teams',
-  'Melde dich mit deinem Geschäfts- oder Schulkonto an. Die Anmeldung läuft direkt bei Microsoft, die App nutzt danach die Teams-Web-App im Hintergrund.':
-    'Sign in with your work or school account. You sign in directly with Microsoft, then the app runs the Teams web app in the background.',
+  'Melde dich mit deinem Geschäfts- oder Schulkonto an. Die Anmeldung läuft direkt bei Microsoft.':
+    'Sign in with your work or school account. You sign in directly with Microsoft.',
   'Anruf': 'Call',
   'Stummschaltung aufheben': 'Unmute',
   'Stummschalten': 'Mute',
@@ -41,8 +41,8 @@ export default {
   // renderer/src/components/SettingsDialog.tsx
   'Allgemein': 'General',
   'Konten': 'Accounts',
-  'Jedes Konto und jeder Gastmandant läuft in einer eigenen, getrennten Sitzung der Teams-Web-App.':
-    'Each account and guest organization runs in its own separate session of the Teams web app.',
+  'Jedes Konto und jeder Gastmandant läuft in einer eigenen, getrennten Sitzung.':
+    'Each account and guest organization runs in its own separate session.',
   'Darstellung': 'Appearance',
   'Benachrichtigungen': 'Notifications',
   'Die Signaturen kommen aus Outlook, mit Formatierung und Logo. Neue Mails und Antworten bekommen den Standard, den du dort eingestellt hast. Beim Schreiben wählst du eine andere, änderst sie für diese Mail oder lässt sie weg. Die Signaturen selbst bearbeitest du in Outlook unter Einstellungen › Konten › Signaturen.':
@@ -122,7 +122,6 @@ export default {
   'Lieber als GitHub-Issue': 'Prefer a GitHub issue',
   'Wird gesendet …': 'Sending…',
   'Senden': 'Send',
-  'Webansicht': 'Web view',
   '{account} abmelden und entfernen?': 'Sign out of {account} and remove it?',
   'Entfernen': 'Remove',
   'Mandanten konnten nicht geladen werden ({error}).': 'Could not load organizations ({error}).',
@@ -215,7 +214,6 @@ export default {
   'Gilt für {n} verbundenes Konto.': 'Applies to {n} connected account.',
   'Gilt für die {n} verbundenen Konten.': 'Applies to the {n} connected accounts.',
   'Hauptkonto': 'Main account',
-  'Teams-Webansicht': 'Teams web view',
   'Konten verwalten …': 'Manage accounts…',
 
   // renderer/src/components/Rail.tsx

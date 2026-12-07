@@ -55,13 +55,13 @@ async function download(acct: AccountService, url: string): Promise<{ data: Uint
   if (u.protocol !== 'https:') throw new ToolError('url muss eine https-Adresse sein')
   const host = u.hostname.toLowerCase()
 
-  // Dateien aus Chats liegen in SharePoint oder OneDrive. Die Tokens der Web-App gehen nie an
+  // Dateien aus Chats liegen in SharePoint oder OneDrive. Die Tokens der App gehen nie an
   // *.sharepoint.com (Subdomains beliebiger Mandanten). Graph liefert zur Datei eine vorab
   // freigegebene Download-Adresse, die ohne Token und Cookies geladen wird.
   if (/(^|\.)sharepoint(-df)?\.com$/.test(host) || /(^|\.)(onedrive\.live\.com|1drv\.ms)$/.test(host)) {
     if (!acct.engine.tokens.findBearer('graph.microsoft.com')) {
       throw new ToolError(
-        'Für Dateien aus SharePoint und OneDrive fehlt noch ein Graph-Token der Teams-Web-App. Öffne in Plenum einmal den Kalender und versuche es dann erneut.'
+        'Für Dateien aus SharePoint und OneDrive fehlt noch ein Graph-Token. Versuche es in einer Minute erneut.'
       )
     }
     let item: any

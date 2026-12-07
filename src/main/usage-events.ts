@@ -50,7 +50,6 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   addAccount: () => ({ event: 'account_add_started' }),
   removeAccount: () => ({ event: 'account_removed' }),
   showLogin: () => ({ event: 'sign_in_window_opened' }),
-  showEngine: () => ({ event: 'web_view_opened' }),
   reloadAccount: () => ({ event: 'account_reconnect_clicked' }),
   getDebugInfo: () => ({ event: 'connection_details_opened' }),
 

@@ -27,7 +27,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           ui: resolve('src/preload/ui.ts'),
-          engine: resolve('src/preload/engine.ts')
+          'sign-in': resolve('src/preload/sign-in.ts')
         },
         output: { format: 'cjs', entryFileNames: '[name].js' }
       }

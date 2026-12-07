@@ -44,8 +44,8 @@ export interface McpAccount {
   calendar(start: number, end: number): Promise<CalendarEvent[]>
   searchPeople(query: string): Promise<Person[]>
   download(url: string): Promise<Download>
-  // E-Mail über Graph oder Outlook REST (engine/mail.ts). hasMail ist false, solange die Web-App
-  // noch keinen Token dafür angefordert hat.
+  // E-Mail über Graph oder Outlook REST (engine/mail.ts). hasMail ist false, solange es noch keinen
+  // Token dafür gibt.
   hasMail(): boolean
   mailFolders(): Promise<MailFolder[]>
   // next ist die Folgeseite aus der vorigen Antwort. Sie bleibt im Prozess, der Agent sieht sie nie.
@@ -432,7 +432,7 @@ function mailAccounts(deps: ToolDeps, arg: unknown): { ready: McpAccount[]; warn
   const ready = r.ready.filter((a) => a.hasMail())
   const warnings = [
     ...r.warnings,
-    ...r.ready.filter((a) => !a.hasMail()).map((a) => `${label(a)}: Die Teams-Web-App hat für dieses Konto noch keinen Zugriff auf E-Mails angefordert`)
+    ...r.ready.filter((a) => !a.hasMail()).map((a) => `${label(a)}: Für dieses Konto gibt es noch keinen Zugriff auf E-Mails`)
   ]
   if (ready.length === 0) throw new ToolError(`Kein passendes Konto hat Zugriff auf E-Mails. ${warnings.join('; ')}. In ein paar Minuten erneut versuchen.`)
   return { ready, warnings }

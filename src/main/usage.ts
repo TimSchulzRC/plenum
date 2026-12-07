@@ -138,7 +138,7 @@ export function setupCrashReporting(isUi: (wc: WebContents) => boolean): void {
   })
   app.on('render-process-gone', (_e, wc, details) => {
     if (details.reason === 'clean-exit') return
-    // Abstürze der Teams-Web-App meldet die Engine selbst (web_app_crashed)
+    // Nur eigene Fenster, das Anmeldefenster zeigt Seiten von Microsoft
     if (!isUi(wc)) return
     analytics.track('ui_crashed', { reason: details.reason, exit_code: details.exitCode, route: routeOf(wc) })
   })

@@ -95,10 +95,7 @@ export default {
   '{name} ausblenden': 'Hide {name}',
   '{name} einblenden': 'Show {name}',
   'Kalender nicht verfügbar': 'Calendar not available',
-  'Der Kalender wird über die Teams-Web-App geladen. Öffne ihn dort einmal, damit die App die nötige Berechtigung mitliest.':
-    'The calendar loads through the Teams web app. Open it there once so the app can pick up the permission it needs.',
-  'Teams-Webansicht öffnen': 'Open Teams web view',
-  'Teams-Webansicht öffnen ({name})': 'Open Teams web view ({name})',
+  'Neu verbinden ({name})': 'Reconnect ({name})',
   'Nicht geladen: {list}. Die übrigen Konten sind zu sehen.': 'Not loaded: {list}. The other accounts are shown.',
   'Erneut versuchen': 'Try again',
   'Ganztägig': 'All day',

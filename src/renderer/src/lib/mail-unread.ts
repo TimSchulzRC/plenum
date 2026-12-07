@@ -21,7 +21,7 @@ export function useMailUnreadPolling(): void {
     }
     poll()
     // Ordner und Posteingänge schon laden, dann zeigt der Mail-Tab beim ersten Öffnen gleich etwas. Noch
-    // zweimal später: Den Mail-Token fordert die Web-App nach dem Start oft erst nach einer Minute an.
+    // zweimal später, falls der Mail-Token nach dem Start noch fehlt (etwa bis zur Anmeldung).
     const warm = [3000, 30_000, 75_000].map((ms) => setTimeout(() => warmMail(ids), ms))
     const t = setInterval(poll, 120_000)
     return () => {

@@ -56,7 +56,7 @@ export function mayTryNextWriter(status: number): boolean {
 }
 
 export const NO_CALENDAR_TOKEN = msg(
-  'Termin nicht angelegt: Die Teams-Web-App hat für dieses Konto noch keinen Kalenderzugriff angefordert. Versuche es in ein paar Minuten erneut.'
+  'Termin nicht angelegt: Für dieses Konto gibt es noch keinen Kalenderzugriff. Versuche es in ein paar Minuten erneut.'
 )
 
 // Texte für die Fehlermeldungen von firstWriter, je nachdem, was angelegt oder verschickt wird.

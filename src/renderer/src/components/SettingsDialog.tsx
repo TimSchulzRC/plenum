@@ -42,7 +42,7 @@ const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
   {
     label: msg('Allgemein'),
     pages: [
-      { id: 'accounts', label: msg('Konten'), icon: PersonCircle20Regular, intro: msg('Jedes Konto und jeder Gastmandant läuft in einer eigenen, getrennten Sitzung der Teams-Web-App.') },
+      { id: 'accounts', label: msg('Konten'), icon: PersonCircle20Regular, intro: msg('Jedes Konto und jeder Gastmandant läuft in einer eigenen, getrennten Sitzung.') },
       { id: 'appearance', label: msg('Darstellung'), icon: PaintBrush20Regular },
       { id: 'mail', label: msg('E-Mail'), icon: Mail20Regular },
       { id: 'notifications', label: msg('Benachrichtigungen'), icon: Alert20Regular }
@@ -577,7 +577,7 @@ function DiagnosticsPage(): JSX.Element {
             <div>{a.label}</div>
             {debug?.accountId === a.id && (
               <pre className="selectable" style={{ fontSize: 11, whiteSpace: 'pre-wrap', color: 'var(--fg-3)' }}>
-                {JSON.stringify({ url: debug.url, endpoints: debug.endpoints, tokens: debug.tokens.map((tok) => t('{audience} bis {time}', { audience: tok.audience ?? '?', time: tok.expires ? new Date(tok.expires).toLocaleTimeString(intlLocale()) : '?' })) }, null, 2)}
+                {JSON.stringify({ endpoints: debug.endpoints, tokens: debug.tokens.map((tok) => t('{audience} bis {time}', { audience: tok.audience ?? '?', time: tok.expires ? new Date(tok.expires).toLocaleTimeString(intlLocale()) : '?' })) }, null, 2)}
               </pre>
             )}
           </div>
@@ -687,9 +687,6 @@ function AccountButtons({ account: a }: { account: AccountInfo }): JSX.Element {
       <Button size="small" onClick={() => void api.reloadAccount(a.id)}>
         {t('Neu verbinden')}
       </Button>
-      <Button size="small" onClick={() => void api.showEngine(a.id)}>
-        {t('Webansicht')}
-      </Button>
       {!a.parentId && (
         <Button
           size="small"
@@ -704,8 +701,7 @@ function AccountButtons({ account: a }: { account: AccountInfo }): JSX.Element {
   )
 }
 
-// Gastmandanten eines Kontos. Eingeschaltete laufen als eigener Block in der Chatliste,
-// jeder mit einer eigenen, versteckten Teams-Web-App (Arbeitsspeicher wie ein Browser-Tab).
+// Gastmandanten eines Kontos. Eingeschaltete laufen als eigener Block in der Chatliste.
 function Tenants({ account }: { account: AccountInfo }): JSX.Element | null {
   const accounts = useStore((s) => s.accounts)
   const [tenants, setTenants] = useState<TenantInfo[] | null>(null)

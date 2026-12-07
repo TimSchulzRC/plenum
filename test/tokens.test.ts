@@ -6,62 +6,71 @@ import { TokenStore } from '../src/main/engine/tokens.ts'
 const jwt = (claims: Record<string, unknown>) => `x.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.y`
 const HOME = '11111111-2222-3333-4444-555555555555'
 const GUEST = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
-const auth = (claims: Record<string, unknown>) => ({ authorization: `Bearer ${jwt(claims)}` })
+const CHATSVCAGG = 'https://chatsvcagg.teams.microsoft.com'
+const SPACES = 'https://api.spaces.skype.com'
 
-test('Identität der Sitzung: aus dem Chat-Dienst, nicht aus Spaces-Tokens anderer Mandanten', () => {
+function add(t: TokenStore, claims: { aud: string; tid: string; oid?: string; idp?: string }, exp: number): string {
+  const token = jwt({ ...claims, exp })
+  t.addOwn({ token, aud: claims.aud, tid: claims.tid, exp: exp * 1000 })
+  return token
+}
+
+test('Identität: aus dem eigenen Token des Chat-Dienstes, nicht aus Spaces-Tokens', () => {
   const t = new TokenStore()
-  t.capture('https://teams.microsoft.com/api/csa/emea/api/v3/teams/users/me', 'GET', auth({ aud: 'https://chatsvcagg.teams.microsoft.com', oid: 'me-home', tid: HOME, exp: 2000 }))
-  assert.equal(t.me.tid, HOME)
-  // Die Web-App holt für Mitteilungen aus dem Gastmandanten ein Spaces-Token dort (mit idp)
-  t.capture('https://teams.microsoft.com/api/mt/emea/beta/users/tenantsv2', 'GET', auth({ aud: 'https://api.spaces.skype.com', oid: 'me-guest', tid: GUEST, idp: `https://sts.windows.net/${HOME}/`, exp: 9000 }))
+  // Spaces-Token setzt keine Identität
+  add(t, { aud: SPACES, oid: 'me-home', tid: HOME }, 5000)
+  assert.deepEqual(t.me, {})
+  assert.equal(t.meSource, 'vorläufig')
+  add(t, { aud: CHATSVCAGG, oid: 'me-home', tid: HOME }, 2000)
   assert.equal(t.me.tid, HOME)
   assert.equal(t.me.oid, 'me-home')
+  assert.equal(t.meSource, 'own')
+  // Ein Token des Chat-Dienstes aus einem Gastmandanten (mit idp) ändert sie beim Hauptkonto nicht
+  add(t, { aud: CHATSVCAGG, oid: 'me-guest', tid: GUEST, idp: `https://sts.windows.net/${HOME}/` }, 9000)
+  assert.equal(t.me.tid, HOME)
   assert.equal(t.me.idp, undefined)
-  // Läuft die ganze Sitzung im Gastmandanten, sagt es der Chat-Dienst
-  t.capture('https://teams.microsoft.com/api/csa/emea/api/v3/teams/users/me', 'GET', auth({ aud: 'https://chatsvcagg.teams.microsoft.com', oid: 'me-guest', tid: GUEST, idp: `https://sts.windows.net/${HOME}/`, exp: 3000 }))
-  assert.equal(t.me.tid, GUEST)
-  assert.ok(t.me.idp)
 })
 
-test('Eigene Anfragen nehmen das Token des Mandanten der Sitzung, auch wenn ein fremdes länger gilt', () => {
+test('Eigene Anfragen nehmen das Token des eigenen Mandanten, auch wenn ein fremdes länger gilt', () => {
   const t = new TokenStore()
-  t.capture('https://teams.microsoft.com/api/csa/emea/api/v3/teams/users/me', 'GET', auth({ aud: 'https://chatsvcagg.teams.microsoft.com', oid: 'me-home', tid: HOME, exp: 2000 }))
-  const home = jwt({ aud: 'https://api.spaces.skype.com', oid: 'me-home', tid: HOME, exp: 5000 })
-  const guest = jwt({ aud: 'https://api.spaces.skype.com', oid: 'me-guest', tid: GUEST, idp: `https://sts.windows.net/${HOME}/`, exp: 9000 })
-  t.capture('https://teams.microsoft.com/api/mt/emea/beta/users/x', 'GET', { authorization: `Bearer ${home}` })
-  t.capture('https://teams.microsoft.com/api/mt/emea/beta/users/y', 'GET', { authorization: `Bearer ${guest}` })
+  add(t, { aud: CHATSVCAGG, oid: 'me-home', tid: HOME }, 2000)
+  const home = add(t, { aud: SPACES, oid: 'me-home', tid: HOME }, 5000)
+  add(t, { aud: SPACES, oid: 'me-guest', tid: GUEST, idp: `https://sts.windows.net/${HOME}/` }, 9000)
   assert.equal(t.findBearer('api.spaces.skype.com'), home)
-  assert.equal(t.bearerFor(['https://api.spaces.skype.com']), home)
+  assert.equal(t.bearerFor([SPACES]), home)
+  // Ohne Adresse aus authz nur der Bearer der Audience
   assert.equal(t.headersFor('mt').authorization, `Bearer ${home}`)
-  // Nur ein Mail-Token eines fremden Mandanten: keins (sonst ginge Mail an ein fremdes Postfach)
-  const outlook = jwt({ aud: 'https://outlook.office.com/', oid: 'me-guest', tid: GUEST, exp: 7000 })
-  t.capture('https://outlook.office.com/api/v2.0/me/messages', 'GET', { authorization: `Bearer ${outlook}` })
+  // Nur ein Mail- oder Graph-Token eines fremden Mandanten: keins (sonst ginge Mail an ein fremdes Postfach)
+  add(t, { aud: 'https://outlook.office.com/', oid: 'me-guest', tid: GUEST }, 7000)
   assert.equal(t.bearerFor(['https://outlook.office.com/']), undefined)
-  const graph = jwt({ aud: 'https://graph.microsoft.com', oid: 'me-guest', tid: GUEST, exp: 7000 })
-  t.capture('https://graph.microsoft.com/v1.0/me/messages', 'GET', { authorization: `Bearer ${graph}` })
-  assert.equal(t.findBearer('graph.microsoft.com'), undefined)
+  add(t, { aud: 'https://graph.microsoft.com', oid: 'me-guest', tid: GUEST }, 7000)
+  assert.equal(t.graphBearer(), undefined)
   assert.equal(t.headersFor('graph').authorization, undefined)
-  // reset() verwirft alles
-  t.reset()
+  // clearOwn verwirft alles
+  t.clearOwn()
   assert.equal(t.findBearer('api.spaces.skype.com'), undefined)
   assert.deepEqual(t.me, {})
 })
 
-test('Ohne Token des Chat-Dienstes: ein Token des eigenen Mandanten ersetzt ein vorläufiges eines Gastmandanten', () => {
+test('Graph-Token: Audience als Adresse oder als App-ID, der länger gültige gewinnt', () => {
   const t = new TokenStore()
-  t.capture('https://teams.microsoft.com/api/mt/emea/beta/users/x', 'GET', auth({ aud: 'https://api.spaces.skype.com', oid: 'me-guest', tid: GUEST, idp: `https://sts.windows.net/${HOME}/`, exp: 9000 }))
-  assert.equal(t.me.tid, GUEST)
-  t.capture('https://teams.microsoft.com/api/mt/emea/beta/users/y', 'GET', auth({ aud: 'https://api.spaces.skype.com', oid: 'me-home', tid: HOME, exp: 5000 }))
-  assert.equal(t.me.tid, HOME)
-  // Ein weiteres fremdes ändert es nicht mehr
-  t.capture('https://teams.microsoft.com/api/mt/emea/beta/users/z', 'GET', auth({ aud: 'https://api.spaces.skype.com', oid: 'me-guest', tid: GUEST, idp: `https://sts.windows.net/${HOME}/`, exp: 9900 }))
-  assert.equal(t.me.tid, HOME)
+  add(t, { aud: CHATSVCAGG, oid: 'me-home', tid: HOME }, 2000)
+  const byUrl = add(t, { aud: 'https://graph.microsoft.com', tid: HOME }, 4000)
+  assert.equal(t.graphBearer(), byUrl)
+  assert.equal(t.bearerExpiry(byUrl), 4_000_000)
+  const byId = add(t, { aud: '00000003-0000-0000-c000-000000000000', tid: HOME }, 6000)
+  assert.equal(t.graphBearer(), byId)
+  // Outlook: nur die Audience des Mail-Tokens zählt
+  const outlook = add(t, { aud: 'https://outlook.office.com', tid: HOME }, 4000)
+  assert.equal(t.bearerFor(['https://outlook.office.com/', 'https://outlook.office.com']), outlook)
 })
 
-test('Graph-Token auch mit der App-ID als Audience', () => {
+test('Identität der Sitzung für das Anmeldefenster: me, sonst ein anderer eigener Token', () => {
   const t = new TokenStore()
-  t.capture('https://teams.microsoft.com/api/csa/emea/api/v3/teams/users/me', 'GET', auth({ aud: 'https://chatsvcagg.teams.microsoft.com', oid: 'me-home', tid: HOME, exp: 2000 }))
-  const g = jwt({ aud: '00000003-0000-0000-c000-000000000000', oid: 'me-home', tid: HOME, exp: 4000 })
-  t.capture('https://graph.microsoft.com/v1.0/me', 'GET', { authorization: `Bearer ${g}` })
-  assert.equal(t.graphBearer(), g)
+  assert.deepEqual(t.identity(), {})
+  add(t, { aud: SPACES, oid: 'me-home', tid: HOME }, 5000)
+  assert.equal(t.identity().oid, 'me-home')
+  assert.equal(t.identity().tid, HOME)
+  add(t, { aud: CHATSVCAGG, oid: 'me-home', tid: HOME }, 2000)
+  assert.equal(t.identity(), t.me)
 })

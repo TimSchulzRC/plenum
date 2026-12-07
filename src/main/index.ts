@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { AccountService, type AccountRecord, type NotifyPayload } from './account'
-import { copyLoginCookies, engineSession } from './engine/engine'
 import { CallManager } from './calls'
 import { TeamsSounds } from './teams-sounds'
 import { handleMediaProtocol, registerMediaScheme } from './media-protocol'
@@ -131,12 +130,16 @@ function markDuplicates(): void {
   for (const a of accounts.values()) {
     // Nur gegen den bestätigten Heimatmandanten: Ein alter Eintrag kann noch einen Gastmandanten tragen
     const home = a.record.parentId ? accounts.get(a.record.parentId)?.record.homeTenantId : undefined
-    a.setDuplicate(!!home && a.record.tenantId?.toLowerCase() === home.toLowerCase())
+    const dup = !!home && a.record.tenantId?.toLowerCase() === home.toLowerCase()
+    // Anruf-Trouter abmelden, solange die Tokens noch da sind. Ohne Tokens startet er nicht wieder.
+    if (dup && !a.isDuplicate) void calls?.stopAccount(a.id)
+    a.setDuplicate(dup)
   }
 }
 
-function addAccountService(rec: AccountRecord, autoShowLogin: boolean): AccountService {
-  const acct = new AccountService(rec, { autoShowLogin, inCall: () => !!calls?.busy(rec.id) })
+// start: false beim App-Start, dann starten die Konten erst nach markDuplicates
+function addAccountService(rec: AccountRecord, autoShowLogin: boolean, start = true): AccountService {
+  const acct = new AccountService(rec, { autoShowLogin })
   accounts.set(rec.id, acct)
   calls?.setupSession(acct)
   watchAccount(acct)
@@ -153,7 +156,7 @@ function addAccountService(rec: AccountRecord, autoShowLogin: boolean): AccountS
   acct.on('typing', (t) => broadcast('typing', { accountId: rec.id, ...t }))
   acct.on('activity-updated', () => broadcast('activity-updated', { accountId: rec.id }))
   acct.on('notify', (n) => showNotification(n))
-  acct.start()
+  if (start) acct.start()
   return acct
 }
 
@@ -268,7 +271,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       const rec: AccountRecord = { id: randomUUID().slice(0, 8), createdAt: Date.now() }
       const acct = addAccountService(rec, true)
       saveRecords()
-      acct.engine.showForLogin()
+      acct.showLogin()
       emitAccounts()
       return rec.id
     },
@@ -304,44 +307,29 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
         upn: parent.record.upn,
         createdAt: Date.now()
       }
-      const ses = engineSession(rec.id)
-      const copied = await copyLoginCookies(parent.engine.ses, ses)
-      // Konto während des Kopierens entfernt: keinen verwaisten Mandanten anlegen
-      // und keine Anmelde-Cookies in einer Sitzung ohne Konto liegen lassen
-      // Während des Kopierens kann das Hauptkonto seinen Heimatmandanten bestätigt haben
-      if (accounts.get(id) !== parent || own()) {
-        await ses.clearStorageData().catch(() => undefined)
-        throw new Error(own() ? t('Das ist der eigene Mandant des Kontos') : t('Konto nicht gefunden'))
-      }
-      log.info(`Gastmandant angelegt, ${copied} Anmelde-Cookies übernommen`)
-      analytics.track('tenant_added', { cookies: copied > 0 }, { active: true })
+      // Der Gastmandant meldet sich still über die Sitzung des Hauptkontos an (OwnTokens, guest)
+      log.info('Gastmandant angelegt')
+      analytics.track('tenant_added', {}, { active: true })
       addAccountService(rec, true)
       markDuplicates()
       saveRecords()
       emitAccounts()
       return rec.id
     },
-    showLogin: (id) => get(id).engine.showForLogin(),
-    showEngine: (id) => get(id).engine.showWindow(),
-    reloadAccount: (id) => get(id).engine.reload(),
+    showLogin: (id) => get(id).showLogin(),
+    reloadAccount: (id) => get(id).reconnect(),
     getDebugInfo: (id): DebugInfo => {
       const a = get(id)
-      const endpoints: Record<string, string> = {}
-      for (const [f, t] of a.engine.tokens.templates) endpoints[f] = t.base
-      // Adressen aus authz, wo die Web-App (noch) keine liefert
-      for (const [f, b] of a.engine.tokens.ownBases) if (!endpoints[f]) endpoints[`own:${f}`] = b
       return {
         accountId: id,
-        endpoints,
+        // Adressen aus authz
+        endpoints: Object.fromEntries(a.engine.tokens.ownBases),
         tokens: [
-          ...[...a.engine.tokens.bearers.values()].map((t) => ({ family: t.aud, audience: t.aud, expires: t.exp })),
           // Selbst geholte Tokens (SilentAuth)
           ...[...a.engine.tokens.own.values()].map((t) => ({ family: 'own', audience: t.aud, expires: t.exp })),
           // Selbst geholter Skype-Token (authz)
           ...(a.engine.tokens.ownSkype ? [{ family: 'own', audience: 'skypetoken', expires: a.engine.tokens.ownSkype.exp }] : [])
-        ],
-        url: a.engine.currentUrl,
-        seen: [...a.engine.tokens.seen.entries()].sort((x, y) => y[1].at - x[1].at).slice(0, 200).map(([k, v]) => `${k} (${v.count})`)
+        ]
       }
     },
     debugRaw: async (id, family, url, method, body) => {
@@ -761,8 +749,10 @@ void app.whenReady().then(() => {
   const records = store.loadAccounts()
   // Das Anmeldefenster öffnet beim Start nur für das Hauptkonto von selbst
   const primary = primaryAccountId(records, settings.primaryAccountId)
-  for (const r of records) addAccountService(r, r.id === primary)
+  for (const r of records) addAccountService(r, r.id === primary, false)
+  // Doppelte Gastmandanten erkennen, bevor sie Tokens holen
   markDuplicates()
+  for (const a of accounts.values()) a.start()
   startMcp()
   showMain()
 

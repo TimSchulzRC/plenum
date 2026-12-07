@@ -1,5 +1,6 @@
 // Auswertung der Prozessmessung (resource_usage): ordnet die Prozesse aus app.getAppMetrics()
-// den Web-Apps der Konten, den eigenen Fenstern und den Hilfsprozessen von Electron zu und
+// den Fenstern in der Sitzung eines Kontos (Anmeldefenster), den eigenen Fenstern und den Hilfsprozessen
+// von Electron zu und
 // rechnet RAM und CPU je Rolle aus. Ohne Electron, damit die Tests sie direkt aufrufen können.
 // Die Messung selbst steht in resource-monitor.ts, die Eigenschaften in docs/analytics.md.
 import type { AnalyticsProps } from '@shared/analytics'
@@ -78,9 +79,9 @@ function sharedRole(type: string): SharedRole {
   return 'other'
 }
 
-// Ordnet jeden Prozess genau einer Rolle zu: zuerst den Web-Apps, dann den eigenen Fenstern,
-// dann nach Prozesstyp. Ein Renderer, der zu keinem bekannten Fenster gehört (etwa ein Worker
-// der Web-App in eigenem Prozess oder DevTools), zählt als „other“.
+// Ordnet jeden Prozess genau einer Rolle zu: zuerst den Anmeldefenstern der Konten, dann den eigenen
+// Fenstern, dann nach Prozesstyp. Ein Renderer, der zu keinem bekannten Fenster gehört (etwa ein Worker
+// oder DevTools), zählt als „other“.
 export function summarizeUsage(prev: ProcSample[], now: ProcSample[], owners: Ownership, w: WindowInfo): UsageSummary {
   const before = new Map(prev.map((p) => [p.pid, p]))
   const appOf = new Map<number, number>()
@@ -111,8 +112,9 @@ function average(list: Load[]): Load | undefined {
   return { mb: sum.mb / list.length, cpu: sum.cpu / list.length, procs: sum.procs / list.length }
 }
 
-// Eigenschaften für das Ereignis resource_usage. Web-Apps als Mittel je App, getrennt nach
-// Hauptkonto und Gastmandant; alles andere als Summe der Rolle.
+// Eigenschaften für das Ereignis resource_usage. Fenster der Konten (bis Dezember 2026 die Teams-Web-Apps,
+// heute nur Anmeldefenster) als Mittel je Konto, getrennt nach Hauptkonto und Gastmandant; alles andere als
+// Summe der Rolle.
 export function usageProps(s: UsageSummary): AnalyticsProps {
   const main = s.apps.filter((a) => !a.guest)
   const guest = s.apps.filter((a) => a.guest)
@@ -153,7 +155,7 @@ export function usageLine(s: UsageSummary): string {
   const r = s.roles
   return (
     `Ressourcen ${Math.round(s.seconds)} s (Anruf ${yn(s.inCall)}, Bedienung ${yn(s.userActive)}, Fenster sichtbar ${yn(s.uiVisible)}): ` +
-    `Web-Apps ${apps}; Hauptprozess ${fmt(r.browser)}; Fenster ${fmt(r.ui)} [${r.ui.procs} P]; GPU ${fmt(r.gpu)}; ` +
+    `Anmeldefenster ${apps}; Hauptprozess ${fmt(r.browser)}; Fenster ${fmt(r.ui)} [${r.ui.procs} P]; GPU ${fmt(r.gpu)}; ` +
     `Dienste ${fmt(r.utility)} [${r.utility.procs} P]; Sonstige ${fmt(r.other)} [${r.other.procs} P]; gesamt ${fmt(s.total)}`
   )
 }
