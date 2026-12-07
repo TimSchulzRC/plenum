@@ -16,7 +16,7 @@ import { t } from '@shared/i18n'
 import { log } from './log'
 import { appVariant, BASE_NAME } from './variant'
 import { frameworksMatchSeal } from './update/frameworks'
-import { checksumFor, pickUpdate, type GithubAsset, type GithubRelease, type UpdateCandidate } from './update/releases'
+import { changesSince, checksumFor, pickUpdate, type GithubAsset, type GithubRelease, type UpdateCandidate } from './update/releases'
 
 const execFileAsync = promisify(execFile)
 
@@ -142,6 +142,7 @@ export class Updater {
       availableVersion: null,
       downloadedVersion: null,
       releaseUrl: null,
+      changes: [],
       downloadPercent: null,
       errorContext: null,
       message: supported ? null : disabledReason(variant),
@@ -186,9 +187,10 @@ export class Updater {
       this.candidate = pickUpdate(releases, this.state.currentVersion, process.arch)
       if (this.candidate) {
         log.info(`Update verfügbar: ${this.candidate.version}`)
-        this.set({ status: 'available', availableVersion: this.candidate.version, releaseUrl: this.candidate.releaseUrl, lastChecked: Date.now() })
+        const changes = changesSince(releases, this.state.currentVersion, this.candidate.version)
+        this.set({ status: 'available', availableVersion: this.candidate.version, releaseUrl: this.candidate.releaseUrl, changes, lastChecked: Date.now() })
       } else {
-        this.set({ status: 'up-to-date', availableVersion: null, releaseUrl: null, lastChecked: Date.now() })
+        this.set({ status: 'up-to-date', availableVersion: null, releaseUrl: null, changes: [], lastChecked: Date.now() })
       }
     } catch (err) {
       log.warn('Update-Prüfung fehlgeschlagen', (err as Error).message)

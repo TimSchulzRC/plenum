@@ -27,6 +27,7 @@ import { useStore } from '../store'
 import { cleanSignature } from '../lib/mail-html'
 import { defaultSignature, useMailSignatures } from '../lib/mail-signatures'
 import { SignaturePreview } from './SignaturePreview'
+import { UpdateChanges } from './UpdateChanges'
 import { accountTitle, primaryAccountId } from '@shared/accounts'
 import { LOCALES, intlLocale, msg, t, tn, type LanguageSetting, type Locale, type Msg } from '@shared/i18n'
 
@@ -526,6 +527,11 @@ function UpdatesPage(): JSX.Element | null {
           {t('Nach Updates suchen')}
         </Button>
       </div>
+      {update.changes.length > 0 && (
+        <div className="row">
+          <UpdateChanges changes={update.changes} />
+        </div>
+      )}
     </section>
   )
 }

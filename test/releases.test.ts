@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { channelOf, checksumFor, compareVersions, pickUpdate, type GithubRelease } from '../src/main/update/releases.ts'
+import { changesSince, channelOf, checksumFor, compareVersions, pickUpdate, releaseChangeItems, type GithubRelease } from '../src/main/update/releases.ts'
 
-function release(tag: string, opts: { prerelease?: boolean; draft?: boolean; arches?: string[]; patch?: boolean } = {}): GithubRelease {
+function release(tag: string, opts: { prerelease?: boolean; draft?: boolean; arches?: string[]; patch?: boolean; body?: string } = {}): GithubRelease {
   const version = tag.replace(/^v/, '')
   return {
     tag_name: tag,
     html_url: `https://github.com/TimSchulzRC/plenum/releases/tag/${tag}`,
     draft: opts.draft ?? false,
     prerelease: opts.prerelease ?? version.includes('-'),
+    body: opts.body,
     assets: [
       ...(opts.arches ?? ['arm64', 'x64']).map((arch) => ({
         name: `Plenum-${version}-mac-${arch}.zip`,
@@ -91,4 +92,46 @@ test('checksumFor liest SHA256SUMS.txt', () => {
   const sums = `${'b'.repeat(64)}  Plenum-1.0.0-mac-x64.zip\n${hash}  Plenum-1.0.0-mac-arm64.zip\n`
   assert.equal(checksumFor(sums, 'Plenum-1.0.0-mac-arm64.zip'), hash)
   assert.equal(checksumFor(sums, 'fehlt.zip'), null)
+})
+
+const notes = (since: string, ...items: string[]) =>
+  [
+    'Automatischer Nightly-Build aus `abc`.',
+    '',
+    '## Installation',
+    '',
+    '1. Passende Datei laden.',
+    '- kein Änderungspunkt',
+    '',
+    `## Änderungen seit ${since}`,
+    '',
+    ...items.map((i) => `- ${i}`),
+    '',
+    `**Alle Änderungen**: https://example.invalid/compare/${since}`
+  ].join('\n')
+
+test('releaseChangeItems liest nur den Abschnitt Änderungen, ohne Hash und PR-Nummer', () => {
+  const body = notes('v0.1.0', 'Kalender: Teilnehmer nachladen (d1f0551)', 'Mail attachments open on click (#103)', 'Bump x (#2) (abcdef123456)')
+  assert.deepEqual(releaseChangeItems(body), ['Kalender: Teilnehmer nachladen', 'Mail attachments open on click', 'Bump x'])
+  assert.deepEqual(releaseChangeItems('## Änderungen\r\n\r\nErster Release in diesem Kanal.'), [])
+  assert.deepEqual(releaseChangeItems(null), [])
+})
+
+test('changesSince sammelt alle übersprungenen Releases bis zum Update, neueste zuerst', () => {
+  const releases = [
+    release('v0.1.0-nightly.20261118.4', { body: notes('a', 'schon installiert') }),
+    release('v0.1.0-nightly.20261119.5', { body: notes('b', 'Erste Neuerung', 'Doppelt') }),
+    release('v0.1.0-nightly.20261120.6', { body: notes('c', 'Zweite Neuerung', 'Doppelt') }),
+    release('v0.1.0-nightly.20261121.7', { body: notes('d', 'Ohne Ziel') }),
+    release('v0.1.0-nightly.20261120.9', { draft: true, body: notes('e', 'Entwurf') })
+  ]
+  assert.deepEqual(changesSince(releases, '0.1.0-nightly.20261118.4', '0.1.0-nightly.20261120.6'), [
+    { version: '0.1.0-nightly.20261120.6', items: ['Zweite Neuerung', 'Doppelt'] },
+    { version: '0.1.0-nightly.20261119.5', items: ['Erste Neuerung'] }
+  ])
+})
+
+test('changesSince zeigt Stable-Installationen keine Nightlies', () => {
+  const releases = [release('v0.2.0-nightly.20261119.5', { body: notes('a', 'Nightly') }), release('v0.2.0', { body: notes('b', 'Stable') })]
+  assert.deepEqual(changesSince(releases, '0.1.0', '0.2.0'), [{ version: '0.2.0', items: ['Stable'] }])
 })

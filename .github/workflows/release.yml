@@ -303,7 +303,7 @@ jobs:
             if [[ -n "$PREVIOUS_TAG" ]]; then
               echo "## Änderungen seit $PREVIOUS_TAG"
               echo
-              git log --no-merges --format='- %s (%h)' "$PREVIOUS_TAG..$SHA"
+              node scripts/release-changes.mjs "$PREVIOUS_TAG" "$SHA"
               echo
               echo "**Alle Änderungen**: https://github.com/$GITHUB_REPOSITORY/compare/$PREVIOUS_TAG...$TAG"
             else
