@@ -206,8 +206,11 @@ export class AccountService extends EventEmitter<AccountEvents> {
     if (parentId) this.engine.tokens.ownTenant = record.tenantId?.toLowerCase()
     this.loadPeopleCache()
     this.engine.on('status', () => this.emit('changed'))
+    // Ein verspäteter eigener Token kann die Engine noch nach stop() bereit machen
     this.engine.on('ready', () => {
+      if (!this.started) return
       this.onReady()
+      this.chatTrouter.start()
     })
     const tokens = this.engine.tokens
     const epid = stableEndpointId(`plenum-chat:${record.id}`)
@@ -237,7 +240,6 @@ export class AccountService extends EventEmitter<AccountEvents> {
       userAgent: chromeUserAgent()
     })
     tokens.onOwn = chain(tokens.onOwn, () => this.chatTrouter.tokensChanged())
-    this.engine.on('ready', () => this.chatTrouter.start())
     this.presenceReporter = new PresenceReporter(
       epid,
       async (method, path, body) => {
@@ -312,14 +314,16 @@ export class AccountService extends EventEmitter<AccountEvents> {
     analytics.track('web_app_fallback', { reason: kind, guest: !!this.record.parentId })
     // Erst nach dem Aufruf, aus dem der Fehler kam (SilentAuth, authz)
     setTimeout(() => {
-      // Gastmandant: Die Identität kommt jetzt von der Web-App. Landet sie im falschen Mandanten, greift
-      // wrongTenant in onReady.
+      this.engine.headless = false
+      // Gastmandant: Die Identität kommt jetzt von der Web-App. Bereit wird er erst mit ihr, dann prüft
+      // onReady ihren Mandanten (wrongTenant).
       if (this.record.parentId) {
         this.ownTokens.clear()
         this.engine.tokens.ownTenant = undefined
+        this.engine.setStatus('starting')
       }
-      this.engine.headless = false
-      if (this.started) this.engine.start()
+      // Lädt auch ein schon offenes Fenster (Web-Ansicht) neu, damit es Tokens und Vorlagen mitliest
+      if (this.started) this.engine.reload(true)
     }, 0)
   }
 

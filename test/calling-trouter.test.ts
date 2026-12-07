@@ -517,6 +517,22 @@ test('Alte Verbindung bricht vor der Registrierung der neuen ab: die Lücke wird
   await h.trouter.stop()
 })
 
+test('Wechsel: verlorene Ereignisse auf der neuen Verbindung vor ihrer Registrierung melden die Lücke', async (t) => {
+  const h = harness(t)
+  h.trouter.start()
+  await h.flush()
+  await h.serve(h.sockets[0], info(1, 1_800))
+  await h.live(25 * 60_000)
+  const s2 = h.sockets[1]
+  s2.receive('1::')
+  s2.receive('5:::{"name":"trouter.message_loss","args":[{"droppedIndicators":[{"tag":"t1"}]}]}')
+  s2.receive(connectedFrame(info(2)))
+  await h.flush()
+  assert.equal(h.trouter.surl, info(2).surl)
+  assert.equal(h.state.gaps, 2)
+  await h.trouter.stop()
+})
+
 test('Alte Verbindung schließt während des Wechsels: kein weiterer Versuch', async (t) => {
   const h = harness(t)
   h.trouter.start()

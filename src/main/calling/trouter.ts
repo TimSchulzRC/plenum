@@ -254,6 +254,8 @@ class Conn {
   // Was der Server während des Aufbaus geschickt hat (nur Rahmenarten und Ereignisnamen), fürs Log
   seen: string[] = []
   registered = false
+  // Server meldete vor der Registrierung verlorene Ereignisse
+  lost = false
   closed = false
   lastFrameAt = 0
   ackNo = 1
@@ -451,8 +453,8 @@ export class Trouter {
         if (f.name === 'trouter.message_loss') {
           const dropped = droppedIndicators(f.args[0])
           if (dropped.length) this.send(conn, eventFrame(conn.ackNo++, 'trouter.processed_message_loss', { droppedIndicators: dropped }))
-          // Vor der Registrierung deckt onGap in onConnected das ab
           if (dropped.length && conn.registered) this.deps.onGap?.()
+          else if (dropped.length) conn.lost = true
         }
     }
   }
@@ -506,8 +508,9 @@ export class Trouter {
       this.backoff.reset()
       this.deps.log(this.everUp ? `${this.name}: wieder verbunden` : `${this.name}: verbunden und registriert`)
     }
-    // Bis zur Registrierung kann etwas gefehlt haben (erster Aufbau, Neuaufbau, alte Verbindung beim Wechsel weg)
-    if (!old) this.deps.onGap?.()
+    // Bis zur Registrierung kann etwas gefehlt haben (erster Aufbau, Neuaufbau, alte Verbindung beim Wechsel weg,
+    // verlorene Ereignisse gemeldet)
+    if (!old || conn.lost) this.deps.onGap?.()
     this.everUp = true
     this.lastFailure = undefined
     this.deps.onUp?.(info.surl)
