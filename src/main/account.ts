@@ -180,6 +180,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
   private fellBack = false
   // Echtzeit des Chat-Dienstes (Nachrichten, Tippen, Lesebestätigungen) über eine eigene Trouter-Verbindung
   private readonly chatTrouter: Trouter
+  private chatSeen = false
   private readonly presenceReporter: PresenceReporter
 
   constructor(
@@ -223,7 +224,13 @@ export class AccountService extends EventEmitter<AccountEvents> {
       },
       socket: openSocket,
       onRequest: (req, body) => {
-        if (body && /\/messaging\/?$/.test(req.url ?? '')) this.onRealtime(body)
+        const messaging = /\/messaging\/?$/.test(req.url ?? '')
+        // Einmal ins Log: Kommen die Ereignisse des Chat-Dienstes über diese Verbindung an?
+        if (!this.chatSeen) {
+          this.chatSeen = true
+          log.info(`[${this.id}] Chat-Trouter: erste Anfrage (${messaging ? 'messaging' : 'andere Adresse'})`)
+        }
+        if (messaging && body) this.onRealtime(body)
       },
       onGap: () => this.scheduleDeltaSync(),
       log: (line) => log.info(`[${this.id}] ${line}`),
