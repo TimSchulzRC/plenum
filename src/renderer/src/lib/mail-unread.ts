@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import type { AccountInfo } from '@shared/types'
 import { create } from 'zustand'
 import { api } from '../api'
 import { useStore } from '../store'
@@ -7,13 +8,18 @@ import { warmMail } from './mail-lists'
 // Ungelesene Mails im Posteingang je Konto, für die Zahl an „E-Mail“ in der Seitenleiste.
 export const useMailUnread = create<{ counts: Record<string, number> }>(() => ({ counts: {} }))
 
+// Verbundene Konten mit Postfach (Microsoft ohne Gastmandanten, iCloud)
+export function readyMailAccounts(s: { accounts: AccountInfo[]; icloudAccounts: AccountInfo[] } = useStore.getState()): string[] {
+  return [...s.accounts.filter((a) => !a.parentId), ...s.icloudAccounts].filter((a) => a.status === 'ready').map((a) => a.id)
+}
+
 export function setMailUnread(accountId: string, n: number): void {
   useMailUnread.setState((s) => (s.counts[accountId] === n ? s : { counts: { ...s.counts, [accountId]: n } }))
 }
 
 // Alle zwei Minuten nachsehen, und sobald ein Konto verbunden ist. Gastmandanten haben kein Postfach.
 export function useMailUnreadPolling(): void {
-  const key = useStore((s) => s.accounts.filter((a) => !a.parentId && a.status === 'ready').map((a) => a.id).join(','))
+  const key = useStore((s) => readyMailAccounts(s).join(','))
   useEffect(() => {
     const ids = key.split(',').filter(Boolean)
     const poll = () => {

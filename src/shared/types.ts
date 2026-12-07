@@ -5,6 +5,10 @@ export type AccountStatus = 'starting' | 'login-required' | 'connecting' | 'read
 
 export interface AccountInfo {
   id: string
+  // iCloud-Konto: nur Mail (lesen) und Kalender, kein Teams. Fehlt bei Microsoft-Konten.
+  kind?: 'icloud'
+  // iCloud: Apple-ID der Anmeldung (upn ist die iCloud-Mailadresse)
+  appleId?: string
   label: string
   displayName?: string
   upn?: string

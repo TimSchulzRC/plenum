@@ -28,6 +28,7 @@ import { cleanSignature } from '../lib/mail-html'
 import { defaultSignature, useMailSignatures } from '../lib/mail-signatures'
 import { SignaturePreview } from './SignaturePreview'
 import { UpdateChanges } from './UpdateChanges'
+import { openICloudDialog } from './ICloudDialog'
 import { accountTitle, primaryAccountId } from '@shared/accounts'
 import { LOCALES, getLocale, intlLocale, msg, t, tn, type LanguageSetting, type Locale, type Msg, type TimeFormat } from '@shared/i18n'
 
@@ -175,6 +176,7 @@ function useSet(): (patch: Partial<AppSettings>) => void {
 
 function AccountsPage(): JSX.Element {
   const accounts = useStore((s) => s.accounts)
+  const icloud = useStore((s) => s.icloudAccounts)
   const settings = useStore((s) => s.settings)
   const set = useSet()
   const top = accounts.filter((a) => !a.parentId || !accounts.some((p) => p.id === a.parentId))
@@ -228,9 +230,50 @@ function AccountsPage(): JSX.Element {
           {!a.parentId && <Tenants account={a} />}
         </section>
       ))}
-      <Button appearance="primary" onClick={() => void api.addAccount()}>
-        {t('Konto hinzufügen')}
-      </Button>
+      {icloud.map((a) => (
+        <section key={a.id} className="acct-card">
+          <div className="row acct-row">
+            <Avatar name={a.label} size={36} color="neutral" />
+            <div className="grow">
+              <div className="acct-title">
+                <span className="acct-label">{a.label}</span>
+                <Badge appearance="tint" color="informative" size="small">
+                  iCloud
+                </Badge>
+              </div>
+              <div className="hint acct-meta">
+                <span className="acct-upn">{a.upn}</span>
+                <AccountStatusBadge account={a} />
+              </div>
+              <div className="hint">{t('Mail lesen und Kalender. Senden, Chats und Anrufe gehen mit iCloud nicht.')}</div>
+            </div>
+            <div className="acct-actions">
+              {a.status === 'login-required' && (
+                <Button size="small" appearance="primary" onClick={() => openICloudDialog(a.appleId ?? a.label)}>
+                  {t('Passwort eingeben')}
+                </Button>
+              )}
+              <Button size="small" onClick={() => void api.reloadAccount(a.id)}>
+                {t('Neu verbinden')}
+              </Button>
+              <Button
+                size="small"
+                onClick={() => {
+                  if (confirm(t('iCloud-Konto {account} entfernen? Das gespeicherte Passwort wird gelöscht.', { account: a.upn ?? a.label }))) void api.removeAccount(a.id)
+                }}
+              >
+                {t('Entfernen')}
+              </Button>
+            </div>
+          </div>
+        </section>
+      ))}
+      <div className="row" style={{ gap: 8 }}>
+        <Button appearance="primary" onClick={() => void api.addAccount()}>
+          {t('Microsoft-Konto hinzufügen')}
+        </Button>
+        <Button onClick={() => openICloudDialog()}>{t('iCloud-Konto hinzufügen')}</Button>
+      </div>
     </>
   )
 }

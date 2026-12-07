@@ -228,5 +228,42 @@ export default {
   'Beispieltermin': 'Sample event',
   'Microsoft Teams-Besprechung': 'Microsoft Teams meeting',
   '{name} hat die Besprechung gestartet': '{name} started the meeting',
-  'Die Besprechung hat begonnen': 'The meeting has started'
+  'Die Besprechung hat begonnen': 'The meeting has started',
+
+  // iCloud (main/icloud, components/ICloudDialog.tsx, Einstellungen › Konten)
+  'Apple-ID oder app-spezifisches Passwort abgelehnt. Leg unter account.apple.com ein neues app-spezifisches Passwort an.':
+    'Apple ID or app-specific password rejected. Create a new app-specific password at account.apple.com.',
+  'iCloud nicht erreichbar.': 'Can’t reach iCloud.',
+  'Mail nicht gefunden': 'Email not found',
+  'Anhang nicht gefunden': 'Attachment not found',
+  'Anhang': 'Attachment',
+  'Das Postfach hat keinen Archivordner': 'The mailbox has no archive folder',
+  'Mail nicht verschoben': 'Email not moved',
+  'Mit iCloud-Konten kann die App bisher nur Mails lesen und den Kalender zeigen.': 'With iCloud accounts, the app can only read email and show the calendar so far.',
+  'Apple-ID und Passwort fehlen': 'Apple ID and password are missing',
+  'Die App kann das Passwort auf diesem Gerät nicht verschlüsselt speichern.': 'The app can’t store the password encrypted on this device.',
+  'iCloud hat die Anmeldung abgelehnt. Prüfe die Apple-ID und nimm ein app-spezifisches Passwort, nicht das Passwort der Apple-ID.':
+    'iCloud rejected the sign-in. Check the Apple ID and use an app-specific password, not your Apple ID password.',
+  'iCloud ({account}) nimmt das gespeicherte Passwort nicht mehr an.': 'iCloud ({account}) no longer accepts the saved password.',
+  'Passwort eingeben': 'Enter password',
+  'Kein Microsoft-Konto': 'No Microsoft account',
+  'iCloud-Konten zeigen nur Mail und Kalender. Für Chats, Teams, Aktivität und Anrufe melde dich mit einem Microsoft-Konto an.':
+    'iCloud accounts only show email and calendar. For chats, teams, activity and calls, sign in with a Microsoft account.',
+  'Microsoft-Konto hinzufügen': 'Add Microsoft account',
+  'Oder ein iCloud-Konto hinzufügen (Mail und Kalender)': 'Or add an iCloud account (email and calendar)',
+  'Neues Passwort für iCloud': 'New password for iCloud',
+  'iCloud-Konto hinzufügen': 'Add iCloud account',
+  'iCloud nimmt das gespeicherte Passwort nicht mehr an. Leg ein neues app-spezifisches Passwort an und gib es hier ein.':
+    'iCloud no longer accepts the saved password. Create a new app-specific password and enter it here.',
+  'Plenum zeigt dann deine iCloud-Mails und deinen iCloud-Kalender neben den Microsoft-Konten. Senden geht mit iCloud noch nicht.':
+    'Plenum then shows your iCloud email and iCloud calendar next to your Microsoft accounts. Sending with iCloud isn’t supported yet.',
+  'Apple lässt andere Apps nur mit einem app-spezifischen Passwort zu, nicht mit dem Passwort deiner Apple-ID. Du legst es unter account.apple.com › Anmelden und Sicherheit › App-spezifische Passwörter an, zum Beispiel mit dem Namen „Plenum“.':
+    'Apple only lets other apps sign in with an app-specific password, not with your Apple ID password. Create one at account.apple.com › Sign-In and Security › App-Specific Passwords, for example named “Plenum”.',
+  'account.apple.com öffnen': 'Open account.apple.com',
+  'Apple-ID': 'Apple ID',
+  'App-spezifisches Passwort': 'App-specific password',
+  'Wird geprüft …': 'Checking…',
+  'Hinzufügen': 'Add',
+  'Mail lesen und Kalender. Senden, Chats und Anrufe gehen mit iCloud nicht.': 'Reads email and calendar. Sending, chats and calls don’t work with iCloud.',
+  'iCloud-Konto {account} entfernen? Das gespeicherte Passwort wird gelöscht.': 'Remove iCloud account {account}? The saved password will be deleted.'
 } satisfies Record<string, string>

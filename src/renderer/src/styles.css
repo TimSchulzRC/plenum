@@ -2074,6 +2074,19 @@ button {
   flex-direction: column;
   gap: 12px;
 }
+/* Dialog „iCloud-Konto hinzufügen“ */
+.icloud-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.icloud-form p {
+  margin: 0;
+}
+.icloud-form > .fui-Field {
+  align-self: stretch;
+}
 .new-event-row {
   display: flex;
   gap: 12px;

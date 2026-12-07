@@ -42,6 +42,7 @@ Das Update braucht Schreibrechte auf die App und ihren Ordner und klappt nicht, 
 - Nachrichten senden, bearbeiten, löschen, zitieren (Klick aufs Zitat springt zur Originalnachricht), Reaktionen, Lesebestätigung, große Emojis
 - Kanäle mit Beiträgen und Antworten, Aktivität, Kalender (Woche/Arbeitswoche, Teilnehmen), Anrufverlauf, Personensuche
 - E-Mail aller Konten: Ordner, gemeinsamer Posteingang, Lesen (externe Bilder erst auf Wunsch), Antworten, Allen antworten, Weiterleiten, neue Mail mit Anhängen bis 3 MB, als ungelesen markieren, löschen
+- iCloud-Konto neben den Microsoft-Konten (Einstellungen → Konten → iCloud-Konto hinzufügen, Apple-ID mit [app-spezifischem Passwort](https://support.apple.com/de-de/102654)): iCloud-Mails lesen, markieren, archivieren, löschen und den iCloud-Kalender im gemeinsamen Kalender sehen. Senden, neue Termine und der MCP-Server gehen mit iCloud noch nicht.
 - Status setzen, Benachrichtigungen, Dock-Badge
 - Besprechungen und Anrufe: Vorschau, Kamera, Mikrofon, Hand heben, Reaktionen, Hintergrundbilder (inkl. eigener Bilder), Geräteauswahl, Bildschirm teilen, Pop-out einzelner Videos in eigene Fenster, Kompaktansicht immer im Vordergrund, eingehende Anrufe
 - macOS-Videoeffekte (Menüleiste) stehen zur Verfügung, solange die App im Vordergrund ist
@@ -72,6 +73,7 @@ Die App sendet anonyme Nutzungsdaten und Fehlerberichte an PostHog (EU). Nachric
 ## Aufbau
 
 - **Engine pro Konto** (`src/main/engine/`): eine eigene Sitzung (`persist:acct-<id>`) mit den Anmelde-Cookies und ohne Fenster. `silent-auth.ts` holt die Tokens still per Autorisierungscode mit PKCE, `teams-auth.ts` damit Skype-Token und Dienstadressen. Die App ruft dieselben internen Dienste auf wie die Teams-Web-App: Chat-Dienst, CSA (Teams, Kanäle, Ordner), Middle Tier (Personen, Kalender), Präsenz. Neue Nachrichten und Anrufe meldet ein eigener Trouter. E-Mail läuft über Microsoft Graph, sonst über Outlook REST. Senden geht immer über Outlook, nur dessen Token hat `Mail.Send`.
+- **iCloud** (`src/main/icloud/`): Kalender über CalDAV (`caldav.icloud.com`, Serien mit ical.js), Mail über IMAP (`imap.mail.me.com`, imapflow, Mails zerlegt mit postal-mime). Das app-spezifische Passwort liegt mit `safeStorage` verschlüsselt in `icloud.json` im Datenordner.
 - **Anmeldefenster** (`src/main/sign-in.ts`): zeigt nur die Anmeldeseite von Microsoft. Die Weiterleitung danach lädt es nicht, es löst den Code selbst ein. Es öffnet sich nur, wenn Microsoft eine Eingabe verlangt.
 - **Anrufe** (`src/main/calls.ts`, `src/main/calling/`): Signalisierung und Medien laufen selbst, ohne Teams-Web-App.
 - **Oberfläche** (`src/renderer/`): React mit Fluent UI. Hauptfenster, Anruffenster, Pop-out-Fenster für einzelne Videos, Klingelfenster.

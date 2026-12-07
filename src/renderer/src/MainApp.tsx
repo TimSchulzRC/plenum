@@ -8,6 +8,7 @@ import { track } from './analytics'
 import { ImageViewer } from './components/ImageViewer'
 import { Rail } from './components/Rail'
 import { SettingsDialog } from './components/SettingsDialog'
+import { ICloudDialog, openICloudDialog } from './components/ICloudDialog'
 import { UpdateButton } from './components/UpdateButton'
 import { showUpdateButton, updateStatusText } from './update'
 import { TitleBar, statusText } from './components/TitleBar'
@@ -26,8 +27,20 @@ initStore()
 
 const KEYS: Record<string, View> = { '1': 'activity', '2': 'chat', '3': 'mail', '4': 'calendar', '5': 'calls' }
 
+// Der iCloud-Dialog steht außerhalb, damit er offen bleibt, wenn der Willkommensbildschirm mit dem
+// ersten Konto der normalen Ansicht weicht
 export default function MainApp(): JSX.Element {
+  return (
+    <>
+      <MainContent />
+      <ICloudDialog />
+    </>
+  )
+}
+
+function MainContent(): JSX.Element {
   const accounts = useStore((s) => s.accounts)
+  const icloud = useStore((s) => s.icloudAccounts)
   const view = useStore((s) => s.view)
   const settingsLoaded = useStore((s) => !!s.settings)
   const { snapshot } = useCurrent()
@@ -62,13 +75,16 @@ export default function MainApp(): JSX.Element {
 
   if (!settingsLoaded) return <div className="app" />
 
-  if (accounts.length === 0) return <Welcome />
+  if (accounts.length === 0 && icloud.length === 0) return <Welcome />
 
-  // Mail, Aktivität und Anrufe zeigen alle Konten und warten nicht auf das ausgewählte.
-  // Mit nur einem Konto bleibt die Ladeanzeige mit Anmeldeknopf wie bisher.
-  const allAccounts = view === 'mail' || (accounts.length > 1 && (view === 'activity' || view === 'calls'))
+  // Mail, Aktivität und Anrufe zeigen alle Konten und warten nicht auf das ausgewählte. Der Kalender auch,
+  // sobald ein iCloud-Kalender dabei ist. Mit nur einem Konto bleibt die Ladeanzeige mit Anmeldeknopf wie bisher.
+  const allAccounts = view === 'mail' || (view === 'calendar' && icloud.length > 0) || (accounts.length > 1 && (view === 'activity' || view === 'calls'))
   let content: JSX.Element
   if (view === 'mail') content = <MailView />
+  else if (view === 'calendar' && allAccounts) content = <CalendarView />
+  // Nur iCloud: Chats, Teams, Aktivität und Anrufe gibt es dort nicht
+  else if (accounts.length === 0) content = <NoMicrosoft />
   else if (!snapshot && !allAccounts) content = <Loading />
   else if (view === 'chat') content = <ChatView />
   else if (view === 'teams') content = <TeamsView />
@@ -89,12 +105,53 @@ export default function MainApp(): JSX.Element {
           .map((a) => (
             <AccountBanner key={a.id} account={a} multi={accounts.length > 1} />
           ))}
+        {icloud
+          .filter((a) => a.status === 'login-required' || a.status === 'error')
+          .map((a) => (
+            <ICloudBanner key={a.id} account={a} />
+          ))}
         <div className="workspace" style={{ flex: 1 }}>
           {content}
         </div>
       </div>
       <ImageViewer />
       <SettingsDialog />
+    </div>
+  )
+}
+
+function ICloudBanner({ account }: { account: AccountInfo }): JSX.Element {
+  const login = account.status === 'login-required'
+  return (
+    <div className="banner warn">
+      <Warning20Regular />
+      <span style={{ flex: 1 }}>
+        {login ? t('iCloud ({account}) nimmt das gespeicherte Passwort nicht mehr an.', { account: account.upn ?? account.label }) : `iCloud: ${account.statusDetail ?? t('iCloud nicht erreichbar.')}`}
+      </span>
+      {login ? (
+        <Button size="small" appearance="primary" onClick={() => openICloudDialog(account.appleId ?? account.label)}>
+          {t('Passwort eingeben')}
+        </Button>
+      ) : (
+        <Button size="small" onClick={() => void api.reloadAccount(account.id)}>
+          {t('Neu verbinden')}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+// Nur iCloud-Konten: Chats, Teams, Aktivität und Anrufe brauchen ein Microsoft-Konto
+function NoMicrosoft(): JSX.Element {
+  return (
+    <div className="main-pane">
+      <div className="empty-state">
+        <h2>{t('Kein Microsoft-Konto')}</h2>
+        <div style={{ maxWidth: 420 }}>{t('iCloud-Konten zeigen nur Mail und Kalender. Für Chats, Teams, Aktivität und Anrufe melde dich mit einem Microsoft-Konto an.')}</div>
+        <Button appearance="primary" onClick={() => void api.addAccount()}>
+          {t('Microsoft-Konto hinzufügen')}
+        </Button>
+      </div>
     </div>
   )
 }
@@ -157,6 +214,9 @@ function Welcome(): JSX.Element {
         </div>
         <Button appearance="primary" size="large" onClick={() => void api.addAccount()}>
           {t('Anmelden')}
+        </Button>
+        <Button appearance="subtle" onClick={() => openICloudDialog()}>
+          {t('Oder ein iCloud-Konto hinzufügen (Mail und Kalender)')}
         </Button>
       </div>
       <SettingsDialog />

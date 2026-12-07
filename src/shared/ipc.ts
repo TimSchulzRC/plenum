@@ -54,6 +54,10 @@ export interface ApiMethods {
   // Gastmandant als eigenen Block in der Chatliste anzeigen, angemeldet über dieses Konto
   addTenant(accountId: string, tenantId: string, tenantName?: string): string
   showLogin(accountId: string): void
+  // iCloud-Konten (Mail lesen, Kalender). Mit der Apple-ID eines vorhandenen Kontos ersetzt es dessen Passwort.
+  // Prüft die Anmeldung erst und wirft bei Fehlern einen übersetzten Hinweis.
+  listICloudAccounts(): AccountInfo[]
+  addICloudAccount(appleId: string, password: string): string
   reloadAccount(accountId: string): void
   getDebugInfo(accountId: string): DebugInfo
   debugRaw(accountId: string, family: string, url: string, method?: string, body?: unknown): unknown
@@ -198,6 +202,7 @@ export type ApiName = keyof ApiMethods
 // Ereignisse vom Hauptprozess an die Oberfläche.
 export interface EventMap {
   accounts: AccountInfo[]
+  'icloud-accounts': AccountInfo[]
   snapshot: AccountSnapshot
   'conversation-updated': { accountId: string; conversationIds: string[] }
   'read-receipts': { accountId: string; conversationIds: string[] }
