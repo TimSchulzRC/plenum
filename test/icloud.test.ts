@@ -132,6 +132,37 @@ test('Serie: nur Vorkommen im Zeitraum, verschobene Ausnahme, gestrichenes Datum
   assert.equal(new Set(next.map((e) => e.event.id)).size, 2)
 })
 
+test('Serie: ein Vorkommen von nach dem Zeitraum hinein verschoben erscheint', () => {
+  const ics = vcal(
+    [
+      'BEGIN:VEVENT',
+      'UID:moved',
+      'DTSTAMP:20261201T000000Z',
+      'DTSTART;TZID=Europe/Berlin:20261102T090000',
+      'DTEND;TZID=Europe/Berlin:20261102T100000',
+      'RRULE:FREQ=WEEKLY',
+      'SUMMARY:Jour fixe',
+      'END:VEVENT',
+      'BEGIN:VEVENT',
+      'UID:moved',
+      'DTSTAMP:20261201T000000Z',
+      'RECURRENCE-ID;TZID=Europe/Berlin:20261221T090000',
+      'DTSTART;TZID=Europe/Berlin:20261211T090000',
+      'DTEND;TZID=Europe/Berlin:20261211T100000',
+      'SUMMARY:Jour fixe (vorgezogen)',
+      'END:VEVENT',
+      ''
+    ].join('\r\n'),
+    BERLIN
+  )
+  // Woche 7.–13.12.: Mo 7.12. regulär, dazu der vom 21.12. auf Fr 11.12. vorgezogene
+  const list = eventsInRange(ics, day('2026-12-06T23:00:00Z'), day('2026-12-13T23:00:00Z'), 'cal1')
+  assert.deepEqual(
+    list.map((e) => e.event.subject),
+    ['Jour fixe', 'Jour fixe (vorgezogen)']
+  )
+})
+
 test('Teams-Link aus einer weitergeleiteten Einladung wird zum Teilnehmen-Link', () => {
   const ics = vcal(
     [
@@ -182,9 +213,9 @@ test('CalDAV: folgt der Weiterleitung mit Anmeldung, findet Principal, Adressen 
     'PROPFIND https://p42-caldav.icloud.com/123/principal/': () => ({
       status: 207,
       body: ms(
-        '<d:response><d:href>/123/principal/</d:href><d:propstat><d:prop><d:displayname>Tim Beispiel</d:displayname>' +
+        '<d:response><d:href>/123/principal/</d:href><d:propstat><d:prop><d:displayname>Sam Beispiel</d:displayname>' +
           '<c:calendar-home-set><d:href>https://p42-caldav.icloud.com:443/123/calendars/</d:href></c:calendar-home-set>' +
-          '<c:calendar-user-address-set><d:href>mailto:tim@example.org</d:href><d:href>urn:uuid:1</d:href><d:href>mailto:tim.b@icloud.com</d:href></c:calendar-user-address-set>' +
+          '<c:calendar-user-address-set><d:href>mailto:sam@example.org</d:href><d:href>urn:uuid:1</d:href><d:href>mailto:sam.b@icloud.com</d:href></c:calendar-user-address-set>' +
           '</d:prop></d:propstat></d:response>'
       )
     }),
@@ -203,10 +234,10 @@ test('CalDAV: folgt der Weiterleitung mit Anmeldung, findet Principal, Adressen 
       return { status: 207, body: ms(`<d:response><d:href>/123/calendars/home/x1.ics</d:href><d:propstat><d:prop><c:calendar-data>${event.replace(/&/g, '&amp;')}</c:calendar-data></d:prop></d:propstat></d:response>`) }
     }
   })
-  const dav = new CalDav({ user: 'tim@example.org', password: 'abcd-efgh-ijkl-mnop', fetch })
+  const dav = new CalDav({ user: 'sam@example.org', password: 'abcd-efgh-ijkl-mnop', fetch })
   const p = await dav.principal()
-  assert.equal(p.displayName, 'Tim Beispiel')
-  assert.deepEqual(p.addresses, ['tim.b@icloud.com', 'tim@example.org'])
+  assert.equal(p.displayName, 'Sam Beispiel')
+  assert.deepEqual(p.addresses, ['sam.b@icloud.com', 'sam@example.org'])
   assert.equal(p.home, 'https://p42-caldav.icloud.com/123/calendars/')
   const events = await dav.events(day('2026-12-07T00:00:00Z'), day('2026-12-14T00:00:00Z'))
   assert.deepEqual(
@@ -214,15 +245,24 @@ test('CalDAV: folgt der Weiterleitung mit Anmeldung, findet Principal, Adressen 
     ['Termin']
   )
   // Die Anmeldung geht auch nach der Weiterleitung mit
-  assert.ok(calls.every((c) => c.auth === `Basic ${Buffer.from('tim@example.org:abcd-efgh-ijkl-mnop').toString('base64')}`))
+  assert.ok(calls.every((c) => c.auth === `Basic ${Buffer.from('sam@example.org:abcd-efgh-ijkl-mnop').toString('base64')}`))
 })
 
 test('CalDAV: 401 heißt AuthError, Weiterleitung auf fremden Host wird nicht verfolgt', async () => {
   const denied = fakeServer({ 'PROPFIND https://caldav.icloud.com/': () => ({ status: 401 }) })
   await assert.rejects(new CalDav({ user: 'a', password: 'b', fetch: denied.fetch }).principal(), AuthError)
   const evil = fakeServer({ 'PROPFIND https://caldav.icloud.com/': () => ({ status: 302, headers: { location: 'https://evil.example/' } }) })
-  await assert.rejects(new CalDav({ user: 'a', password: 'b', fetch: evil.fetch }).principal(), /fremden Host/)
+  await assert.rejects(new CalDav({ user: 'a', password: 'b', fetch: evil.fetch }).principal(), /fremder Host/)
   assert.equal(evil.calls.length, 1)
+  // Auch eine Adresse aus der Antwort bekommt die Anmeldung nur in der eigenen Domain
+  const foreign = fakeServer({
+    'PROPFIND https://caldav.icloud.com/': () => ({
+      status: 207,
+      body: ms('<d:response><d:href>/</d:href><d:propstat><d:prop><d:current-user-principal><d:href>https://evil.example/p/</d:href></d:current-user-principal></d:prop></d:propstat></d:response>')
+    })
+  })
+  await assert.rejects(new CalDav({ user: 'a', password: 'b', fetch: foreign.fetch }).principal(), /fremder Host/)
+  assert.equal(foreign.calls.length, 1)
 })
 
 test('Kalenderliste: nur Kalender mit Terminen', () => {

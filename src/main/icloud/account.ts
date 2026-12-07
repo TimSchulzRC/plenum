@@ -376,14 +376,17 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
 
   private async flag(id: string, flag: string, on: boolean): Promise<void> {
     const { path, uid } = parseMessageId(id)
-    await this.box(path, (c) => (on ? c.messageFlagsAdd(String(uid), [flag], { uid: true }) : c.messageFlagsRemove(String(uid), [flag], { uid: true })))
+    const ok = await this.box(path, (c) => (on ? c.messageFlagsAdd(String(uid), [flag], { uid: true }) : c.messageFlagsRemove(String(uid), [flag], { uid: true })))
+    if (!ok) throw new Error(t('Mail nicht geändert'))
     this.folders = undefined
   }
 
   async deleteMail(id: string): Promise<void> {
     const { path } = parseMessageId(id)
+    // Endgültig löschen nur im Papierkorb selbst, sonst dorthin verschieben
     const trash = await this.special('\\Trash')
-    if (!trash || trash === path) return this.remove(id)
+    if (!trash) throw new Error(t('Das Postfach hat keinen Papierkorb'))
+    if (trash === path) return this.remove(id)
     await this.move(id, trash)
   }
 
@@ -394,7 +397,7 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
   }
 
   private async special(use: string): Promise<string | undefined> {
-    if (!this.paths.size) await this.getMailFolders().catch(() => undefined)
+    if (!this.paths.size) await this.getMailFolders()
     return this.paths.get(use)
   }
 
@@ -408,7 +411,8 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
 
   private async remove(id: string): Promise<void> {
     const { path, uid } = parseMessageId(id)
-    await this.box(path, (c) => c.messageDelete(String(uid), { uid: true }))
+    const ok = await this.box(path, (c) => c.messageDelete(String(uid), { uid: true }))
+    if (!ok) throw new Error(t('Mail nicht gelöscht'))
     this.mails.delete(id)
     this.folders = undefined
   }

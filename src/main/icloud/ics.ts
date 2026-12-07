@@ -105,14 +105,21 @@ export function eventsInRange(ics: string, from: number, to: number, idBase: str
       if (inRange(one)) out.push(one)
       continue
     }
-    for (const x of exceptions) if (String(x.getFirstPropertyValue('uid')) === ev.uid) ev.relateException(new ICAL.Event(x))
+    // Ein Vorkommen, das von später in den Zeitraum verschoben wurde, kommt erst bei seinem alten Datum dran
+    let lastMoved = -Infinity
+    for (const x of exceptions) {
+      if (String(x.getFirstPropertyValue('uid')) !== ev.uid) continue
+      const xe = new ICAL.Event(x)
+      ev.relateException(xe)
+      if (ms(xe.startDate) < to) lastMoved = Math.max(lastMoved, ms(xe.recurrenceId))
+    }
     const it = ev.iterator()
     for (let i = 0, next = it.next(); next && i < MAX_STEPS; i++, next = it.next()) {
       const d = ev.getOccurrenceDetails(next)
       const one = mapOne(d.item, d.startDate, d.endDate, idBase, mine)
       // Die ID gilt für das Vorkommen, auch wenn eine Ausnahme es verschoben hat
       one.event.id = `${idBase}|${ev.uid}|${ms(d.recurrenceId)}`
-      if (one.event.start >= to && ms(d.recurrenceId) >= to) break
+      if (one.event.start >= to && ms(d.recurrenceId) >= to && ms(d.recurrenceId) > lastMoved) break
       if (inRange(one)) out.push(one)
     }
   }

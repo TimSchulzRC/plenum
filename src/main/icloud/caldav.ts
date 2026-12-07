@@ -50,10 +50,13 @@ export class CalDav {
   }
 
   // iCloud leitet von caldav.icloud.com auf den Server des Kontos (pNN-caldav.icloud.com) weiter.
-  // fetch ließe dabei die Anmeldung weg, deshalb folgt die App selbst, nur innerhalb derselben Domain.
+  // fetch ließe dabei die Anmeldung weg, deshalb folgt die App selbst. Die Anmeldung geht nur an die
+  // Domain des Startservers, auch bei Adressen aus den Antworten (Principal, Kalender).
   private async dav(method: string, url: string, body: string, depth: '0' | '1'): Promise<{ xml: XmlNode; url: string }> {
+    const home = new URL(this.opts.base ?? ICLOUD_CALDAV)
     let target = url
     for (let hop = 0; hop < 5; hop++) {
+      if (!sameSite(new URL(target), home)) throw new Error('CalDAV: fremder Host')
       const res = await this.opts.fetch(target, {
         method,
         headers: { authorization: this.auth, depth, 'content-type': 'application/xml; charset=utf-8' },
@@ -63,9 +66,7 @@ export class CalDav {
       if (res.status === 401) throw new AuthError('CalDAV 401')
       const location = res.headers.get('location')
       if (res.status >= 300 && res.status < 400 && location) {
-        const next = new URL(location, target)
-        if (!sameSite(next, new URL(url))) throw new Error(`CalDAV: Weiterleitung auf fremden Host`)
-        target = next.toString()
+        target = new URL(location, target).toString()
         continue
       }
       if (res.status !== 207 && !res.ok) throw new Error(`CalDAV ${method} ${res.status}`)
