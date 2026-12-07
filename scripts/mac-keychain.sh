@@ -14,6 +14,15 @@ security create-keychain -p "$pass" "$keychain"
 security set-keychain-settings -lut 21600 "$keychain"
 security unlock-keychain -p "$pass" "$keychain"
 security import "$p12" -k "$keychain" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign >&2
+# codesign findet die Identität trotz --keychain nur, wenn der Schlüsselbund in der Suchliste
+# steht, sonst meldet es „no identity found“. Die bisherigen Einträge bleiben erhalten.
+existing=()
+while IFS= read -r line; do
+  line="${line#"${line%%[![:space:]]*}"}"
+  line="${line#\"}"
+  existing+=("${line%\"}")
+done < <(security list-keychains -d user)
+security list-keychains -d user -s "$keychain" "${existing[@]}"
 # Ohne Partitionsliste fragt macOS beim Signieren nach dem Passwort des Schlüsselbunds.
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$keychain" > /dev/null
 # Ohne -v: Dem eigenen Zertifikat vertraut der Mac nicht, codesign signiert trotzdem damit.
