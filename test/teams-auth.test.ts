@@ -41,6 +41,11 @@ test('authz-Antwort: Skype-Token mit Ablauf und Adressen je Familie', () => {
   })
 })
 
+test('authz-Antwort: Adressen für Anrufe, der Trouter als wss:// bleibt erhalten', () => {
+  const r = parseAuthz({ ...AUTHZ, regionGtms: { calling_trouterUrl: 'wss://go-eu.trouter.teams.microsoft.com/v3/c', calling_registrarUrl: 'https://teams.microsoft.com/registrar/prod/V2/registrations', calling_conversationServiceUrl: 'wss://evil.example/x' } }, 0)
+  assert.deepEqual(r?.calling, { trouter: 'https://go-eu.trouter.teams.microsoft.com/v3/c', registrar: 'https://teams.microsoft.com/registrar/prod/V2/registrations' })
+})
+
 test('authz-Antwort: Ablauf aus dem Token, CSA aus der Region, wenn der Schlüssel fehlt', () => {
   const skypeToken = jwt({ skypeid: 'orgid:me', exp: 5000 })
   const r = parseAuthz({ tokens: { skypeToken, expiresIn: 60 }, region: 'emea', regionGtms: { chatServiceAfd: 'https://teams.microsoft.com/api/chatsvc/emea' } }, 0)

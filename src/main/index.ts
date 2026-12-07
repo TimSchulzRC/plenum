@@ -281,8 +281,8 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       for (const acct of gone) accounts.delete(acct.id)
       for (const acct of gone) {
         await calls.removeAccount(acct.id)
-        await acct.engine.clearData().catch(() => undefined)
         await acct.stop()
+        await acct.engine.clearData().catch(() => undefined)
       }
       saveRecords()
       emitAccounts()

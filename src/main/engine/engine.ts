@@ -129,8 +129,9 @@ export class Engine extends EventEmitter<EngineEvents> {
       if (bare) delete details.requestHeaders[bare]
       try {
         // Eigene Anfragen tragen nur Tokens, die schon erfasst sind: nicht noch einmal merken, sonst kämen
-        // nach reset() alte zurück. Ohne Vorlage (bare) gibt es nichts zu lernen.
-        if (!own && !bare) this.tokens.capture(details.url, details.method, details.requestHeaders as Record<string, string>)
+        // nach reset() alte zurück. Ohne Vorlage (bare) gibt es nichts zu lernen. Ohne Web-App gelten nur die
+        // eigenen Werte, auch wenn jemand die Web-App zum Ansehen öffnet (sie könnte im falschen Mandanten landen).
+        if (!own && !bare && !this.headless) this.tokens.capture(details.url, details.method, details.requestHeaders as Record<string, string>)
       } catch (e) {
         log.warn('capture failed', e)
       }
@@ -322,10 +323,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       const own = this.tokens.source('chatsvc') === 'own' && this.tokens.source('csa') === 'own'
       this.readyTimer = setTimeout(() => {
         this.setStatus('ready')
-        if (this.shownForLogin && this.win && !this.win.isDestroyed()) {
-          this.win.hide()
-          this.shownForLogin = false
-        }
+        this.closeLoginWindow()
         // Anmelde-Cookies sofort auf die Platte schreiben
         void this.ses.cookies.flushStore().catch(() => undefined)
         this.emit('ready')
@@ -335,11 +333,16 @@ export class Engine extends EventEmitter<EngineEvents> {
 
   private forceReady(): void {
     this.setStatus('ready')
-    if (this.shownForLogin && this.win && !this.win.isDestroyed()) {
-      this.win.hide()
-      this.shownForLogin = false
-    }
+    this.closeLoginWindow()
     this.emit('ready')
+  }
+
+  // Angemeldet: Ein Fenster, das nur zum Anmelden offen war, verschwindet. Ohne Web-App endet sie damit.
+  private closeLoginWindow(): void {
+    if (!this.shownForLogin || !this.win || this.win.isDestroyed()) return
+    this.shownForLogin = false
+    if (this.headless) this.stopWebApp()
+    else this.win.hide()
   }
 
   setStatus(s: AccountStatus, detail?: string): void {

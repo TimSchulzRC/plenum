@@ -285,15 +285,22 @@ export class AccountService extends EventEmitter<AccountEvents> {
       this.engine.start()
     } else {
       this.engine.startHeadless()
-      clearTimeout(this.ownTimer)
-      this.ownTimer = setTimeout(() => {
-        if (this.engine.status !== 'ready' && net.isOnline()) this.fallBack('timeout', `${OWN_TIMEOUT / 1000} s`)
-      }, OWN_TIMEOUT)
+      this.armOwnTimer()
     }
     // Gastmandant nach dem Rückfall: nur die Werte seiner Web-App
     if (this.fellBack && this.record.parentId) return
     if (this.ownTokens.tenant) this.ownTokens.resume()
     else this.ownTokens.start(tenant, () => this.record.upn)
+  }
+
+  // Nicht bereit nach OWN_TIMEOUT mit Netz: Rückfall. Ohne Netz erneut warten.
+  private armOwnTimer(): void {
+    clearTimeout(this.ownTimer)
+    this.ownTimer = setTimeout(() => {
+      if (this.engine.status === 'ready') return
+      if (net.isOnline()) this.fallBack('timeout', `${OWN_TIMEOUT / 1000} s`)
+      else this.armOwnTimer()
+    }, OWN_TIMEOUT)
   }
 
   // Die eigene Anmeldung geht für dieses Konto nicht: Web-App wie früher, Grund einmal ins Log
@@ -318,6 +325,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   // Beenden oder Konto entfernt: alles anhalten, beim Registrar und beim Präsenzdienst abmelden
   async stop(): Promise<void> {
+    this.started = false
     clearTimeout(this.ownTimer)
     this.ownTokens.stop()
     clearTimeout(this.deltaTimer)
@@ -328,7 +336,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     clearTimeout(this.realtimeTimer)
     clearTimeout(this.receiptTimer)
     this.engine.destroy()
-    this.started = false
+    await Promise.all([this.chatTrouter.stop(), this.presenceReporter.stop()])
   }
 
   info(): AccountInfo {

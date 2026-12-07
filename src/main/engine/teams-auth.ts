@@ -45,7 +45,9 @@ function callingUrls(gtms: Record<string, unknown>): AuthzResult['calling'] {
   for (const [k, key] of Object.entries(CALLING_KEYS) as [keyof typeof CALLING_KEYS, string][]) {
     const v = gtms[key]
     if (typeof v !== 'string') continue
-    if (mayReceiveTokens(v)) out[k] = v
+    // Der Trouter kommt als wss://, die Hostprüfung kennt nur https (der Trouter macht wieder wss daraus)
+    const url = k === 'trouter' ? v.replace(/^wss:/, 'https:') : v
+    if (mayReceiveTokens(url)) out[k] = url
   }
   return Object.keys(out).length ? out : undefined
 }

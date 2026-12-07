@@ -451,6 +451,7 @@ export class Trouter {
         if (f.name === 'trouter.message_loss') {
           const dropped = droppedIndicators(f.args[0])
           if (dropped.length) this.send(conn, eventFrame(conn.ackNo++, 'trouter.processed_message_loss', { droppedIndicators: dropped }))
+          // Vor der Registrierung deckt onGap in onConnected das ab
           if (dropped.length && conn.registered) this.deps.onGap?.()
         }
     }
@@ -504,8 +505,9 @@ export class Trouter {
     } else {
       this.backoff.reset()
       this.deps.log(this.everUp ? `${this.name}: wieder verbunden` : `${this.name}: verbunden und registriert`)
-      if (this.everUp) this.deps.onGap?.()
     }
+    // Bis zur Registrierung kann etwas gefehlt haben (erster Aufbau, Neuaufbau, alte Verbindung beim Wechsel weg)
+    if (!old) this.deps.onGap?.()
     this.everUp = true
     this.lastFailure = undefined
     this.deps.onUp?.(info.surl)
@@ -517,9 +519,10 @@ export class Trouter {
   }
 
   private async register(conn: Conn): Promise<boolean> {
+    // Scheitert auch das Erneuern, neu verbinden: Sonst liefe die Registrierung ab und nichts käme mehr an
     const skype = this.deps.skypeToken()
     if (!skype || !conn.info) {
-      if (!conn.registered) this.fail(conn, 'token', 'Token fehlt beim Registrieren')
+      this.fail(conn, 'token', 'Token fehlt beim Registrieren')
       return false
     }
     try {
@@ -529,10 +532,9 @@ export class Trouter {
         body: JSON.stringify(registrationBody(this.deps.app, this.deps.epid, conn.info.surl, this.deps.clientVersion()))
       })
       if (res.status >= 200 && res.status < 300) return true
-      if (!conn.registered) this.fail(conn, 'register', `HTTP ${res.status}`)
-      else this.deps.log(`${this.name}: Erneuern der Registrierung HTTP ${res.status}`)
+      this.fail(conn, 'register', `HTTP ${res.status}`)
     } catch (e) {
-      if (!conn.registered) this.fail(conn, 'register', errName(e))
+      this.fail(conn, 'register', errName(e))
     }
     return false
   }

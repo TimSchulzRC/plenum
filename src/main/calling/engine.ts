@@ -100,10 +100,11 @@ export class CallingEngine {
     this.trouter.start()
   }
 
+  // Auflegen und Abmelden zugleich: Beim Beenden bleiben dafür nur 2 s
   async stop(): Promise<void> {
-    for (const s of this.sessions.values()) await s.hangup().catch(() => undefined)
+    const hangups = [...this.sessions.values()].map((s) => s.hangup().catch(() => undefined))
     this.sessions.clear()
-    await this.trouter.stop()
+    await Promise.all([...hangups, this.trouter.stop()])
   }
 
   tokensChanged(): void {

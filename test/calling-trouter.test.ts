@@ -230,7 +230,7 @@ test('Verbindet: WebSocket ohne Token, user.authenticate nach 1::, Registrierung
   assert.equal(h.trouter.surl, info(1).surl)
   assert.deepEqual(h.ups, [info(1).surl])
   assert.deepEqual(h.logs, ['Anruf-Trouter: verbunden und registriert'])
-  assert.equal(h.state.gaps, 0)
+  assert.equal(h.state.gaps, 1)
   await h.trouter.stop()
 })
 
@@ -343,7 +343,7 @@ test('Server schließt: Backoff 2 s, dann 4 s; wieder verbunden mit ccid und con
   assert.equal(JSON.parse(s3.sent[0].slice(4)).args[0].connectparams.sig, 'sig-1')
   assert.equal(h.trouter.surl, info(3).surl)
   assert.equal(h.logs.at(-1), 'Anruf-Trouter: wieder verbunden')
-  assert.equal(h.state.gaps, 1)
+  assert.equal(h.state.gaps, 2)
   // Nach Erfolg beginnt der Backoff wieder bei 2 s
   s3.receive('0::')
   await h.tick(2_000)
@@ -386,6 +386,19 @@ test('Ohne Skype-Token kein Versuch; sobald es da ist, verbindet tokensChanged s
   await h.trouter.stop()
 })
 
+test('Erneuern scheitert: neu verbinden statt die Registrierung ablaufen zu lassen', async (t) => {
+  const h = harness(t, { register: (n) => (n === 2 ? 503 : 202) })
+  await h.connect()
+  await h.live(55 * 60_000)
+  assert.equal(h.trouter.up, false)
+  assert.equal(h.ups.at(-1), undefined)
+  await h.tick(2_000)
+  await h.serve(h.sockets[1])
+  assert.equal(h.trouter.up, true)
+  assert.equal(h.logs.at(-1), 'Anruf-Trouter: wieder verbunden')
+  await h.trouter.stop()
+})
+
 test('Registrierung scheitert: nicht verbunden, neuer Versuch', async (t) => {
   const h = harness(t, { register: (n) => (n === 1 ? 500 : 202) })
   await h.connect()
@@ -424,7 +437,7 @@ test('Registrierung wird 5 min vor Ablauf der TTL erneuert; verlorene Ereignisse
   const ack = s.sent.filter((f) => f.includes('trouter.processed_message_loss'))
   assert.equal(ack.length, 1)
   assert.deepEqual(JSON.parse(ack[0].replace(/^5:\d+\+::/, '')).args, [{ droppedIndicators: [{ tag: 't1', etag: 'e1' }] }])
-  assert.equal(h.state.gaps, 1)
+  assert.equal(h.state.gaps, 2)
   await h.trouter.stop()
 })
 
@@ -480,11 +493,27 @@ test('Vor Ablauf der connectparams: zweite Verbindung, Wechsel ohne Lücke, alte
   await h.serve(s2)
   assert.equal(h.trouter.surl, info(2).surl)
   assert.deepEqual(h.ups, [info(1).surl, info(2).surl])
-  assert.equal(h.state.gaps, 0)
+  assert.equal(h.state.gaps, 1)
   assert.equal(s1.closedWith, undefined)
   await h.tick(3_000)
   assert.equal(s1.closedWith, 1000)
   assert.equal(s2.closedWith, undefined)
+  await h.trouter.stop()
+})
+
+test('Alte Verbindung bricht vor der Registrierung der neuen ab: die Lücke wird gemeldet', async (t) => {
+  const h = harness(t)
+  h.trouter.start()
+  await h.flush()
+  const s1 = h.sockets[0]
+  await h.serve(s1, info(1, 1_800))
+  await h.live(25 * 60_000)
+  s1.onclose?.({ code: 1006 })
+  assert.equal(h.trouter.up, false)
+  await h.serve(h.sockets[1])
+  assert.equal(h.trouter.surl, info(2).surl)
+  assert.equal(h.sockets.length, 2)
+  assert.equal(h.state.gaps, 2)
   await h.trouter.stop()
 })
 

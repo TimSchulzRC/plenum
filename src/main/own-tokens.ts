@@ -62,8 +62,12 @@ export class OwnTokens {
         return seen ? [seen, ...TEAMS_WEB_REDIRECT_URIS] : TEAMS_WEB_REDIRECT_URIS
       },
       log: (line) => log.info(`[${this.accountId}] ${line}`),
-      onFailure: (f) => this.opts.onFailure?.(f.kind === 'config' ? 'config' : 'interaction', f.reason),
+      onFailure: (f) => {
+        if (this.auth === auth) this.opts.onFailure?.(f.kind === 'config' ? 'config' : 'interaction', f.reason)
+      },
       onToken: (t) => {
+        // Verspätete Antwort nach clear() oder einem Mandantenwechsel
+        if (this.auth !== auth) return
         // Entra ID stellt für den Mandanten in der Adresse aus. Kommt beim Gastmandanten doch ein anderer, nicht übernehmen.
         if (this.opts.guest && t.tid?.toLowerCase() !== tid) return this.opts.onFailure?.('identity', 'Mandant')
         this.engine.tokens.addOwn(t)
@@ -82,8 +86,12 @@ export class OwnTokens {
         return { status: res.status, json: await res.json().catch(() => undefined) }
       },
       clientVersion: () => this.engine.tokens.clientVersion,
-      onResult: (r) => this.onAuthz(r, auth.current(SPACES_AUDIENCE)?.tid),
-      onDenied: (status) => this.opts.onFailure?.('denied', `HTTP ${status}`),
+      onResult: (r) => {
+        if (this.auth === auth) this.onAuthz(r, auth.current(SPACES_AUDIENCE)?.tid)
+      },
+      onDenied: (status) => {
+        if (this.auth === auth) this.opts.onFailure?.('denied', `HTTP ${status}`)
+      },
       log: (line) => log.info(`[${this.accountId}] ${line}`)
     })
     auth.keep(this.audiences)
