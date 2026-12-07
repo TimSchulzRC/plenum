@@ -378,9 +378,10 @@ export class AccountService extends EventEmitter<AccountEvents> {
     // Gastmandant: Die Web-App muss im vorgegebenen Mandanten laufen, sonst zeigte der Block
     // die Chats des Hauptkontos ein zweites Mal
     this.wrongTenant = !!(this.record.parentId && me.tid && this.record.tenantId && me.tid !== this.record.tenantId)
-    // Nach dem Rückfall erst synchronisieren, wenn die Web-App ihren Mandanten genannt hat (forceReady
-    // kommt auch ohne). Der Takt prüft dann erneut.
-    if (me.tid) this.tenantUnchecked = false
+    // Nach dem Rückfall erst synchronisieren, wenn der Token des Chat-Dienstes der Web-App ihren Mandanten
+    // nennt (forceReady kommt auch ohne, ein vorläufiges me kann aus einem anderen Mandanten stammen).
+    // Bis dahin prüft der Takt erneut.
+    if (this.tenantKnown()) this.tenantUnchecked = false
     if (this.wrongTenant) {
       log.warn(`[${this.id}] Web-App läuft nicht im Gastmandanten`)
       this.engine.setStatus(
@@ -396,7 +397,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     // Takt zuerst: Läuft das Hauptkonto gerade fremd, prüft er alle 12 s den Rückweg
     clearInterval(this.intervalTimer)
     this.intervalTimer = setInterval(() => {
-      if (this.tenantUnchecked && this.engine.tokens.me.tid) return this.onReady()
+      if (this.tenantUnchecked && this.tenantKnown()) return this.onReady()
       // Auch im Lauf: Eine Besprechung oder ein Link aus einem anderen Mandanten kann die Web-App dorthin bringen
       if (!this.record.parentId && this.leaveForeignTenant()) return
       // Kam die eigene Identität erst nach „bereit“ (Token des Chat-Dienstes später), jetzt übernehmen
@@ -507,6 +508,10 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   // Nicht abgleichen: Gastmandant im falschen Mandanten, doppelt angelegt, oder das Hauptkonto läuft gerade
   // in einem fremden Mandanten (auch zwischen zwei Prüfungen im Intervall bemerkt)
+  private tenantKnown(): boolean {
+    return this.engine.tokens.meSource === 'web' && !!this.engine.tokens.me.tid
+  }
+
   private outOfTenant(): boolean {
     return this.wrongTenant || this.tenantUnchecked || this.duplicate || this.foreign || (!this.record.parentId && guestSession(this.engine.tokens.me))
   }
