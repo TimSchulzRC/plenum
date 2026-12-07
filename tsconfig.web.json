@@ -9,9 +9,9 @@
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "noEmit": true,
+    "types": ["vite/client"],
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "baseUrl": ".",
-    "paths": { "@shared/*": ["src/shared/*"], "@/*": ["src/renderer/src/*"] }
+    "paths": { "@shared/*": ["./src/shared/*"], "@/*": ["./src/renderer/src/*"] }
   },
   "include": ["src/renderer/**/*", "src/shared/**/*", "src/preload/ui.d.ts"]
 }
