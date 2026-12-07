@@ -138,6 +138,7 @@ export default {
   // components/MessageItem.tsx: Aufzeichnung und Transkript einer Besprechung
   'Aufzeichnung': 'Recording',
   'Transkript': 'Transcript',
+  'Öffnen': 'Open',
   'In OneDrive öffnen, dort zeigt Microsoft Video und Transkript an': 'Open in OneDrive, where Microsoft shows the video and transcript',
 
   // components/ImageViewer.tsx
