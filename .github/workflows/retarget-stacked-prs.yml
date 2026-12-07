@@ -1,0 +1,67 @@
+name: Gestapelte PRs umhängen
+
+# Ein Pull Request kann auf dem Branch eines anderen aufbauen. Wird der untere zuerst
+# gemergt, hängt dieser Workflow alle offenen PRs, die auf seinem Branch aufbauen, auf
+# dessen Basis um (meist main) und löscht den Branch erst danach.
+#
+# Die Repo-Einstellung „Automatically delete head branches“ ist dafür aus. Sie löscht den
+# Branch sofort beim Merge, und ein darauf aufbauender PR mit Kopf in einem Fork wurde dann
+# geschlossen statt umgehängt (#85). Beim Mergen also nicht „Branch löschen“ wählen, das
+# erledigt dieser Workflow.
+#
+# pull_request_target läuft mit dem Workflow aus main und checkt keinen PR-Code aus. Die
+# Branch-Namen kommen nur über env ins Skript.
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: retarget-${{ github.event.pull_request.head.ref }}
+
+jobs:
+  retarget:
+    name: Abhängige PRs umhängen
+    if: github.event.pull_request.merged && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Umhängen, dann Branch löschen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for n in $(gh pr list --repo "$REPO" --base "$HEAD_REF" --state open --limit 100 --json number --jq '.[].number'); do
+            if gh api -X PATCH "repos/$REPO/pulls/$n" -f base="$BASE_REF" --silent; then
+              echo "#$n baut jetzt auf $BASE_REF auf."
+            else
+              echo "::warning::#$n ließ sich nicht auf $BASE_REF umhängen."
+              failed=1
+            fi
+          done
+
+          if [ "$HEAD_REF" = "$DEFAULT_BRANCH" ]; then
+            exit 0
+          fi
+          if [ "$failed" = 1 ]; then
+            echo "::warning::$HEAD_REF bleibt stehen, sonst schließt GitHub die PRs, die darauf aufbauen."
+            exit 0
+          fi
+          if [ -n "$(gh pr list --repo "$REPO" --head "$HEAD_REF" --state open --json number --jq '.[].number')" ]; then
+            echo "$HEAD_REF ist noch Kopf eines offenen PRs und bleibt stehen."
+            exit 0
+          fi
+          if gh api -X DELETE "repos/$REPO/git/refs/heads/$HEAD_REF" --silent; then
+            echo "$HEAD_REF gelöscht."
+          else
+            echo "$HEAD_REF war schon gelöscht."
+          fi
