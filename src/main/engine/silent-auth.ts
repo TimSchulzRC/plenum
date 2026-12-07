@@ -167,6 +167,15 @@ class AuthFailure extends Error {
 
 // Eigene Tokens eines Kontos in einem Mandanten, je Audience. Gleichzeitige Anfragen für dieselbe Audience
 // teilen sich eine Anmeldung, ein Refresh-Token im Speicher bedient alle Audiences.
+// Gehört der Token aus dem Anmeldefenster zu einer anderen Person als known? Objekt-IDs gelten je Mandant:
+// nur vergleichen, wenn known aus dem Mandanten des Tokens stammt (ein alter Eintrag eines Hauptkontos kann
+// noch die Identität aus einem Gastmandanten tragen). Ohne bekannte Identität (neues Konto): nein.
+export function otherAccount(t: OwnToken, known: { oid?: string; tid?: string } | undefined): boolean {
+  if (!known?.oid) return false
+  if (known.tid && t.tid && known.tid.toLowerCase() !== t.tid.toLowerCase()) return false
+  return decodeJwt(t.token)?.oid !== known.oid
+}
+
 export class SilentAuth {
   private readonly tokens = new Map<string, OwnToken>()
   private readonly running = new Map<string, Promise<OwnToken | undefined>>()
@@ -303,8 +312,7 @@ export class SilentAuth {
         if (this.stopped) throw new Error('beendet')
         const before = this.refresh
         const t = await this.redeem(aud, body, redirectUri)
-        if (this.stopped) throw new Error('beendet')
-        const bad = check?.(t)
+        const bad = this.stopped ? 'beendet' : check?.(t)
         if (bad) {
           this.refresh = before
           throw new Error(bad)

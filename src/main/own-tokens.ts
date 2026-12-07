@@ -9,10 +9,9 @@
 // die Anmelde-Cookies). Ein Token aus einem anderen Mandanten zählt als Fehler.
 import type { Session } from 'electron'
 import type { Engine } from './engine/engine'
-import { GRAPH_AUDIENCE, OUTLOOK_AUDIENCE, SilentAuth } from './engine/silent-auth'
+import { GRAPH_AUDIENCE, otherAccount, OUTLOOK_AUDIENCE, SilentAuth } from './engine/silent-auth'
 import { sessionTransport } from './engine/silent-auth-transport'
 import { SPACES_AUDIENCE, TEAMS_AUDIENCES, TeamsAuthz, type AuthzResult } from './engine/teams-auth'
-import { decodeJwt } from './engine/tokens'
 import { log } from './log'
 
 export const MAIL_AUDIENCES = [GRAPH_AUDIENCE, OUTLOOK_AUDIENCE]
@@ -26,8 +25,9 @@ export type OwnFailure = 'interaction' | 'config' | 'denied' | 'identity'
 export interface OwnTokensOptions {
   // Gastmandant: Sitzung des Hauptkontos für die stille Anmeldung
   guest?: { session: () => Session }
-  // Gespeicherte Identität des Kontos (Objekt-ID), solange noch kein eigener Token des Chat-Dienstes da ist
-  identity?: () => string | undefined
+  // Gespeicherte Identität des Kontos (Objekt-ID und ihr Mandant), solange noch kein eigener Token des
+  // Chat-Dienstes da ist
+  identity?: () => { oid?: string; tid?: string }
   // Netzfehler zählen nicht, die wiederholt SilentAuth selbst
   onFailure?: (kind: OwnFailure, detail: string) => void
 }
@@ -127,8 +127,8 @@ export class OwnTokens {
     // Die Audience, an der es hing (andere holt danach der Refresh-Token). Nur dasselbe Konto: Wählt man im
     // Fenster ein anderes, gehörten Skype-Token und die übrigen Tokens zu zwei Personen.
     const req = auth.interactive(auth.blockedAudience ?? SPACES_AUDIENCE, (t) => {
-      const me = this.engine.tokens.me.oid || this.opts.identity?.()
-      return me && decodeJwt(t.token)?.oid !== me ? 'anderes Konto gewählt' : undefined
+      const me = this.engine.tokens.me
+      return otherAccount(t, me.oid ? me : this.opts.identity?.()) ? 'anderes Konto gewählt' : undefined
     })
     return {
       ...req,

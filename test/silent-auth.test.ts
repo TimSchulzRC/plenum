@@ -6,6 +6,7 @@ import {
   classifyAuthError,
   GRAPH_AUDIENCE,
   INTERACTION_PAUSE,
+  otherAccount,
   OUTLOOK_AUDIENCE,
   parseAuthRedirect,
   redactAuthUrl,
@@ -319,6 +320,18 @@ test('Anmeldefenster: nimmt die blockierte Audience, ein anderes Konto wird verw
   assert.equal(await req.complete(`${req.redirectUri}#code=ok&state=${state}`), true)
   assert.equal(auth.blockedAudience, undefined)
   assert.ok(auth.current(OUTLOOK_AUDIENCE))
+})
+
+test('Anmeldefenster: anderes Konto nur im selben Mandanten erkennbar', () => {
+  const tok = (oid: string | undefined, tid: string) => ({ token: jwt({ oid, tid }), aud: 'x', tid, exp: T0 })
+  // Neues Konto: nichts bekannt
+  assert.equal(otherAccount(tok('a', HOME), undefined), false)
+  assert.equal(otherAccount(tok('a', HOME), { tid: HOME }), false)
+  assert.equal(otherAccount(tok('a', HOME), { oid: 'a', tid: HOME }), false)
+  assert.equal(otherAccount(tok('b', HOME), { oid: 'a', tid: HOME }), true)
+  assert.equal(otherAccount(tok(undefined, HOME), { oid: 'a', tid: HOME }), true)
+  // Alter Eintrag mit der Identität aus einem Gastmandanten: dieselbe Person hat im Heimatmandanten eine andere ID
+  assert.equal(otherAccount(tok('home-id', HOME), { oid: 'guest-id', tid: GUEST }), false)
 })
 
 test('Anmeldefenster: ein stiller Versuch, der noch läuft, verwirft die Anmeldung danach nicht', async () => {
