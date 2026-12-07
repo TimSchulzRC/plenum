@@ -468,6 +468,11 @@ export interface CallState {
   lobby?: { id: string; name: string }[]
   recording?: boolean
   transcribing?: boolean
+  // Plenum startet oder beendet gerade die Transkription
+  transcriptPending?: 'start' | 'stop'
+  // Die Besprechung verlangt die ausdrückliche Zustimmung zur Aufzeichnung, und sie fehlt (needed) oder wurde
+  // abgelehnt (denied). Bis dahin bleiben Mikrofon und Kamera aus.
+  consent?: 'needed' | 'denied'
 }
 
 export type CallAction =
@@ -484,6 +489,11 @@ export type CallAction =
   | 'admit'
   // Besprechung: andere stummschalten (Argument: MRI oder 'all')
   | 'muteParticipant'
+  // Microsofts Live-Transkription über den Aufnahme-Bot
+  | 'startTranscript'
+  | 'stopTranscript'
+  // Zustimmung zur Aufzeichnung (Argument: 'yes' oder 'no')
+  | 'consent'
 
 // Eine Zeile aus dem Live-Transkript. event: Hinweis wie „… hat die Transkription gestartet“.
 // Die letzte Zeile einer Person wächst, solange sie noch spricht.

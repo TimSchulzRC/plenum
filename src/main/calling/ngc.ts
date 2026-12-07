@@ -412,10 +412,11 @@ export function renegotiationRejectBody(from: LocalParticipant, end: Transaction
 
 // Weitere Personen einladen wie die Web-App: mit den Rückruf-Links für Erfolg und Fehler, in Meetings und
 // Gruppenchats (über links.addParticipantAndModality) zusätzlich mit dem Chat. Ohne die Links lehnte der Dienst
-// im Live-Test mit 400 ab.
-export function addParticipantBody(o: { surl: string; session: string; from: LocalParticipant; to: Recipient[]; groupChat?: GroupChat | null }) {
+// im Live-Test mit 400 ab. invitation: participantInvitationData, etwa botData für den Aufnahme-Bot.
+export function addParticipantBody(o: { surl: string; session: string; from: LocalParticipant; to: Recipient[]; groupChat?: GroupChat | null; invitation?: object }) {
   return {
     participants: { from: participant(o.from), to: recipients(o.to) },
+    ...(o.invitation ? { participantInvitationData: o.invitation } : {}),
     ...(o.groupChat ? { groupContext: null, groupChat: o.groupChat } : {}),
     links: linkSet(o.surl, o.session, ['addParticipantSuccess', 'addParticipantFailure'])
   }

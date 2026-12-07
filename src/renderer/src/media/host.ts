@@ -7,6 +7,7 @@
 // lokale WebRTC-Verbindung, auf der dieses Fenster die gewünschten Tracks sendet.
 import { acceptsChannelId, MAIN_CHANNEL_LABEL, MAIN_CHANNEL_OPTIONS, MediaControl } from '@shared/calling/media-control'
 import { cameraConstraints, micConstraints, SHARE_CONSTRAINTS } from '@shared/calling/capture'
+import { decodeBotData } from '@shared/calling/transcript'
 import { mungeLocal, videoCodecPreferences } from '@shared/calling/sdp-ngc'
 import {
   remoteStreamId,
@@ -192,7 +193,11 @@ class CallMedia {
         else throw new Error('closed')
       },
       log,
-      onDominantSpeakers: (history) => emit({ ev: 'dominantSpeakers', history })
+      onDominantSpeakers: (history) => emit({ ev: 'dominantSpeakers', history }),
+      onBotData: (bytes) => {
+        const data = decodeBotData(bytes)
+        if (data) emit({ ev: 'botData', data })
+      }
     })
     this.mcp = mcp
     dc.onopen = () => {
