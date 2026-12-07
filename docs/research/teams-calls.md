@@ -1,8 +1,8 @@
 # Teams calls without the Teams web app
 
-Research notes for running calls in Plenum without the hidden Teams web app. Today Plenum remote-controls the web app for every call (`src/main/calls.ts`, `src/preload/engine-*.ts`) and bridges its media into its own call windows (`src/renderer/src/call/`). The goal is a client that places, receives and runs calls itself, so that the switches from #92 (guest tenants without web app) and #94 (main account web app on demand) can go away.
+Research notes for running calls in Plenum without the hidden Teams web app. Before this work Plenum remote-controlled the web app for every call (`src/main/calls.ts`, `src/preload/engine-*.ts`) and bridged its media into its own call windows (`src/renderer/src/call/`). The goal was a client that places, receives and runs calls itself, so that no account needs the web app in the background.
 
-Status: implemented in December 2026 from these notes. Live so far: the calling Trouter connects over `/v4/c` and registers, an outgoing 1:1 call to Microsoft's echo bot connects with media, and a call to an unknown user ends at once. Incoming calls and meetings are not live-tested yet. Signaling lives in `src/main/calling/` (Trouter for calls, NGC sessions, TURN), media in a hidden media window (`src/renderer/src/media/host.ts`), the SDP conversion in `src/shared/calling/sdp-ngc.ts`, the data channel protocol in `src/shared/calling/media-control.ts` and the roster in `src/shared/calling/roster.ts`. `src/main/calls.ts` ties them to the existing call windows.
+Status: implemented in December 2026 from these notes. Live so far: outgoing and incoming 1:1 calls, calls to Microsoft's echo bot, meetings with camera and raised hand, and the switch from 1:1 to a group call. Since then accounts run without the web app altogether, see [Chat and presence](#chat-and-presence-without-the-web-app). Signaling lives in `src/main/calling/` (Trouter for calls, NGC sessions, TURN), media in a hidden media window (`src/renderer/src/media/host.ts`), the SDP conversion in `src/shared/calling/sdp-ngc.ts`, the data channel protocol in `src/shared/calling/media-control.ts` and the roster in `src/shared/calling/roster.ts`. `src/main/calls.ts` ties them to the existing call windows.
 
 ## Sources and confidence
 
@@ -104,7 +104,7 @@ The Trouter library in `cmd-trouter` has two ways to connect, and with a Skype t
 
 The server sends `trouter.message_loss` with `droppedIndicators: [{tag, etag}]` several times right after connecting. The library answers each with the event `trouter.processed_message_loss` and the same indicators; without that answer the server repeats it. Pushes with `evt` 115 (`ACTIVE_CALL_STARTED_NOTIFICATION`) and 116 (`NO_ACTIVE_CALLS_NOTIFICATION`) arrive during a call and only drive the web app's "call on another device" banner.
 
-A first live run with only v4a got HTTP 200 from the handshake but a body Plenum could not parse. Plenum now connects like the library: v4c first, v4a for one attempt after a v4c failure, and the log line for a failed handshake reports the shape of the body (length, parts, JSON or HTML), never its content.
+A first live run with only v4a got HTTP 200 from the handshake but a body Plenum could not parse. Plenum connects over v4c only.
 
 Registrar body (same format Plenum already sends for `TeamsCDLWebWorker`):
 
@@ -119,7 +119,7 @@ interface RegistrarBody {
 
 Desktop Teams uses `appId: NextGenCalling` with templates such as `DesktopNgc_2.4:SkypeNgc` and the Trouter auth suffix `/NGCallManagerWin/auth`. The browser gets `/auth`. Plenum should copy the browser variant.
 
-*(inferred)* Plenum does not need a second WebSocket. A second registrar POST with its own `registrationId`, `appId: SkypeSpacesWeb` and the same `surl` should deliver call pushes over the connection Plenum already has. If the service refuses that, a second `TrouterClient` instance with the same code is a small change. The live capture shows what the web app does.
+The web app opens one Trouter connection per registration, and so does Plenum (`src/main/calling/trouter.ts`): one for calls and one for chat.
 
 ### Push
 
@@ -327,10 +327,7 @@ In a 1:1 peer-to-peer call none of this is needed: the remote video simply arriv
 
 Screen sharing is an extra video transceiver in the same peer connection (`applicationsharing-video`, sendonly when sharing), captured with `getDisplayMedia` and `contentHint: 'text'`. There is no RDP-based `m=applicationsharing` line in the browser. Incoming screen shares arrive on that m-line; in meetings they need a source request like video *(inferred)*. Starting or stopping a share is a media renegotiation with modality `ScreenSharer`. The `contentSharing` links (`ContentSharingManager`) are for PowerPoint Live style content, not for screen video.
 
-Plenum deviates from Teams in two places, both measured in a loopback test with Electron 45 (static 1080p chat window, after an audio-only phase):
-
-- `contentHint: 'motion'` instead of `'text'`. With `'text'` (or a screen track without a hint) WebRTC runs OpenH264 in screen-content mode, and its QP never went below 26, even with 4 Mbit/s available. Edges and small text stay smeared (PSNR 40 dB after a content change). With `'motion'` the encoder runs in camera mode and refines a still image down to QP 13 (48 dB). `degradationPreference: 'maintain-resolution'` keeps 1080p either way.
-- `x-google-start-bitrate=1750` on the sharing m-line of the remote description while Plenum shares. After an audio-only phase the bandwidth estimate sits at a few hundred kbit/s, and a mostly static screen sends too little to raise it. Chromium resets the estimate to the start value only when that value changes, so this fires once when sharing starts.
+Plenum deviates from Teams in one place, measured in a loopback test with Electron 45 (static 1080p chat window, after an audio-only phase): it uses `contentHint: 'motion'` instead of `'text'`. With `'text'` (or a screen track without a hint) WebRTC runs OpenH264 in screen-content mode, and its QP never went below 26, even with 4 Mbit/s available. Edges and small text stay smeared (PSNR 40 dB after a content change). With `'motion'` the encoder runs in camera mode and refines a still image down to QP 13 (48 dB). `degradationPreference: 'maintain-resolution'` keeps 1080p either way.
 
 ### Does stock Electron WebRTC suffice?
 
@@ -367,9 +364,19 @@ Difference to 1:1 in one sentence: 1:1 calls are peer-to-peer through TURN with 
 
 ## Guest tenants
 
-Calls in a guest tenant need the guest tenant's Skype token, Trouter connection, registrar entry and region URLs. Plenum already gets all of that per guest tenant in #91/#92 (`SilentAuth` with `tenant`, `authz`, own Trouter per account in #93). Nothing in the call requests names the tenant; it follows from the token. So guest tenants work like the home tenant *(inferred; the success path of guest tenant sign-in was not live-tested yet, see the memory notes on #92)*.
+Calls in a guest tenant need the guest tenant's Skype token, Trouter connection, registrar entry and region URLs. Plenum gets all of that per guest tenant: `SilentAuth` with the guest tenant through the main account's session cookies, then `authz`. Nothing in the call requests names the tenant; it follows from the token. So guest tenants work like the home tenant *(inferred; the success path of guest tenant sign-in was not live-tested yet)*.
 
 If Microsoft moves the browser calling stack to CAE, Plenum needs a Bearer token for `https://ic3.teams.office.com` per tenant. That is one more audience in the existing `SilentAuth` setup.
+
+## Chat and presence without the web app
+
+Calls were the last reason for the hidden web app. Two more things came from it: chat events and presence. Both come from the Teams web bundle (the shared worker `precompiled-shared-worker`).
+
+**Chat events.** The chat layer (CDL) opens its own Trouter connection, separate from the calling one: v4c, product `TeamsCDL`, registrar `appId: TeamsCDLWebWorker`, `templateKey: TeamsCDLWebWorker_2.7`, platform `chrome`, TTL 3600 s, no `productContext`. Chat events arrive as requests to `{surl}/messaging`, one JSON event per request, uncompressed; the client answers 200. The web app skips creating a chat service endpoint (`enableSkipCNSEndpointCreation`). It authenticates this connection with a CAE Bearer token for `https://ic3.teams.office.com` plus `X-MS-Migration: True`; Plenum sends the Skype token as on the calling connection *(to verify live)*. After a reconnect or a `trouter.message_loss`, Plenum runs a delta sync, because events may be missing.
+
+**Presence.** The web app registers an endpoint with `PUT {unifiedPresence}/v1/me/endpoints/` `{id, availability, activity, activityReporting, deviceType: "Web"}` and header `x-ms-endpoint-id`. With `activityReporting: "Transport"` activity goes over the Trouter (`user.activity`); in `"Direct"` mode the client posts `v1/me/reportmyactivity/` `{endpointId, isActive}` every 120 s. On sign-out it sends `DELETE v1/me/endpoints/{id}`. Plenum uses Direct mode (`src/main/presence-reporter.ts`): active means input in the last 5 minutes and the screen not locked.
+
+**Fallback.** Each account starts with its own tokens. The web app starts only when the silent sign-in needs input or is refused, `authz` answers 401 or 403, a guest tenant token comes from another tenant, or the account is not ready after 90 s while online. That account then stays on the web app until the next start; the analytics event `web_app_fallback` counts these cases.
 
 ## Live capture
 
