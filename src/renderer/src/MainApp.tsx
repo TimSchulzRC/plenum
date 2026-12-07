@@ -152,7 +152,7 @@ function Welcome(): JSX.Element {
         <div style={{ width: 72, height: 72, borderRadius: 18, background: 'var(--brand)', color: 'white', fontSize: 38, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>T</div>
         <h1 style={{ margin: 0, fontSize: 26 }}>{t('Willkommen bei Teams')}</h1>
         <div style={{ color: 'var(--fg-3)', lineHeight: '20px' }}>
-          {t('Melde dich mit deinem Geschäfts- oder Schulkonto an. Die Anmeldung läuft direkt bei Microsoft, die App nutzt danach die Teams-Web-App im Hintergrund.')}
+          {t('Melde dich mit deinem Geschäfts- oder Schulkonto an. Die Anmeldung läuft direkt bei Microsoft.')}
         </div>
         <Button appearance="primary" size="large" onClick={() => void api.addAccount()}>
           {t('Anmelden')}

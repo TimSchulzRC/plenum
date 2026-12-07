@@ -67,7 +67,7 @@ export class TeamsApi {
   ): Promise<T> {
     let res = await this.engine.request(family, url, init)
     if (res.status === 401) {
-      // Token evtl. gerade abgelaufen – kurz warten, die Web-App erneuert ihn.
+      // Token evtl. gerade abgelaufen – kurz warten, SilentAuth erneuert ihn.
       await new Promise((r) => setTimeout(r, 1500))
       res = await this.engine.request(family, url, init)
     }
@@ -170,7 +170,7 @@ export class TeamsApi {
   }
 
   // ---------- Dateien in OneDrive/SharePoint (Anhänge an Chatnachrichten) ----------
-  // Graph mit dem Token der Web-App. Den bekommt sie erst einige Sekunden nach dem Start.
+  // Graph mit dem eigenen Token. Den gibt es erst kurz nach dem Start.
   files<T = any>(url: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
     const tokens = this.engine.tokens
     if (!tokens.has('graph') && !tokens.findBearer('graph.microsoft.com')) throw new ApiError(0, t('OneDrive ist noch nicht bereit. Versuch es in einer Minute noch einmal.'))
@@ -342,7 +342,7 @@ export class TeamsApi {
   // nichts angelegt hat (siehe mayTryNextWriter), sonst stünde der Termin doppelt im Kalender.
   async createEvent(ev: NewCalendarEvent): Promise<{ source: string; data: any }> {
     const tries: [string, () => Promise<any>][] = []
-    // Die Graph- und Outlook-Tokens der Teams-Web-App dürfen Calendars.ReadWrite. Graph legt die
+    // Die Graph- und Outlook-Tokens des Teams-Clients dürfen Calendars.ReadWrite. Graph legt die
     // Teams-Besprechung selbst an. Die Outlook-Felder dafür gibt es nur in der Beta-API.
     const tokens = this.engine.tokens
     if (tokens.has('graph') || tokens.findBearer('graph.microsoft.com')) {
@@ -362,8 +362,8 @@ export class TeamsApi {
   }
 
   // ---------- E-Mail: Graph, sonst Outlook (siehe mail.ts) ----------
-  // Dienste mit Token, solche mit gültigem Token zuerst. Die Web-App erneuert den Graph-Token oft lange
-  // nicht: Mit abgelaufenem Token kostete jede Anfrage erst 401, 1,5 s Warten und einen zweiten Versuch.
+  // Dienste mit Token, solche mit gültigem Token zuerst: Mit abgelaufenem Token kostete jede Anfrage erst
+  // 401, 1,5 s Warten und einen zweiten Versuch.
   private mailApis(order: MailApi[]): MailApi[] {
     const t = this.engine.tokens
     // Nur mit einem Token des eigenen Mandanten (siehe TokenStore.pick), eine Vorlage allein reicht nicht
@@ -379,10 +379,10 @@ export class TeamsApi {
   }
 
   // Outlook mit dem Mail-Token (nicht dem Such-Token), Anfrage in PascalCase, Antwort in camelCase.
-  // Bei 401 noch einmal mit dem Token, den die Web-App inzwischen erneuert hat.
+  // Bei 401 noch einmal mit dem Token, den SilentAuth inzwischen erneuert hat.
   // Mit genau dem geprüften Token des eigenen Mandanten (Graph: Adresse oder App-ID als Audience). Vor
   // jedem Versuch prüfen, ob die Sitzung inzwischen als Gast läuft: dann kein fremdes Postfach. Bei 401
-  // noch einmal mit dem Token, den die Web-App inzwischen erneuert hat.
+  // noch einmal mit dem Token, den SilentAuth inzwischen erneuert hat.
   private async mailRequest<T = any>(api: MailApi, url: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
     const tokens = this.engine.tokens
     const current = () => {
@@ -523,7 +523,7 @@ export class TeamsApi {
     return this.mail((api) => [messageActionUrl(api, draftId, 'attachments'), { method: 'POST', body: attachmentBody(file) }])
   }
 
-  // Entwurf verschicken. Mail.Send hat nur der Outlook-Token der Web-App, Graph kommt nur dran, wenn
+  // Entwurf verschicken. Mail.Send hat nur der Outlook-Token, Graph kommt nur dran, wenn
   // Outlook sicher nichts verschickt hat (siehe firstWriter), etwa weil ein Token fehlt.
   async sendMailDraft(draftId: string): Promise<{ source: string }> {
     const tries = this.mailApis(['outlook', 'graph']).map((api): [string, () => Promise<any>] => [api, () => this.mailRequest(api, messageActionUrl(api, draftId, 'send'), { method: 'POST' })])

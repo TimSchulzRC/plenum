@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { app, net } from 'electron'
+import { app, type BrowserWindow } from 'electron'
 import { EventEmitter } from 'node:events'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { chromeUserAgent, Engine, enginePreloadPath, engineSession } from './engine/engine'
+import { chromeUserAgent, Engine, engineSession } from './engine/engine'
 import { TeamsApi, ApiError, clientMessageId } from './engine/api'
 import { amsImageIds, replaceInlineImages } from './engine/ams'
 import { channelFilesTarget, chatFilesTarget, filesEntry, inviteMembers, inviteRecipients, uploadDriveFile, type UploadTarget } from './engine/chat-files'
@@ -66,8 +66,9 @@ import { CHAT_APP, openSocket, stableEndpointId, Trouter } from './calling/trout
 import { isActive, PresenceReporter } from './presence-reporter'
 import { mapAttendees } from '@shared/attendees'
 import { OlderCursors } from './older-cursors'
-import { OwnTokens, type OwnFailure } from './own-tokens'
-import { foreignHome, guestSession, parseTenants } from './tenants'
+import { ORGANIZATIONS, OwnTokens, type OwnFailure } from './own-tokens'
+import { openSignInWindow } from './sign-in'
+import { guestSession, parseTenants } from './tenants'
 import { compareText, getLocale, msg, t } from '@shared/i18n'
 
 export interface AccountRecord {
@@ -75,8 +76,8 @@ export interface AccountRecord {
   displayName?: string
   upn?: string
   tenantId?: string
-  // Hauptkonto: Heimatmandant, bestätigt von einer Sitzung als Mitglied. Nur dorthin startet die Web-App
-  // fest. Ein gespeicherter tenantId aus der Zeit, als ein Gastmandant ihn überschreiben konnte, zählt nicht.
+  // Hauptkonto: Heimatmandant, bestätigt von einem eigenen Token als Mitglied. Ein gespeicherter tenantId
+  // aus der Zeit, als ein Gastmandant ihn überschreiben konnte, zählt nicht.
   homeTenantId?: string
   tenantName?: string
   // Gastmandant: läuft als eigenes Konto mit eigener Sitzung, angemeldet über dieses Konto
@@ -111,8 +112,6 @@ interface AccountEvents {
 }
 
 const SYNC_INTERVAL = 12_000
-// So lange darf es ohne Web-App bis „bereit“ dauern, dann startet sie doch (nur mit Netz)
-const OWN_TIMEOUT = 90_000
 const FULL_SYNC_INTERVAL = 15 * 60_000
 const DUPLICATE_TEXT = msg('Das ist der Mandant des Hauptkontos. In den Einstellungen entfernen.')
 const PRESENCE_INTERVAL = 60_000
@@ -160,26 +159,16 @@ export class AccountService extends EventEmitter<AccountEvents> {
   // Nachricht als Erwähnung im Aktivitäts-Feed ein zweites Mal meldet.
   private notifiedAt = new Map<string, number>()
   private csaRetries = 0
-  // Gastmandant, dessen Web-App im falschen Mandanten läuft: keine Daten übernehmen
-  private wrongTenant = false
-  // Gast nach dem Rückfall: kein Abgleich, bis onReady den Mandanten der Web-App geprüft hat
-  private tenantUnchecked = false
-  // Hauptkonto, dessen Web-App als Gast in einem fremden Mandanten läuft: ebenso
-  private foreign = false
-  // Gastmandant, der in Wahrheit der Mandant des Hauptkontos ist (zeigte dessen Chats doppelt)
+  // Gastmandant, der in Wahrheit der Mandant des Hauptkontos ist (zeigte dessen Chats doppelt): läuft nicht
   private duplicate = false
-  private homeReloadAt = 0
-  // Zählt jeden Wechsel weg aus einem fremden Mandanten: Antworten von vorher fallen weg
-  private epoch = 0
-  // Abfragen, die in Folge mit 401 gescheitert sind, und wann die App deshalb zuletzt neu geladen hat
+  // Abfragen, die in Folge mit 401 gescheitert sind, und wann die App deshalb zuletzt Tokens neu geholt hat
   private authFailures = 0
-  private sessionReloadAt = 0
-  private inCall: () => boolean
-  // Eigene Tokens: Damit läuft das Konto ohne Teams-Web-App (Hauptkonto auch Mail und Kalender)
+  private renewedAt = 0
+  // Eigene Tokens (Hauptkonto auch Mail und Kalender)
   private readonly ownTokens: OwnTokens
-  private ownTimer?: NodeJS.Timeout
-  // Die eigene Anmeldung ging nicht, das Konto läuft bis zum nächsten Start mit Web-App
-  private fellBack = false
+  // Anmeldefenster öffnet von selbst, wenn Microsoft eine Eingabe will (nur einmal je Start)
+  private autoShowLogin: boolean
+  private signInWin?: BrowserWindow
   // Echtzeit des Chat-Dienstes (Nachrichten, Tippen, Lesebestätigungen) über eine eigene Trouter-Verbindung
   private readonly chatTrouter: Trouter
   private chatSeen = false
@@ -187,30 +176,23 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   constructor(
     public record: AccountRecord,
-    opts: { autoShowLogin: boolean; inCall?: () => boolean }
+    opts: { autoShowLogin: boolean }
   ) {
     super()
-    this.inCall = opts.inCall ?? (() => false)
-    this.engine = new Engine(record.id, enginePreloadPath(), {
-      autoShowLogin: opts.autoShowLogin,
-      title: [record.displayName || record.upn || 'Microsoft Teams', record.parentId && record.tenantName].filter(Boolean).join(' – '),
-      // Fest im Mandanten des Kontos starten. Ohne Vorgabe öffnet Teams den zuletzt benutzten, beim
-      // Hauptkonto auch einen Gastmandanten (siehe leaveForeignTenant).
-      tenantId: record.parentId ? record.tenantId : record.homeTenantId,
-      loginHint: record.parentId ? record.upn : undefined
-    })
+    this.autoShowLogin = opts.autoShowLogin
+    this.engine = new Engine(record.id)
     this.api = new TeamsApi(this.engine)
     const parentId = record.parentId
     this.ownTokens = new OwnTokens(this.engine, record.id, {
       guest: parentId ? { session: () => engineSession(parentId) } : undefined,
-      onFailure: (kind, detail) => this.fallBack(kind, detail)
+      onFailure: (kind, detail) => this.onOwnFailure(kind, detail)
     })
     if (parentId) this.engine.tokens.ownTenant = record.tenantId?.toLowerCase()
     this.loadPeopleCache()
     this.engine.on('status', () => this.emit('changed'))
     // Ein verspäteter eigener Token kann die Engine noch nach stop() bereit machen
     this.engine.on('ready', () => {
-      if (!this.started) return
+      if (!this.started || this.duplicate) return
       this.onReady()
       this.chatTrouter.start()
     })
@@ -220,7 +202,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       app: CHAT_APP,
       epid,
       skypeToken: () => tokens.skype(),
-      clientVersion: () => tokens.clientVersion || TEAMS_CLIENT_VERSION,
+      clientVersion: () => TEAMS_CLIENT_VERSION,
       trouterUrl: () => tokens.callingUrls().trouter,
       registrarUrl: () => tokens.callingUrls().registrar,
       http: async (url, init) => {
@@ -258,11 +240,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
     )
   }
 
-  // Alle 30 s aus index.ts: Präsenz selbst melden. Eine laufende Web-App (Rückfall) bekommt wie früher
-  // Bescheid, solange der Nutzer am Rechner ist, und meldet über ihren eigenen Endpunkt.
+  // Alle 30 s aus index.ts: Präsenz selbst melden
   reportActivity(idleSeconds: number, locked: boolean): void {
-    if (!this.started) return
-    if (idleSeconds < 120) this.engine.send('engine:cmd', { ch: 'action', action: 'activity' })
+    if (!this.started || this.duplicate) return
     void this.presenceReporter.update(isActive(idleSeconds, locked))
   }
 
@@ -282,58 +262,78 @@ export class AccountService extends EventEmitter<AccountEvents> {
   start(): void {
     if (this.started) return
     this.started = true
-    // Mandant für die eigenen Tokens. Ein neues Hauptkonto kennt seinen Heimatmandanten erst nach der Anmeldung
-    // in der Web-App (adoptIdentity).
-    const tenant = this.record.parentId ? this.record.tenantId : this.record.homeTenantId
-    if (!tenant || this.fellBack) {
-      this.engine.start()
-    } else {
-      this.engine.startHeadless()
-      this.armOwnTimer()
-    }
-    // Gastmandant nach dem Rückfall: nur die Werte seiner Web-App
-    if (this.fellBack && this.record.parentId) return
-    if (this.ownTokens.tenant) this.ownTokens.resume()
-    else this.ownTokens.start(tenant, () => this.record.upn)
+    this.engine.start()
+    // Doppelter Gastmandant: keine Tokens, kein Trouter, keine Präsenz (siehe setDuplicate)
+    if (this.duplicate) return
+    this.startOwn()
   }
 
-  // Nicht bereit nach OWN_TIMEOUT mit Netz: Rückfall. Ohne Netz erneut warten.
-  private armOwnTimer(): void {
-    clearTimeout(this.ownTimer)
-    this.ownTimer = setTimeout(() => {
-      if (this.engine.status === 'ready') return
-      if (net.isOnline()) this.fallBack('timeout', `${OWN_TIMEOUT / 1000} s`)
-      else this.armOwnTimer()
-    }, OWN_TIMEOUT)
+  // Eigene Tokens im Mandanten des Kontos. Ein neues Hauptkonto kennt seinen Heimatmandanten erst aus dem
+  // ersten eigenen Token (adoptIdentity), bis dahin ORGANIZATIONS.
+  private startOwn(): void {
+    if (this.ownTokens.tenant) return this.ownTokens.resume()
+    const tenant = this.record.parentId ? this.record.tenantId : (this.record.homeTenantId ?? ORGANIZATIONS)
+    this.ownTokens.start(tenant, () => this.record.upn)
   }
 
-  // Die eigene Anmeldung geht für dieses Konto nicht: Web-App wie früher, Grund einmal ins Log
-  private fallBack(kind: OwnFailure | 'timeout', detail: string): void {
-    if (this.fellBack || !this.engine.headless) return
-    this.fellBack = true
-    clearTimeout(this.ownTimer)
-    log.warn(`[${this.id}] Ohne Web-App geht es nicht (${kind}, ${detail}), die Web-App startet`)
-    analytics.track('web_app_fallback', { reason: kind, guest: !!this.record.parentId })
-    // Erst nach dem Aufruf, aus dem der Fehler kam (SilentAuth, authz)
-    setTimeout(() => {
-      this.engine.headless = false
-      // Gastmandant: Die Identität kommt jetzt von der Web-App. Bereit wird er erst mit ihr, dann prüft
-      // onReady ihren Mandanten (wrongTenant).
-      if (this.record.parentId) {
-        this.ownTokens.clear()
-        this.engine.tokens.ownTenant = undefined
-        this.tenantUnchecked = true
-        this.engine.setStatus('starting')
+  // Die stille Anmeldung geht nicht: Eingabe nötig (Anmeldefenster) oder abgelehnt. Netzfehler kommen
+  // hier nicht an, die wiederholt SilentAuth selbst.
+  private onOwnFailure(kind: OwnFailure, detail: string): void {
+    if (!this.started || this.duplicate) return
+    log.warn(`[${this.id}] Eigene Anmeldung geht nicht (${kind}, ${detail})`)
+    analytics.track('sign_in_needed', { reason: kind, guest: !!this.record.parentId }, { throttle: { key: `sign-in-${kind}-${this.id}`, ms: 30 * 60_000 } })
+    if (kind === 'interaction') {
+      this.engine.setStatus('login-required', t('Anmeldung bei Microsoft erforderlich'))
+      if (this.autoShowLogin) {
+        this.autoShowLogin = false
+        this.showLogin()
       }
-      // Lädt auch ein schon offenes Fenster (Web-Ansicht) neu, damit es Tokens und Vorlagen mitliest
-      if (this.started) this.engine.reload(true)
-    }, 0)
+      return
+    }
+    const text =
+      kind === 'config'
+        ? t('Microsoft hat die Anmeldung abgelehnt ({reason}).', { reason: detail })
+        : kind === 'denied'
+          ? t('Teams lässt das Konto nicht zu ({reason}).', { reason: detail })
+          : t('Microsoft hat ein Konto aus einem anderen Mandanten angemeldet.')
+    this.engine.setStatus('error', text)
+  }
+
+  // Anmeldefenster: nur die Microsoft-Anmeldung, danach geht es mit eigenen Tokens weiter
+  showLogin(): void {
+    if (this.signInWin && !this.signInWin.isDestroyed()) {
+      this.signInWin.show()
+      this.signInWin.focus()
+      return
+    }
+    const req = this.ownTokens.signIn()
+    if (!req) return
+    const account = [this.record.displayName || this.record.upn || t('Neues Konto'), this.record.parentId && this.record.tenantName].filter(Boolean).join(' – ')
+    const win = openSignInWindow({
+      session: req.session,
+      url: req.url,
+      redirectUri: req.redirectUri,
+      title: t('{account} – Anmeldung', { account }),
+      log: (line) => log.info(`[${this.id}] ${line}`),
+      onRedirect: (location) => void req.complete(location)
+    })
+    this.signInWin = win
+    win.on('closed', () => {
+      if (this.signInWin === win) this.signInWin = undefined
+    })
+  }
+
+  // „Neu verbinden“: gleich wieder still anmelden und abgleichen
+  reconnect(): void {
+    if (!this.started || this.duplicate) return
+    this.ownTokens.retry()
+    if (this.engine.status === 'ready') void this.fullSync()
   }
 
   // Beenden oder Konto entfernt: alles anhalten, beim Registrar und beim Präsenzdienst abmelden
   async stop(): Promise<void> {
     this.started = false
-    clearTimeout(this.ownTimer)
+    if (this.signInWin && !this.signInWin.isDestroyed()) this.signInWin.destroy()
     this.ownTokens.stop()
     clearTimeout(this.deltaTimer)
     clearInterval(this.intervalTimer)
@@ -374,32 +374,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
   }
 
   private onReady(): void {
-    const me = this.engine.tokens.me
-    // Gastmandant: Die Web-App muss im vorgegebenen Mandanten laufen, sonst zeigte der Block
-    // die Chats des Hauptkontos ein zweites Mal
-    this.wrongTenant = !!(this.record.parentId && me.tid && this.record.tenantId && me.tid !== this.record.tenantId)
-    // Nach dem Rückfall erst synchronisieren, wenn der Token des Chat-Dienstes der Web-App ihren Mandanten
-    // nennt (forceReady kommt auch ohne, ein vorläufiges me kann aus einem anderen Mandanten stammen).
-    // Bis dahin prüft der Takt erneut.
-    if (this.tenantKnown()) this.tenantUnchecked = false
-    if (this.wrongTenant) {
-      log.warn(`[${this.id}] Web-App läuft nicht im Gastmandanten`)
-      this.engine.setStatus(
-        'error',
-        this.record.tenantName ? t('Teams hat {tenant} nicht geöffnet.', { tenant: this.record.tenantName }) : t('Teams hat den Mandanten nicht geöffnet.')
-      )
-      return
-    }
-    if (this.duplicate) {
-      this.engine.setStatus('error', t(DUPLICATE_TEXT))
-      return
-    }
-    // Takt zuerst: Läuft das Hauptkonto gerade fremd, prüft er alle 12 s den Rückweg
+    if (this.duplicate) return
     clearInterval(this.intervalTimer)
     this.intervalTimer = setInterval(() => {
-      if (this.tenantUnchecked && this.tenantKnown()) return this.onReady()
-      // Auch im Lauf: Eine Besprechung oder ein Link aus einem anderen Mandanten kann die Web-App dorthin bringen
-      if (!this.record.parentId && this.leaveForeignTenant()) return
       // Kam die eigene Identität erst nach „bereit“ (Token des Chat-Dienstes später), jetzt übernehmen
       this.adoptIdentity()
       if (Date.now() - this.fullSyncAt > FULL_SYNC_INTERVAL) void this.fullSync()
@@ -407,16 +384,13 @@ export class AccountService extends EventEmitter<AccountEvents> {
     }, SYNC_INTERVAL)
     clearInterval(this.presenceTimer)
     this.presenceTimer = setInterval(() => void this.refreshPresence(), PRESENCE_INTERVAL)
-    // Hauptkonto als Gast in einem fremden Mandanten: nichts übernehmen, sonst hielte die App die
-    // Gastidentität für das Konto (falscher Name, falsche Chats, kein Postfach)
-    if (!this.record.parentId && this.leaveForeignTenant()) return
     this.adoptIdentity()
     this.emit('changed')
     void this.fullSync()
   }
 
-  // Identität der Sitzung übernehmen, beim Hauptkonto nur aus einer Sitzung als Mitglied (dann ist ihr
-  // Mandant der Heimatmandant, künftig fest dorthin starten). Meldet nur Änderungen.
+  // Identität aus dem eigenen Token des Chat-Dienstes übernehmen, beim Hauptkonto nur als Mitglied (dann ist
+  // sein Mandant der Heimatmandant). Meldet nur Änderungen.
   private adoptIdentity(): void {
     const me = this.engine.tokens.me
     if (!this.record.parentId) {
@@ -425,8 +399,6 @@ export class AccountService extends EventEmitter<AccountEvents> {
         this.record = { ...this.record, homeTenantId: me.tid }
         this.emit('record-updated', this.record)
       }
-      if (me.tid) this.engine.setStartTenant(me.tid)
-      if (this.started) this.ownTokens.start(this.record.homeTenantId, () => this.record.upn)
     } else if (me.tid && this.record.tenantId && me.tid.toLowerCase() !== this.record.tenantId.toLowerCase()) return
     if (me.oid) {
       const mri = `8:orgid:${me.oid}`
@@ -440,58 +412,30 @@ export class AccountService extends EventEmitter<AccountEvents> {
     }
   }
 
-  // Läuft die Web-App des Hauptkontos als Gast in einem fremden Mandanten (idp-Claim im Token)? Dann die
-  // Listen leeren, den gespeicherten Mandanten auf den Heimatmandanten setzen (aus dem Token, sonst der
-  // zuletzt bestätigte) und dort frisch neu laden: nicht während eines Anrufs (Neuladen beendete ihn),
-  // höchstens alle 5 Minuten. true, solange sie fremd läuft.
-  private leaveForeignTenant(): boolean {
-    const me = this.engine.tokens.me
-    if (!guestSession(me)) {
-      this.foreign = false
-      return false
-    }
-    if (!this.foreign) {
-      log.warn(`[${this.id}] Hauptkonto läuft als Gast in einem fremden Mandanten, zurück in den eigenen`)
-      // Was bis eben aus dem fremden Mandanten kam, gehört nicht zum Konto. Nach der Rückkehr füllt
-      // fullSync die Listen neu, Antworten von Abfragen, die noch laufen, fallen weg (epoch).
-      this.epoch++
-      this.chats.clear()
-      this.teams = []
-      this.folders = []
-      this.folderVersion = undefined
-      this.fullSyncAt = 0
-      this.syncStateUrl = undefined
-      this.scheduleSnapshot()
-    }
-    this.foreign = true
-    const home = foreignHome(me) ?? this.record.homeTenantId
-    if (home && (this.record.tenantId?.toLowerCase() !== home || this.record.homeTenantId !== home)) {
-      this.record = { ...this.record, tenantId: home, homeTenantId: home }
-      this.emit('record-updated', this.record)
-    }
-    if (!home) this.engine.setStatus('error', t('Teams hat das Konto in einem fremden Mandanten geöffnet.'))
-    this.engine.setStartTenant(home)
-    if (home && !this.inCall() && Date.now() - this.homeReloadAt > 5 * 60_000) {
-      this.homeReloadAt = Date.now()
-      this.engine.reload(true)
-    }
-    return true
-  }
-
-  // Gastmandant mit dem Mandanten des eigenen Hauptkontos: nicht abgleichen, in den Einstellungen entfernen
+  // Gastmandant mit dem Mandanten des eigenen Hauptkontos: läuft nicht (keine Tokens, kein Trouter, keine
+  // Präsenz, kein Abgleich), in den Einstellungen entfernen
   setDuplicate(on: boolean): void {
     if (on === this.duplicate) return
     this.duplicate = on
     if (on) {
       log.warn(`[${this.id}] Gastmandant ist der Mandant des Hauptkontos`)
+      // clear statt stop: Auch Antworten, die schon unterwegs sind, bringen keine Tokens mehr
+      this.ownTokens.clear()
+      clearInterval(this.intervalTimer)
+      clearInterval(this.presenceTimer)
+      void this.chatTrouter.stop()
+      void this.presenceReporter.stop()
       this.engine.setStatus('error', t(DUPLICATE_TEXT))
-    } else this.engine.reload()
+    } else if (this.started) {
+      this.engine.setStatus('starting')
+      this.startOwn()
+      this.engine.checkReady()
+    }
     this.emit('changed')
   }
 
-  // Scheitert jede Abfrage mit 401, hat die Web-App ihre Sitzung verloren (gemessen: eine Nacht lang,
-  // der Status blieb „verbunden“, Mail und Chats luden nicht). Nach 10 Fehlschlägen in Folge (etwa
-  // 2 Minuten) lädt die App sie neu, höchstens alle 15 Minuten und nie während eines Anrufs.
+  // Scheitert jede Abfrage mit 401, nehmen die Dienste die Tokens nicht mehr an (z. B. widerrufen, bevor sie
+  // ablaufen). Nach 10 Fehlschlägen in Folge (etwa 2 Minuten) holt die App sie neu, höchstens alle 15 Minuten.
   private noteSync(e?: unknown): void {
     if (!(e instanceof ApiError && e.status === 401)) {
       this.authFailures = 0
@@ -499,21 +443,11 @@ export class AccountService extends EventEmitter<AccountEvents> {
     }
     // Während der Anmeldung oder des Verbindens nicht dazwischenfunken
     if (this.engine.status !== 'ready') return
-    if (++this.authFailures < 10 || this.inCall() || Date.now() - this.sessionReloadAt < 15 * 60_000) return
-    log.warn(`[${this.id}] Abfragen scheitern mit 401, Web-App wird neu geladen`)
+    if (++this.authFailures < 10 || Date.now() - this.renewedAt < 15 * 60_000) return
+    log.warn(`[${this.id}] Abfragen scheitern mit 401, Tokens werden neu geholt`)
     this.authFailures = 0
-    this.sessionReloadAt = Date.now()
-    this.engine.reload(true)
-  }
-
-  // Nicht abgleichen: Gastmandant im falschen Mandanten, doppelt angelegt, oder das Hauptkonto läuft gerade
-  // in einem fremden Mandanten (auch zwischen zwei Prüfungen im Intervall bemerkt)
-  private tenantKnown(): boolean {
-    return this.engine.tokens.meSource === 'web' && !!this.engine.tokens.me.tid
-  }
-
-  private outOfTenant(): boolean {
-    return this.wrongTenant || this.tenantUnchecked || this.duplicate || this.foreign || (!this.record.parentId && guestSession(this.engine.tokens.me))
+    this.renewedAt = Date.now()
+    this.ownTokens.renew()
   }
 
   // Zahlen fürs Log: Chats wie in der Chatliste (ohne Kanäle, siehe snapshot), davon sichtbar
@@ -529,16 +463,15 @@ export class AccountService extends EventEmitter<AccountEvents> {
   }
 
   async fullSync(): Promise<void> {
-    if (this.syncing || !this.started || this.outOfTenant()) return
+    if (this.syncing || !this.started || this.duplicate) return
     this.syncing = true
-    const epoch = this.epoch
     // Mit wessen Werten der Abgleich startet (Log der ersten Chatliste)
     const csaSource = this.engine.tokens.source('csa')
     try {
       if (this.engine.tokens.has('csa')) {
         const data = await this.api.teamsAndChats()
-        // Konto entfernt oder inzwischen aus einem fremden Mandanten zurück: Antwort gehört nicht mehr dazu
-        if (!this.started || epoch !== this.epoch || this.outOfTenant()) return
+        // Konto inzwischen entfernt: Antwort gehört nicht mehr dazu
+        if (!this.started || this.duplicate) return
         this.applyCsa(data)
       } else {
         log.warn(`[${this.id}] csa noch nicht verfügbar, neuer Versuch in 5 s`)
@@ -563,7 +496,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     } catch (e) {
       log.warn(`[${this.id}] fullSync failed`, (e as Error).message)
       this.trackSyncFailure('full', e)
-      if (epoch === this.epoch && !this.outOfTenant()) this.noteSync(e)
+      if (!this.duplicate) this.noteSync(e)
     } finally {
       this.syncing = false
       if (this.started) {
@@ -813,10 +746,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   private async runDeltaSync(initial: boolean): Promise<void> {
     // Nach stop() (Konto entfernt) keine Abfragen und Benachrichtigungen mehr
-    if (!this.started || this.outOfTenant() || !this.engine.tokens.has('chatsvc')) return
+    if (!this.started || this.duplicate || !this.engine.tokens.has('chatsvc')) return
     const touched = [...this.realtimeConvs]
     this.realtimeConvs.clear()
-    const epoch = this.epoch
     let data: any
     try {
       if (this.syncStateUrl && !initial) {
@@ -828,15 +760,14 @@ export class AccountService extends EventEmitter<AccountEvents> {
     } catch (e) {
       log.warn(`[${this.id}] deltaSync failed`, (e as Error).message)
       this.trackSyncFailure('delta', e)
-      // Aus der Zeit im fremden Mandanten: nichts mehr ändern
-      if (epoch !== this.epoch || this.outOfTenant()) return
+      if (this.duplicate) return
       if (e instanceof ApiError && (e.status === 400 || e.status === 404)) this.syncStateUrl = undefined
       this.noteSync(e)
       if (this.started && touched.length > 0) this.emit('conversation-updated', touched)
       return
     }
-    // Konto während der Abfrage entfernt, oder sie stammt aus der Zeit im fremden Mandanten
-    if (!this.started || epoch !== this.epoch || this.outOfTenant()) return
+    // Konto während der Abfrage entfernt
+    if (!this.started || this.duplicate) return
     this.noteSync()
     this.lastDeltaAt = Date.now()
     if (data?._metadata?.syncState) this.syncStateUrl = data._metadata.syncState
@@ -1747,7 +1678,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return run
   }
 
-  // null, solange die Web-App noch keinen Token für Mail angefordert hat (kein Fehler, nur noch nichts da)
+  // null, solange es noch keinen Token für Mail gibt (kein Fehler, nur noch nichts da)
   async getMailUnread(): Promise<number | null> {
     if (!this.api.hasMailToken()) return null
     const f = await this.api.mailWellKnown('inbox')

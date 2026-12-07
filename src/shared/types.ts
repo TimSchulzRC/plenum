@@ -28,7 +28,7 @@ export interface TenantInfo {
   tenantName?: string
   // Gastzugang (sonst Mitglied, also meist der Heimatmandant)
   guest: boolean
-  // Die Web-App des Kontos läuft gerade in diesem Mandanten
+  // Das Konto läuft gerade in diesem Mandanten
   current: boolean
   // In Teams ausgeblendet
   hidden: boolean
@@ -593,8 +593,6 @@ export interface DebugInfo {
   accountId: string
   endpoints: Record<string, string>
   tokens: { family: string; audience?: string; expires?: number }[]
-  url?: string
-  seen?: string[]
 }
 
 export type UpdateStatus = 'disabled' | 'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'downloaded' | 'installing' | 'error'

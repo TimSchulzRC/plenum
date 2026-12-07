@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// E-Mail mit den Tokens der Teams-Web-App. Erster Weg ist Microsoft Graph (Mail.ReadWrite), zweiter
-// Outlook REST v2.0 (Mail.ReadWrite und Mail.Send): Nicht jede Sitzung der Web-App holt einen
-// Graph-Token, und senden darf nur der Outlook-Token. Beide verwenden dieselben IDs.
+// E-Mail mit den eigenen Tokens (Client der Teams-Web-App). Erster Weg ist Microsoft Graph
+// (Mail.ReadWrite), zweiter Outlook REST v2.0 (Mail.ReadWrite und Mail.Send): Ein Graph-Token kann fehlen,
+// und senden darf nur der Outlook-Token. Beide verwenden dieselben IDs.
 // Ohne Electron-Abhängigkeit, damit die Tests die Datei direkt laden.
 import type { MailAddress, MailAttachment, MailDraft, MailFile, MailFolder, MailFolderKind, MailMessage, MailSummary } from '@shared/types'
 import type { WriteTexts } from './events'
@@ -255,11 +255,11 @@ export function attachmentBody(f: MailFile): Record<string, unknown> {
 }
 
 export const NO_MAIL_TOKEN = msg(
-  'Die Teams-Web-App hat für dieses Konto noch keinen Zugriff auf E-Mails angefordert. Versuche es in ein paar Minuten erneut.'
+  'Für dieses Konto gibt es noch keinen Zugriff auf E-Mails. Versuche es in ein paar Minuten erneut.'
 )
 
 export const MAIL_TEXTS: WriteTexts = {
-  noToken: msg('Nicht gesendet: Die Teams-Web-App hat für dieses Konto noch keinen Zugriff zum Senden angefordert. Die Mail liegt unter „Entwürfe“.'),
+  noToken: msg('Nicht gesendet: Für dieses Konto gibt es noch keinen Zugriff zum Senden. Die Mail liegt unter „Entwürfe“.'),
   failed: msg('Nicht gesendet, die Mail liegt unter „Entwürfe“'),
   unclear: msg('Unklar, ob die Mail gesendet wurde ({errors}). Sieh unter „Gesendete Elemente“ nach, bevor du sie noch einmal schickst.')
 }

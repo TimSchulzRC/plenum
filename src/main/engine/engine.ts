@@ -1,49 +1,20 @@
-import { BrowserWindow, session, shell, type Session, type WebContents } from 'electron'
+import { session, type Session } from 'electron'
 import { EventEmitter } from 'node:events'
-import { join } from 'node:path'
 import { TokenStore, type Family } from './tokens'
-import { loginCookieToSet, mayReceiveTokens, teamsStartUrl } from './hosts'
-import { redactAuthUrl } from './silent-auth'
+import { mayReceiveTokens } from './hosts'
 import type { AccountStatus } from '@shared/types'
-import { log } from '../log'
-import { analytics } from '../analytics'
-import { t } from '@shared/i18n'
 
-export const TEAMS_START_URL = 'https://teams.microsoft.com/v2/'
+// Netz und Tokens eines Kontos: die Partition (Anmelde-Cookies, Netzwerk-Stack) und die selbst geholten
+// Werte. Eine Teams-Web-App lädt Plenum nicht, angemeldet wird im Anmeldefenster (sign-in.ts).
 
-const LOGIN_HOSTS = [
-  /(^|\.)login\.microsoftonline\.com$/,
-  /(^|\.)login\.microsoft\.com$/,
-  /(^|\.)login\.live\.com$/,
-  /(^|\.)account\.live\.com$/,
-  /(^|\.)microsoftonline\.com$/,
-  /(^|\.)msauth\.net$/,
-  /(^|\.)okta\.com$/,
-  /(^|\.)duosecurity\.com$/,
-  /^adfs\./,
-  /^sts\./,
-  /^sso\./
-]
+// Origin, mit dem eigene Aufrufe an die Teams-Dienste gehen
+export const TEAMS_ORIGIN = 'https://teams.microsoft.com'
 
 // Markiert Aufrufe aus request(), der Header selbst geht nicht ins Netz.
 const OWN_REQUEST_HEADER = 'x-te-own-request'
-// Eigene Anfrage ohne Vorlage (bare): ihre Header nicht als Vorlage für spätere Anfragen merken
+// Eigene Anfrage ohne Vorlage (bare): nur die übergebenen Header
 const BARE_REQUEST_HEADER = 'x-te-bare-request'
 const TOKEN_HEADERS = new Set(['authorization', 'authentication', 'x-skypetoken'])
-
-const MS_HOSTS = [
-  /(^|\.)microsoft\.com$/,
-  /(^|\.)cloud\.microsoft$/,
-  /(^|\.)office\.com$/,
-  /(^|\.)office\.net$/,
-  /(^|\.)live\.com$/,
-  /(^|\.)skype\.com$/,
-  /(^|\.)microsoftonline\.com$/,
-  /(^|\.)msauth\.net$/,
-  /(^|\.)msftauth\.net$/,
-  /(^|\.)sharepoint\.com$/,
-  /(^|\.)windows\.net$/
-]
 
 export function chromeUserAgent(): string {
   const major = (process.versions.chrome || '156').split('.')[0]
@@ -53,62 +24,23 @@ export function chromeUserAgent(): string {
 export interface EngineEvents {
   status: [AccountStatus, string | undefined]
   ready: []
-  'endpoint-changed': [Family]
 }
 
 export class Engine extends EventEmitter<EngineEvents> {
   readonly ses: Session
-  win: BrowserWindow | null = null
   readonly tokens = new TokenStore()
   status: AccountStatus = 'starting'
   statusDetail?: string
-  private shownForLogin = false
+  // Seit wann das Konto startet (Log: Zeit bis zur ersten Chatliste)
+  startedAt = 0
   private quitting = false
-  private readyTimer?: NodeJS.Timeout
-  private lastUrl = ''
-  // Ohne Web-App (eigene Tokens): Neuladen startet sie nicht, ein geschlossenes Fenster beendet sie
-  headless = false
 
-  constructor(
-    readonly accountId: string,
-    readonly preloadPath: string,
-    private readonly opts: { autoShowLogin: boolean; title: string; tenantId?: string; loginHint?: string }
-  ) {
+  constructor(readonly accountId: string) {
     super()
     this.ses = engineSession(accountId)
     this.setupSession()
-    this.tokens.onChange = (f) => {
-      this.emit('endpoint-changed', f)
-      this.noteWebReady()
-      this.checkReady()
-    }
-    // Eigene Tokens, Skype-Token und Adressen: Abgleich ohne die Web-App abzuwarten
+    // Eigene Tokens, Skype-Token und Adressen: bereit, sobald Chat-Dienst und CSA gehen
     this.tokens.onOwn = () => this.checkReady()
-  }
-
-  // Seit wann die Web-App lädt, und ob schon im Log steht, wann sie Chat-Dienst und CSA geliefert hat
-  startedAt = 0
-  private webReadyLogged = false
-
-  // Vergleich im Log: wann die Web-App so weit wäre, dass der erste Abgleich mit ihren Werten liefe
-  private noteWebReady(): void {
-    if (this.webReadyLogged || !this.startedAt || !this.tokens.templates.has('chatsvc') || !this.tokens.templates.has('csa')) return
-    this.webReadyLogged = true
-    log.info(`[${this.accountId}] Web-App liefert Chat-Dienst und CSA nach ${((Date.now() - this.startedAt) / 1000).toFixed(1)} s`)
-  }
-
-  // Mandant, in dem die Web-App startet (auch beim Neuladen), undefined: wie Teams
-  setStartTenant(tenantId: string | undefined): void {
-    this.opts.tenantId = tenantId
-  }
-
-  // Gastmandanten und Hauptkonto öffnen die Web-App direkt im Mandanten
-  get startUrl(): string {
-    return teamsStartUrl(TEAMS_START_URL, this.opts.tenantId, this.opts.loginHint)
-  }
-
-  get webContents(): WebContents | undefined {
-    return this.win && !this.win.isDestroyed() ? this.win.webContents : undefined
   }
 
   private setupSession(): void {
@@ -127,14 +59,6 @@ export class Engine extends EventEmitter<EngineEvents> {
       }
       const bare = Object.keys(details.requestHeaders).find((k) => k.toLowerCase() === BARE_REQUEST_HEADER)
       if (bare) delete details.requestHeaders[bare]
-      try {
-        // Eigene Anfragen tragen nur Tokens, die schon erfasst sind: nicht noch einmal merken, sonst kämen
-        // nach reset() alte zurück. Ohne Vorlage (bare) gibt es nichts zu lernen. Ohne Web-App gelten nur die
-        // eigenen Werte, auch wenn jemand die Web-App zum Ansehen öffnet (sie könnte im falschen Mandanten landen).
-        if (!own && !bare && !this.headless) this.tokens.capture(details.url, details.method, details.requestHeaders as Record<string, string>)
-      } catch (e) {
-        log.warn('capture failed', e)
-      }
       cb({ requestHeaders: details.requestHeaders })
     })
 
@@ -159,190 +83,25 @@ export class Engine extends EventEmitter<EngineEvents> {
         .catch(() => undefined)
     })
 
-    ses.setPermissionRequestHandler((_wc, permission, cb) => {
-      // Benachrichtigungen zeigt unsere App selbst an.
-      if (permission === 'notifications') return cb(false)
-      cb(['media', 'mediaKeySystem', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'display-capture', 'speaker-selection', 'idle-detection', 'window-management'].includes(permission))
-    })
-    ses.setPermissionCheckHandler((_wc, permission) => {
-      if (permission === 'notifications') return false
-      return true
-    })
+    // Das Anmeldefenster braucht keine Rechte. Benachrichtigungen zeigt die App selbst an.
+    ses.setPermissionRequestHandler((_wc, _permission, cb) => cb(false))
+    ses.setPermissionCheckHandler(() => false)
   }
 
-  // Läuft die Web-App (Fenster da, sichtbar oder nicht)?
-  get running(): boolean {
-    return !!this.win && !this.win.isDestroyed()
-  }
-
-  // Ohne Web-App starten: bereit wird die Engine mit eigenen Werten (TokenStore.onOwn)
-  startHeadless(): void {
-    this.headless = true
-    if (this.status !== 'ready') this.setStatus('starting')
-    this.startedAt ||= Date.now()
-  }
-
+  // Starten: bereit wird die Engine mit eigenen Werten (TokenStore.onOwn)
   start(): void {
-    if (this.running) return
-    // Ohne Web-App bereit (Fenster nur zum Ansehen oder Anmelden): Status bleibt, der Abgleich läuft weiter
     if (this.status !== 'ready') this.setStatus('starting')
     this.startedAt ||= Date.now()
-    const win = new BrowserWindow({
-      show: false,
-      width: 1366,
-      height: 900,
-      minWidth: 800,
-      minHeight: 600,
-      title: this.opts.title,
-      backgroundColor: '#ffffff',
-      webPreferences: {
-        session: this.ses,
-        preload: this.preloadPath,
-        contextIsolation: true,
-        sandbox: true,
-        nodeIntegration: false,
-        backgroundThrottling: false,
-        spellcheck: false,
-        nodeIntegrationInSubFrames: false
-      }
-    })
-    this.win = win
-    win.on('close', (e) => {
-      if (this.quitting) return
-      this.shownForLogin = false
-      // Ohne Web-App: Fenster zu heißt Web-App aus. Sonst nur verstecken, die Web-App läuft weiter.
-      if (this.headless) return this.stopWebApp()
-      e.preventDefault()
-      win.hide()
-    })
-    win.on('closed', () => {
-      this.win = null
-    })
-
-    const wc = win.webContents
-    // Die Web-App bleibt stumm: Anrufe laufen über Plenum selbst. Ihr eigener Anruf-Endpunkt würde sonst
-    // unsichtbar mitklingeln.
-    wc.setAudioMuted(true)
-    wc.setWindowOpenHandler(({ url, frameName, features }) => {
-      log.info(`[${this.accountId}] window.open ${redactAuthUrl(url).slice(0, 160)} name=${frameName} features=${features}`)
-      try {
-        const host = new URL(url).hostname
-        if (LOGIN_HOSTS.some((r) => r.test(host)) || url.startsWith('about:blank')) {
-          return {
-            action: 'allow',
-            overrideBrowserWindowOptions: { width: 520, height: 680, webPreferences: { session: this.ses } }
-          }
-        }
-      } catch {
-        /* ignore */
-      }
-      if (/^https?:/.test(url)) void shell.openExternal(url)
-      return { action: 'deny' }
-    })
-    wc.on('will-navigate', (e, url) => {
-      if (!/^https?:/.test(url)) {
-        // msteams:// usw. nicht an das System weitergeben
-        e.preventDefault()
-        return
-      }
-      try {
-        const host = new URL(url).hostname
-        if (!MS_HOSTS.some((r) => r.test(host)) && !LOGIN_HOSTS.some((r) => r.test(host))) {
-          e.preventDefault()
-          void shell.openExternal(url)
-        }
-      } catch {
-        /* ignore */
-      }
-    })
-    wc.on('did-navigate', (_e, url) => this.onNavigate(url))
-    wc.on('did-navigate-in-page', (_e, url) => this.onNavigate(url))
-    wc.on('did-fail-load', (_e, code, desc, url, isMain) => {
-      if (!isMain || code === -3) return
-      log.warn(`[${this.accountId}] load failed ${code} ${desc} ${redactAuthUrl(url)}`)
-      analytics.track('web_app_load_failed', { code, error: desc }, { throttle: { key: `load-${this.accountId}-${code}`, ms: 30 * 60_000 } })
-      this.setStatus('error', t('Teams konnte nicht geladen werden ({error}).', { error: desc }))
-      setTimeout(() => this.reload(), 15000)
-    })
-    wc.on('render-process-gone', (_e, details) => {
-      log.warn(`[${this.accountId}] renderer gone`, details.reason)
-      analytics.track('web_app_crashed', { reason: details.reason, exit_code: details.exitCode })
-      this.setStatus('error', t('Die Teams-Web-App ist abgestürzt, sie wird neu geladen.'))
-      setTimeout(() => this.reload(), 3000)
-    })
-    wc.on('console-message', (e) => {
-      const msg = (e as unknown as { message?: string }).message ?? ''
-      if (msg.startsWith('[tm]')) log.info(`[engine ${this.accountId}] ${msg}`)
-    })
-    void win.loadURL(this.startUrl)
   }
 
-  private onNavigate(url: string): void {
-    // Die Microsoft-Startseite für Links versucht die Desktop-App zu öffnen und bleibt dann leer.
-    if (/\/dl\/launcher\/launcher\.html/.test(url)) {
-      const inner = new URL(url).searchParams.get('url')
-      if (inner) {
-        void this.win?.loadURL(`https://teams.microsoft.com${inner.startsWith('/') ? '' : '/'}${inner}`)
-        return
-      }
-    }
-    if (!/launcher/.test(url)) this.lastUrl = url
-    let host = ''
-    try {
-      host = new URL(url).hostname
-    } catch {
-      return
-    }
-    if (LOGIN_HOSTS.some((r) => r.test(host))) {
-      this.setStatus('login-required', t('Anmeldung bei Microsoft erforderlich'))
-      if (this.opts.autoShowLogin || this.shownForLogin) this.showForLogin()
-      return
-    }
-    if (/teams\.(microsoft\.com|cloud\.microsoft|live\.com)$/.test(host)) {
-      if (this.status === 'login-required' || this.status === 'starting') this.setStatus('connecting')
-      this.checkReady()
-    }
-  }
-
-  private readyFallback?: NodeJS.Timeout
-
-  private checkReady(): void {
-    if (this.status === 'ready') return
-    // Ohne CSA fehlen Teams, Ordner und die meisten Chats – darauf kurz warten.
-    if (this.tokens.has('chatsvc') && !this.tokens.has('csa') && !this.readyFallback) {
-      this.readyFallback = setTimeout(() => {
-        this.readyFallback = undefined
-        if (this.status !== 'ready' && this.tokens.has('chatsvc')) this.forceReady()
-      }, 20000)
-    }
-    if (this.tokens.canSync()) {
-      clearTimeout(this.readyFallback)
-      this.readyFallback = undefined
-      clearTimeout(this.readyTimer)
-      // Kurz warten, damit die Web-App die übrigen Tokens holen kann. Mit eigenen Werten nicht nötig.
-      const own = this.tokens.source('chatsvc') === 'own' && this.tokens.source('csa') === 'own'
-      this.readyTimer = setTimeout(() => {
-        this.setStatus('ready')
-        this.closeLoginWindow()
-        // Anmelde-Cookies sofort auf die Platte schreiben
-        void this.ses.cookies.flushStore().catch(() => undefined)
-        this.emit('ready')
-      }, own ? 0 : 1500)
-    }
-  }
-
-  private forceReady(): void {
+  // Bereit, sobald Chat-Dienst und CSA ansprechbar sind. Auch nach „Anmeldung nötig“ oder einem Fehler:
+  // Kommen danach wieder Tokens, wird das Konto wieder bereit.
+  checkReady(): void {
+    if (this.status === 'ready' || this.quitting || !this.tokens.canSync()) return
     this.setStatus('ready')
-    this.closeLoginWindow()
+    // Anmelde-Cookies sofort auf die Platte schreiben
+    void this.ses.cookies.flushStore().catch(() => undefined)
     this.emit('ready')
-  }
-
-  // Angemeldet: Ein Fenster, das nur zum Anmelden offen war, verschwindet. Ohne Web-App endet sie damit.
-  private closeLoginWindow(): void {
-    if (!this.shownForLogin || !this.win || this.win.isDestroyed()) return
-    this.shownForLogin = false
-    if (this.headless) this.stopWebApp()
-    else this.win.hide()
   }
 
   setStatus(s: AccountStatus, detail?: string): void {
@@ -352,69 +111,8 @@ export class Engine extends EventEmitter<EngineEvents> {
     this.emit('status', s, detail)
   }
 
-  showForLogin(): void {
-    if (!this.win || this.win.isDestroyed()) this.start()
-    this.shownForLogin = true
-    this.win?.setTitle(t('{account} – Anmeldung', { account: this.opts.title }))
-    this.win?.show()
-    this.win?.focus()
-  }
-
-  showWindow(): void {
-    if (!this.win || this.win.isDestroyed()) this.start()
-    this.win?.show()
-    this.win?.focus()
-  }
-
-  hideWindow(): void {
-    this.win?.hide()
-  }
-
-  // fresh: erfasste Tokens verwerfen. Sonst meldete die Engine mit den alten (fremder Mandant, abgelaufene
-  // Sitzung) sofort wieder „bereit“, bevor die Seite sich neu angemeldet hat.
-  reload(fresh = false): void {
-    // Verzögerte Neuladeversuche nach destroy() dürfen kein neues Fenster öffnen
-    if (this.quitting) return
-    if (fresh) {
-      this.tokens.reset()
-      clearTimeout(this.readyTimer)
-      clearTimeout(this.readyFallback)
-      this.readyFallback = undefined
-    }
-    // Ohne Web-App gibt es nichts neu zu laden, eigene Werte erneuert OwnTokens
-    if (this.headless && !this.running) return
-    if (!this.win || this.win.isDestroyed()) return this.start()
-    this.setStatus('starting')
-    void this.win.loadURL(this.startUrl)
-  }
-
-  navigate(url: string): void {
-    if (!this.win || this.win.isDestroyed()) this.start()
-    void this.win?.loadURL(toSpaRoute(url))
-  }
-
-  get currentUrl(): string {
-    return this.lastUrl
-  }
-
-  // Befehl an das Engine-Preload (Anrufsteuerung, Medienbrücke).
-  send(channel: string, payload: unknown): void {
-    this.webContents?.send(channel, payload)
-  }
-
-  async evaluate<T = unknown>(code: string): Promise<T | undefined> {
-    const wc = this.webContents
-    if (!wc) return undefined
-    try {
-      return (await wc.executeJavaScript(code, true)) as T
-    } catch (e) {
-      log.warn('evaluate failed', e)
-      return undefined
-    }
-  }
-
-  // HTTP-Aufruf mit den Auth-Headern der Web-App über den Netzwerk-Stack dieser Partition.
-  // bare: nur die übergebenen Header, ohne Vorlage der Web-App, ohne Origin und ohne Cookies. Für Dienste,
+  // HTTP-Aufruf mit den eigenen Auth-Headern über den Netzwerk-Stack dieser Partition.
+  // bare: nur die übergebenen Header, ohne Origin und ohne Cookies. Für Dienste,
   // die den Origin von Teams ablehnen (Outlook-Einstellungen), timeout in ms.
   async request(
     family: Family,
@@ -432,9 +130,8 @@ export class Engine extends EventEmitter<EngineEvents> {
     }
     if (!headers['accept']) headers['accept'] = 'application/json'
     if (!init.bare) {
-      const origin = this.webOrigin()
-      headers['origin'] = origin
-      headers['referer'] = origin + '/'
+      headers['origin'] = TEAMS_ORIGIN
+      headers['referer'] = TEAMS_ORIGIN + '/'
     }
     headers[OWN_REQUEST_HEADER] = '1'
     if (init.bare) headers[BARE_REQUEST_HEADER] = '1'
@@ -445,37 +142,8 @@ export class Engine extends EventEmitter<EngineEvents> {
     return this.ses.fetch(url, { method: init.method ?? 'GET', headers, body, credentials, signal } as RequestInit)
   }
 
-  webOrigin(): string {
-    try {
-      const u = new URL(this.lastUrl)
-      if (/teams\.(microsoft\.com|cloud\.microsoft)$/.test(u.hostname)) return u.origin
-    } catch {
-      /* ignore */
-    }
-    return 'https://teams.microsoft.com'
-  }
-
-  // Web-App beenden, die Engine bleibt (Konto ohne Web-App, Fenster geschlossen). Mitgelesenes verwerfen,
-  // danach gelten wieder die eigenen Werte.
-  stopWebApp(): void {
-    if (!this.running) return
-    clearTimeout(this.readyTimer)
-    clearTimeout(this.readyFallback)
-    this.readyFallback = undefined
-    this.win?.destroy()
-    this.win = null
-    this.shownForLogin = false
-    this.tokens.reset()
-    this.checkReady()
-  }
-
   destroy(): void {
     this.quitting = true
-    clearTimeout(this.readyTimer)
-    clearTimeout(this.readyFallback)
-    this.readyFallback = undefined
-    if (this.win && !this.win.isDestroyed()) this.win.destroy()
-    this.win = null
   }
 
   async clearData(): Promise<void> {
@@ -486,40 +154,4 @@ export class Engine extends EventEmitter<EngineEvents> {
 
 export function engineSession(accountId: string): Session {
   return session.fromPartition(`persist:acct-${accountId}`)
-}
-
-// Anmelde-Cookies eines Kontos in die Sitzung eines Gastmandanten kopieren. Entra ID meldet
-// den Mandanten dann ohne neue Eingabe an. Gibt die Zahl der kopierten Cookies zurück.
-export async function copyLoginCookies(from: Session, to: Session): Promise<number> {
-  let n = 0
-  for (const c of await from.cookies.get({})) {
-    const details = loginCookieToSet(c)
-    if (!details) continue
-    try {
-      await to.cookies.set(details)
-      n++
-    } catch (e) {
-      log.warn(`Cookie ${c.name} nicht übernommen`, (e as Error).message)
-    }
-  }
-  await to.cookies.flushStore().catch(() => undefined)
-  return n
-}
-
-// https://teams.microsoft.com/l/meetup-join/... -> https://teams.microsoft.com/_#/l/meetup-join/...
-// So öffnet die Web-App den Link direkt, ohne Umweg über die Startseite für die Desktop-App.
-export function toSpaRoute(url: string): string {
-  try {
-    const u = new URL(url)
-    if (/^\/l\//.test(u.pathname) && /teams\.(microsoft\.com|cloud\.microsoft|live\.com)$/.test(u.hostname)) {
-      return `https://teams.microsoft.com/_#${u.pathname}${u.search}`
-    }
-  } catch {
-    /* ignore */
-  }
-  return url
-}
-
-export function enginePreloadPath(): string {
-  return join(__dirname, '../preload/engine.js')
 }

@@ -51,7 +51,6 @@ export interface ApiMethods {
   // Gastmandant als eigenen Block in der Chatliste anzeigen, angemeldet über dieses Konto
   addTenant(accountId: string, tenantId: string, tenantName?: string): string
   showLogin(accountId: string): void
-  showEngine(accountId: string): void
   reloadAccount(accountId: string): void
   getDebugInfo(accountId: string): DebugInfo
   debugRaw(accountId: string, family: string, url: string, method?: string, body?: unknown): unknown

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { foreignHome, guestSession, homeTenantOf, parseTenants } from '../src/main/tenants.ts'
+import { guestSession, homeTenantOf, parseTenants } from '../src/main/tenants.ts'
 
 test('Mandantenliste aus tenantsv2: aktueller Mandant zuerst, offene Einladungen fallen weg', () => {
   const raw = [
@@ -28,16 +28,10 @@ test('Heimatmandant: Mitglied ohne idp, Gast mit dem Aussteller des Heimatmandan
   const guest = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
   // Mitglied im eigenen Mandanten
   assert.equal(homeTenantOf({ tid: home }), home)
-  assert.equal(foreignHome({ tid: home }), undefined)
   // Als Gast in einem fremden Mandanten (v1- und v2-Aussteller, Großschreibung egal)
   assert.equal(homeTenantOf({ tid: guest, idp: `https://sts.windows.net/${home}/` }), home)
-  assert.equal(foreignHome({ tid: guest, idp: `https://sts.windows.net/${home}/` }), home)
-  assert.equal(foreignHome({ tid: guest.toUpperCase(), idp: `https://login.microsoftonline.com/${home.toUpperCase()}/v2.0` }), home)
   // idp eines anderen Anbieters: Heimatmandant unbekannt, also kein Rückweg
   assert.equal(homeTenantOf({ tid: guest, idp: 'live.com' }), undefined)
-  assert.equal(foreignHome({ tid: guest, idp: 'live.com' }), undefined)
-  // Ohne Token
-  assert.equal(foreignHome({}), undefined)
   // Gastsitzung auch dann, wenn sich der Heimatmandant nicht lesen lässt
   assert.equal(guestSession({ tid: guest, idp: 'live.com' }), true)
   assert.equal(guestSession({ tid: guest, idp: `https://sts.windows.net/${home}/` }), true)

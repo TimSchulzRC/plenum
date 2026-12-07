@@ -324,12 +324,6 @@ export class CallManager {
     })
   }
 
-  // Läuft oder startet gerade ein Anruf in diesem Konto? Dann darf eine laufende Web-App (Rückfall) nicht neu
-  // laden: Der Anruf nimmt dann ihren Skype-Token.
-  busy(accountId: string): boolean {
-    return this.call?.acct.id === accountId || [...this.rings.values()].some((r) => r.acct.id === accountId)
-  }
-
   // ---------- Konten ----------
 
   // Beim Anlegen eines Kontos: Anruf-Trouter des Kontos. Er startet, sobald es einen Skype-Token gibt.
@@ -341,8 +335,8 @@ export class CallManager {
       accountId: acct.id,
       epid: stableEndpointId(`plenum-calls:${acct.id}`),
       skypeToken: () => tokens.skype(),
-      clientVersion: () => tokens.clientVersion || TEAMS_CLIENT_VERSION,
-      clientInfo: () => clientInformation(tokens.clientVersion || TEAMS_CLIENT_VERSION, { os: osName(), osVer: release(), browserVer: process.versions.chrome ?? '' }),
+      clientVersion: () => TEAMS_CLIENT_VERSION,
+      clientInfo: () => clientInformation(TEAMS_CLIENT_VERSION, { os: osName(), osVer: release(), browserVer: process.versions.chrome ?? '' }),
       urls: () => tokens.callingUrls(),
       fetch: async (url, init) => {
         // Kleinschreibung: request() ergänzt accept und content-type sonst ein zweites Mal
@@ -365,7 +359,7 @@ export class CallManager {
       (line) => log.info(`[${acct.id}] ${line}`)
     )
     this.engines.set(acct.id, { engine, turn })
-    // Starten, sobald ein Skype-Token da ist (eigener aus authz oder der der Web-App)
+    // Starten, sobald ein Skype-Token da ist (aus authz)
     const tryStart = () => {
       if (tokens.skype() && !engine.up) engine.start()
       else engine.tokensChanged()
@@ -374,11 +368,6 @@ export class CallManager {
     tokens.onOwn = () => {
       prevOwn?.()
       tryStart()
-    }
-    const prevChange = tokens.onChange
-    tokens.onChange = (family) => {
-      prevChange?.(family)
-      if (!engine.up && tokens.skype()) engine.start()
     }
     acct.engine.on('ready', tryStart)
     tryStart()

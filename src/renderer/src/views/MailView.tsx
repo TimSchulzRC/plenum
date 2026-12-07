@@ -167,7 +167,7 @@ export function MailView(): JSX.Element {
   // reicht). Jedes Konto erscheint, sobald es da ist, ein langsames hält die anderen nicht auf. Alle 60
   // Sekunden die erste Seite neu, schon nachgeladene ältere Mails bleiben. Nicht verbundene Konten zeigen
   // nur ihren gespeicherten Stand. Fehlgeschlagene alle 5 s noch einmal, eine Minute lang: Nach dem Start
-  // fehlt oft noch der Mail-Token der Web-App.
+  // fehlt manchmal noch der Mail-Token.
   const lastReload = useRef(reload)
   const [pending, setPending] = useState(0)
   useEffect(() => {

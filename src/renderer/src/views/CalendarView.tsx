@@ -287,10 +287,9 @@ export function CalendarView(): JSX.Element {
               {results[a.id]?.error}
             </div>
           ))}
-          <div style={{ fontSize: 12 }}>{t('Der Kalender wird über die Teams-Web-App geladen. Öffne ihn dort einmal, damit die App die nötige Berechtigung mitliest.')}</div>
           {failed.map((a) => (
-            <Button key={a.id} onClick={() => void api.showEngine(a.id)}>
-              {multi ? t('Teams-Webansicht öffnen ({name})', { name: accountTitle(a).name }) : t('Teams-Webansicht öffnen')}
+            <Button key={a.id} onClick={() => void api.reloadAccount(a.id)}>
+              {multi ? t('Neu verbinden ({name})', { name: accountTitle(a).name }) : t('Neu verbinden')}
             </Button>
           ))}
         </div>

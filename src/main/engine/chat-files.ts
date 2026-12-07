@@ -1,7 +1,7 @@
 // Dateien an Chatnachrichten: Die Datei geht über Graph ins eigene OneDrive (Chats) oder in den
 // Dateiordner des Kanals, wird im Chat für die Mitglieder freigegeben, und die Nachricht verweist in
-// properties.files darauf, mit denselben Feldern wie in der Teams-Web-App. Deren Graph-Token darf das
-// (Files.ReadWrite.All, Sites.ReadWrite.All).
+// properties.files darauf, mit denselben Feldern wie in der Teams-Web-App. Der Graph-Token ihres Clients
+// darf das (Files.ReadWrite.All, Sites.ReadWrite.All).
 // Ohne Electron-Abhängigkeit, damit die Tests die Datei direkt laden können.
 import { t } from '@shared/i18n'
 
@@ -30,7 +30,7 @@ export interface DriveItem {
   sharepointIds?: { listItemUniqueId?: string; siteUrl?: string }
 }
 
-// Graph-Aufruf mit dem Token der Web-App. Wirft bei Fehlern (mit status).
+// Graph-Aufruf mit dem eigenen Token. Wirft bei Fehlern (mit status).
 export interface GraphRequest {
   (url: string, init?: { method?: string; body?: unknown; headers?: Record<string, string> }): Promise<any>
 }

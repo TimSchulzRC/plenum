@@ -4,7 +4,7 @@ import type { TenantInfo } from '../shared/types'
 import { compareText } from '@shared/i18n'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// currentTenantId: Mandant, in dem die Web-App des Kontos gerade läuft (tid aus dem Token)
+// currentTenantId: Mandant, in dem das Konto läuft (tid aus dem eigenen Token)
 export function parseTenants(raw: unknown, currentTenantId?: string): TenantInfo[] {
   const list: any[] = Array.isArray(raw) ? raw : Array.isArray((raw as any)?.value) ? (raw as any).value : []
   const out: TenantInfo[] = []
@@ -27,19 +27,13 @@ export function parseTenants(raw: unknown, currentTenantId?: string): TenantInfo
   return out.sort((a, b) => Number(b.current) - Number(a.current) || compareText(a.tenantName ?? '', b.tenantName ?? ''))
 }
 
-// Heimatmandant der angemeldeten Person nach dem Token der Web-App. Als Gast trägt das Token den
+// Heimatmandant der angemeldeten Person nach ihrem Token. Als Gast trägt das Token den
 // Aussteller des Heimatmandanten im idp-Claim, als Mitglied fehlt er, dann ist es der Mandant selbst.
 // Ein anderer Anbieter (z. B. live.com): unbekannt.
 export function homeTenantOf(me: { tid?: string; idp?: string }): string | undefined {
   if (!me.idp) return me.tid?.toLowerCase()
   const m = /^https:\/\/(?:sts\.windows\.net|login\.microsoftonline\.com)\/([0-9a-f-]{36})(?:\/|$)/i.exec(me.idp)
   return m?.[1].toLowerCase()
-}
-
-// Die Web-App eines Hauptkontos läuft als Gast in einem fremden Mandanten: Heimatmandant, sonst undefined
-export function foreignHome(me: { tid?: string; idp?: string }): string | undefined {
-  const home = homeTenantOf(me)
-  return home && me.tid && home !== me.tid.toLowerCase() ? home : undefined
 }
 
 // Läuft die Sitzung als Gast? Ein idp-Claim, dessen Mandant nicht der eigene ist oder sich nicht lesen lässt

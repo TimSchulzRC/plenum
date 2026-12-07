@@ -4,8 +4,8 @@
 // Ohne Electron-Abhängigkeit, den Netzweg liefert ein AuthTransport (silent-auth-transport.ts).
 //
 // Tokens, Codes und Refresh-Tokens bleiben im Speicher, kein Wert geht ins Log. Verlangt Microsoft
-// eine Eingabe (Anmeldung, MFA, Richtlinien), wird nichts umgangen: Die App nimmt dann weiter die
-// Tokens, die die Web-App selbst holt, und versucht es erst nach einer Pause wieder.
+// eine Eingabe (Anmeldung, MFA, Richtlinien), wird nichts umgangen: Das Konto zeigt dann „Anmeldung nötig“,
+// die Anmeldung läuft im Anmeldefenster (sign-in.ts), danach geht es mit retry() still weiter.
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { decodeJwt } from './tokens'
 
@@ -60,7 +60,7 @@ const MIN_DELAY = 30_000
 // Nach Fehlern im Netz: 1, 2, 4 … Minuten, höchstens 15
 const BACKOFF_BASE = 60_000
 const BACKOFF_MAX = 15 * 60_000
-// Microsoft will eine Eingabe: so lange still auf die Tokens der Web-App zurückfallen
+// Microsoft will eine Eingabe: so lange nicht still versuchen (nach dem Anmeldefenster sofort, retry())
 export const INTERACTION_PAUSE = 30 * 60_000
 // Falsche Einstellung (Redirect-URI, Client): bis zum nächsten Start nicht mehr versuchen
 const CONFIG_PAUSE = 24 * 3600_000
@@ -96,20 +96,21 @@ export function scopeFor(audience: string): string {
   return `${audience.replace(/\/$/, '')}/.default openid profile offline_access`
 }
 
-export function authorizeUrl(p: { tenant: string; clientId: string; redirectUri: string; audience: string; challenge: string; state: string; nonce: string; loginHint?: string }): string {
+// interactive: ohne prompt=none, Entra ID zeigt dann die Anmeldung, wenn sie eine Eingabe braucht
+export function authorizeUrl(p: { tenant: string; clientId: string; redirectUri: string; audience: string; challenge: string; state: string; nonce: string; loginHint?: string; interactive?: boolean }): string {
   const q = new URLSearchParams({
     client_id: p.clientId,
     response_type: 'code',
     redirect_uri: p.redirectUri,
     response_mode: 'fragment',
     scope: scopeFor(p.audience),
-    prompt: 'none',
     code_challenge: p.challenge,
     code_challenge_method: 'S256',
     state: p.state,
     nonce: p.nonce,
     client_info: '1'
   })
+  if (!p.interactive) q.set('prompt', 'none')
   if (p.loginHint) q.set('login_hint', p.loginHint)
   return `${LOGIN_ORIGIN}/${encodeURIComponent(p.tenant)}/oauth2/v2.0/authorize?${q}`
 }
@@ -130,7 +131,8 @@ export function parseAuthRedirect(location: string, redirectUri: string, state: 
   return { error: p.get('error') || 'no_code', aadsts: aadstsOf(p.get('error_description')) }
 }
 
-function sameRedirect(location: string, redirectUri: string): boolean {
+// Zeigt die Adresse auf die Redirect-URI? Nur Origin und Pfad zählen, Code und state stehen im Fragment.
+export function sameRedirect(location: string, redirectUri: string): boolean {
   try {
     const a = new URL(location)
     const b = new URL(redirectUri)
@@ -208,7 +210,7 @@ export class SilentAuth {
   }
 
   // Token holen: frischer im Speicher, sonst Refresh-Token, sonst stille Anmeldung. undefined, wenn es
-  // gerade nicht geht (die App nimmt dann die Tokens der Web-App).
+  // gerade nicht geht.
   get(audience: string): Promise<OwnToken | undefined> {
     const aud = norm(audience)
     const fresh = this.current(aud)
@@ -237,6 +239,23 @@ export class SilentAuth {
     this.timers.clear()
   }
 
+  // Gleich wieder versuchen, etwa nach der Anmeldung im Anmeldefenster: Pause und Fehlerzähler zurücksetzen,
+  // die frisch gehaltenen Audiences neu holen
+  retry(): void {
+    this.pausedUntil = 0
+    this.failures = 0
+    this.lastState = ''
+    if (this.stopped) return
+    for (const aud of [...this.timers.keys()]) void this.tick(aud)
+  }
+
+  // Tokens im Speicher verwerfen (Dienste lehnen sie ab, etwa nach einem Widerruf): neu per Refresh-Token
+  // oder stiller Anmeldung holen
+  renew(): void {
+    this.tokens.clear()
+    this.retry()
+  }
+
   // Alles vergessen, etwa beim Abmelden
   clear(): void {
     this.stop()
@@ -255,13 +274,48 @@ export class SilentAuth {
     this.timers.set(aud, timer)
   }
 
+  // Anmeldung im Anmeldefenster: Adresse für /authorize mit Eingabe. complete() löst die Weiterleitung an die
+  // Redirect-URI ein (Code mit PKCE) und holt danach alle frisch gehaltenen Audiences über den Refresh-Token.
+  // false: abgebrochen oder abgelehnt, der Grund steht im Log.
+  interactive(audience: string): { url: string; redirectUri: string; complete: (location: string) => Promise<boolean> } {
+    const aud = norm(audience)
+    const redirectUri = this.redirectUri ?? this.opts.redirectUris?.()[0] ?? TEAMS_WEB_REDIRECT_URIS[0]
+    const { verifier, challenge } = pkcePair()
+    const state = randomUUID()
+    const url = authorizeUrl({ tenant: this.opts.tenant, clientId: this.clientId, redirectUri, audience: aud, challenge, state, nonce: randomUUID(), loginHint: this.opts.loginHint?.(), interactive: true })
+    const complete = async (location: string): Promise<boolean> => {
+      const r = parseAuthRedirect(location, redirectUri, state)
+      if (!r || 'error' in r) {
+        this.opts.log?.(`Anmeldung im Fenster ohne Code (${r ? (r.aadsts ?? r.error) : 'fremde Adresse'})`)
+        return false
+      }
+      const body = new URLSearchParams({ client_id: this.clientId, grant_type: 'authorization_code', code: r.code, redirect_uri: redirectUri, code_verifier: verifier, scope: scopeFor(aud), client_info: '1' })
+      try {
+        const t = await this.redeem(aud, body, redirectUri)
+        this.redirectUri = redirectUri
+        this.accept(aud, t)
+        this.opts.log?.('Anmeldung im Fenster abgeschlossen')
+        this.retry()
+        return true
+      } catch (e) {
+        this.opts.log?.(`Anmeldung im Fenster: Code nicht eingelöst (${e instanceof AuthFailure ? e.failure.reason : String((e as Error).message).slice(0, 80)})`)
+        return false
+      }
+    }
+    return { url, redirectUri, complete }
+  }
+
+  private accept(aud: string, t: OwnToken): void {
+    this.failures = 0
+    this.tokens.set(aud, t)
+    this.note(`ok:${aud}`, `Eigener Token für ${hostOf(aud)} geholt, gültig ${Math.round((t.exp - this.now()) / 60_000)} min`)
+    this.opts.onToken?.(t)
+  }
+
   private async acquire(aud: string): Promise<OwnToken | undefined> {
     try {
       const t = (await this.viaRefresh(aud)) ?? (await this.viaAuthorize(aud))
-      this.failures = 0
-      this.tokens.set(aud, t)
-      this.note(`ok:${aud}`, `Eigener Token für ${hostOf(aud)} geholt, gültig ${Math.round((t.exp - this.now()) / 60_000)} min`)
-      this.opts.onToken?.(t)
+      this.accept(aud, t)
       return t
     } catch (e) {
       const f: Failure = e instanceof AuthFailure ? e.failure : { kind: 'transient', reason: (e as Error).message?.slice(0, 120) || 'Fehler' }
