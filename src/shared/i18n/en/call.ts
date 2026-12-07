@@ -160,6 +160,8 @@ export default {
   'Unbekannt': 'Unknown',
 
   // Live-Transkription und Zustimmung zur Aufzeichnung: call/CallApp.tsx und main/calls.ts
+  'Transkript anzeigen': 'Show transcript',
+  'Transkript ausblenden': 'Hide transcript',
   'Transkript kopieren': 'Copy transcript',
   'Transkript kopiert.': 'Transcript copied.',
   'Transkription starten': 'Start transcription',

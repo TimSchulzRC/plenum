@@ -816,16 +816,6 @@ export default function CallApp(): JSX.Element {
             }}
           />
           <BarButton
-            icon={<ClosedCaption24Regular />}
-            label={t('Transkript')}
-            active={showTranscript}
-            disabled={!inCall}
-            onClick={() => {
-              setShowPeople(false)
-              setShowTranscript((v) => !v)
-            }}
-          />
-          <BarButton
             icon={state?.handRaised ? <HandRight24Filled /> : <HandRight24Regular />}
             label={state?.handRaised ? t('Hand senken') : t('Hand heben')}
             active={state?.handRaised}
@@ -890,6 +880,17 @@ export default function CallApp(): JSX.Element {
             </MenuTrigger>
             <MenuPopover>
               <MenuList>
+                {/* Im Menü wie bei Teams: Ein eigener Knopf ließe in der üblichen Fensterbreite keinen Platz für den Titel */}
+                <MenuItem
+                  icon={<ClosedCaption24Regular />}
+                  disabled={!inCall}
+                  onClick={() => {
+                    setShowPeople(false)
+                    setShowTranscript((v) => !v)
+                  }}
+                >
+                  {showTranscript ? t('Transkript ausblenden') : t('Transkript anzeigen')}
+                </MenuItem>
                 <MenuItem icon={<ArrowMinimize24Regular />} onClick={() => void api.setCallCompact(true)}>
                   {t('Kompaktansicht')}
                 </MenuItem>
