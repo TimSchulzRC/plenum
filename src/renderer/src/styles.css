@@ -2336,6 +2336,9 @@ button {
   font-size: 12.5px;
   cursor: pointer;
 }
+.mail-attachment .open > svg {
+  flex-shrink: 0;
+}
 .mail-attachment.chip-file {
   gap: 6px;
   padding: 3px 2px 3px 10px;
@@ -2347,12 +2350,14 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Abstand rechts am Rahmen, nicht per :last-child am Knopf: Ein offener Tooltip hängt ein verstecktes
+   span hinter den Knopf, dann sprang das Layout beim Überfahren. */
+.mail-attachment:not(.chip-file) {
+  padding-right: 2px;
+}
 .mail-attachment:not(.chip-file) .icon-btn {
   width: 28px;
   height: 28px;
-}
-.mail-attachment:not(.chip-file) .icon-btn:last-child {
-  margin-right: 2px;
 }
 .mail-save-all {
   align-self: center;
