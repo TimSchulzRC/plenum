@@ -591,6 +591,20 @@ export interface NavigateRequest {
   messageId?: string
 }
 
+// Was im Hauptfenster offen war. Der Hauptprozess hebt es auf, wenn er ein verstecktes Hauptfenster
+// freigibt (src/main/main-window.ts), und die neue Oberfläche macht dort weiter.
+export interface SavedNav {
+  view: 'activity' | 'chat' | 'teams' | 'mail' | 'calendar' | 'calls'
+  currentAccountId?: string
+  selection: Record<string, { chatId?: string; newChat?: boolean; teamId?: string; channelId?: string; activityId?: string }>
+}
+
+export interface MainRestore {
+  nav?: SavedNav
+  // Navigation, die kam, während die Oberfläche noch lud (Klick auf eine Mitteilung)
+  navigate?: NavigateRequest
+}
+
 export interface DebugInfo {
   accountId: string
   endpoints: Record<string, string>

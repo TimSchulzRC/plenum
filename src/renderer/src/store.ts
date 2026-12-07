@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import { create } from 'zustand'
-import type { AccountInfo, AccountSnapshot, AppSettings, CallState, Presence, SettingsPage, UpdateState } from '@shared/types'
+import type { AccountInfo, AccountSnapshot, AppSettings, CallState, NavigateRequest, Presence, SettingsPage, UpdateState } from '@shared/types'
 import { api, onEvent } from './api'
 import { primaryAccountId } from '@shared/accounts'
 import { groupedByAccount } from '@shared/analytics'
@@ -165,8 +165,25 @@ export function initStore(): void {
   useStore.subscribe((s, prev) => {
     if (!s.settingsPage !== !prev.settingsPage) window.teams.setFocusContext(s.settingsPage ? {} : focusContext)
   })
-  void Promise.all([api.listAccounts(), api.getSettings(), api.getCallState()]).then(([accounts, settings, call]) => {
-    useStore.setState({ accounts, settings, currentAccountId: primaryAccountId(accounts, settings.primaryAccountId), callState: call })
+  // Der Hauptprozess gibt ein verstecktes Hauptfenster nach einer Weile frei (src/main/main-window.ts).
+  // Er merkt sich, was offen war, und die neue Oberfläche macht dort weiter.
+  useStore.subscribe((s, prev) => {
+    if (s.view === prev.view && s.selection === prev.selection && s.currentAccountId === prev.currentAccountId) return
+    void api.saveNavState({ view: s.view, currentAccountId: s.currentAccountId, selection: s.selection })
+  })
+  // Nicht freigeben, solange etwas Ungesichertes offen ist: neue Mail, Dialog (Termin, Einstellungen)
+  Object.assign(window, { plenumCanRelease: () => !document.querySelector('.compose-title, [role="dialog"], [role="alertdialog"]') })
+  void Promise.all([api.listAccounts(), api.getSettings(), api.getCallState(), api.restoreMainState()]).then(([accounts, settings, call, restored]) => {
+    const primary = primaryAccountId(accounts, settings.primaryAccountId)
+    const nav = restored.nav
+    useStore.setState({
+      accounts,
+      settings,
+      callState: call,
+      currentAccountId: nav ? keepCurrent(nav.currentAccountId, accounts, primary) : primary,
+      ...(nav ? { view: nav.view, selection: nav.selection } : {})
+    })
+    if (restored.navigate) applyNavigate(restored.navigate)
     for (const a of accounts) {
       void api.getSnapshot(a.id).then((snap) => {
         if (snap && snap.chats.length + snap.teams.length > 0) useStore.setState((s) => ({ snapshots: { ...s.snapshots, [a.id]: snap } }))
@@ -194,17 +211,19 @@ export function initStore(): void {
     const key = `${t.accountId}|${t.conversationId}`
     useStore.setState((s) => ({ typing: { ...s.typing, [key]: { name: t.name, until: Date.now() + 6000 } } }))
   })
-  onEvent('navigate', (n) => {
-    const s = useStore.getState()
-    // Klick auf eine Mitteilung: die Unterhaltung zeigen, nicht das Einstellungsfenster davor
-    if (n.view !== 'settings') s.closeSettings()
-    const action = navigateAction(n, s.accounts, s.snapshots[n.accountId]?.teams)
-    if (action.kind === 'settings') {
-      // ⌘ , bei offener Bildansicht oder offenem Dialog: nicht dahinter öffnen, die liegen höher
-      if (document.querySelector('.image-viewer, [role="dialog"][aria-modal="true"]:not(.settings-dialog)')) return
-      return s.openSettings(n.settingsPage)
-    }
-    if (action.kind === 'open') return s.open(action.accountId, action.sel, action.view)
-    s.setView(action.view)
-  })
+  onEvent('navigate', applyNavigate)
+}
+
+function applyNavigate(n: NavigateRequest): void {
+  const s = useStore.getState()
+  // Klick auf eine Mitteilung: die Unterhaltung zeigen, nicht das Einstellungsfenster davor
+  if (n.view !== 'settings') s.closeSettings()
+  const action = navigateAction(n, s.accounts, s.snapshots[n.accountId]?.teams)
+  if (action.kind === 'settings') {
+    // ⌘ , bei offener Bildansicht oder offenem Dialog: nicht dahinter öffnen, die liegen höher
+    if (document.querySelector('.image-viewer, [role="dialog"][aria-modal="true"]:not(.settings-dialog)')) return
+    return s.openSettings(n.settingsPage)
+  }
+  if (action.kind === 'open') return s.open(action.accountId, action.sel, action.view)
+  s.setView(action.view)
 }

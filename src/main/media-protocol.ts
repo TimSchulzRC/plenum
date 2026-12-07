@@ -21,12 +21,24 @@ interface CacheEntry {
 const cache = new Map<string, CacheEntry>()
 const inflight = new Map<string, Promise<CacheEntry>>()
 const MAX = 800
+// Profilbilder sind wenige KB. Große Bilder aus Chats (Screenshots) hält Chromium im Fenster selbst,
+// hier nur bis zu dieser Größe und insgesamt höchstens MAX_BYTES.
+const MAX_ENTRY_BYTES = 1024 * 1024
+const MAX_BYTES = 24 * 1024 * 1024
+let bytes = 0
 
 function remember(key: string, e: CacheEntry): void {
+  if (e.body.byteLength > MAX_ENTRY_BYTES) return
+  const old = cache.get(key)
+  if (old) bytes -= old.body.byteLength
+  cache.delete(key)
   cache.set(key, e)
-  if (cache.size > MAX) {
+  bytes += e.body.byteLength
+  while (cache.size > MAX || bytes > MAX_BYTES) {
     const first = cache.keys().next().value
-    if (first) cache.delete(first)
+    if (first === undefined) break
+    bytes -= cache.get(first)?.body.byteLength ?? 0
+    cache.delete(first)
   }
 }
 
