@@ -13,6 +13,7 @@ import { mailSignatures, parseSignatureBodies, parseSignatureList, signatureBodi
 import { MailDirectory, mailMatches } from './engine/mail-people'
 import {
   conversationKind,
+  eventBodyText,
   htmlToText,
   mapActivity,
   mapCallLog,
@@ -62,7 +63,6 @@ import { analytics } from './analytics'
 import { errorSummary } from '@shared/analytics'
 import { parseRealtimeFrame } from './engine/realtime'
 import { mapAttendees } from '@shared/attendees'
-import { eventBodyText } from '@shared/event-body'
 import { advanceHorizon, isActivityRead } from '@shared/activity-read'
 import { OlderCursors } from './older-cursors'
 import { OwnTokens } from './own-tokens'
@@ -130,9 +130,12 @@ export class AccountService extends EventEmitter<AccountEvents> {
   presence = new Map<string, Presence>()
   me?: Person
   activityHorizon = 0
-  // Einzeln angeklickte Einträge über dem Horizont (siehe activity-read.ts) und die letzte Liste
+  // Einzeln angeklickte Einträge über dem Horizont (siehe activity-read.ts) und die letzte Liste, neueste zuerst
   private activityRead = new Set<string>()
   private activityItems: ActivityItem[] = []
+  // Reicht die Liste bis zum Horizont (oder ans Ende des Feeds)? Sonst fehlen ältere Einträge dazwischen.
+  private activityComplete = false
+  private horizonWrite = Promise.resolve()
   activityUnread = 0
   private syncStateUrl?: string
   private lastDeltaAt = 0
@@ -1557,11 +1560,10 @@ export class AccountService extends EventEmitter<AccountEvents> {
     const { source, data: e } = await this.api.eventDetails(eventId)
     // mt: organizerAddress, Outlook: Organizer, Graph: organizer
     const organizerEmail: string | undefined = e?.organizerAddress || e?.Organizer?.EmailAddress?.Address || e?.organizer?.emailAddress?.address || undefined
-    let body = eventBodyText(e)
-    if (!body && source === 'mt') {
-      // Fehlt der Text in der Antwort aus mt, über Outlook oder Graph nachfragen. Ohne Text geht es auch.
-      body = eventBodyText(await this.api.eventBody(eventId).catch((err) => log.warn(`[calendar] Einladungstext: ${(err as Error).message}`)))
-    }
+    // Fehlt der Einladungstext in der Antwort aus mt, über Outlook oder Graph nachfragen. Ohne Text geht es auch.
+    const body =
+      eventBodyText(e) ??
+      (source === 'mt' ? eventBodyText((await this.api.eventDetails(eventId, true).catch(() => undefined))?.data) : undefined)
     return { attendees: mapAttendees(e?.attendees ?? e?.Attendees, organizerEmail) ?? [], organizerEmail, body }
   }
 
@@ -1754,9 +1756,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
   async getActivity(): Promise<ActivityItem[]> {
     const res = await this.api.messages('48:notifications', 60)
     const items = (res?.messages ?? []).map((m: any) => mapActivity(m, this.names)).filter(Boolean) as ActivityItem[]
-    this.activityItems = items
-    this.applyActivityRead()
-    return items.sort((a, b) => b.time - a.time)
+    this.activityItems = items.sort((a, b) => b.time - a.time)
+    this.activityComplete = !res?._metadata?.backwardLink || (res?.messages ?? []).some((m: any) => Number(m.id) <= this.activityHorizon)
+    return this.applyActivityRead()
   }
 
   private async refreshActivityCount(): Promise<void> {
@@ -1804,38 +1806,43 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return !!this.chats.get(key.conversationId)?.unread
   }
 
-  private applyActivityRead(): void {
+  private applyActivityRead(): ActivityItem[] {
     for (const it of this.activityItems) it.read = isActivityRead(it.id, this.activityHorizon, this.activityRead)
     this.activityUnread = this.activityItems.filter((i) => !i.read).length
     this.emit('changed')
+    return this.activityItems
   }
 
   // Ein Eintrag ist angeklickt. Ist damit alles bis zu ihm gelesen, rückt der Horizont auf dem Server
   // nach, dann gilt das auch in Teams und nach einem Neustart.
-  async markActivityItemRead(id: string): Promise<void> {
-    if (isActivityRead(id, this.activityHorizon, this.activityRead)) return
+  markActivityItemRead(id: string): ActivityItem[] {
     this.activityRead.add(id)
+    const items = this.applyActivityRead()
     const h = advanceHorizon(
-      this.activityItems.map((i) => i.id),
+      items.map((i) => i.id),
       this.activityHorizon,
       this.activityRead
     )
-    if (h > this.activityHorizon) {
-      await this.api.setConsumptionHorizon('48:notifications', `${h};${Date.now()};${h}`)
-      this.activityHorizon = h
-      for (const r of [...this.activityRead]) if (Number(r) <= h) this.activityRead.delete(r)
-    }
-    this.applyActivityRead()
+    if (this.activityComplete && h > this.activityHorizon) void this.setActivityHorizon(h).catch((e: Error) => log.warn(`[activity] Horizont: ${e.message}`))
+    return items
   }
 
-  async markActivityRead(): Promise<void> {
+  // Nacheinander schreiben: Käme ein älterer Horizont nach einem neueren an, übernähme der nächste Sync ihn
+  private setActivityHorizon(h: number): Promise<void> {
+    const run = this.horizonWrite.then(async () => {
+      if (h <= this.activityHorizon) return
+      await this.api.setConsumptionHorizon('48:notifications', `${h};${Date.now()};${h}`)
+      this.activityHorizon = Math.max(this.activityHorizon, h)
+    })
+    this.horizonWrite = run.catch(() => undefined)
+    return run
+  }
+
+  async markActivityRead(): Promise<ActivityItem[]> {
     const res = await this.api.messages('48:notifications', 1)
     const newest = res?.messages?.[0]?.id
-    if (!newest) return
-    await this.api.setConsumptionHorizon('48:notifications', `${newest};${Date.now()};${newest}`)
-    this.activityHorizon = Number(newest)
-    this.activityRead.clear()
-    this.applyActivityRead()
+    if (newest) await this.setActivityHorizon(Number(newest))
+    return this.applyActivityRead()
   }
 
   async getCallHistory(): Promise<CallLogEntry[]> {

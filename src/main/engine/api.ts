@@ -315,11 +315,11 @@ export class TeamsApi {
 
   // Ein Termin mit Teilnehmern. Die Liste aus mt-v2.1 hat keine, die Teams-Web-App lädt sie wie hier je
   // Termin nach. Die ID aus mt (objectId) gilt auch bei Outlook und Graph.
-  async eventDetails(eventId: string): Promise<{ source: string; data: any }> {
+  async eventDetails(eventId: string, skipMt = false): Promise<{ source: string; data: any }> {
     const errors: string[] = []
     const id = encodeURIComponent(eventId)
     const tries: [string, () => Promise<any>][] = []
-    if (this.engine.tokens.has('mt')) {
+    if (!skipMt && this.engine.tokens.has('mt')) {
       tries.push(['mt', () => this.json('mt', `${this.base('mt')}/v2.0/me/calendars/events/${id}?shouldDecryptData=true`)])
     }
     if (this.engine.tokens.findBearer('outlook.office')) {
@@ -336,22 +336,6 @@ export class TeamsApi {
       }
     }
     throw new ApiError(0, t('Teilnehmer nicht abrufbar ({errors})', { errors: errors.join('; ') || t('kein Token') }))
-  }
-
-  // Nur der Einladungstext, falls die Antwort aus mt keinen hatte. Über Outlook oder Graph, wie vorhanden.
-  async eventBody(eventId: string): Promise<any> {
-    const id = encodeURIComponent(eventId)
-    if (this.engine.tokens.findBearer('outlook.office')) {
-      try {
-        return await this.json('outlook', `https://outlook.office.com/api/v2.0/me/events/${id}?$select=Body`)
-      } catch {
-        /* weiter mit Graph */
-      }
-    }
-    if (this.engine.tokens.findBearer('graph.microsoft.com')) {
-      return this.json('graph', `https://graph.microsoft.com/v1.0/me/events/${id}?$select=body`)
-    }
-    return undefined
   }
 
   // Termin im Kalender dieses Kontos anlegen. Der nächste Weg kommt nur dran, wenn der vorige sicher

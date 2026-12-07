@@ -121,8 +121,8 @@ export interface ApiMethods {
   findSignaturesWithModel(parts: MailSignaturePart[]): (number | null)[] | null
   signatureModelAvailable(): boolean
   getActivity(accountId: string): ActivityItem[]
-  markActivityRead(accountId: string): void
-  markActivityItemRead(accountId: string, activityId: string): void
+  markActivityRead(accountId: string): ActivityItem[]
+  markActivityItemRead(accountId: string, activityId: string): ActivityItem[]
   getCallHistory(accountId: string): CallLogEntry[]
 
   joinMeeting(accountId: string, joinUrl: string, opts: { video: boolean; audio: boolean }): void

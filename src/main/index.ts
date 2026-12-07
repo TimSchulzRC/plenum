@@ -176,6 +176,7 @@ function showNotification(n: NotifyPayload): void {
   notif.on('click', () => {
     liveNotifications.forget(notif)
     analytics.track('notification_clicked', { kind: n.kind }, { active: true })
+    if (n.activityId) acct?.markActivityItemRead(n.activityId)
     showMain()
     const nav: NavigateRequest = {
       accountId: n.accountId,

@@ -39,15 +39,15 @@ export function ActivityView(): JSX.Element {
     .filter((a) => a.status === 'ready')
     .map((a) => a.id)
     .join(',')
+  const show = (id: string, items: ActivityItem[]) => setLists((l) => ({ ...l, [id]: { items } }))
 
   useEffect(() => {
     const ids = readyKey.split(',').filter(Boolean)
     let alive = true
-    // Gelesen ist ein Eintrag erst, wenn man ihn anklickt (wie in Teams), nicht schon beim Ansehen der Liste
     const load = (id: string) =>
       api
         .getActivity(id)
-        .then((items) => alive && setLists((l) => ({ ...l, [id]: { items } })))
+        .then((items) => alive && show(id, items))
         .catch((e: unknown) => alive && setLists((l) => ({ ...l, [id]: { ...l[id], error: ipcErrorText(e) } })))
     for (const id of ids) void load(id)
     const off = onEvent('activity-updated', (e) => ids.includes(e.accountId) && void load(e.accountId))
@@ -57,13 +57,6 @@ export function ActivityView(): JSX.Element {
     }
   }, [readyKey])
 
-  // Gelesen-Stand sofort in der Liste zeigen, der Abruf danach bestätigt ihn
-  const markRead = (accountId: string, ids?: Set<string>) =>
-    setLists((l) => {
-      const items = l[accountId]?.items
-      return items ? { ...l, [accountId]: { ...l[accountId], items: items.map((i) => (!i.read && (!ids || ids.has(i.id)) ? { ...i, read: true } : i)) } } : l
-    })
-
   const entries = useMemo(() => mergeByTime(accounts.map((a) => ({ accountId: a.id, items: lists[a.id]?.items ?? [] }))), [accounts, lists])
   const selected = activityId ? entries.find((e) => e.accountId === activeId && e.item.id === activityId) : undefined
   const conv = selected?.item.conversationId
@@ -71,24 +64,13 @@ export function ActivityView(): JSX.Element {
   const chat = conv ? snapshot?.chats.find((c) => c.id === conv) : undefined
   const channelTeam = conv ? snapshot?.teams.find((t) => t.channels.some((c) => c.id === conv)) : undefined
 
-  // Geöffnet heißt gelesen, auch wenn er über eine Mitteilung aufgeht
-  useEffect(() => {
-    if (!selected || selected.item.read) return
-    markRead(selected.accountId, new Set([selected.item.id]))
-    void api.markActivityItemRead(selected.accountId, selected.item.id).catch(() => undefined)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected?.accountId, selected?.item.id, selected?.item.read])
-
   const unread = accounts.filter((a) => lists[a.id]?.items?.some((i) => !i.read))
-  const markAllRead = () => {
-    for (const a of unread) {
-      markRead(a.id)
-      void api.markActivityRead(a.id).catch(() => undefined)
-    }
-  }
+  const markAllRead = () => unread.forEach((a) => void api.markActivityRead(a.id).then((items) => show(a.id, items)).catch(() => undefined))
 
   // Öffnet den Eintrag im Konto, zu dem er gehört. Kanäle öffnen in der Chat-Ansicht.
+  // Gelesen ist ein Eintrag erst, wenn man ihn öffnet (wie in Teams), nicht schon beim Ansehen der Liste.
   const open = (e: Entry) => {
+    if (!e.item.read) void api.markActivityItemRead(e.accountId, e.item.id).then((items) => show(e.accountId, items)).catch(() => undefined)
     const id = e.item.conversationId
     const team = id ? useStore.getState().snapshots[e.accountId]?.teams.find((t) => t.channels.some((c) => c.id === id)) : undefined
     if (team) {

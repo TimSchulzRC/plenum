@@ -3576,13 +3576,6 @@ button {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.ev-location a {
-  color: var(--brand-fg);
-  text-decoration: none;
-}
-.ev-location a:hover {
-  text-decoration: underline;
-}
 .ev-body {
   display: block;
   margin-top: 8px;
@@ -3597,10 +3590,10 @@ button {
   background: var(--hover-soft);
   border-radius: 6px;
 }
-.ev-body a {
+.linked a {
   color: var(--brand-fg);
   text-decoration: none;
 }
-.ev-body a:hover {
+.linked a:hover {
   text-decoration: underline;
 }

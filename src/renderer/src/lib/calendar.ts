@@ -200,7 +200,7 @@ export function joinSources<S extends { event: { joinUrl?: string; iCalUId?: str
 export function splitLinks(text: string): { text: string; url?: string }[] {
   const parts: { text: string; url?: string }[] = []
   let last = 0
-  for (const m of text.matchAll(/\bhttps?:\/\/[^\s<>"]+/gi)) {
+  for (const m of text.matchAll(/\bhttps?:\/\/[^\s<>"]+/g)) {
     const url = m[0].replace(/[.,;:!?)\]}'"]+$/, '')
     const at = m.index ?? 0
     if (at > last) parts.push({ text: text.slice(last, at) })

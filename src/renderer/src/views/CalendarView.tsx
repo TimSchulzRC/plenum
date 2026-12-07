@@ -166,7 +166,7 @@ export function CalendarView(): JSX.Element {
   const joinUrlFor = (m: Merged, accountId: string) =>
     m.sources.find((s) => s.accountId === accountId)?.event.joinUrl ||
     m.sources.find((s) => s.event.joinUrl)?.event.joinUrl ||
-    meetingLink(m.event.location)
+    m.sources.map((s) => meetingLink(s.event.location)).find(Boolean)
 
   const join = (m: Merged, accountId: string) => {
     const url = joinUrlFor(m, accountId)
@@ -397,7 +397,7 @@ export function CalendarView(): JSX.Element {
           <PopoverSurface style={{ width: 360 }}>
             <EventDetails key={open.m.key} m={open.m} multi={multi} byId={byId} color={color} accountId={preferred(open.m).accountId} />
             <div style={{ display: 'flex', gap: 8 }}>
-              {(open.m.sources.some((s) => s.event.joinUrl) || meetingLink(open.m.event.location)) && <JoinButton m={open.m} active={primaryId} byId={byId} onJoin={(id) => join(open.m, id)} />}
+              {joinUrlFor(open.m, preferred(open.m).accountId) && <JoinButton m={open.m} active={primaryId} byId={byId} onJoin={(id) => join(open.m, id)} />}
               <ChatButton m={open.m} preferred={preferred(open.m).accountId} onOpen={openChat} />
             </div>
           </PopoverSurface>
@@ -461,7 +461,7 @@ function EventDetails({
           <LinkedText className="ev-location" text={ev.location} />
         </div>
       )}
-      <Attendees m={m} loaded={details.loaded} pending={details.pending} accountId={accountId} addressOf={(id) => byId(id)?.upn} />
+      <Attendees m={m} details={details} accountId={accountId} addressOf={(id) => byId(id)?.upn} />
       {multi && (
         <div style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'flex-start', marginBottom: 4 }}>
           <CalendarLtr16Regular style={{ flexShrink: 0, marginTop: 2 }} />
@@ -482,28 +482,34 @@ function EventDetails({
 }
 
 // Text mit anklickbaren Links, die im Browser aufgehen
-function LinkedText({ text, className }: { text: string; className?: string }): JSX.Element {
+function LinkedText({ text, className }: { text: string; className: string }): JSX.Element {
   return (
-    <span className={className}>
-      {splitLinks(text).map((p, i) =>
-        p.url ? (
+    <span className={`linked ${className}`}>
+      {splitLinks(text).map(({ text, url }, i) =>
+        url ? (
           <a
             key={i}
-            href={p.url}
-            title={p.url}
+            href={url}
             onClick={(e) => {
               e.preventDefault()
-              void api.openExternal(p.url!)
+              void api.openExternal(url)
             }}
           >
-            {p.text}
+            {text}
           </a>
         ) : (
-          <span key={i}>{p.text}</span>
+          text
         )
       )}
     </span>
   )
+}
+
+const RESPONSES: Record<AttendeeResponse, { label: Msg; icon: JSX.Element }> = {
+  accepted: { label: 'Zugesagt', icon: <CheckmarkCircle16Filled className="resp-accepted" /> },
+  tentative: { label: 'Mit Vorbehalt', icon: <QuestionCircle16Filled className="resp-tentative" /> },
+  declined: { label: 'Abgelehnt##Termin', icon: <DismissCircle16Filled className="resp-declined" /> },
+  none: { label: 'Keine Antwort', icon: <Circle16Regular className="resp-none" /> }
 }
 
 // Beim Öffnen je Konto nachladen: Kopien ohne Teilnehmerliste (auch wenn eine andere eine hat: Die des
@@ -527,28 +533,9 @@ function useEventDetails(m: Merged, accountId: string): { loaded: Record<string,
   return { loaded, pending }
 }
 
-const RESPONSES: Record<AttendeeResponse, { label: Msg; icon: JSX.Element }> = {
-  accepted: { label: 'Zugesagt', icon: <CheckmarkCircle16Filled className="resp-accepted" /> },
-  tentative: { label: 'Mit Vorbehalt', icon: <QuestionCircle16Filled className="resp-tentative" /> },
-  declined: { label: 'Abgelehnt##Termin', icon: <DismissCircle16Filled className="resp-declined" /> },
-  none: { label: 'Keine Antwort', icon: <Circle16Regular className="resp-none" /> }
-}
-
 // Organisator und Eingeladene mit ihrer Antwort. Die Liste aus mt-v2.1 hat keine Teilnehmer, dann
 // lädt der Termin sie beim Öffnen je Konto nach (useEventDetails). Ohne Teilnehmer steht nur der Organisator da.
-function Attendees({
-  m,
-  loaded,
-  pending,
-  accountId,
-  addressOf
-}: {
-  m: Merged
-  loaded: Record<string, EventAttendees>
-  pending: boolean
-  accountId: string
-  addressOf: (id: string) => string | undefined
-}): JSX.Element | null {
+function Attendees({ m, details: { loaded, pending }, accountId, addressOf }: { m: Merged; details: ReturnType<typeof useEventDetails>; accountId: string; addressOf: (id: string) => string | undefined }): JSX.Element | null {
   const sources = m.sources.map((s) => {
     const r = loaded[s.accountId]
     return r && !s.event.attendees ? { ...s, event: { ...s.event, attendees: r.attendees, organizerEmail: s.event.organizerEmail ?? r.organizerEmail } } : s

@@ -40,12 +40,34 @@ export function htmlToText(html: string): string {
     .replace(/&(#\d+|#x[0-9a-f]+|\w+);/gi, (m, e: string) => {
       if (e[0] === '#') {
         const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)
-        return Number.isNaN(n) ? m : String.fromCodePoint(n)
+        return Number.isNaN(n) || n > 0x10ffff ? m : String.fromCodePoint(n)
       }
       return ENTITIES[e.toLowerCase()] ?? m
     })
     .replace(/\n{3,}/g, '\n\n')
     .trim()
+}
+
+// Einladungstext eines Termins (Outlook: Body, Graph: body) als Klartext. Links hinter Text bleiben als
+// „Text (https://…)“ erhalten, damit die Anzeige sie anklickbar macht.
+export function eventBodyText(e: any): string | undefined {
+  const b = e?.body ?? e?.Body
+  const raw = typeof b === 'string' ? b : (b?.content ?? b?.Content)
+  if (typeof raw !== 'string') return undefined
+  const text =
+    /^text$/i.test(b?.contentType ?? b?.ContentType ?? '') || !/<[a-z!/]/i.test(raw)
+      ? raw
+      : htmlToText(
+          raw
+            .replace(/<(head|style)\b[\s\S]*?<\/\1>/gi, '')
+            // Zeilenumbrüche im Quelltext zählen in HTML nicht
+            .replace(/\s+/g, ' ')
+            .replace(/<a\b[^>]*?\bhref\s*=\s*["'](https?:[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, inner: string) => {
+              const label = inner.replace(/<[^>]+>/g, '').trim()
+              return !label || href.startsWith(label) ? href : `${label} (${href})`
+            })
+        )
+  return text.replace(/[ \t]*\r?\n[ \t]*/g, '\n').replace(/\n{3,}/g, '\n\n').trim() || undefined
 }
 
 function parseJsonProp(v: unknown): any {
