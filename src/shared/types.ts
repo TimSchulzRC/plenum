@@ -463,8 +463,6 @@ export type CallAction =
   | 'stopShare'
   | 'raiseHand'
   | 'join'
-  | 'toggleChat'
-  | 'toggleRoster'
   | 'react'
   | 'cancelJoin'
   // Besprechung: aus dem Wartebereich einlassen (Argument: MRI oder 'all')

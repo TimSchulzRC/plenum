@@ -54,7 +54,6 @@ export type SessionEvent =
   | { type: 'conversation'; json: unknown }
   | { type: 'roster'; json: unknown }
   | { type: 'localParticipant'; json: unknown }
-  | { type: 'message'; json: unknown }
   | { type: 'operation'; kind: CallbackKind; json: unknown }
   // Der Dienst hat den Anruf auf den Medienserver umgezogen (ok) oder ist damit gescheitert
   | { type: 'retarget'; ok: boolean }
@@ -503,9 +502,6 @@ export class CallSession {
         return
       case 'localParticipantUpdate':
         this.deps.onEvent({ type: 'localParticipant', json: body })
-        return
-      case 'receiveMessage':
-        this.deps.onEvent({ type: 'message', json: body })
         return
       case 'retargetCompleted': {
         // Wie Teams (handleRetargetCompleted): Code 0 heißt geklappt, sonst bleibt der Anruf, wo er war

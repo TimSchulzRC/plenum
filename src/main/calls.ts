@@ -74,14 +74,8 @@ const END_TEXT: Partial<Record<EndReason, Msg>> = {
   failed: msg('Der Anruf konnte nicht gestartet werden.')
 }
 
-// Reaktionen im Menü des Anruffensters (Suchmuster) → Name bei Teams
-const REACTION_NAMES: [RegExp, string][] = [
-  [/like|gefällt/, 'like'],
-  [/heart|love|herz/, 'heart'],
-  [/applause|applaus|klatsch/, 'applause'],
-  [/laugh|lachen/, 'laugh'],
-  [/surprise|wow|überrasch/, 'surprised']
-]
+// Reaktionen, wie Teams sie im Anruf schickt (das Anruffenster nennt sie so)
+const REACTIONS = new Set(['like', 'heart', 'applause', 'laugh', 'surprised'])
 
 type CallOrigin = 'meeting' | 'call' | 'incoming'
 
@@ -686,7 +680,7 @@ export class CallManager {
   }
 
   // Neues Angebot der Gegenseite (Kamera der Gegenseite, Wechsel auf den Medienserver, Einlass aus dem Wartebereich)
-  private async answerOffer(call: Call, sdp: string, o?: { fresh: boolean; escalation: boolean }): Promise<string | null> {
+  private async answerOffer(call: Call, sdp: string, o: { fresh: boolean; escalation: boolean }): Promise<string | null> {
     if (o?.fresh) return this.answerStaged(call, sdp, o.escalation)
     // Während des Umzugs gelten Folgeangebote der neuen Verbindung (Teams: getCurrentSession() ist dann die
     // reconnectSession). Der Medienserver schickt kurz nach dem ersten Angebot oft noch eins.
@@ -811,7 +805,6 @@ export class CallManager {
     let ring: Ring | undefined
     const session = engine.createSession('incoming', {
       self,
-      callId: inv.callId,
       applyAnswer: async () => undefined,
       answerOffer: async (sdp, o) => (this.call?.session === session ? this.answerOffer(this.call, sdp, o) : null),
       onEvent: (e) => {
@@ -953,8 +946,6 @@ export class CallManager {
         return
       case 'localParticipant':
         if (call.roster.applyLocalParticipantUpdate(e.json)) this.rosterChanged(call)
-        return
-      case 'message':
         return
       case 'operation':
         if (/Failure$/.test(e.kind)) {
@@ -1258,8 +1249,6 @@ export class CallManager {
         raiseHand: connected && !!s?.hasLink('publishState'),
         react: connected && !!s?.hasLink('sendMessage'),
         join: call.phase === 'prejoin',
-        toggleChat: !!call.conversationId,
-        toggleRoster: true,
         admit: connected && !!s?.hasLink('admit'),
         muteParticipant: connected && !!s?.hasLink('mute')
       },
@@ -1376,10 +1365,10 @@ export class CallManager {
     }
   }
 
-  private async react(call: Call, match: string): Promise<void> {
+  private async react(call: Call, reaction: string): Promise<void> {
     const s = call.session
     if (!s) return
-    const name = REACTION_NAMES.find(([rx]) => rx.test(match.toLowerCase()))?.[1] ?? 'like'
+    const name = REACTIONS.has(reaction) ? reaction : 'like'
     await s.post('sendMessage', reactionBody(call.self, { name, operationId: newId() })).catch((e) => log.warn('reaction failed', (e as Error).message))
   }
 

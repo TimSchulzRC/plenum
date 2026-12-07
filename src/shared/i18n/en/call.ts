@@ -78,7 +78,6 @@ export default {
   'Deine Bildschirmfreigabe': 'Your screen share',
   'Du': 'You',
   'Teilnehmer##Stream': 'Participant',
-  'Teilnehmer {n}': 'Participant {n}',
   '{name} (Bildschirm)': '{name} (screen)',
 
   // renderer/src/call/Effects.tsx

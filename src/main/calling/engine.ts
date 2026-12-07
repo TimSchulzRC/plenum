@@ -127,7 +127,7 @@ export class CallingEngine {
     return this.trouter.surl
   }
 
-  createSession(kind: SessionKind, d: Pick<SessionDeps, 'self' | 'applyAnswer' | 'answerOffer' | 'onEvent'> & { callId?: string }): CallSession {
+  createSession(kind: SessionKind, d: Pick<SessionDeps, 'self' | 'applyAnswer' | 'answerOffer' | 'onEvent'>): CallSession {
     const s = new CallSession(kind, {
       ...d,
       surl: () => this.trouter.surl,
