@@ -771,13 +771,20 @@ function useAttachmentActions(accountId: string, onError: (e?: string) => void) 
   const saving = (messageId: string, attachmentId: string, mode: SaveMode) => pending.has(`${messageId}/${attachmentId}/${mode}`)
   const open = (messageId: string, attachmentId: string) =>
     void api.openMailAttachment(accountId, messageId, attachmentId, 'open').catch((e) => onError(ipcErrorText(e)))
-  const save = (messageId: string, attachmentId: string, mode: SaveMode) =>
-    void run(`${messageId}/${attachmentId}/${mode}`, async () => {
+  // Je Anhang nur ein Speichervorgang. Die Links im Chat sind nicht abschaltbar, ein Doppelklick
+  // käme sonst zweimal an, bevor pending neu gerendert ist.
+  const busy = useRef(new Set<string>())
+  const save = (messageId: string, attachmentId: string, mode: SaveMode) => {
+    const id = `${messageId}/${attachmentId}`
+    if (busy.current.has(id)) return
+    busy.current.add(id)
+    void run(`${id}/${mode}`, async () => {
       const path = await api.openMailAttachment(accountId, messageId, attachmentId, mode)
       if (!path) return null
       const file = fileName(path)
       return { text: mode === 'download' ? t('„{name}“ in Downloads gespeichert', { name: file }) : t('„{name}“ gespeichert', { name: file }), path }
-    })
+    }).finally(() => busy.current.delete(id))
+  }
   const saveAll = (m: MailMessage, target: 'downloads' | 'choose') =>
     void run('all', async () => {
       const r = await api.saveMailAttachments(
