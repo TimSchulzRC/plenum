@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ComponentProps, type JSX, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type JSX, type ReactNode } from 'react'
 import { Avatar, Button, Input, Menu, MenuDivider, MenuGroup, MenuGroupHeader, MenuItemRadio, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner, Tooltip } from '@fluentui/react-components'
 import {
   ArrowMaximize20Regular,
@@ -49,16 +49,15 @@ import { DeviceChevron } from './Effects'
 import { compactMain, OWN_SCREEN_LABEL, shownStreams, stageModel, type TileModel } from './layout'
 import './call.css'
 
-
 type DisplaySource = { id: string; name: string; thumbnail: string; kind: 'screen' | 'window' }
 
-// match sucht die Reaktion in der Teams-Oberfläche, bleibt also zweisprachig
-const REACTIONS: { emoji: string; label: Msg; match: string }[] = [
-  { emoji: '👍', label: msg('Gefällt mir'), match: '(like|gefällt)' },
-  { emoji: '❤️', label: msg('Herz'), match: '(heart|love|herz)' },
-  { emoji: '👏', label: msg('Applaus'), match: '(applause|applaus|klatsch)' },
-  { emoji: '😆', label: msg('Lachen'), match: '(laugh|lachen)' },
-  { emoji: '😮', label: msg('Überrascht'), match: '(surprise|wow|überrasch)' }
+// name: Reaktion, wie Teams sie verschickt
+const REACTIONS: { emoji: string; label: Msg; name: 'like' | 'heart' | 'applause' | 'laugh' | 'surprised' }[] = [
+  { emoji: '👍', label: msg('Gefällt mir'), name: 'like' },
+  { emoji: '❤️', label: msg('Herz'), name: 'heart' },
+  { emoji: '👏', label: msg('Applaus'), name: 'applause' },
+  { emoji: '😆', label: msg('Lachen'), name: 'laugh' },
+  { emoji: '😮', label: msg('Überrascht'), name: 'surprised' }
 ]
 
 function useCallState(): CallState | null {
@@ -98,7 +97,7 @@ function useVideoFit(): [VideoFit, (fit: VideoFit) => void] {
 function personFor(state: CallState, label: string, kind: TileModel['kind'], streamExternal?: boolean): VideoTileProps['person'] {
   if (kind === 'self') return undefined
   const name = label.replace(/ \(Bildschirm\)$/, '')
-  if (!name || name === OWN_SCREEN_LABEL || /^Teilnehmer( \d+)?$/.test(name)) return undefined
+  if (!name || name === OWN_SCREEN_LABEL || name === 'Teilnehmer') return undefined
   const p = state.participants.find((x) => x.name === name)
   if (p?.isMe) return undefined
   return { accountId: state.accountId, name, external: p?.external || streamExternal }
@@ -593,15 +592,14 @@ export default function CallApp(): JSX.Element {
   }, [])
 
   // Neue Personen im Wartebereich melden, wie Teams
-  const lobbyKey = (state?.lobby ?? []).map((p) => p.id).join('|')
-  const [seenLobby, setSeenLobby] = useState<string[]>([])
+  const lobby = state?.lobby
+  const canAdmit = !!state?.available.admit
+  const seenLobby = useRef(new Set<string>())
   useEffect(() => {
-    const lobby = state?.lobby ?? []
-    const fresh = lobby.filter((p) => !seenLobby.includes(p.id))
-    if (fresh.length && state?.available.admit) setNotice(fresh.length === 1 ? t('{name} wartet im Wartebereich.', { name: fresh[0].name }) : t('{n} Personen warten im Wartebereich.', { n: fresh.length }))
-    setSeenLobby(lobby.map((p) => p.id))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lobbyKey])
+    const fresh = (lobby ?? []).filter((p) => !seenLobby.current.has(p.id))
+    seenLobby.current = new Set((lobby ?? []).map((p) => p.id))
+    if (fresh.length && canAdmit) setNotice(fresh.length === 1 ? t('{name} wartet im Wartebereich.', { name: fresh[0].name }) : t('{n} Personen warten im Wartebereich.', { n: fresh.length }))
+  }, [lobby, canAdmit])
 
   useEffect(() => {
     if (!notice) return
@@ -662,9 +660,7 @@ export default function CallApp(): JSX.Element {
       </Centered>
     )
   } else if (state.phase === 'prejoin') {
-    body = (
-      <Prejoin state={state} self={streams.find((s) => s.kind === 'self')} />
-    )
+    body = <Prejoin state={state} self={streams.find((s) => s.kind === 'self')} />
   } else if (state.phase === 'lobby') {
     body = (
       <Centered>
@@ -703,12 +699,12 @@ export default function CallApp(): JSX.Element {
           )}
         </div>
         <div className="cw-bar-group">
-          <BarButton icon={<Chat24Regular />} label={t('Chat')} disabled={!state || (!state.conversationId && !can('toggleChat'))} onClick={() => void api.openCallChat()} />
+          <BarButton icon={<Chat24Regular />} label={t('Chat')} disabled={!state?.conversationId} onClick={() => void api.openCallChat()} />
           <BarButton
             icon={<People24Regular />}
             label={t('Personen')}
             active={showPeople}
-            badge={(state?.participants.length ?? 0) + (state?.available.admit ? (state?.lobby?.length ?? 0) : 0) || undefined}
+            badge={(state?.participants.length ?? 0) + (canAdmit ? (lobby?.length ?? 0) : 0) || undefined}
             disabled={!state}
             onClick={() => setShowPeople((v) => !v)}
           />
@@ -727,7 +723,7 @@ export default function CallApp(): JSX.Element {
               <div className="cw-reactions">
                 {REACTIONS.map((r) => (
                   <Tooltip key={r.emoji} content={t(r.label)} relationship="label">
-                    <button className="cw-reaction" onClick={() => act('react', r.match)}>
+                    <button className="cw-reaction" onClick={() => act('react', r.name)}>
                       {r.emoji}
                     </button>
                   </Tooltip>

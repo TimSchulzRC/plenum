@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { isTeamsSound, teamsSoundUrls } from '../src/shared/teams-sounds.ts'
+import { teamsSoundUrls } from '../src/shared/teams-sounds.ts'
 import { TeamsSounds } from '../src/main/teams-sounds.ts'
 import { playTeamsSound } from '../src/renderer/src/lib/teams-sound.ts'
 
@@ -21,17 +21,6 @@ async function withDir(fn: (dir: string) => Promise<void>): Promise<void> {
     await rm(dir, { recursive: true, force: true })
   }
 }
-
-test('Teams-Töne kommen vom Teams-CDN wie in der Web-App', () => {
-  assert.deepEqual(teamsSoundUrls('ring'), [
-    'https://statics.teams.cdn.office.net/evergreen-assets/audio/ring.mp3',
-    'https://teams.public.onecdn.static.microsoft/evergreen-assets/audio/ring.mp3'
-  ])
-  assert.equal(teamsSoundUrls('ringback')[0], 'https://statics.teams.cdn.office.net/evergreen-assets/audio/Teams_Call_Ringing.mp3')
-  assert.equal(isTeamsSound('ring'), true)
-  assert.equal(isTeamsSound('toString'), false)
-  assert.equal(isTeamsSound('../ring'), false)
-})
 
 test('lädt einen Ton einmal und nimmt danach die Datei im Datenordner', async () => {
   await withDir(async (dir) => {
@@ -77,7 +66,7 @@ test('gleichzeitige Anfragen teilen sich einen Download, Unbekanntes lädt nicht
     const [a, b] = await Promise.all([sounds.get('ring'), sounds.get('ring')])
     assert.deepEqual(a, MP3)
     assert.deepEqual(b, MP3)
-    assert.equal(await sounds.get('Teams_Call_Ended'), null)
+    for (const unknown of ['Teams_Call_Ended', 'toString', '../ring']) assert.equal(await sounds.get(unknown), null)
     assert.equal(calls, 1)
   })
 })

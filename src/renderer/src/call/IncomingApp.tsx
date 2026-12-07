@@ -14,7 +14,7 @@ function chime(ctx: AudioContext, out: AudioNode): () => void {
   master.gain.value = 0.18
   master.connect(out)
   const triad = (at: number) => {
-    ;[659.25, 830.61, 987.77].forEach((f, i) => {
+    for (const [i, f] of [659.25, 830.61, 987.77].entries()) {
       const o = ctx.createOscillator()
       const g = ctx.createGain()
       o.type = 'sine'
@@ -26,7 +26,7 @@ function chime(ctx: AudioContext, out: AudioNode): () => void {
       o.connect(g).connect(master)
       o.start(start)
       o.stop(start + 0.65)
-    })
+    }
   }
   const ring = () => {
     const now = ctx.currentTime + 0.05

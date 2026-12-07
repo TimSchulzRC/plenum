@@ -66,11 +66,7 @@ export function playTeamsSound(sound: TeamsSound, opts: { gain: number; sink?: s
     stop: () => {
       if (stopped) return
       stopped = true
-      try {
-        stopPlaying()
-      } catch {
-        /* schon beendet */
-      }
+      stopPlaying()
       void ctx.close().catch(() => undefined)
     }
   }

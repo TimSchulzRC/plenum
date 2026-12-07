@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 // Medienfenster eines Anrufs (versteckt, Route /media). Hält die WebRTC-Verbindung zu Teams: Mikrofon,
 // Kamera, Bildschirmfreigabe, Ton der Gegenseite und in Besprechungen den Datenkanal main-channel.
 // Die Signalisierung macht der Hauptprozess (src/main/calling). Er schickt Befehle (media-cmd) und bekommt
@@ -15,6 +14,7 @@ import {
   SELF_STREAM,
   type LocalDescription,
   type MediaCommand,
+  type MediaDevicesChoice,
   type MediaEvent,
   type MediaHostMessage,
   type MediaPlanEntry,
@@ -77,25 +77,41 @@ async function capture(kind: 'audio' | 'video', attempts: MediaTrackConstraints[
   return null
 }
 
+function setCodecs(t: RTCRtpTransceiver, codecs: RTCRtpCodec[]): void {
+  try {
+    t.setCodecPreferences(codecs)
+  } catch (e) {
+    log(`Codec-Vorgabe gescheitert: ${String(e).slice(0, 80)}`)
+  }
+}
+
+// Felder aus inbound-rtp und media-source, die der Pegel braucht
+interface AudioLevelStats {
+  type: RTCStatsType
+  kind?: string
+  audioLevel?: number
+}
+
 interface Slot {
   label: string
   transceiver: RTCRtpTransceiver
 }
 
+type DeviceKind = Extract<MediaCommand, { op: 'device' }>['kind']
+
 class CallMedia {
   pc: RTCPeerConnection | null = null
-  setup?: MediaSetup
-  slots: Slot[] = []
-  mic: MediaStreamTrack | null = null
   camera: MediaStreamTrack | null = null
   screen: MediaStreamTrack | null = null
-  muted = false
-  volume = 100
-  soundMuted = false
-  devices: { mic?: string; camera?: string; speaker?: string } = {}
-  noiseSuppression = true
-  dc: RTCDataChannel | null = null
   mcp: MediaControl | null = null
+  private slots: Slot[] = []
+  private mic: MediaStreamTrack | null = null
+  private muted = false
+  private volume = 100
+  private soundMuted = false
+  private devices: MediaDevicesChoice = {}
+  private noiseSuppression = true
+  private dc: RTCDataChannel | null = null
   private audioEls = new Map<string, HTMLAudioElement>()
   private levelTimer?: ReturnType<typeof setInterval>
   private lastLevels = { remote: -1, self: -1 }
@@ -103,7 +119,6 @@ class CallMedia {
 
   async init(setup: MediaSetup): Promise<void> {
     this.close()
-    this.setup = setup
     this.muted = setup.muted
     this.volume = setup.volume
     this.soundMuted = setup.soundMuted
@@ -154,19 +169,20 @@ class CallMedia {
 
   // Video nur H.264 (danach AV1) mit rtx, wie Teams es im SDP verlangt
   private preferCodecs(t: RTCRtpTransceiver): void {
-    try {
-      const prefs = videoCodecPreferences(RTCRtpReceiver.getCapabilities('video')?.codecs ?? [])
-      if (prefs.length) t.setCodecPreferences(prefs)
-    } catch (e) {
-      log(`Codec-Vorgabe gescheitert: ${String(e).slice(0, 80)}`)
-    }
+    const prefs = videoCodecPreferences(RTCRtpReceiver.getCapabilities('video')?.codecs ?? [])
+    if (prefs.length) setCodecs(t, prefs)
+  }
+
+  private dropChannel(): void {
+    const dc = this.dc
+    if (!dc) return
+    dc.onopen = dc.onmessage = dc.onclose = null
+    if (dc.readyState !== 'closed') dc.close()
+    this.dc = null
   }
 
   private attachChannel(dc: RTCDataChannel): void {
-    if (this.dc && this.dc !== dc) {
-      this.dc.onopen = this.dc.onmessage = this.dc.onclose = null
-      if (this.dc.readyState !== 'closed') this.dc.close()
-    }
+    if (this.dc !== dc) this.dropChannel()
     this.mcp?.close()
     dc.binaryType = 'arraybuffer'
     this.dc = dc
@@ -176,9 +192,7 @@ class CallMedia {
         else throw new Error('closed')
       },
       log,
-      onDominantSpeakers: (history) => emit({ ev: 'dominantSpeakers', history }),
-      onSendLimits: (limits) => emit({ ev: 'sendLimits', limits }),
-      onState: (state) => emit({ ev: 'mcp', state })
+      onDominantSpeakers: (history) => emit({ ev: 'dominantSpeakers', history })
     })
     this.mcp = mcp
     dc.onopen = () => {
@@ -411,9 +425,7 @@ class CallMedia {
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: SHARE_CONSTRAINTS, audio: false })
       const track = stream.getVideoTracks()[0]
       if (!track) return { changed: false, on: false }
-      // Nicht 'text' wie Teams: Damit kodiert OpenH264 im Bildschirm-Modus, und der geht im Test nie unter QP 26,
-      // auch mit 4 Mbit/s nicht. Text und Kanten bleiben verwaschen. Mit 'motion' wird ein ruhiges Bild nach und
-      // nach scharf (QP 13). Die Auflösung hält trotzdem degradationPreference unten.
+      // 'motion' statt 'text' wie Teams: Damit wird stehender Text scharf, mit 'text' bleibt er verwaschen
       track.contentHint = 'motion'
       track.onended = () => {
         if (this.screen === track) emit({ ev: 'shareEnded' })
@@ -433,43 +445,13 @@ class CallMedia {
     const changed = s.transceiver.direction !== want
     s.transceiver.direction = want
     if (this.screen) {
-      try {
-        const p = s.transceiver.sender.getParameters()
-        if (!p.encodings?.length) p.encodings = [{}]
-        ;(p as any).degradationPreference = 'maintain-resolution'
-        await s.transceiver.sender.setParameters(p)
-      } catch {
-        /* nicht jede Version kennt es */
-      }
-      this.checkShare(this.screen, s.transceiver.sender)
+      // Bei wenig Bandbreite lieber weniger Bilder pro Sekunde als eine kleinere Auflösung
+      const sender = s.transceiver.sender
+      const p = sender.getParameters()
+      p.degradationPreference = 'maintain-resolution'
+      await sender.setParameters(p).catch((e: unknown) => log(`Teilen: degradationPreference abgelehnt: ${String(e).slice(0, 80)}`))
     }
     return { changed, on: !!this.screen }
-  }
-
-  // Nach 10 s und nach 1 min ins Log, wie das geteilte Bild rausgeht: ob überhaupt Bilder kodiert werden (ein
-  // zu großer Bildschirm lieferte stumm 0), in welcher Größe, mit welcher Bitrate und wie stark komprimiert
-  // (QP: je höher, desto matschiger; H.264 reicht bis 51). Nur Zahlen.
-  private checkShare(track: MediaStreamTrack, sender: RTCRtpSender): void {
-    const started = Date.now()
-    for (const after of [10_000, 60_000]) {
-      setTimeout(() => {
-        if (this.screen !== track) return
-        void sender
-          .getStats()
-          .then((stats) => log(`Teilen nach ${after / 1000} s: ${shareStats(stats, (Date.now() - started) / 1000, this.shareLimitKbps())}`))
-          .catch(() => undefined)
-      }, after)
-    }
-  }
-
-  // b=AS der Teilen-m-Zeile in der Beschreibung der Gegenseite: so viel darf Chromium höchstens senden
-  private shareLimitKbps(): number | undefined {
-    const sdp = this.pc?.remoteDescription?.sdp
-    const mid = this.slot('applicationsharing-video')?.transceiver.mid
-    if (!sdp || !mid) return undefined
-    const section = sdp.split(/\r?\n(?=m=)/).find((x) => new RegExp(`^a=mid:${mid}\\r?$`, 'm').test(x))
-    const as = section && /^b=AS:(\d+)/m.exec(section)
-    return as ? Number(as[1]) : undefined
   }
 
   setSound(volume: number, muted: boolean): void {
@@ -483,7 +465,7 @@ class CallMedia {
     el.volume = Math.max(0, Math.min(1, this.volume / 100))
     el.muted = this.soundMuted
     const sink = this.devices.speaker
-    if (sink && (el as any).setSinkId) void (el as any).setSinkId(sink).catch(() => undefined)
+    if (sink) el.setSinkId(sink).catch(() => undefined)
   }
 
   async listDevices(): Promise<CallDevices> {
@@ -498,14 +480,23 @@ class CallMedia {
     return { mics: pick('audioinput', micId), cameras: pick('videoinput', camId), speakers: pick('audiooutput', this.devices.speaker), noiseSuppression: this.noiseSuppression }
   }
 
-  async setDevice(kind: string, id: string): Promise<{ changed: boolean }> {
+  // Ein Wechsel ändert keine m-Zeile, braucht also nie ein neues Angebot
+  async setDevice(kind: DeviceKind, id: string): Promise<{ changed: boolean }> {
     if (kind === 'speaker') {
       this.devices.speaker = id
       for (const el of this.audioEls.values()) this.applySoundTo(el)
       this.ring?.setSink(id)
-      return { changed: false }
-    }
-    if (kind === 'mic' || kind === 'noise') {
+    } else if (kind === 'camera') {
+      const prev = this.devices.camera
+      this.devices.camera = id
+      if (this.camera) {
+        if (!(await this.openCamera(false))) {
+          this.devices.camera = prev
+          throw new Error('device-unavailable')
+        }
+        await this.slot('main-video')?.transceiver.sender.replaceTrack(this.camera)
+      }
+    } else {
       const prev = { mic: this.devices.mic, noise: this.noiseSuppression }
       if (kind === 'mic') this.devices.mic = id
       else this.noiseSuppression = id === 'on'
@@ -514,22 +505,7 @@ class CallMedia {
         this.noiseSuppression = prev.noise
         throw new Error('device-unavailable')
       }
-      const s = this.slot('main-audio')
-      if (s) await s.transceiver.sender.replaceTrack(this.mic)
-      return { changed: false }
-    }
-    if (kind === 'camera') {
-      const prev = this.devices.camera
-      this.devices.camera = id
-      if (this.camera) {
-        if (!(await this.openCamera(false))) {
-          this.devices.camera = prev
-          throw new Error('device-unavailable')
-        }
-        const s = this.slot('main-video')
-        if (s) await s.transceiver.sender.replaceTrack(this.camera)
-      }
-      return { changed: false }
+      await this.slot('main-audio')?.transceiver.sender.replaceTrack(this.mic)
     }
     return { changed: false }
   }
@@ -538,20 +514,12 @@ class CallMedia {
   private async levels(): Promise<void> {
     const pc = this.pc
     if (!pc || pc.connectionState === 'closed' || this !== media) return
-    let remote = 0
-    let self = 0
-    try {
-      const stats = await pc.getStats()
-      stats.forEach((s: any) => {
-        if (s.type === 'inbound-rtp' && s.kind === 'audio' && typeof s.audioLevel === 'number') remote = Math.max(remote, s.audioLevel)
-        if (s.type === 'media-source' && s.kind === 'audio' && typeof s.audioLevel === 'number') self = Math.max(self, s.audioLevel)
-      })
-    } catch {
-      return
-    }
-    if (this.muted) self = 0
-    const r = Math.round(remote * 20) / 20
-    const m = Math.round(self * 20) / 20
+    const stats = await pc.getStats().catch(() => null)
+    if (!stats) return
+    const all: AudioLevelStats[] = [...stats.values()]
+    const level = (type: RTCStatsType) => Math.max(0, ...all.filter((s) => s.type === type && s.kind === 'audio').map((s) => s.audioLevel ?? 0))
+    const r = Math.round(level('inbound-rtp') * 20) / 20
+    const m = this.muted ? 0 : Math.round(level('media-source') * 20) / 20
     if (r !== this.lastLevels.remote || m !== this.lastLevels.self) {
       this.lastLevels = { remote: r, self: m }
       emit({ ev: 'levels', remote: r, self: m })
@@ -590,11 +558,7 @@ class CallMedia {
     clearInterval(this.levelTimer)
     this.mcp?.close()
     this.mcp = null
-    if (this.dc) {
-      this.dc.onopen = this.dc.onmessage = this.dc.onclose = null
-      if (this.dc.readyState !== 'closed') this.dc.close()
-    }
-    this.dc = null
+    this.dropChannel()
     for (const el of this.audioEls.values()) {
       el.srcObject = null
       el.remove()
@@ -650,35 +614,30 @@ async function both<T>(fn: (m: CallMedia) => T | Promise<T>): Promise<T> {
   return fn(media)
 }
 
-// Logzeile zum Teilen aus den Statistiken des Senders
-function shareStats(stats: RTCStatsReport, seconds: number, limitKbps: number | undefined): string {
-  let out: any
-  let pair: any
-  const codecs = new Map<string, string>()
-  stats.forEach((r: any) => {
-    if (r.type === 'outbound-rtp') out = r
-    if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') pair = r
-    if (r.type === 'codec') codecs.set(r.id, String(r.mimeType ?? '').replace(/^video\//, ''))
-  })
-  if (!out) return 'kein Sendestrom'
-  const frames = out.framesEncoded ?? 0
-  const kbps = (n: number | undefined) => (typeof n === 'number' ? Math.round(n / 1000) : '?')
-  const parts = [
-    `${frames} Bilder kodiert`,
-    `${out.frameWidth ?? 0}×${out.frameHeight ?? 0}`,
-    `${out.framesPerSecond ?? 0} B/s`,
-    `${codecs.get(out.codecId) ?? '?'} ${out.encoderImplementation ?? '?'}`,
-    `${kbps(((out.bytesSent ?? 0) * 8) / Math.max(seconds, 1))} kbit/s im Mittel`,
-    `Ziel ${kbps(out.targetBitrate)} kbit/s`,
-    `QP ${frames && typeof out.qpSum === 'number' ? Math.round(out.qpSum / frames) : '?'}`,
-    `Grenze ${out.qualityLimitationReason ?? '?'}`,
-    `verfügbar ${kbps(pair?.availableOutgoingBitrate)} kbit/s`,
-    `b=AS ${limitKbps ?? '-'}`
-  ]
-  return parts.join(', ')
-}
-
 // ---------- Medienbrücke (Senderseite) ----------
+
+const BRIDGE_BITRATE = 'x-google-start-bitrate=4000;x-google-min-bitrate=1500;x-google-max-bitrate=15000'
+const VIDEO_RTPMAP = /^a=rtpmap:(\d+) (VP8|VP9|H264|AV1)/i
+
+// Startbitrate anheben, damit das Bild auf der lokalen Strecke sofort scharf ist
+function boostBitrate(sdp: string): string {
+  const lines = sdp.split('\r\n')
+  const videoPts = new Set<string>()
+  let inVideo = false
+  for (const l of lines) {
+    if (l.startsWith('m=')) inVideo = l.startsWith('m=video')
+    const pt = inVideo && VIDEO_RTPMAP.exec(l)?.[1]
+    if (pt) videoPts.add(pt)
+  }
+  return lines
+    .flatMap((l) => {
+      const fmtpPt = /^a=fmtp:(\d+) /.exec(l)?.[1]
+      if (fmtpPt && videoPts.has(fmtpPt) && !l.includes('x-google-start-bitrate')) return [`${l};${BRIDGE_BITRATE}`]
+      const pt = VIDEO_RTPMAP.exec(l)?.[1]
+      return pt && !sdp.includes(`a=fmtp:${pt} `) ? [l, `a=fmtp:${pt} ${BRIDGE_BITRATE}`] : [l]
+    })
+    .join('\r\n')
+}
 
 interface Src {
   id: string
@@ -699,7 +658,7 @@ interface Receiver {
 class Bridge {
   private receivers = new Map<number, Receiver>()
   private sources = new Map<string, Src>()
-  labels: Record<string, StreamLabel> = {}
+  private labels: Record<string, StreamLabel> = {}
   private lastStreamsJson = ''
   private scanTimer: ReturnType<typeof setTimeout> | null = null
   private codecOrder: RTCRtpCodec[] | null | undefined
@@ -731,7 +690,7 @@ class Bridge {
     return out
   }
 
-  infos(): MediaStreamInfo[] {
+  private infos(): MediaStreamInfo[] {
     return [...this.sources.values()].map((s) => {
       const l = this.labels[s.id]
       const st = s.track.getSettings()
@@ -741,7 +700,7 @@ class Bridge {
     })
   }
 
-  scanNow(): void {
+  private scanNow(): void {
     this.sources = this.collect()
     const info = this.infos()
     const json = JSON.stringify(info.map((i) => ({ ...i, width: undefined, height: undefined })))
@@ -757,29 +716,29 @@ class Bridge {
     this.scan()
   }
 
-  private sendMap(r: Receiver): void {
+  // Transceiver-MID -> Stream-ID
+  private mids(r: Receiver): Record<string, string> {
     const mids: Record<string, string> = {}
     for (const t of r.pc.getTransceivers()) {
       if (!t.mid) continue
       for (const [sid, s] of r.senders) if (s === t.sender) mids[t.mid] = sid
     }
-    post({ type: 'bridge', msg: { type: 'map', receiverId: r.id, mids } })
+    return mids
+  }
+
+  private sendMap(r: Receiver): void {
+    post({ type: 'bridge', msg: { type: 'map', receiverId: r.id, mids: this.mids(r) } })
   }
 
   // H.264 vor VP8: macOS kodiert H.264 in Hardware. Jeder Stream wird für die Brücke neu kodiert.
   private preferred(): RTCRtpCodec[] | null {
     if (this.codecOrder !== undefined) return this.codecOrder
-    this.codecOrder = null
-    try {
-      const codecs = RTCRtpSender.getCapabilities('video')?.codecs ?? []
-      const rank = (c: RTCRtpCodec): number => {
-        if (c.mimeType.toLowerCase() !== 'video/h264' || !/packetization-mode=1/.test(c.sdpFmtpLine ?? '')) return 2
-        return /profile-level-id=42e0/i.test(c.sdpFmtpLine ?? '') ? 0 : 1
-      }
-      if (codecs.some((c) => rank(c) < 2)) this.codecOrder = [...codecs].sort((a, b) => rank(a) - rank(b))
-    } catch {
-      /* ignore */
+    const codecs = RTCRtpSender.getCapabilities('video')?.codecs ?? []
+    const rank = (c: RTCRtpCodec): number => {
+      if (c.mimeType.toLowerCase() !== 'video/h264' || !/packetization-mode=1/.test(c.sdpFmtpLine ?? '')) return 2
+      return /profile-level-id=42e0/i.test(c.sdpFmtpLine ?? '') ? 0 : 1
     }
+    this.codecOrder = codecs.some((c) => rank(c) < 2) ? [...codecs].sort((a, b) => rank(a) - rank(b)) : null
     return this.codecOrder
   }
 
@@ -789,24 +748,16 @@ class Bridge {
     for (const t of pc.getTransceivers()) {
       if (this.codecSet.has(t)) continue
       this.codecSet.add(t)
-      try {
-        t.setCodecPreferences(codecs)
-      } catch {
-        /* ignore */
-      }
+      setCodecs(t, codecs)
     }
   }
 
-  private tune(sender: RTCRtpSender, kind: string): void {
-    try {
-      const p = sender.getParameters()
-      if (!p.encodings || p.encodings.length === 0) p.encodings = [{}]
-      p.encodings[0].maxBitrate = kind === 'screen' ? 12_000_000 : 4_000_000
-      ;(p as any).degradationPreference = kind === 'screen' ? 'maintain-resolution' : 'balanced'
-      sender.setParameters(p).catch(() => undefined)
-    } catch {
-      /* ignore */
-    }
+  private tune(sender: RTCRtpSender, kind: Src['kind']): void {
+    const p = sender.getParameters()
+    if (!p.encodings.length) p.encodings = [{}]
+    p.encodings[0].maxBitrate = kind === 'screen' ? 12_000_000 : 4_000_000
+    p.degradationPreference = kind === 'screen' ? 'maintain-resolution' : 'balanced'
+    sender.setParameters(p).catch(() => undefined)
   }
 
   private sync(r: Receiver): void {
@@ -852,46 +803,16 @@ class Bridge {
       this.preferCodecs(r.pc)
       const offer = await r.pc.createOffer()
       await r.pc.setLocalDescription(offer)
-      const mids: Record<string, string> = {}
-      for (const t of r.pc.getTransceivers()) {
-        if (!t.mid) continue
-        for (const [sid, s] of r.senders) if (s === t.sender) mids[t.mid] = sid
-      }
-      post({ type: 'bridge', msg: { type: 'offer', receiverId: r.id, sdp: r.pc.localDescription?.sdp ?? '', mids } })
+      post({ type: 'bridge', msg: { type: 'offer', receiverId: r.id, sdp: r.pc.localDescription?.sdp ?? '', mids: this.mids(r) } })
     } catch (e) {
       log(`Brücke: Aushandeln gescheitert ${String(e).slice(0, 80)}`)
       r.negotiating = false
     }
   }
 
-  // Startbitrate anheben, damit das Bild auf der lokalen Strecke sofort scharf ist
-  private boost(sdp: string): string {
-    const lines = sdp.split('\r\n')
-    const videoPts = new Set<string>()
-    let inVideo = false
-    for (const l of lines) {
-      if (l.startsWith('m=')) inVideo = l.startsWith('m=video')
-      const m = inVideo ? l.match(/^a=rtpmap:(\d+) (VP8|VP9|H264|AV1)/i) : null
-      if (m) videoPts.add(m[1])
-    }
-    const out: string[] = []
-    for (const l of lines) {
-      const m = l.match(/^a=fmtp:(\d+) (.*)$/)
-      if (m && videoPts.has(m[1]) && !/x-google-start-bitrate/.test(l)) {
-        out.push(`${l};x-google-start-bitrate=4000;x-google-min-bitrate=1500;x-google-max-bitrate=15000`)
-        continue
-      }
-      out.push(l)
-      const rm = l.match(/^a=rtpmap:(\d+) (VP8|VP9|H264|AV1)/i)
-      if (rm && !sdp.includes(`a=fmtp:${rm[1]} `)) out.push(`a=fmtp:${rm[1]} x-google-start-bitrate=4000;x-google-min-bitrate=1500;x-google-max-bitrate=15000`)
-    }
-    return out.join('\r\n')
-  }
-
-  async onMessage(msg: BridgeMessage & { receiverId?: number }): Promise<void> {
+  async onMessage(msg: BridgeMessage): Promise<void> {
     if (msg.type === 'subscribe') {
-      const old = this.receivers.get(msg.receiverId)
-      if (old) old.pc.close()
+      this.receivers.get(msg.receiverId)?.pc.close()
       const pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' })
       const r: Receiver = { id: msg.receiverId, pc, want: msg.streams === 'all' ? 'all' : new Set(msg.streams), senders: new Map(), free: [], negotiating: false, again: false }
       this.receivers.set(r.id, r)
@@ -906,8 +827,7 @@ class Bridge {
       this.scanNow()
       if (r.senders.size === 0) {
         // Auch ohne Video verbinden, damit spätere Tracks per replaceTrack laufen
-        pc.addTransceiver('video', { direction: 'sendonly' })
-        r.free.push(pc.getTransceivers()[0].sender)
+        r.free.push(pc.addTransceiver('video', { direction: 'sendonly' }).sender)
         void this.negotiate(r)
       }
       post({ type: 'streams', streams: this.infos() })
@@ -924,7 +844,7 @@ class Bridge {
       this.sync(r)
     } else if (msg.type === 'answer') {
       try {
-        await r.pc.setRemoteDescription({ type: 'answer', sdp: this.boost(msg.sdp) })
+        await r.pc.setRemoteDescription({ type: 'answer', sdp: boostBitrate(msg.sdp) })
       } catch (e) {
         log(`Brücke: Antwort gescheitert ${String(e).slice(0, 80)}`)
       }
@@ -997,7 +917,6 @@ export function startMediaHost(): void {
       (e: unknown) => post({ type: 'result', id, ok: false, error: e instanceof Error ? `${e.name}: ${e.message}` : String(e) })
     )
   })
-  window.teams.on('bridge-in', (msg) => void bridge.onMessage(msg as BridgeMessage & { receiverId?: number }))
-  navigator.mediaDevices.addEventListener('devicechange', () => emit({ ev: 'devicesChanged' }))
+  window.teams.on('bridge-in', (msg) => void bridge.onMessage(msg))
   post({ type: 'ready' })
 }
