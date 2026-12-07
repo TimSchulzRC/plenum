@@ -14,11 +14,6 @@ export const PRESENCE_AUDIENCE = 'https://presence.teams.microsoft.com'
 export const SUBSTRATE_AUDIENCE = 'https://substrate.office.com'
 export const TEAMS_AUDIENCES = [CHATSVCAGG_AUDIENCE, SPACES_AUDIENCE, PRESENCE_AUDIENCE, SUBSTRATE_AUDIENCE]
 
-// PLENUM_OWN_TEAMS=0: Teams wie bisher nur mit den Werten der Web-App (Vergleich vorher/nachher)
-export function ownTeamsEnabled(env: Record<string, string | undefined> = process.env): boolean {
-  return env.PLENUM_OWN_TEAMS !== '0'
-}
-
 export const AUTHZ_URL = 'https://teams.microsoft.com/api/authsvc/v1.0/authz'
 
 // Welche Schlüssel aus regionGtms welche Familie liefern, der erste vorhandene gewinnt. So wählt die
@@ -50,9 +45,7 @@ function callingUrls(gtms: Record<string, unknown>): AuthzResult['calling'] {
   for (const [k, key] of Object.entries(CALLING_KEYS) as [keyof typeof CALLING_KEYS, string][]) {
     const v = gtms[key]
     if (typeof v !== 'string') continue
-    // Der Trouter für Anrufe spricht /v4/a (wie die Web-App: /v3/c wird ersetzt)
-    const url = k === 'trouter' ? v.replace(/^wss:/, 'https:').replace(/\/v3\/c\/?$/, '/v4/a') : v
-    if (mayReceiveTokens(url)) out[k] = url
+    if (mayReceiveTokens(v)) out[k] = v
   }
   return Object.keys(out).length ? out : undefined
 }
@@ -190,6 +183,8 @@ export interface AuthzOptions {
   // Versionskennung der Web-App, sobald bekannt
   clientVersion?: () => string | undefined
   onResult: (r: AuthzResult) => void
+  // Teams lässt das Konto so nicht (401/403 mit frischem Spaces-Token)
+  onDenied?: (status: number) => void
   log?: (line: string) => void
   now?: () => number
 }
@@ -260,13 +255,14 @@ export class TeamsAuthz {
       if (res.status !== 200) {
         const kind = classifyAuthzStatus(res.status)
         if (kind === 'transient') this.failures++
-        this.note(`${kind}:${res.status}`, `Skype-Token: authz antwortet mit HTTP ${res.status}, Teams nutzt den Skype-Token der Web-App`)
+        else this.opts.onDenied?.(res.status)
+        this.note(`${kind}:${res.status}`, `Skype-Token: authz antwortet mit HTTP ${res.status}`)
         return undefined
       }
       const r = parseAuthz(res.json, this.now())
       if (!r) {
         this.failures++
-        this.note('no-token', 'Skype-Token: authz-Antwort ohne Skype-Token, Teams nutzt den Skype-Token der Web-App')
+        this.note('no-token', 'Skype-Token: authz-Antwort ohne Skype-Token')
         return undefined
       }
       this.failures = 0

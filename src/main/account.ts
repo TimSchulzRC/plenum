@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { app } from 'electron'
+import { app, net } from 'electron'
 import { EventEmitter } from 'node:events'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { Engine, enginePreloadPath } from './engine/engine'
+import { chromeUserAgent, Engine, enginePreloadPath, engineSession } from './engine/engine'
 import { TeamsApi, ApiError, clientMessageId } from './engine/api'
 import { amsImageIds, replaceInlineImages } from './engine/ams'
 import { channelFilesTarget, chatFilesTarget, filesEntry, inviteMembers, inviteRecipients, uploadDriveFile, type UploadTarget } from './engine/chat-files'
@@ -60,10 +60,13 @@ import { unreadChats, unreadTeams } from '@shared/badge'
 import { log } from './log'
 import { analytics } from './analytics'
 import { errorSummary } from '@shared/analytics'
-import { parseRealtimeFrame } from './engine/realtime'
+import { parseRealtimeEvents } from './engine/realtime'
+import { TEAMS_CLIENT_VERSION } from './engine/teams-auth'
+import { CHAT_APP, openSocket, stableEndpointId, Trouter } from './calling/trouter'
+import { isActive, PresenceReporter } from './presence-reporter'
 import { mapAttendees } from '@shared/attendees'
 import { OlderCursors } from './older-cursors'
-import { OwnTokens } from './own-tokens'
+import { OwnTokens, type OwnFailure } from './own-tokens'
 import { foreignHome, guestSession, parseTenants } from './tenants'
 import { compareText, getLocale, msg, t } from '@shared/i18n'
 
@@ -108,6 +111,8 @@ interface AccountEvents {
 }
 
 const SYNC_INTERVAL = 12_000
+// So lange darf es ohne Web-App bis „bereit“ dauern, dann startet sie doch (nur mit Netz)
+const OWN_TIMEOUT = 90_000
 const FULL_SYNC_INTERVAL = 15 * 60_000
 const DUPLICATE_TEXT = msg('Das ist der Mandant des Hauptkontos. In den Einstellungen entfernen.')
 const PRESENCE_INTERVAL = 60_000
@@ -168,8 +173,14 @@ export class AccountService extends EventEmitter<AccountEvents> {
   private authFailures = 0
   private sessionReloadAt = 0
   private inCall: () => boolean
-  // Eigene Tokens für Mail und Kalender, nur beim Hauptkonto
-  private ownTokens?: OwnTokens
+  // Eigene Tokens: Damit läuft das Konto ohne Teams-Web-App (Hauptkonto auch Mail und Kalender)
+  private readonly ownTokens: OwnTokens
+  private ownTimer?: NodeJS.Timeout
+  // Die eigene Anmeldung ging nicht, das Konto läuft bis zum nächsten Start mit Web-App
+  private fellBack = false
+  // Echtzeit des Chat-Dienstes (Nachrichten, Tippen, Lesebestätigungen) über eine eigene Trouter-Verbindung
+  private readonly chatTrouter: Trouter
+  private readonly presenceReporter: PresenceReporter
 
   constructor(
     public record: AccountRecord,
@@ -186,13 +197,71 @@ export class AccountService extends EventEmitter<AccountEvents> {
       loginHint: record.parentId ? record.upn : undefined
     })
     this.api = new TeamsApi(this.engine)
-    if (!record.parentId) this.ownTokens = new OwnTokens(this.engine, record.id)
+    const parentId = record.parentId
+    this.ownTokens = new OwnTokens(this.engine, record.id, {
+      guest: parentId ? { session: () => engineSession(parentId) } : undefined,
+      onFailure: (kind, detail) => this.fallBack(kind, detail)
+    })
+    if (parentId) this.engine.tokens.ownTenant = record.tenantId?.toLowerCase()
     this.loadPeopleCache()
     this.engine.on('status', () => this.emit('changed'))
     this.engine.on('ready', () => {
       this.onReady()
     })
-    this.engine.on('realtime', (payload) => this.onRealtime(payload))
+    const tokens = this.engine.tokens
+    const epid = stableEndpointId(`plenum-chat:${record.id}`)
+    this.chatTrouter = new Trouter({
+      app: CHAT_APP,
+      epid,
+      skypeToken: () => tokens.skype(),
+      clientVersion: () => tokens.clientVersion || TEAMS_CLIENT_VERSION,
+      trouterUrl: () => tokens.callingUrls().trouter,
+      registrarUrl: () => tokens.callingUrls().registrar,
+      http: async (url, init) => {
+        const res = await this.engine.request('other', url, { ...init, raw: true, bare: true, timeout: 20_000 })
+        return { status: res.status, text: await res.text().catch(() => '') }
+      },
+      socket: openSocket,
+      onRequest: (req, body) => {
+        if (body && /\/messaging\/?$/.test(req.url ?? '')) this.onRealtime(body)
+      },
+      onGap: () => this.scheduleDeltaSync(),
+      log: (line) => log.info(`[${this.id}] ${line}`),
+      userAgent: chromeUserAgent()
+    })
+    tokens.onOwn = chain(tokens.onOwn, () => this.chatTrouter.tokensChanged())
+    this.engine.on('ready', () => this.chatTrouter.start())
+    this.presenceReporter = new PresenceReporter(
+      epid,
+      async (method, path, body) => {
+        if (!tokens.has('presence')) return -1
+        try {
+          const res = await this.engine.request('presence', this.api.presenceUrl(path), { method, body, headers: { 'x-ms-endpoint-id': epid }, timeout: 15_000 })
+          await res.arrayBuffer().catch(() => undefined)
+          return res.status
+        } catch {
+          return 0
+        }
+      },
+      (line) => log.info(`[${this.id}] ${line}`)
+    )
+  }
+
+  // Alle 30 s aus index.ts: Präsenz selbst melden. Eine laufende Web-App (Rückfall) bekommt wie früher
+  // Bescheid, solange der Nutzer am Rechner ist, und meldet über ihren eigenen Endpunkt.
+  reportActivity(idleSeconds: number, locked: boolean): void {
+    if (!this.started) return
+    if (idleSeconds < 120) this.engine.send('engine:cmd', { ch: 'action', action: 'activity' })
+    void this.presenceReporter.update(isActive(idleSeconds, locked))
+  }
+
+  // Schlafen und Aufwachen des Rechners: Der Trouter trennt und verbindet danach sofort neu
+  suspend(): void {
+    this.chatTrouter.suspend()
+  }
+
+  resume(): void {
+    this.chatTrouter.resume()
   }
 
   get id(): string {
@@ -202,19 +271,48 @@ export class AccountService extends EventEmitter<AccountEvents> {
   start(): void {
     if (this.started) return
     this.started = true
-    this.engine.start()
-    // Mail und Kalender brauchen die Web-App nicht abzuwarten: Heimatmandant und Konto sind vom letzten
-    // Start bekannt. Bei einem neuen Konto kommt beides mit adoptIdentity.
-    this.startOwnTokens()
+    // Mandant für die eigenen Tokens. Ein neues Hauptkonto kennt seinen Heimatmandanten erst nach der Anmeldung
+    // in der Web-App (adoptIdentity).
+    const tenant = this.record.parentId ? this.record.tenantId : this.record.homeTenantId
+    if (!tenant || this.fellBack) {
+      this.engine.start()
+    } else {
+      this.engine.startHeadless()
+      clearTimeout(this.ownTimer)
+      this.ownTimer = setTimeout(() => {
+        if (this.engine.status !== 'ready' && net.isOnline()) this.fallBack('timeout', `${OWN_TIMEOUT / 1000} s`)
+      }, OWN_TIMEOUT)
+    }
+    // Gastmandant nach dem Rückfall: nur die Werte seiner Web-App
+    if (this.fellBack && this.record.parentId) return
+    if (this.ownTokens.tenant) this.ownTokens.resume()
+    else this.ownTokens.start(tenant, () => this.record.upn)
   }
 
-  private startOwnTokens(): void {
-    if (this.ownTokens?.tenant) this.ownTokens.resume()
-    else this.ownTokens?.start(this.record.homeTenantId, () => this.record.upn)
+  // Die eigene Anmeldung geht für dieses Konto nicht: Web-App wie früher, Grund einmal ins Log
+  private fallBack(kind: OwnFailure | 'timeout', detail: string): void {
+    if (this.fellBack || !this.engine.headless) return
+    this.fellBack = true
+    clearTimeout(this.ownTimer)
+    log.warn(`[${this.id}] Ohne Web-App geht es nicht (${kind}, ${detail}), die Web-App startet`)
+    analytics.track('web_app_fallback', { reason: kind, guest: !!this.record.parentId })
+    // Erst nach dem Aufruf, aus dem der Fehler kam (SilentAuth, authz)
+    setTimeout(() => {
+      // Gastmandant: Die Identität kommt jetzt von der Web-App. Landet sie im falschen Mandanten, greift
+      // wrongTenant in onReady.
+      if (this.record.parentId) {
+        this.ownTokens.clear()
+        this.engine.tokens.ownTenant = undefined
+      }
+      this.engine.headless = false
+      if (this.started) this.engine.start()
+    }, 0)
   }
 
-  stop(): void {
-    this.ownTokens?.stop()
+  // Beenden oder Konto entfernt: alles anhalten, beim Registrar und beim Präsenzdienst abmelden
+  async stop(): Promise<void> {
+    clearTimeout(this.ownTimer)
+    this.ownTokens.stop()
     clearTimeout(this.deltaTimer)
     clearInterval(this.intervalTimer)
     clearInterval(this.presenceTimer)
@@ -277,7 +375,6 @@ export class AccountService extends EventEmitter<AccountEvents> {
       if (!this.record.parentId && this.leaveForeignTenant()) return
       // Kam die eigene Identität erst nach „bereit“ (Token des Chat-Dienstes später), jetzt übernehmen
       this.adoptIdentity()
-      this.ownTokens?.compareScopes()
       if (Date.now() - this.fullSyncAt > FULL_SYNC_INTERVAL) void this.fullSync()
       else void this.deltaSync()
     }, SYNC_INTERVAL)
@@ -302,7 +399,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
         this.emit('record-updated', this.record)
       }
       if (me.tid) this.engine.setStartTenant(me.tid)
-      if (this.started) this.ownTokens?.start(this.record.homeTenantId, () => this.record.upn)
+      if (this.started) this.ownTokens.start(this.record.homeTenantId, () => this.record.upn)
     } else if (me.tid && this.record.tenantId && me.tid.toLowerCase() !== this.record.tenantId.toLowerCase()) return
     if (me.oid) {
       const mri = `8:orgid:${me.oid}`
@@ -811,10 +908,10 @@ export class AccountService extends EventEmitter<AccountEvents> {
     }
   }
 
-  private onRealtime(payload: string): void {
-    if (!payload || payload.length < 10) return
-    const events = parseRealtimeFrame(payload)
-    if (!events) return this.onRealtimeText(payload)
+  // Ereignis des Chat-Dienstes (Körper einer Anfrage an {surl}/messaging)
+  private onRealtime(body: string): void {
+    const events = parseRealtimeEvents(body)
+    if (!events) return this.scheduleDeltaSync()
     let sync = false
     for (const ev of events) {
       if (ev.kind === 'typing') {
@@ -846,24 +943,12 @@ export class AccountService extends EventEmitter<AccountEvents> {
         if (this.started && ids.length > 0) this.emit('read-receipts', ids)
       }, 250)
     }
-    if (sync) {
-      clearTimeout(this.realtimeTimer)
-      this.realtimeTimer = setTimeout(() => void this.deltaSync(), 350)
-    }
+    if (sync) this.scheduleDeltaSync()
   }
 
-  // Rückfall, wenn ein Frame kein lesbarer Trouter-Frame ist
-  private onRealtimeText(payload: string): void {
-    if (/Control\/Typing|ClearTyping/.test(payload)) {
-      const m = payload.match(/conversations\\?\/((?:19|8):[^/"\\]+)/)
-      const f = payload.match(/contacts\\?\/(8:[^/"\\]+)/)
-      const n = payload.match(/imdisplayname\\?"\s*:\s*\\?"([^"\\]+)/)
-      if (m && f && f[1] !== this.record.mri && !/ClearTyping/.test(payload)) {
-        this.emit('typing', { conversationId: decodeURIComponent(m[1]), mri: f[1], name: n?.[1] ?? '' })
-      }
-      return
-    }
-    if (!/NewMessage|ConversationUpdate|ThreadUpdate|MessageUpdate|messaging|conversations/i.test(payload)) return
+  // Gleich abgleichen, mehrere Ereignisse kurz hintereinander zusammen
+  private scheduleDeltaSync(): void {
+    if (!this.started) return
     clearTimeout(this.realtimeTimer)
     this.realtimeTimer = setTimeout(() => void this.deltaSync(), 350)
   }
@@ -1845,5 +1930,13 @@ async function listAttachments(api: TeamsApi, id: string): Promise<any[]> {
   } catch (e) {
     log.warn('[mail] Anhänge nicht geladen', (e as Error).message)
     return []
+  }
+}
+
+// Zweiten Empfänger an einen Rückruf hängen, der schon belegt sein kann
+function chain(prev: (() => void) | undefined, next: () => void): () => void {
+  return () => {
+    prev?.()
+    next()
   }
 }

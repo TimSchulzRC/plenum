@@ -282,7 +282,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       for (const acct of gone) {
         await calls.removeAccount(acct.id)
         await acct.engine.clearData().catch(() => undefined)
-        acct.stop()
+        await acct.stop()
       }
       saveRecords()
       emitAccounts()
@@ -341,7 +341,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
           ...(a.engine.tokens.ownSkype ? [{ family: 'own', audience: 'skypetoken', expires: a.engine.tokens.ownSkype.exp }] : [])
         ],
         url: a.engine.currentUrl,
-        seen: [...[...a.engine.lastBodies.entries()].map(([k, v]) => ['BODY ' + k + ' ' + v, { at: Date.now(), count: 0, method: '' }] as const), ...a.engine.tokens.seen.entries()].sort((x, y) => y[1].at - x[1].at).slice(0, 200).map(([k, v]) => `${k} (${v.count})`)
+        seen: [...a.engine.tokens.seen.entries()].sort((x, y) => y[1].at - x[1].at).slice(0, 200).map(([k, v]) => `${k} (${v.count})`)
       }
     },
     debugRaw: async (id, family, url, method, body) => {
@@ -687,24 +687,26 @@ app.on('before-quit', () => {
   if (quitting) return
   quitting = true
   for (const a of accounts.values()) void a.engine.ses.cookies.flushStore().catch(() => undefined)
-  // Laufenden Anruf beenden und die Anruf-Endpunkte abmelden, damit Teams nicht weiter hierher klingelt
-  void calls?.stopAll()
-  for (const a of accounts.values()) a.stop()
+  // Laufenden Anruf beenden und die Endpunkte abmelden, damit Teams nicht weiter hierher klingelt und zustellt.
+  // will-quit wartet kurz darauf.
+  shutdownWork = Promise.all([calls?.stopAll(), ...[...accounts.values()].map((a) => a.stop())]).then(() => undefined)
   void mcp?.stop()
   signatureModel.stop()
 })
 // Wartende Nutzungsdaten noch senden, höchstens zwei Sekunden lang. Ohne PostHog-Client
 // (kein Schlüssel) beendet sich die App wie bisher in einem Durchgang.
 let analyticsDrain: 'idle' | 'running' | 'done' = 'idle'
+let shutdownWork: Promise<void> | undefined
 app.on('will-quit', (e) => {
-  if (analyticsDrain === 'done' || (analyticsDrain === 'idle' && !analytics.needsDrain)) return
+  if (analyticsDrain === 'done' || (analyticsDrain === 'idle' && !analytics.needsDrain && !shutdownWork)) return
   e.preventDefault()
   if (analyticsDrain === 'running') return
   analyticsDrain = 'running'
   // Ist nichts mehr zu senden, löst shutdown() noch während dieses Ereignisses auf. Ein app.quit()
   // an dieser Stelle ignoriert Electron, weil es das Beenden gerade erst abbricht. Deshalb erst
   // in der nächsten Runde der Ereignisschleife.
-  void analytics.shutdown().finally(() => {
+  const unregister = Promise.race([shutdownWork, new Promise((r) => setTimeout(r, 2_000))])
+  void Promise.all([analytics.shutdown(), unregister]).finally(() => {
     analyticsDrain = 'done'
     setImmediate(() => app.quit())
   })
@@ -775,11 +777,24 @@ void app.whenReady().then(() => {
     }
   )
 
-  // Aktivität an die Web-Apps weitergeben, damit die Präsenz nicht auf "Abwesend" fällt.
-  setInterval(() => {
+  // Präsenz: Aktivität melden, damit sie nicht auf „Abwesend“ fällt, solange man am Rechner ist
+  const reportActivity = (): void => {
     const idle = powerMonitor.getSystemIdleTime()
-    if (idle < 120) for (const a of accounts.values()) a.engine.send('engine:cmd', { ch: 'action', action: 'activity' })
-  }, 30_000)
+    const locked = powerMonitor.getSystemIdleState(1) === 'locked'
+    for (const a of accounts.values()) a.reportActivity(idle, locked)
+  }
+  setInterval(reportActivity, 30_000)
+  setTimeout(reportActivity, 5_000)
+  powerMonitor.on('lock-screen', reportActivity)
+  powerMonitor.on('unlock-screen', reportActivity)
+  powerMonitor.on('suspend', () => {
+    calls?.suspend()
+    for (const a of accounts.values()) a.suspend()
+  })
+  powerMonitor.on('resume', () => {
+    calls?.resume()
+    for (const a of accounts.values()) a.resume()
+  })
   startResourceMonitor({ accounts: () => accounts.values(), calls: () => calls, uiWindows })
   setTimeout(pushPrefs, 5000)
   updater.start()

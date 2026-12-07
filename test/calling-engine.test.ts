@@ -8,7 +8,6 @@ import type { SocketLike } from '../src/main/calling/trouter.ts'
 // Ausgedachte Adressen, IDs und Token
 const TOKEN = 'SKYPE-TOKEN-PLATZHALTER'
 const EPID = '00000000-0000-4000-8000-0000000000e1'
-const SOCKETIO = 'https://trouter.example-01.teams.microsoft.com/'
 const API = 'https://api.flightproxy.teams.microsoft.com/api/v2/ep/conv-test'
 const SELF_MRI = '8:orgid:00000000-0000-0000-0000-0000000000a1'
 const PEER = '8:orgid:00000000-0000-0000-0000-0000000000b2'
@@ -29,6 +28,11 @@ class FakeSocket implements SocketLike {
   receive(text: string): void {
     this.onmessage?.({ data: text })
   }
+  // Server-Seite: 1::, auf user.authenticate folgt trouter.connected mit der n-ten Adresse
+  serve(n: number): void {
+    this.receive('1::')
+    this.receive(`5:::${JSON.stringify({ name: 'trouter.connected', args: [{ surl: surlOf(n), connectparams: { se: String(START / 1000 + 86_400), sig: `sig-${n}` } }] })}`)
+  }
 }
 
 interface Call extends FetchInit {
@@ -38,7 +42,7 @@ interface Call extends FetchInit {
 type Reply = { status: number; text: string }
 
 function isTrouter(url: string): boolean {
-  return url.includes('/v4/a') || url.includes('socket.io/1/') || url.includes('/registrar/')
+  return url.includes('/registrar/')
 }
 
 function harness(t: TestContext, o: { api?: (c: Call) => Reply | Promise<Reply>; urls?: CallingUrls; deps?: Partial<CallingEngineDeps> } = {}) {
@@ -49,7 +53,7 @@ function harness(t: TestContext, o: { api?: (c: Call) => Reply | Promise<Reply>;
   const ups: boolean[] = []
   const logs: string[] = []
   const sleeps: number[] = []
-  const state = { token: TOKEN as string | undefined, allocations: 0, api: o.api }
+  const state = { token: TOKEN as string | undefined, api: o.api }
   const engine = new CallingEngine({
     accountId: 'konto-1',
     epid: EPID,
@@ -60,11 +64,6 @@ function harness(t: TestContext, o: { api?: (c: Call) => Reply | Promise<Reply>;
     fetch: async (url, init) => {
       const c = { url, ...init }
       calls.push(c)
-      if (url.includes('/v4/a')) {
-        const n = ++state.allocations
-        return { status: 200, text: JSON.stringify({ socketio: SOCKETIO, surl: surlOf(n), connectparams: { se: String(START / 1000 + 86_400), sig: `sig-${n}` } }) }
-      }
-      if (url.includes('socket.io/1/')) return { status: 200, text: `sitzung${state.allocations}:40:60:websocket` }
       if (url.includes('/registrar/')) return { status: 202, text: '' }
       return state.api ? state.api(c) : { status: 200, text: '' }
     },
@@ -79,8 +78,6 @@ function harness(t: TestContext, o: { api?: (c: Call) => Reply | Promise<Reply>;
     sleep: async (ms) => {
       sleeps.push(ms)
     },
-    // Diese Tests prüfen Sitzungen, der Weg über /v4/a braucht keine Trouter-Ereignisse
-    trouterProtocol: 'v4a',
     ...o.deps
   })
   const flush = async (): Promise<void> => {
@@ -93,7 +90,7 @@ function harness(t: TestContext, o: { api?: (c: Call) => Reply | Promise<Reply>;
   const connect = async (): Promise<void> => {
     engine.start()
     await flush()
-    sockets.at(-1)!.receive('1::')
+    sockets.at(-1)!.serve(sockets.length)
     await flush()
   }
   let frameId = 100
@@ -335,7 +332,7 @@ test('Neue Trouter-Adresse: laufende Anrufe nennen ihre Rückrufe neu', async (t
   assert.equal(h.engine.up, false)
   // Backoff 2 s ± 20 % (Zufall des Trouters nicht ersetzt)
   await h.tick(2_400)
-  h.sockets[1].receive('1::')
+  h.sockets[1].serve(2)
   await h.flush()
   assert.equal(h.engine.surl, surlOf(2))
   assert.deepEqual(h.ups, [true, false, true])
@@ -366,7 +363,7 @@ test('waitUp: wartet auf die Registrierung', async (t) => {
       sleep: async (ms) => {
         t.mock.timers.tick(ms)
         for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r))
-        if (--connectAfterSleeps === 0) h.sockets.at(-1)?.receive('1::')
+        if (--connectAfterSleeps === 0) h.sockets.at(-1)?.serve(1)
       }
     }
   })

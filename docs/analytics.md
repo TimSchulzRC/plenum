@@ -49,6 +49,7 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `sign_in_expired` | Anmeldung eines bekannten Kontos ist abgelaufen | |
 | `account_connected` | Konto ist verbunden | `seconds`, `after` (`start`, `sign_in`, `reconnect`), `first_sign_in`, `complete` (Teams und Kanäle verfügbar) |
 | `account_connect_slow` | Konto ist nach 2 Minuten noch nicht verbunden | `status`, `seconds` |
+| `web_app_fallback` | Konto läuft doch mit Teams-Web-App, weil die eigene Anmeldung nicht geht | `reason` (`interaction`: Microsoft will eine Eingabe, `config`: Anmeldung abgelehnt, `denied`: Teams lehnt ab, `identity`: Token aus einem anderen Mandanten, `timeout`: nach 90 s nicht verbunden), `guest` |
 | `web_app_load_failed` | Teams-Web-App lädt nicht | `code`, `error` |
 | `web_app_crashed` | Teams-Web-App abgestürzt | `reason`, `exit_code` |
 | `sync_failed` | Synchronisierung gescheitert, höchstens alle 30 Minuten | `kind`, `status`, `error` |

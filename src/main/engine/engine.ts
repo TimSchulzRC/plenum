@@ -53,7 +53,6 @@ export function chromeUserAgent(): string {
 export interface EngineEvents {
   status: [AccountStatus, string | undefined]
   ready: []
-  realtime: [string]
   'endpoint-changed': [Family]
 }
 
@@ -67,9 +66,8 @@ export class Engine extends EventEmitter<EngineEvents> {
   private quitting = false
   private readyTimer?: NodeJS.Timeout
   private lastUrl = ''
-  private debuggerAttached = false
-  wsFrames = 0
-  lastBodies = new Map<string, string>()
+  // Ohne Web-App (eigene Tokens): Neuladen startet sie nicht, ein geschlossenes Fenster beendet sie
+  headless = false
 
   constructor(
     readonly accountId: string,
@@ -139,17 +137,6 @@ export class Engine extends EventEmitter<EngineEvents> {
       cb({ requestHeaders: details.requestHeaders })
     })
 
-    // Diagnose: Request-Bodies bestimmter Aufrufe der Web-App mitschreiben
-    ses.webRequest.onBeforeRequest({ urls: ['*://*/*forceavailability*', '*://*/*/me/endpoints/*', '*://*/*conversationFolder*', '*://*/*folders*'] }, (d, cb) => {
-      try {
-        const bytes = d.uploadData?.[0]?.bytes
-        if (bytes) this.lastBodies.set(`${d.method} ${d.url.split('?')[0]}`, Buffer.from(bytes).toString('utf8').slice(0, 500))
-      } catch {
-        /* ignore */
-      }
-      cb({})
-    })
-
     // Sitzungs-Cookies der Microsoft-Anmeldung dauerhaft speichern, damit man nach einem
     // Neustart angemeldet bleibt (entspricht "Angemeldet bleiben").
     ses.cookies.on('changed', (_e, cookie, _cause, removed) => {
@@ -182,9 +169,22 @@ export class Engine extends EventEmitter<EngineEvents> {
     })
   }
 
+  // Läuft die Web-App (Fenster da, sichtbar oder nicht)?
+  get running(): boolean {
+    return !!this.win && !this.win.isDestroyed()
+  }
+
+  // Ohne Web-App starten: bereit wird die Engine mit eigenen Werten (TokenStore.onOwn)
+  startHeadless(): void {
+    this.headless = true
+    if (this.status !== 'ready') this.setStatus('starting')
+    this.startedAt ||= Date.now()
+  }
+
   start(): void {
-    if (this.win && !this.win.isDestroyed()) return
-    this.setStatus('starting')
+    if (this.running) return
+    // Ohne Web-App bereit (Fenster nur zum Ansehen oder Anmelden): Status bleibt, der Abgleich läuft weiter
+    if (this.status !== 'ready') this.setStatus('starting')
     this.startedAt ||= Date.now()
     const win = new BrowserWindow({
       show: false,
@@ -208,10 +208,11 @@ export class Engine extends EventEmitter<EngineEvents> {
     this.win = win
     win.on('close', (e) => {
       if (this.quitting) return
-      // Fenster nur verstecken, die Web-App läuft weiter.
+      this.shownForLogin = false
+      // Ohne Web-App: Fenster zu heißt Web-App aus. Sonst nur verstecken, die Web-App läuft weiter.
+      if (this.headless) return this.stopWebApp()
       e.preventDefault()
       win.hide()
-      this.shownForLogin = false
     })
     win.on('closed', () => {
       this.win = null
@@ -272,42 +273,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       const msg = (e as unknown as { message?: string }).message ?? ''
       if (msg.startsWith('[tm]')) log.info(`[engine ${this.accountId}] ${msg}`)
     })
-    this.attachDebugger(wc)
     void win.loadURL(this.startUrl)
-  }
-
-  private attachDebugger(wc: WebContents): void {
-    try {
-      wc.debugger.attach('1.3')
-      this.debuggerAttached = true
-    } catch (e) {
-      log.warn('debugger attach failed', e)
-      return
-    }
-    const dbg = wc.debugger
-    const enableNetwork = (sessionId?: string) =>
-      dbg.sendCommand('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 }, sessionId).catch(() => undefined)
-    void enableNetwork()
-    void dbg
-      .sendCommand('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true })
-      .catch(() => undefined)
-    dbg.on('message', (_e, method, params, sessionId) => {
-      if (method === 'Target.attachedToTarget') {
-        const sid = (params as { sessionId: string }).sessionId
-        void enableNetwork(sid)
-        void dbg.sendCommand('Runtime.runIfWaitingForDebugger', {}, sid).catch(() => undefined)
-        return
-      }
-      if (method === 'Network.webSocketFrameReceived') {
-        this.wsFrames++
-        const payload = (params as { response?: { payloadData?: string } }).response?.payloadData ?? ''
-        this.emit('realtime', payload)
-      }
-      void sessionId
-    })
-    dbg.on('detach', () => {
-      this.debuggerAttached = false
-    })
   }
 
   private onNavigate(url: string): void {
@@ -412,6 +378,8 @@ export class Engine extends EventEmitter<EngineEvents> {
       clearTimeout(this.readyFallback)
       this.readyFallback = undefined
     }
+    // Ohne Web-App gibt es nichts neu zu laden, eigene Werte erneuert OwnTokens
+    if (this.headless && !this.running) return
     if (!this.win || this.win.isDestroyed()) return this.start()
     this.setStatus('starting')
     void this.win.loadURL(this.startUrl)
@@ -484,18 +452,25 @@ export class Engine extends EventEmitter<EngineEvents> {
     return 'https://teams.microsoft.com'
   }
 
+  // Web-App beenden, die Engine bleibt (Konto ohne Web-App, Fenster geschlossen). Mitgelesenes verwerfen,
+  // danach gelten wieder die eigenen Werte.
+  stopWebApp(): void {
+    if (!this.running) return
+    clearTimeout(this.readyTimer)
+    clearTimeout(this.readyFallback)
+    this.readyFallback = undefined
+    this.win?.destroy()
+    this.win = null
+    this.shownForLogin = false
+    this.tokens.reset()
+    this.checkReady()
+  }
+
   destroy(): void {
     this.quitting = true
     clearTimeout(this.readyTimer)
     clearTimeout(this.readyFallback)
     this.readyFallback = undefined
-    if (this.debuggerAttached) {
-      try {
-        this.win?.webContents.debugger.detach()
-      } catch {
-        /* ignore */
-      }
-    }
     if (this.win && !this.win.isDestroyed()) this.win.destroy()
     this.win = null
   }

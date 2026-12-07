@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Liest Trouter-Frames der Web-App ("3:::{...}" mit einem JSON-Body je Ereignis).
+// Liest Ereignisse des Chat-Dienstes, die der Chat-Trouter an {surl}/messaging zustellt (ein JSON-Ereignis je
+// Anfrage, ältere Zustellungen auch als {eventMessages: [...]}).
 // Ohne Abhängigkeiten, damit node --test die Datei direkt laden kann.
 
 export type RealtimeKind =
@@ -82,30 +83,16 @@ function eventOf(body: any): RealtimeEvent | null {
   return ev
 }
 
-// null: kein lesbarer Trouter-Frame, der Aufrufer fällt auf die einfache Textsuche zurück.
-export function parseRealtimeFrame(payload: string): RealtimeEvent[] | null {
-  const m = /^3:[^:]*:[^:]*:([\s\S]*)$/.exec(payload)
-  if (!m) return null
-  let req: any
+// Ereignisse aus dem Körper einer Anfrage, null wenn er kein lesbares Ereignis enthält
+export function parseRealtimeEvents(body: string): RealtimeEvent[] | null {
+  let json: any
   try {
-    req = JSON.parse(m[1])
+    json = JSON.parse(body)
   } catch {
     return null
   }
-  let body: any = req?.body
-  if (typeof body === 'string') {
-    try {
-      body = JSON.parse(body)
-    } catch {
-      return null
-    }
-  }
-  if (!body || typeof body !== 'object') return null
-  const list: any[] = Array.isArray(body.eventMessages) ? body.eventMessages : [body]
-  const out: RealtimeEvent[] = []
-  for (const b of list) {
-    const ev = eventOf(b)
-    if (ev) out.push(ev)
-  }
+  if (!json || typeof json !== 'object') return null
+  const list: unknown[] = Array.isArray(json.eventMessages) ? json.eventMessages : [json]
+  const out = list.map(eventOf).filter((e): e is RealtimeEvent => !!e)
   return out.length > 0 ? out : null
 }

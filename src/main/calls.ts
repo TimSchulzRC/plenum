@@ -3,7 +3,7 @@
 // Medien im versteckten Medienfenster (src/renderer/src/media/host.ts). Anruf- und Pop-out-Fenster bekommen
 // die Videos über die Medienbrücke, Zustand und Befehle laufen wie bisher über call-state und callAction.
 import { BrowserWindow, desktopCapturer, dialog, ipcMain, screen, session, shell, systemPreferences, webContents, type DesktopCapturerSource } from 'electron'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { release } from 'node:os'
 import type { AccountService } from './account'
 import type { BridgeMessage, CallAction, CallDevices, CallParticipant, CallState, IncomingCall, MediaStreamInfo, Person } from '@shared/types'
@@ -19,8 +19,8 @@ import { CallingEngine } from './calling/engine'
 import { callbackUrl, clientInformation, CONVERSATION_PATHS, modalities, newId, parseMeetingLink, type IncomingInvite, type LocalParticipant, type MeetingLink } from './calling/ngc'
 import type { CallSession, EndReason, SessionEvent } from './calling/session'
 import { TRAP_URL, TurnCredentials } from './calling/turn'
-import type { SocketLike } from './calling/trouter'
-import { localToNgc, ngcToLocal, offerPlan, type MediaLabel, type NgcMediaInfo } from '@shared/calling/sdp-ngc'
+import { openSocket, stableEndpointId } from './calling/trouter'
+import { localToNgc, ngcToLocal, offerPlan, type MediaLabel } from '@shared/calling/sdp-ngc'
 import { admitBody, muteOthersBody, publishHandBody, reactionBody, removeHandBody, Roster } from '@shared/calling/roster'
 import {
   remoteStreamId,
@@ -133,8 +133,6 @@ interface Call {
   mediaReady?: Promise<void>
   localSdp?: string
   midInfo: MidInfo[]
-  // Zuletzt geloggte Empfangsgrenze der Gegenseite fürs Teilen
-  shareCaps?: string
   tracks: TrackInfo[]
   dtlsRole?: 'active' | 'passive'
   levels: { remote: number; self: number }
@@ -177,32 +175,8 @@ interface Ring {
   info: IncomingCall
 }
 
-// Kennung dieses Geräts beim Registrar je Konto: gleich über Neustarts, ohne sie speichern zu müssen
-function endpointIdFor(accountId: string): string {
-  const h = createHash('sha256').update(`plenum-calls:${accountId}`).digest('hex')
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${((parseInt(h[16], 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`
-}
-
 function osName(): string {
   return process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux'
-}
-
-// Form eines SDP fürs Log: nur Zahlen und Aufzählungswerte, keine Adressen oder Schlüssel
-function sdpShape(sdp: string): string {
-  const setups = [...new Set(sdp.match(/a=setup:\w+/g) ?? [])].map((s) => s.slice(8))
-  const lines = (sdp.match(/^m=/gm) ?? []).length
-  const ufrags = new Set(sdp.match(/a=ice-ufrag:\S+/g) ?? []).size
-  // Richtung je m-Zeile, etwa "audio sendrecv, video 1 sendrecv 10 recvonly"
-  const dirs = new Map<string, Map<string, number>>()
-  for (const section of sdp.split(/\r?\n(?=m=)/).slice(1)) {
-    const kind = /^m=(\S+)/.exec(section)?.[1] ?? '?'
-    const dir = /a=(sendrecv|sendonly|recvonly|inactive)\b/.exec(section)?.[1] ?? (/^m=\S+ 0 /.test(section) ? 'aus' : '-')
-    const k = dirs.get(kind) ?? new Map<string, number>()
-    k.set(dir, (k.get(dir) ?? 0) + 1)
-    dirs.set(kind, k)
-  }
-  const directions = [...dirs].map(([kind, k]) => `${kind} ${[...k].map(([d, n]) => (n > 1 ? `${n} ${d}` : d)).join(' ')}`).join(', ')
-  return `${lines} m-Zeilen, setup ${setups.join('/') || '-'}, ${ufrags} ice-ufrag, ${directions}`
 }
 
 // DTLS-Rolle nach einer Aushandlung, für Folgeangebote (localToNgc ersetzt damit actpass)
@@ -358,8 +332,8 @@ export class CallManager {
     })
   }
 
-  // Läuft oder startet gerade ein Anruf in diesem Konto? Dann darf seine Web-App nicht neu laden: Gastkonten
-  // nehmen den Skype-Token noch aus ihr.
+  // Läuft oder startet gerade ein Anruf in diesem Konto? Dann darf eine laufende Web-App (Rückfall) nicht neu
+  // laden: Der Anruf nimmt dann ihren Skype-Token.
   busy(accountId: string): boolean {
     return this.call?.acct.id === accountId || [...this.rings.values()].some((r) => r.acct.id === accountId)
   }
@@ -373,7 +347,7 @@ export class CallManager {
     const tokens = acct.engine.tokens
     const engine = new CallingEngine({
       accountId: acct.id,
-      epid: endpointIdFor(acct.id),
+      epid: stableEndpointId(`plenum-calls:${acct.id}`),
       skypeToken: () => tokens.skype(),
       clientVersion: () => tokens.clientVersion || TEAMS_CLIENT_VERSION,
       clientInfo: () => clientInformation(tokens.clientVersion || TEAMS_CLIENT_VERSION, { os: osName(), osVer: release(), browserVer: process.versions.chrome ?? '' }),
@@ -384,7 +358,7 @@ export class CallManager {
         const res = await acct.engine.request('other', url, { method: init.method, headers, body: init.body, raw: true, bare: true, timeout: init.timeout })
         return { status: res.status, text: await res.text().catch(() => '') }
       },
-      socket: (url, headers) => new WebSocket(url, { headers } as any) as unknown as SocketLike,
+      socket: openSocket,
       log: (line) => log.info(`[${acct.id}] ${line}`),
       onIncoming: (inv) => this.onIncoming(acct, inv),
       userAgent: chromeUserAgent()
@@ -427,6 +401,15 @@ export class CallManager {
 
   async stopAll(): Promise<void> {
     await Promise.all([...this.engines.keys()].map((id) => this.removeAccount(id)))
+  }
+
+  // Schlafen und Aufwachen des Rechners: Die Anruf-Trouter trennen und verbinden danach sofort neu
+  suspend(): void {
+    for (const { engine } of this.engines.values()) engine.suspend()
+  }
+
+  resume(): void {
+    for (const { engine } of this.engines.values()) engine.resume()
   }
 
   private engineOf(acct: AccountService): { engine: CallingEngine; turn: TurnCredentials } {
@@ -694,20 +677,9 @@ export class CallManager {
     return session
   }
 
-  // Rollen der m-Zeilen merken. Was die Gegenseite beim Teilen annimmt (max-fs, max-fps), einmal je Änderung
-  // ins Log: Plenum teilt höchstens 1080p wie Teams im Browser, das zeigt, ob der Empfänger mehr nähme.
-  private setMidInfo(call: Call, media: NgcMediaInfo[]): void {
-    call.midInfo = media
-    const caps = media.find((m) => m.label === 'applicationsharing-video' && !m.disabled)?.recvCaps
-    const text = caps ? `max-fs ${caps.maxFs ?? '-'}, max-fps ${caps.maxFps ?? '-'}, max-br ${caps.maxBr ?? '-'}` : 'keine Angabe'
-    if (text === call.shareCaps) return
-    call.shareCaps = text
-    log.info(`call: Gegenseite nimmt beim Teilen ${text}`)
-  }
-
   private async applyAnswer(call: Call, sdp: string, provisional: boolean): Promise<void> {
     const local = ngcToLocal(sdp, { type: 'answer', meeting: call.meeting || !!call.session?.multiParty, localSdp: call.localSdp })
-    this.setMidInfo(call, local.media)
+    call.midInfo = local.media
     await this.media.cmd({ op: 'applyAnswer', sdp: local.sdp, provisional, media: local.media })
     if (!provisional) call.dtlsRole = dtlsRoleAfter('local', call.localSdp, local.sdp)
     this.updateMediaMapping(call)
@@ -756,9 +728,7 @@ export class CallManager {
     try {
       const iceServers = await this.engineOf(call.acct).turn.get()
       await this.media.cmd({ op: 'stage', setup: this.mediaSetup(call, iceServers, staged.camera) })
-      const answer = await this.answerOn(call, sdp, true)
-      log.info(`call: neue Verbindung, Angebot ${sdpShape(sdp)}; Antwort ${sdpShape(answer)}`)
-      return answer
+      return await this.answerOn(call, sdp, true)
     } catch (e) {
       if (call.staged === staged) this.discardStaged(call)
       throw e
@@ -806,7 +776,7 @@ export class CallManager {
 
   private async answerOn(call: Call, sdp: string, staged = false): Promise<string> {
     const remote = ngcToLocal(sdp, { type: 'offer', meeting: call.meeting, localSdp: call.localSdp })
-    this.setMidInfo(call, remote.media)
+    call.midInfo = remote.media
     const local = await this.media.cmd({ op: 'answer', sdp: remote.sdp, media: remote.media, meeting: call.meeting, staged }, 30_000)
     call.dtlsRole = dtlsRoleAfter('remote', local.sdp, remote.sdp)
     this.updateMediaMapping(call)
@@ -947,7 +917,7 @@ export class CallManager {
       await this.prepareMedia(call, turn, { video, plan: false })
       if (this.call !== call || ring.session.ended) return
       const remote = ngcToLocal(offerNgc, { type: 'offer', meeting: call.meeting })
-      this.setMidInfo(call, remote.media)
+      call.midInfo = remote.media
       const local = await this.media.cmd({ op: 'answer', sdp: remote.sdp, media: remote.media, meeting: call.meeting }, 30_000)
       call.dtlsRole = dtlsRoleAfter('remote', local.sdp, remote.sdp)
       this.updateMediaMapping(call)

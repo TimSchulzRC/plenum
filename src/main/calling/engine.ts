@@ -5,7 +5,7 @@
 //
 // Tokens gehen nur an Hosts von Microsoft (mayReceiveTokens) und nie ins Log.
 import { mayReceiveTokens } from '../engine/hosts'
-import { CallsTrouter, header, type RequestReply, type SocketLike, type TrouterProtocol, type TrouterRequest } from './trouter'
+import { CALLS_APP, header, Trouter, type RequestReply, type SocketLike, type TrouterRequest } from './trouter'
 import { ACTIVE_CALL_EVENTS, DEFAULT_CONVERSATION_SERVICE, INCOMING_CALL_EVENTS, decodePush, parseIncoming, requestHeaders, sessionOfUrl, type IncomingInvite, type LocalParticipant } from './ngc'
 import { CallSession, type HttpReply, type SessionDeps, type SessionKind } from './session'
 
@@ -37,8 +37,6 @@ export interface CallingEngineDeps {
   onIncoming(invite: IncomingInvite): void
   onUp?(up: boolean): void
   userAgent?: string
-  // Erster Weg des Anruf-Trouters (Standard v4c)
-  trouterProtocol?: TrouterProtocol
   sleep?: (ms: number) => Promise<void>
   now?: () => number
 }
@@ -62,7 +60,7 @@ function parseJson(text: string): any {
 
 export class CallingEngine {
   readonly sessions = new Map<string, CallSession>()
-  readonly trouter: CallsTrouter
+  readonly trouter: Trouter
   private readonly deps: CallingEngineDeps
   // Eingehende Anrufe, die schon gemeldet sind (Anruf-ID), damit doppelte Pushes nicht zweimal klingeln
   private readonly announced = new Map<string, number>()
@@ -70,7 +68,8 @@ export class CallingEngine {
 
   constructor(deps: CallingEngineDeps) {
     this.deps = deps
-    this.trouter = new CallsTrouter({
+    this.trouter = new Trouter({
+      app: CALLS_APP,
       epid: deps.epid,
       skypeToken: deps.skypeToken,
       clientVersion: deps.clientVersion,
@@ -81,8 +80,7 @@ export class CallingEngine {
       onRequest: (req, body) => this.onRequest(req, body),
       onUp: (surl) => this.onUp(surl),
       log: deps.log,
-      userAgent: deps.userAgent,
-      protocol: deps.trouterProtocol
+      userAgent: deps.userAgent
     })
   }
 
@@ -110,6 +108,14 @@ export class CallingEngine {
 
   tokensChanged(): void {
     this.trouter.tokensChanged()
+  }
+
+  suspend(): void {
+    this.trouter.suspend()
+  }
+
+  resume(): void {
+    this.trouter.resume()
   }
 
   // Wartet, bis der Trouter registriert ist (Anruf direkt nach dem Start der App)
