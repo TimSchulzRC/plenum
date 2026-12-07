@@ -13,6 +13,8 @@ name: Gestapelte PRs umhängen
 # Branch-Namen kommen nur über env ins Skript.
 
 on:
+  pull_request:
+    types: [opened]
   pull_request_target:
     types: [closed]
 
