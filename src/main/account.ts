@@ -162,6 +162,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
   private csaRetries = 0
   // Gastmandant, dessen Web-App im falschen Mandanten läuft: keine Daten übernehmen
   private wrongTenant = false
+  // Gast nach dem Rückfall: kein Abgleich, bis onReady den Mandanten der Web-App geprüft hat
+  private tenantUnchecked = false
   // Hauptkonto, dessen Web-App als Gast in einem fremden Mandanten läuft: ebenso
   private foreign = false
   // Gastmandant, der in Wahrheit der Mandant des Hauptkontos ist (zeigte dessen Chats doppelt)
@@ -320,6 +322,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       if (this.record.parentId) {
         this.ownTokens.clear()
         this.engine.tokens.ownTenant = undefined
+        this.tenantUnchecked = true
         this.engine.setStatus('starting')
       }
       // Lädt auch ein schon offenes Fenster (Web-Ansicht) neu, damit es Tokens und Vorlagen mitliest
@@ -375,6 +378,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     // Gastmandant: Die Web-App muss im vorgegebenen Mandanten laufen, sonst zeigte der Block
     // die Chats des Hauptkontos ein zweites Mal
     this.wrongTenant = !!(this.record.parentId && me.tid && this.record.tenantId && me.tid !== this.record.tenantId)
+    this.tenantUnchecked = false
     if (this.wrongTenant) {
       log.warn(`[${this.id}] Web-App läuft nicht im Gastmandanten`)
       this.engine.setStatus(
@@ -501,7 +505,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
   // Nicht abgleichen: Gastmandant im falschen Mandanten, doppelt angelegt, oder das Hauptkonto läuft gerade
   // in einem fremden Mandanten (auch zwischen zwei Prüfungen im Intervall bemerkt)
   private outOfTenant(): boolean {
-    return this.wrongTenant || this.duplicate || this.foreign || (!this.record.parentId && guestSession(this.engine.tokens.me))
+    return this.wrongTenant || this.tenantUnchecked || this.duplicate || this.foreign || (!this.record.parentId && guestSession(this.engine.tokens.me))
   }
 
   // Zahlen fürs Log: Chats wie in der Chatliste (ohne Kanäle, siehe snapshot), davon sichtbar
