@@ -3338,6 +3338,7 @@ button {
 .pm-surface {
   width: 320px;
   max-height: calc(100vh - 64px);
+  overflow-x: hidden;
   overflow-y: auto;
 }
 .pm-head {
@@ -3428,7 +3429,14 @@ button {
   min-width: 0;
   white-space: nowrap;
 }
+/* Lange Kontonamen enden mit „…“, die Marken daneben bleiben ganz. Der volle Name steht im Tooltip. */
+.pm-row-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .pm-tag {
+  flex-shrink: 0;
   font-size: 10.5px;
   line-height: 16px;
   font-weight: 600;
