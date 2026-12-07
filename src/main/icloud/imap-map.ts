@@ -20,6 +20,15 @@ export function folderKind(f: Pick<ListResponse, 'path' | 'specialUse'>): MailFo
   return f.specialUse ? SPECIAL[f.specialUse] : undefined
 }
 
+// Ohne SPECIAL-USE rät imapflow die Rolle aus dem Namen, ein eigener Ordner „Bin“ wäre dann der Papierkorb.
+// Für Löschen und Archivieren zählt deshalb nur eine vom Server genannte Rolle oder der Name, den iCloud nimmt.
+const ICLOUD_NAMES: Record<string, string> = { '\\Trash': 'Deleted Messages', '\\Archive': 'Archive' }
+
+export function trustedSpecialUse(f: Pick<ListResponse, 'path' | 'specialUse' | 'specialUseSource'>): string | undefined {
+  if (f.specialUse && f.specialUseSource !== 'name') return f.specialUse
+  return Object.keys(ICLOUD_NAMES).find((use) => ICLOUD_NAMES[use] === f.path)
+}
+
 // Ordner-ID ist der Pfad, der Posteingang heißt in der Ansicht wie bei Microsoft 'inbox'
 export const folderPath = (id: string): string => (id === 'inbox' ? 'INBOX' : id)
 

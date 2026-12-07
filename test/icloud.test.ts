@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { parseXml, find, findAll, textOf } from '../src/main/icloud/xml.ts'
 import { eventsInRange } from '../src/main/icloud/ics.ts'
 import { AuthError, CalDav, parseCalendars, type Fetch } from '../src/main/icloud/caldav.ts'
-import { folderKind, hasAttachments, mapAttachments, mapFolder, messageId, parseMessageId, previewPart, previewText, subjectHeader } from '../src/main/icloud/imap-map.ts'
+import { folderKind, hasAttachments, mapAttachments, mapFolder, messageId, parseMessageId, previewPart, previewText, subjectHeader, trustedSpecialUse } from '../src/main/icloud/imap-map.ts'
 
 process.env.TZ = 'Europe/Berlin'
 
@@ -288,6 +288,13 @@ test('Ordner: Sonderordner nach SPECIAL-USE, Posteingang heißt inbox, Noselect 
   const inbox = mapFolder({ path: 'INBOX', name: 'INBOX', flags: new Set(), status: { path: 'INBOX', messages: 10, unseen: 3 } } as never)
   assert.deepEqual(inbox, { id: 'inbox', name: 'Posteingang', kind: 'inbox', unread: 3, total: 10 })
   assert.equal(mapFolder({ path: '[Gmail]', name: '[Gmail]', flags: new Set(['\\Noselect']) } as never), undefined)
+})
+
+test('Papierkorb und Archiv: nur vom Server genannt oder unter dem iCloud-Namen, nicht aus einem anderen Namen geraten', () => {
+  assert.equal(trustedSpecialUse({ path: 'Bin', specialUse: '\\Trash', specialUseSource: 'name' }), undefined)
+  assert.equal(trustedSpecialUse({ path: 'Deleted Messages', specialUse: undefined, specialUseSource: undefined }), '\\Trash')
+  assert.equal(trustedSpecialUse({ path: 'Papierkorb', specialUse: '\\Trash', specialUseSource: 'extension' }), '\\Trash')
+  assert.equal(trustedSpecialUse({ path: 'Archive', specialUse: '\\Archive', specialUseSource: 'name' }), '\\Archive')
 })
 
 test('Mail-IDs: Ordner mit Doppelpunkt und Leerzeichen kommen heil zurück', () => {
