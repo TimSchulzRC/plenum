@@ -1,5 +1,6 @@
 // Versionsvergleich und Auswahl des passenden GitHub-Releases für den Updater.
 // Ohne Electron-Abhängigkeiten, damit `pnpm test` die Logik direkt prüfen kann.
+import type { ReleaseChanges } from '@shared/types'
 import { t } from '@shared/i18n'
 
 export type UpdateChannel = 'nightly' | 'stable'
@@ -15,6 +16,7 @@ export interface GithubRelease {
   html_url: string
   draft: boolean
   prerelease: boolean
+  body?: string | null
   assets: GithubAsset[]
 }
 
@@ -89,6 +91,11 @@ export function patchAssetName(version: string, arch: string): string {
   return `Plenum-${version}-mac-${arch}-patch.zip`
 }
 
+// Release passt zum Kanal der Installation: Stable-Installationen nehmen keine Vorabversionen.
+function fitsChannel(r: GithubRelease, version: string, channel: UpdateChannel): boolean {
+  return channelOf(version) === 'nightly' ? channel === 'nightly' : !r.prerelease
+}
+
 export function pickUpdate(releases: GithubRelease[], currentVersion: string, arch: string): UpdateCandidate | null {
   const channel = channelOf(currentVersion)
   let best: UpdateCandidate | null = null
@@ -96,7 +103,7 @@ export function pickUpdate(releases: GithubRelease[], currentVersion: string, ar
     if (r.draft) continue
     const version = r.tag_name.replace(/^v/, '')
     if (!isValidVersion(version)) continue
-    if (channelOf(version) === 'nightly' ? channel !== 'nightly' : r.prerelease) continue
+    if (!fitsChannel(r, version, channel)) continue
     if (compareVersions(version, currentVersion) <= 0) continue
     if (best && compareVersions(version, best.version) <= 0) continue
     const zip = r.assets.find((a) => a.name === zipAssetName(version, arch))
@@ -114,4 +121,45 @@ export function checksumFor(sums: string, fileName: string): string | null {
     if (m && m[2] === fileName) return m[1].toLowerCase()
   }
   return null
+}
+
+// Punkte unter „## Änderungen …“ in den Release-Notes (.github/workflows/release.yml).
+// Commit-Hash und PR-Nummer am Ende fallen weg, sie sagen in der App niemandem etwas.
+export function releaseChangeItems(body: string | null | undefined): string[] {
+  const items: string[] = []
+  let inside = false
+  for (const raw of (body ?? '').split(/\r?\n/)) {
+    const line = raw.trim()
+    if (line.startsWith('#')) {
+      inside = /^##\s+(Änderungen|Changes)\b/i.test(line)
+      continue
+    }
+    if (!inside) continue
+    const m = /^[-*]\s+(.+)$/.exec(line)
+    if (!m) continue
+    const text = m[1].replace(/(\s+\((#\d+|[0-9a-f]{7,40})\))+$/i, '').trim()
+    if (text) items.push(text)
+  }
+  return items
+}
+
+// Änderungen aller Releases nach der installierten Version bis einschließlich `targetVersion`,
+// neueste zuerst. Wer mehrere Nightlies übersprungen hat, sieht so alles, was dazukommt.
+// Ein Punkt, der schon in einem neueren Release steht, erscheint nur dort.
+export function changesSince(releases: GithubRelease[], currentVersion: string, targetVersion: string): ReleaseChanges[] {
+  const channel = channelOf(currentVersion)
+  const picked = releases
+    .filter((r) => !r.draft)
+    .map((r) => ({ r, version: r.tag_name.replace(/^v/, '') }))
+    .filter(({ r, version }) => isValidVersion(version) && fitsChannel(r, version, channel))
+    .filter(({ version }) => compareVersions(version, currentVersion) > 0 && compareVersions(version, targetVersion) <= 0)
+    .sort((a, b) => compareVersions(b.version, a.version))
+  const seen = new Set<string>()
+  const out: ReleaseChanges[] = []
+  for (const { r, version } of picked) {
+    const items = releaseChangeItems(r.body).filter((item) => !seen.has(item))
+    for (const item of items) seen.add(item)
+    if (items.length) out.push({ version, items })
+  }
+  return out
 }

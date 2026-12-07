@@ -349,6 +349,54 @@ button {
   color: var(--danger-fg);
 }
 
+/* Was das Update ändert: beim Überfahren des Update-Knopfs und in den Einstellungen */
+.update-popover {
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px;
+  font-size: 13px;
+}
+.update-popover-status {
+  font-weight: 600;
+}
+.update-popover .update-changes {
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
+  margin-top: 8px;
+}
+.settings .update-changes {
+  flex: 1;
+  font-size: 13px;
+}
+.update-changes-release + .update-changes-release {
+  margin-top: 10px;
+}
+.update-changes-version {
+  font-size: 12px;
+  color: var(--fg-3);
+}
+.update-changes ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.update-changes li {
+  margin: 2px 0;
+  line-height: 1.4;
+}
+.update-popover-link {
+  margin-top: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--brand-fg);
+  cursor: pointer;
+}
+.update-popover-link:hover {
+  text-decoration: underline;
+}
+
 /* ---------- Inhaltsbereich als Karte ---------- */
 .workspace {
   display: flex;

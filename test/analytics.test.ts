@@ -149,6 +149,7 @@ const update: UpdateState = {
   availableVersion: null,
   downloadedVersion: null,
   releaseUrl: null,
+  changes: [],
   downloadPercent: null,
   errorContext: null,
   message: null,

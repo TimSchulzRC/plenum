@@ -599,6 +599,12 @@ export interface DebugInfo {
 
 export type UpdateStatus = 'disabled' | 'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'downloaded' | 'installing' | 'error'
 
+// Was ein Release laut seinen Release-Notes ändert
+export interface ReleaseChanges {
+  version: string
+  items: string[]
+}
+
 export interface UpdateState {
   status: UpdateStatus
   currentVersion: string
@@ -607,6 +613,8 @@ export interface UpdateState {
   availableVersion: string | null
   downloadedVersion: string | null
   releaseUrl: string | null
+  // Änderungen zwischen installierter und verfügbarer Version, neueste zuerst
+  changes: ReleaseChanges[]
   downloadPercent: number | null
   // Bei status 'error': in welchem Schritt der Fehler auftrat.
   errorContext: 'check' | 'download' | 'install' | null
