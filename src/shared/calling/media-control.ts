@@ -267,9 +267,6 @@ export interface MediaControlOptions {
   // Verlauf der dominanten Sprecher als MSIs, der aktuelle zuerst
   onDominantSpeakers?(history: number[]): void
   onState?(state: McpState): void
-  // Wird nie aufgerufen: Sendegrenzen (vdclc) bietet Plenum wie Teams nicht an. Bleibt, bis das Medienfenster es
-  // nicht mehr übergibt.
-  onSendLimits?(limits: unknown): void
 }
 
 export class MediaControl {

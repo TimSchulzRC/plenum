@@ -93,8 +93,8 @@ export interface LocalToNgcOptions {
 export interface NgcToLocalOptions {
   type: 'offer' | 'answer'
   meeting?: boolean
-  // Aktuelle lokale Beschreibung (pc.localDescription.sdp). Bei Antworten nötig für: mid fehlender m-Zeilen,
-  // Simulcast-Rückkehr (a=rid/a=simulcast:recv) und Teams' sendonly-Korrektur. Bei Folgeangeboten für Simulcast.
+  // Aktuelle lokale Beschreibung (pc.localDescription.sdp). Bei Antworten nötig für: mid fehlender m-Zeilen und
+  // Teams' sendonly-Korrektur.
   localSdp?: string
   // Zufallsquelle für den cname der SSRCs, die aus a=x-ssrc-range entstehen; Tests setzen sie fest
   random?: () => number
@@ -201,15 +201,6 @@ export function localToNgc(sdp: string, opts: LocalToNgcOptions): string {
   // Folgeangebot: ausgehandelte DTLS-Rolle statt actpass
   if (offer && opts.dtlsRole) for (const s of d.media) if (s.port !== 0 && value(s.lines, 'setup') === 'actpass') setAttr(s.lines, 'setup', opts.dtlsRole)
 
-  // Simulcast: rid/simulcast raus, eine SSRC rein, später x-ssrc-range über 100 SSRCs
-  const simulcast = new Set<Section>()
-  for (const s of d.media) {
-    if (s.port === 0 || !values(s.lines, 'simulcast').some((v) => v.trim().startsWith('send'))) continue
-    removeAttr(s, 'rid')
-    removeAttr(s, 'simulcast')
-    if (!has(s.lines, 'ssrc')) s.lines.push(`a=ssrc:${1 + Math.floor(random() * (0xffffff00 - 100))} fake_attribute:fake_value`)
-    simulcast.add(s)
-  }
   // Besprechung: VLA als -non-advertised anbieten (enableNonAdvVlaMultiparty)
   if (meeting) for (const s of d.media) if (isVideoLabel(labelOf(s))) renameExt(s, URI_VLA, URI_VLA_NON_ADV)
   // Besprechung: Empfangs-m-Zeilen tragen genau eine SSRC mit cname (enableOutgoingOutSdpReceiveSsrcFixup)
@@ -242,13 +233,13 @@ export function localToNgc(sdp: string, opts: LocalToNgcOptions): string {
   }
   setBundle(d)
 
-  toMsSdp(d, offer, labelOf, simulcast)
+  toMsSdp(d, offer, labelOf)
   addRecvCaps(d, meeting)
   return writeNgc(d)
 }
 
 // Teams' toMsSdp: Profil, Labels, x-ssrc-range, Kandidaten, x-signaling-fb, kodierte Erweiterungs-URIs
-function toMsSdp(d: Sdp, offer: boolean, labelOf: (s: Section) => string, simulcast: Set<Section>): void {
+function toMsSdp(d: Sdp, offer: boolean, labelOf: (s: Section) => string): void {
   setAttr(d.session, 'msid-semantic', ' WMS *')
   const sessionFp = value(d.session, 'fingerprint')
   d.session = d.session.filter((l) => attrName(l) !== 'fingerprint')
@@ -262,10 +253,7 @@ function toMsSdp(d: Sdp, offer: boolean, labelOf: (s: Section) => string, simulc
       continue
     }
     const first = firstSsrc(s)
-    if (first !== undefined && !has(s.lines, 'x-multi-stream')) {
-      const range = simulcast.has(s) && sends(direction(s)) ? 99 : 0
-      setAttr(s.lines, 'x-ssrc-range', `${first}-${first + range}`)
-    }
+    if (first !== undefined && !has(s.lines, 'x-multi-stream')) setAttr(s.lines, 'x-ssrc-range', `${first}-${first}`)
     if (sessionFp) setAttr(s.lines, 'fingerprint', sessionFp)
     candidatesToMs(s, d)
     if (offer) s.lines = s.lines.map((l) => (attrName(l) === 'rtcp' ? `a=rtcp:${s.port}` : l))
@@ -391,18 +379,6 @@ export function ngcToLocal(sdp: string, opts: NgcToLocalOptions): NgcToLocalResu
     if (s.type === 'application') continue
     if (has(s.lines, 'fingerprint')) removeAttr(s, 'crypto')
     s.proto = dtls ? 'UDP/TLS/RTP/SAVPF' : 'RTP/SAVPF'
-  }
-  // Simulcast zurück, wenn die eigene m-Zeile es sendet (enableIncomingSimulcastFromMsSDPMediaFixup)
-  if (local) {
-    for (const s of d.media) {
-      const own = localAt(s)
-      if (s.port === 0 || !own || has(s.lines, 'rid') || has(s.lines, 'simulcast')) continue
-      if (!values(own.lines, 'simulcast').some((v) => v.trim().startsWith('send'))) continue
-      const rids = values(own.lines, 'rid').filter((v) => /\ssend\b/.test(v)).map((v) => v.split(' ')[0])
-      if (!rids.length) continue
-      for (const r of rids) s.lines.push(`a=rid:${r} recv`)
-      s.lines.push(`a=simulcast:recv ${rids.join(';')}`)
-    }
   }
   if (!has(d.session, 'extmap-allow-mixed')) d.session.push('a=extmap-allow-mixed')
   for (const s of d.media) s.lines = s.lines.map((l) => (attrName(l) === 'extmap' ? l.replace(/\\/g, '/') : l))
@@ -904,10 +880,6 @@ function recvCaps(s: Section): NgcMediaInfo['recvCaps'] {
 
 function withoutSend(d: Direction): Direction {
   return d === 'sendrecv' ? 'recvonly' : d === 'sendonly' ? 'inactive' : d
-}
-
-function sends(d: string | undefined): boolean {
-  return d === 'sendrecv' || d === 'sendonly'
 }
 
 function defaultLabel(type: string): string {

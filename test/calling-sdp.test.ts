@@ -52,7 +52,6 @@ const p2pNgc = localToNgc(p2pOffer, { type: 'offer', labels: p2pLabels, random: 
 const meetingOffer = mungeLocal(fx('chromium-meeting-offer.sdp'), { type: 'offer', meeting: true })
 const meetingLabels = labelsOf(meetingOffer, offerPlan({ meeting: true }))
 const meetingNgc = localToNgc(meetingOffer, { type: 'offer', labels: meetingLabels, meeting: true, random: RANDOM })
-const simulcastOffer = mungeLocal(fx('chromium-meeting-simulcast-offer.sdp'), { type: 'offer', meeting: true })
 
 // ---------- Plan und Codecs ----------
 
@@ -435,16 +434,6 @@ test('localToNgc Besprechung: RED heißt RED/8000, VLA wird -non-advertised', ()
   for (const m of p.media.slice(1, 8)) assert.ok(m.includes(`a=extmap:9 ${VLA}-non-advertised`))
 })
 
-test('localToNgc Simulcast: rid und simulcast raus, eine SSRC mit Bereich über 100', () => {
-  assert.ok(parts(simulcastOffer).media[1].includes('a=simulcast:send 1;2;3'))
-  const ngc = localToNgc(simulcastOffer, { type: 'offer', labels: meetingLabels, meeting: true, random: RANDOM })
-  const video = parts(ngc).media[1]
-  assert.deepEqual(attrs(video, 'rid'), [])
-  assert.deepEqual(attrs(video, 'simulcast'), [])
-  assert.deepEqual(attrs(video, 'ssrc'), ['a=ssrc:2147483471 fake_attribute:fake_value'])
-  assert.deepEqual(attrs(video, 'x-ssrc-range'), ['a=x-ssrc-range:2147483471-2147483570'])
-})
-
 // ---------- Dienst → Chromium ----------
 
 const p2pAnswer = ngcToLocal(fx('service-p2p-answer.sdp'), { type: 'answer', localSdp: p2pOffer, random: RANDOM })
@@ -565,13 +554,6 @@ test('ngcToLocal Besprechung: Stream-IDs und Empfangsgrenzen für die Videosteue
   assert.deepEqual(meetingAnswer.media[7].recvCaps, { maxFs: 8160, maxMbps: 135000, maxFps: 15 })
   // x-source-streamid bleibt für Chromium stehen, es ignoriert das Attribut
   assert.ok(meetingAnswerParts.media[2].includes('a=x-source-streamid:101'))
-})
-
-test('ngcToLocal: Simulcast kommt als a=rid recv zurück', () => {
-  const back = parts(ngcToLocal(fx('service-meeting-answer.sdp'), { type: 'answer', meeting: true, localSdp: simulcastOffer }).sdp)
-  assert.deepEqual(attrs(back.media[1], 'rid'), ['a=rid:1 recv', 'a=rid:2 recv', 'a=rid:3 recv'])
-  assert.deepEqual(attrs(back.media[1], 'simulcast'), ['a=simulcast:recv 1;2;3'])
-  assert.deepEqual(attrs(meetingAnswerParts.media[1], 'rid'), [])
 })
 
 test('ngcToLocal: Modalität, die nur sendet, bekommt recvonly von der Gegenseite', () => {

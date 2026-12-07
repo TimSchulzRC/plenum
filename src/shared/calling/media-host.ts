@@ -17,8 +17,6 @@ export interface MediaSetup {
   iceServers: { urls: string[]; username?: string; credential?: string }[]
   // m-Zeilen eines eigenen Angebots in dieser Reihenfolge. Fehlt sie, entsteht alles aus dem Angebot der Gegenseite.
   plan?: MediaPlanEntry[]
-  // Besprechung oder Gruppenanruf (Regeln der SDP-Umwandlung, mungeLocal)
-  meeting: boolean
   camera: boolean
   muted: boolean
   // Im Anruf gewählte Geräte (IDs)
@@ -47,14 +45,10 @@ export interface StreamLabel {
   speaking?: boolean
 }
 
-export interface VideoRequest extends VideoSubscription {
-  mid?: string
-}
-
 export type MediaCommand =
   | { op: 'setup'; setup: MediaSetup }
   | { op: 'offer'; meeting: boolean }
-  | { op: 'applyAnswer'; sdp: string; provisional: boolean; media: MidInfo[] }
+  | { op: 'applyAnswer'; sdp: string; provisional: boolean }
   // staged: auf der zweiten Verbindung aus stage beantworten
   | { op: 'answer'; sdp: string; media: MidInfo[]; meeting: boolean; staged?: boolean }
   // Zweite Verbindung neben der bisherigen aufbauen; commit macht sie zur Anrufverbindung, discard verwirft sie
@@ -69,7 +63,7 @@ export type MediaCommand =
   | { op: 'devices' }
   | { op: 'device'; kind: 'camera' | 'mic' | 'speaker' | 'noise'; id: string }
   | { op: 'labels'; labels: Record<string, StreamLabel> }
-  | { op: 'requestVideo'; subs: VideoRequest[] }
+  | { op: 'requestVideo'; subs: VideoSubscription[] }
   | { op: 'sourceId'; id: number }
   | { op: 'ringback'; on: boolean }
   | { op: 'close' }
@@ -110,10 +104,7 @@ export type MediaEvent =
   | { ev: 'tracks'; tracks: TrackInfo[] }
   | { ev: 'levels'; remote: number; self: number }
   | { ev: 'dominantSpeakers'; history: number[] }
-  | { ev: 'sendLimits'; limits: unknown }
   | { ev: 'shareEnded' }
-  | { ev: 'mcp'; state: string }
-  | { ev: 'devicesChanged' }
   | { ev: 'log'; text: string }
 
 export type MediaHostMessage =

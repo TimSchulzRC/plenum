@@ -24,7 +24,6 @@ import { localToNgc, ngcToLocal, offerPlan, type MediaLabel } from '@shared/call
 import { admitBody, muteOthersBody, publishHandBody, reactionBody, removeHandBody, Roster } from '@shared/calling/roster'
 import {
   remoteStreamId,
-  SELF_SCREEN_STREAM,
   SELF_STREAM,
   type LocalDescription,
   type MediaCommand,
@@ -34,9 +33,9 @@ import {
   type MediaSetup,
   type MidInfo,
   type StreamLabel,
-  type TrackInfo,
-  type VideoRequest
+  type TrackInfo
 } from '@shared/calling/media-host'
+import type { VideoSubscription } from '@shared/calling/media-control'
 
 type Broadcast = (event: string, payload: unknown) => void
 
@@ -310,7 +309,6 @@ export class CallManager {
   private displayReady = false
 
   constructor(
-    private readonly accounts: () => AccountService[],
     private readonly broadcast: Broadcast,
     private readonly isQuitting: () => boolean = () => false
   ) {
@@ -645,7 +643,7 @@ export class CallManager {
   }
 
   private mediaSetup(call: Call, iceServers: MediaSetup['iceServers'], camera: boolean, plan?: MediaSetup['plan']): MediaSetup {
-    return { iceServers, plan, meeting: call.meeting, camera, muted: call.muted, devices: this.devices, preferred: this.preferred, noiseSuppression: this.noiseSuppression, volume: this.sound.volume, soundMuted: this.sound.muted }
+    return { iceServers, plan, camera, muted: call.muted, devices: this.devices, preferred: this.preferred, noiseSuppression: this.noiseSuppression, volume: this.sound.volume, soundMuted: this.sound.muted }
   }
 
   private async ownOffer(call: Call): Promise<string> {
@@ -674,7 +672,7 @@ export class CallManager {
   private async applyAnswer(call: Call, sdp: string, provisional: boolean): Promise<void> {
     const local = ngcToLocal(sdp, { type: 'answer', meeting: call.meeting || !!call.session?.multiParty, localSdp: call.localSdp })
     call.midInfo = local.media
-    await this.media.cmd({ op: 'applyAnswer', sdp: local.sdp, provisional, media: local.media })
+    await this.media.cmd({ op: 'applyAnswer', sdp: local.sdp, provisional })
     if (!provisional) call.dtlsRole = dtlsRoleAfter('local', call.localSdp, local.sdp)
     this.updateMediaMapping(call)
   }
@@ -944,9 +942,6 @@ export class CallManager {
       case 'roster':
         if (call.roster.applyDelta(e.json)) this.rosterChanged(call)
         return
-      case 'localParticipant':
-        if (call.roster.applyLocalParticipantUpdate(e.json)) this.rosterChanged(call)
-        return
       case 'operation':
         if (/Failure$/.test(e.kind)) {
           log.info('call operation failed', e.kind)
@@ -1047,16 +1042,16 @@ export class CallManager {
         if (p) want.set(m.mid, { sourceId: p.videoSourceIds[0], sharing: false, name: p.displayName || 'Teilnehmer', external: ext(p.tenantId), speaking: speakerRank(p.audioSourceIds) === 0 })
       })
       if (shareMid && sharer) want.set(shareMid.mid, { sourceId: sharer.sharingSourceIds[0], sharing: true, name: `${sharer.displayName || 'Teilnehmer'} (Bildschirm)`, external: ext(sharer.tenantId), speaking: false })
-      const subs: VideoRequest[] = []
+      const subs: VideoSubscription[] = []
       for (const m of [...recvVideo, ...(shareMid ? [shareMid] : [])]) {
         const w = want.get(m.mid)
         const prev = call.subscriptions.get(m.mid)
         const streamMsid = m.sourceStreamId !== undefined ? Number(m.sourceStreamId) : call.midInfo.indexOf(m) + 10
         if (w && prev !== w.sourceId) {
-          subs.push({ sourceId: w.sourceId, streamMsid, mid: m.mid, sharing: w.sharing })
+          subs.push({ sourceId: w.sourceId, streamMsid, sharing: w.sharing })
           call.subscriptions.set(m.mid, w.sourceId)
         } else if (!w && prev !== undefined && prev !== -1) {
-          subs.push({ sourceId: -1, streamMsid, mid: m.mid })
+          subs.push({ sourceId: -1, streamMsid })
           call.subscriptions.set(m.mid, -1)
         }
         if (w) labels[remoteStreamId(m.mid)] = { label: w.name, kind: w.sharing ? 'screen' : 'camera', external: w.external, speaking: w.speaking }

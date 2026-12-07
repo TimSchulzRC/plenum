@@ -1,6 +1,6 @@
 // Teilnehmerliste eines Teams-Anrufs. Gespeist aus dem JSON, das der Anrufdienst schickt: volle Liste als "roster"
 // in der Antwort auf Start oder Beitritt, Deltas an /conversation/rosterUpdate/, dazu
-// /conversation/conversationUpdate/ und /conversation/localParticipantUpdate/.
+// /conversation/conversationUpdate/.
 // Das Verhalten folgt dem Browser-Anrufcode von Teams (Roster-Verwaltung und Umwandlung der Roster-Teilnehmer),
 // ohne Netzwerk und ohne Electron, damit Hauptprozess und Tests dieselben Regeln nutzen.
 //
@@ -263,8 +263,6 @@ export class Roster {
   private lastFullSeq = -1
   private tombstones = new Map<string, number>() // Version beim Entfernen
   private versions = new Map<string, number>() // letzte Version aktiver Teilnehmer
-  private localSeq = 0
-  private breakoutDetails: unknown
 
   constructor(opts: { selfMri: string }) {
     this.selfMri = opts.selfMri
@@ -291,21 +289,6 @@ export class Roster {
     if (subSelf && !this.findSelf()) changed = this.upsert(str(obj<RawDetails>(subSelf.details)?.id) ?? this.selfMri, subSelf)
     if (b.roster !== undefined) changed = this.applyRoster(b.roster, true) || changed
     return changed
-  }
-
-  // Body von /conversation/localParticipantUpdate/. Teams liest daraus nur breakoutDetails (und einen Hinweis für
-  // Stream-Zuschauer). Meldet, ob sie sich geändert haben.
-  applyLocalParticipantUpdate(json: unknown): boolean {
-    const b = obj<{ sequenceNumber?: unknown; breakoutDetails?: unknown }>(json)
-    if (!b) return false
-    const seq = num(b.sequenceNumber)
-    // Teams vergleicht mit einem Zähler, den es nie erhöht; hier zählt die zuletzt gesehene Nummer
-    if (seq && seq < this.localSeq) return false
-    if (seq) this.localSeq = seq
-    const next = obj(b.breakoutDetails) ?? {}
-    if (same(next, this.breakoutDetails)) return false
-    this.breakoutDetails = next
-    return true
   }
 
   // Alle anderen Teilnehmer: ohne einen selbst, ohne versteckte Bots, mit dem Wartebereich

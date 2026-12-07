@@ -135,7 +135,6 @@ test('Unbekannte Roster-Typen und kaputte Daten werden ignoriert', () => {
   for (const bad of [null, undefined, 42, 'kein json', [], { participants: [1, 2] }, { participants: { [ANNA]: null } }]) {
     assert.doesNotThrow(() => r.applyDelta(bad))
     assert.doesNotThrow(() => r.applyConversationUpdate(bad))
-    assert.doesNotThrow(() => r.applyLocalParticipantUpdate(bad))
   }
   assert.equal(r.participants().length, 0)
 })
@@ -278,15 +277,6 @@ test('Aufnahme, Transkription und Compliance-Aufnahme über Bot-Metadaten', () =
   ;(cr.endpoints as Record<string, any>)['ep-e5'].endpointMetadata = JSON.stringify({ __platform: { recording: { compliance: { state: 'Active', targets: {} } } } })
   r.applyDelta({ type: 'Delta', sequenceNumber: 3, participants: { [BOT]: cr } })
   assert.deepEqual(r.recording(), { recording: false, transcribing: false, compliance: true })
-})
-
-test('Breakout-Angaben aus localParticipantUpdate: nur Änderungen zählen, ältere Nummern nicht', () => {
-  const r = newRoster()
-  assert.equal(r.applyLocalParticipantUpdate({ sequenceNumber: 2, breakoutDetails: { assignments: ['raum-1'] } }), true)
-  assert.equal(r.applyLocalParticipantUpdate({ sequenceNumber: 1, breakoutDetails: {} }), false)
-  assert.equal(r.applyLocalParticipantUpdate({ sequenceNumber: 3, breakoutDetails: { assignments: ['raum-1'] } }), false)
-  // Ohne breakoutDetails setzt Teams sie zurück
-  assert.equal(r.applyLocalParticipantUpdate({ sequenceNumber: 4 }), true)
 })
 
 const FROM: CallFrom = { id: SELF, displayName: 'Ich', endpointId: 'ep-a1', participantId: 'leg-a1', languageId: 'de-de' }

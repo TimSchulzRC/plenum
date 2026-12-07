@@ -752,7 +752,7 @@ void app.whenReady().then(() => {
   lastUpdate = updater.state
   buildMenu()
   setupIpc()
-  calls = new CallManager(() => [...accounts.values()], broadcast, () => quitting)
+  calls = new CallManager(broadcast, () => quitting)
   sounds = new TeamsSounds({ dir: join(app.getPath('userData'), 'sounds'), fetch: (url) => net.fetch(url), log: (text) => log.info(text) })
   setTimeout(() => void sounds.warm(), 20_000)
   pushPrefs()
