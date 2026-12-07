@@ -1,16 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import {
-  MEETING_VIDEO_CHANNELS,
-  NGC_CONTENT_TYPE,
-  labelsByOrder,
-  localToNgc,
-  mungeLocal,
-  ngcToLocal,
-  offerPlan,
-  videoCodecPreferences
-} from '../src/shared/calling/sdp-ngc.ts'
+import { localToNgc, mungeLocal, ngcToLocal, offerPlan, videoCodecPreferences, type MediaLabel, type PlannedMedia } from '../src/shared/calling/sdp-ngc.ts'
 
 // Fixtures: echte SDP aus Electron 45 (Chromium 156), bereinigt; service-* von Hand im Format des Dienstes
 function fx(name: string): string {
@@ -44,22 +35,26 @@ function attrs(lines: string[], name: string): string[] {
   return lines.filter((l) => l.startsWith(`a=${name}:`) || l === `a=${name}`)
 }
 
+// Labels je mid in der Reihenfolge des Plans, wie das Medienfenster sie seinen Transceivern zuordnet
+function labelsOf(sdp: string, plan: PlannedMedia[]): Record<string, MediaLabel> {
+  const mids = parts(sdp).media.map((m) => m.find((l) => l.startsWith('a=mid:'))?.slice(6))
+  return Object.fromEntries(mids.flatMap((m, i) => (m !== undefined && plan[i] ? [[m, plan[i].label]] : [])))
+}
+
+// Fester Zufall: SSRCs aus der Mitte des Bereichs, cname 'ffffffffffffffff'
 const RANDOM = (): number => 0.5
+const CNAME = 'ffffffffffffffff'
 const VLA = 'http://www.webrtc.org/experiments/rtp-hdrext/video-layers-allocation00'
 
 const p2pOffer = mungeLocal(fx('chromium-p2p-offer.sdp'), { type: 'offer' })
-const p2pLabels = labelsByOrder(p2pOffer, offerPlan())
+const p2pLabels = labelsOf(p2pOffer, offerPlan())
 const p2pNgc = localToNgc(p2pOffer, { type: 'offer', labels: p2pLabels, random: RANDOM })
 const meetingOffer = mungeLocal(fx('chromium-meeting-offer.sdp'), { type: 'offer', meeting: true })
-const meetingLabels = labelsByOrder(meetingOffer, offerPlan({ meeting: true }))
-const meetingNgc = localToNgc(meetingOffer, { type: 'offer', labels: meetingLabels, meeting: true, cname: 'cnamefixed000000', random: RANDOM })
+const meetingLabels = labelsOf(meetingOffer, offerPlan({ meeting: true }))
+const meetingNgc = localToNgc(meetingOffer, { type: 'offer', labels: meetingLabels, meeting: true, random: RANDOM })
 const simulcastOffer = mungeLocal(fx('chromium-meeting-simulcast-offer.sdp'), { type: 'offer', meeting: true })
 
 // ---------- Plan und Codecs ----------
-
-test('Inhaltstyp ist sdp-ngc-1.0', () => {
-  assert.equal(NGC_CONTENT_TYPE, 'application/sdp-ngc-1.0')
-})
 
 test('offerPlan: 1:1 mit Audio, inaktivem Video und Teilen, dann Daten', () => {
   assert.deepEqual(offerPlan(), [
@@ -69,12 +64,10 @@ test('offerPlan: 1:1 mit Audio, inaktivem Video und Teilen, dann Daten', () => {
     { label: 'data', kind: 'application', direction: 'sendrecv' }
   ])
   assert.equal(offerPlan({ video: 'sendrecv' })[1].direction, 'sendrecv')
-  assert.equal(offerPlan({ sharing: 'sendonly' })[2].direction, 'sendonly')
 })
 
 test('offerPlan: Besprechung mit sechs Video-Zeilen, nur die erste sendet', () => {
   const plan = offerPlan({ meeting: true, video: 'sendrecv' })
-  assert.equal(MEETING_VIDEO_CHANNELS, 6)
   assert.deepEqual(
     plan.map((p) => `${p.label}:${p.direction}`),
     [
@@ -85,23 +78,8 @@ test('offerPlan: Besprechung mit sechs Video-Zeilen, nur die erste sendet', () =
       'data:sendrecv'
     ]
   )
-  assert.equal(offerPlan({ meeting: true, videoChannels: 3 }).length, 6)
   // Kamera nur senden: die übrigen Video-Zeilen sind dann inaktiv
-  assert.deepEqual(offerPlan({ meeting: true, video: 'sendonly', videoChannels: 2 }).slice(1, 3).map((p) => p.direction), ['sendonly', 'inactive'])
-})
-
-test('labelsByOrder ordnet die mids der Reihe nach zu', () => {
-  assert.deepEqual(meetingLabels, {
-    0: 'main-audio',
-    1: 'main-video',
-    2: 'main-video',
-    3: 'main-video',
-    4: 'main-video',
-    5: 'main-video',
-    6: 'main-video',
-    7: 'applicationsharing-video',
-    8: 'data'
-  })
+  assert.deepEqual(offerPlan({ meeting: true, video: 'sendonly' }).slice(1, 3).map((p) => p.direction), ['sendonly', 'inactive'])
 })
 
 test('videoCodecPreferences: H.264 vor AV1, dann rtx, sonst nichts', () => {
@@ -213,8 +191,6 @@ test('localToNgc: m=application wird m=x-data mit Pseudo-Codecs und eigener SSRC
     'a=max-message-size:262144'
   ])
     assert.ok(data.includes(l), l)
-  const recv = localToNgc(p2pOffer, { type: 'offer', labels: p2pLabels, random: RANDOM, dataDirection: 'recvonly' })
-  assert.ok(parts(recv).media[3].includes('a=recvonly'))
 })
 
 test('localToNgc: RTP/SAVP, Labels, msid-semantic und Fingerprint je m-Zeile', () => {
@@ -277,7 +253,6 @@ test('localToNgc: b=CT vor t=, Attribute in der Reihenfolge des Teams-Schreibers
   ])
   assert.ok(p.media[0].includes('a=x-signaling-fb:* x-message app recv:dsh'))
   assert.ok(p.media[1].includes('a=x-signaling-fb:* x-message app send:src recv:src,vc'))
-  assert.equal(localToNgc(p2pOffer, { type: 'offer', labels: p2pLabels, random: RANDOM, maxBandwidthKbps: 2000 }).split('\r\n')[3], 'b=CT:2000')
 })
 
 test('localToNgc: Erweiterungs-URIs mit Backslash, playout-delay und csrc-audio-level fallen weg', () => {
@@ -436,7 +411,7 @@ test('localToNgc Besprechung: Profil 64001f und eine Platzhalter-SSRC je Empfang
   const p = parts(meetingNgc)
   assert.ok(p.media[1].includes('a=fmtp:102 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=64001f;max-fs=8160;max-mbps=244800;max-fps=3000'))
   for (const m of p.media.slice(2, 8)) {
-    assert.deepEqual(attrs(m, 'ssrc'), ['a=ssrc:1 cname:cnamefixed000000'])
+    assert.deepEqual(attrs(m, 'ssrc'), [`a=ssrc:1 cname:${CNAME}`])
     assert.deepEqual(attrs(m, 'x-ssrc-range'), ['a=x-ssrc-range:1-1'])
     assert.ok(m.includes('a=recvonly'))
   }
@@ -449,8 +424,8 @@ test('localToNgc Besprechung: Audio-Empfangszeile bekommt die feste Platzhalter-
   const recv = edit(meetingOffer, (q) => {
     q.media[0] = q.media[0].filter((l) => !l.startsWith('a=ssrc:') && !l.startsWith('a=msid:')).map((l) => (l === 'a=sendrecv' ? 'a=recvonly' : l))
   })
-  const audio = parts(localToNgc(recv, { type: 'offer', labels: meetingLabels, meeting: true, cname: 'cnamefixed000000', random: RANDOM })).media[0]
-  assert.deepEqual(attrs(audio, 'ssrc'), ['a=ssrc:4195875351 cname:cnamefixed000000'])
+  const audio = parts(localToNgc(recv, { type: 'offer', labels: meetingLabels, meeting: true, random: RANDOM })).media[0]
+  assert.deepEqual(attrs(audio, 'ssrc'), [`a=ssrc:4195875351 cname:${CNAME}`])
   assert.deepEqual(attrs(audio, 'x-ssrc-range'), ['a=x-ssrc-range:4195875351-4195875351'])
 })
 
@@ -458,27 +433,25 @@ test('localToNgc Besprechung: RED heißt RED/8000, VLA wird -non-advertised', ()
   const p = parts(meetingNgc)
   assert.ok(p.media[0].includes('a=rtpmap:97 RED/8000'))
   for (const m of p.media.slice(1, 8)) assert.ok(m.includes(`a=extmap:9 ${VLA}-non-advertised`))
-  const known = localToNgc(meetingOffer, { type: 'offer', labels: meetingLabels, meeting: true, random: RANDOM, remoteVla: true })
-  assert.ok(parts(known).media[1].includes(`a=extmap:9 ${VLA}`))
 })
 
 test('localToNgc Simulcast: rid und simulcast raus, eine SSRC mit Bereich über 100', () => {
   assert.ok(parts(simulcastOffer).media[1].includes('a=simulcast:send 1;2;3'))
-  const ngc = localToNgc(simulcastOffer, { type: 'offer', labels: meetingLabels, meeting: true, random: RANDOM, simulcastSsrcs: { 1: 5000000 } })
+  const ngc = localToNgc(simulcastOffer, { type: 'offer', labels: meetingLabels, meeting: true, random: RANDOM })
   const video = parts(ngc).media[1]
   assert.deepEqual(attrs(video, 'rid'), [])
   assert.deepEqual(attrs(video, 'simulcast'), [])
-  assert.deepEqual(attrs(video, 'ssrc'), ['a=ssrc:5000000 fake_attribute:fake_value'])
-  assert.deepEqual(attrs(video, 'x-ssrc-range'), ['a=x-ssrc-range:5000000-5000099'])
+  assert.deepEqual(attrs(video, 'ssrc'), ['a=ssrc:2147483471 fake_attribute:fake_value'])
+  assert.deepEqual(attrs(video, 'x-ssrc-range'), ['a=x-ssrc-range:2147483471-2147483570'])
 })
 
 // ---------- Dienst → Chromium ----------
 
-const p2pAnswer = ngcToLocal(fx('service-p2p-answer.sdp'), { type: 'answer', localSdp: p2pOffer, cname: 'remotecname00001' })
+const p2pAnswer = ngcToLocal(fx('service-p2p-answer.sdp'), { type: 'answer', localSdp: p2pOffer, random: RANDOM })
 const p2pAnswerParts = parts(p2pAnswer.sdp)
-const meetingAnswer = ngcToLocal(fx('service-meeting-answer.sdp'), { type: 'answer', meeting: true, localSdp: meetingOffer, cname: 'remotecname00001' })
+const meetingAnswer = ngcToLocal(fx('service-meeting-answer.sdp'), { type: 'answer', meeting: true, localSdp: meetingOffer, random: RANDOM })
 const meetingAnswerParts = parts(meetingAnswer.sdp)
-const serviceOffer = ngcToLocal(fx('service-meeting-offer.sdp'), { type: 'offer', meeting: true, cname: 'remotecname00001' })
+const serviceOffer = ngcToLocal(fx('service-meeting-offer.sdp'), { type: 'offer', meeting: true, random: RANDOM })
 const serviceOfferParts = parts(serviceOffer.sdp)
 
 test('ngcToLocal: Profil UDP/TLS/RTP/SAVPF, Teams-Attribute raus, extmap-allow-mixed dazu', () => {
@@ -500,9 +473,9 @@ test('ngcToLocal: SSRCs aus x-ssrc-range, msid mit Präfix je Rolle', () => {
     'a=ssrc:3000000001 cname:svcpeercname0001',
     'a=ssrc:3000000001 msid:mainAudio-- mainAudio-00000000-0000-4000-8000-0000000000a1'
   ])
-  assert.deepEqual(attrs(video, 'ssrc'), ['a=ssrc:3000000100 cname:remotecname00001', 'a=ssrc:3000000100 msid:mainVideo-3000000100 mainVideo-3000000100'])
+  assert.deepEqual(attrs(video, 'ssrc'), [`a=ssrc:3000000100 cname:${CNAME}`, 'a=ssrc:3000000100 msid:mainVideo-3000000100 mainVideo-3000000100'])
   assert.deepEqual(attrs(meetingAnswerParts.media[7], 'ssrc'), [
-    'a=ssrc:4000700000 cname:remotecname00001',
+    `a=ssrc:4000700000 cname:${CNAME}`,
     'a=ssrc:4000700000 msid:applicationsharingVideo-4000700000 applicationsharingVideo-4000700000'
   ])
 })
@@ -544,6 +517,7 @@ test('ngcToLocal: Opus mit usedtx=1, H.264 auf Grundparameter mit 42C02A, rtx-ti
 })
 
 test('ngcToLocal: b=AS aus b=CT minus Audio, geteilt nur wenn Kamera und Teilen senden', () => {
+  // b=CT:4000 unter der eigenen Grenze von 7000
   const video = p2pAnswerParts.media[1]
   assert.deepEqual(video.slice(1, 3), ['c=IN IP4 198.51.100.20', 'b=AS:3910'])
   assert.equal(video.filter((l) => l.startsWith('b=')).length, 1)
@@ -555,26 +529,6 @@ test('ngcToLocal: b=AS aus b=CT minus Audio, geteilt nur wenn Kamera und Teilen 
   const split = parts(ngcToLocal(sharing, { type: 'answer', meeting: true, localSdp: meetingOffer }).sdp)
   assert.ok(split.media[1].includes('b=AS:2073'))
   assert.ok(split.media[7].includes('b=AS:4837'))
-  const low = parts(ngcToLocal(fx('service-p2p-answer.sdp'), { type: 'answer', localSdp: p2pOffer, maxBandwidthKbps: 2000 }).sdp)
-  assert.ok(low.media[1].includes('b=AS:1910'))
-})
-
-test('ngcToLocal: Startrate für die Bandbreitenschätzung nur auf der Teilen-m-Zeile, solange man selbst teilt', () => {
-  const START = 'x-google-start-bitrate'
-  assert.ok(!meetingAnswer.sdp.includes(START))
-  assert.ok(!p2pAnswer.sdp.includes(START))
-  const sharingOffer = edit(meetingOffer, (q) => {
-    q.media[7] = q.media[7].map((l) => (l === 'a=recvonly' ? 'a=sendrecv' : l))
-  })
-  const sharingAnswer = edit(fx('service-meeting-answer.sdp'), (q) => {
-    q.media[7] = q.media[7].map((l) => (l === 'a=sendonly' ? 'a=recvonly' : l))
-  })
-  const sdp = parts(ngcToLocal(sharingAnswer, { type: 'answer', meeting: true, localSdp: sharingOffer }).sdp)
-  assert.deepEqual(attrs(sdp.media[7], 'fmtp')[0], `a=fmtp:102 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42C02A;${START}=1750`)
-  for (const m of sdp.media.slice(0, 7)) assert.ok(!m.some((l) => l.includes(START)))
-  // Die App gibt ihre Richtung vor (Teams: modalities)
-  const byModality = ngcToLocal(sharingAnswer, { type: 'answer', meeting: true, localSdp: meetingOffer, modalities: { 'applicationsharing-video': 'sendonly' } })
-  assert.ok(parts(byModality.sdp).media[7].some((l) => l.includes(`${START}=1750`)))
 })
 
 test('ngcToLocal: VLA nur in Besprechungen, dort mit echtem Namen', () => {
@@ -613,10 +567,10 @@ test('ngcToLocal Besprechung: Stream-IDs und Empfangsgrenzen für die Videosteue
   assert.ok(meetingAnswerParts.media[2].includes('a=x-source-streamid:101'))
 })
 
-test('ngcToLocal: Simulcast kommt als a=rid recv zurück, pausierte Ebenen mit ~', () => {
-  const back = parts(ngcToLocal(fx('service-meeting-answer.sdp'), { type: 'answer', meeting: true, localSdp: simulcastOffer, pausedRids: ['3'] }).sdp)
+test('ngcToLocal: Simulcast kommt als a=rid recv zurück', () => {
+  const back = parts(ngcToLocal(fx('service-meeting-answer.sdp'), { type: 'answer', meeting: true, localSdp: simulcastOffer }).sdp)
   assert.deepEqual(attrs(back.media[1], 'rid'), ['a=rid:1 recv', 'a=rid:2 recv', 'a=rid:3 recv'])
-  assert.deepEqual(attrs(back.media[1], 'simulcast'), ['a=simulcast:recv 1;2;~3'])
+  assert.deepEqual(attrs(back.media[1], 'simulcast'), ['a=simulcast:recv 1;2;3'])
   assert.deepEqual(attrs(meetingAnswerParts.media[1], 'rid'), [])
 })
 
@@ -627,8 +581,6 @@ test('ngcToLocal: Modalität, die nur sendet, bekommt recvonly von der Gegenseit
   const back = parts(ngcToLocal(fx('service-meeting-answer.sdp'), { type: 'answer', meeting: true, localSdp: sending }).sdp)
   assert.ok(back.media[7].includes('a=recvonly'))
   assert.ok(back.media[2].includes('a=sendonly'))
-  const explicit = parts(ngcToLocal(fx('service-meeting-answer.sdp'), { type: 'answer', meeting: true, modalities: { 'applicationsharing-video': 'sendonly' } }).sdp)
-  assert.ok(explicit.media[7].includes('a=recvonly'))
   assert.ok(meetingAnswerParts.media[7].includes('a=sendonly'))
 })
 

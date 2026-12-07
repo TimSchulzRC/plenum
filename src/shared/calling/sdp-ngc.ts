@@ -12,20 +12,16 @@
 export type MediaLabel = 'main-audio' | 'main-video' | 'applicationsharing-video' | 'data'
 export type Direction = 'sendrecv' | 'sendonly' | 'recvonly' | 'inactive'
 
-// Inhaltstyp des SDP-Blobs in mediaContent; eingehend nimmt Teams auch 0.5 an
+// Inhaltstyp des SDP-Blobs in mediaContent
 export const NGC_CONTENT_TYPE = 'application/sdp-ngc-1.0'
-export const NGC_CONTENT_TYPES = ['application/sdp-ngc-0.5', 'application/sdp-ngc-1.0']
 
 // Anzahl der Video-m-Zeilen in Besprechungen (numVideoChannelsGvc, mediaAgentSettings der Web-App)
-export const MEETING_VIDEO_CHANNELS = 6
+const MEETING_VIDEO_CHANNELS = 6
 
 // Teams-Vorgaben
 const MAX_BANDWIDTH_KBPS = 7000 // maxBandwidthInKbps
 const AUDIO_BANDWIDTH_KBPS = 90 // audioBandwidthInKbps
 const VIDEO_BANDWIDTH_SHARE = 0.3 // videoBandwidthAllocation, Rest geht ans Teilen
-// Eigene Vorgabe, nicht von Teams: Startwert der Bandbreitenschätzung beim Teilen. 1750 ist in Teams' RES_TABLE
-// die kleinste Rate für 1080p.
-const SHARE_START_BITRATE_KBPS = 1750
 const SCTP_PORT = 5000
 const H264_SEND_PROFILE = '42C02A' // h264SendProfileOverride, in die Gegenseiten-Beschreibung geschrieben
 const H264_PROFILE_MEETING = '64001f' // h264SdpProfileMultiparty, eigene Empfangsangabe in Besprechungen
@@ -88,18 +84,8 @@ export interface LocalToNgcOptions {
   labels: Record<string, MediaLabel>
   // Besprechung oder Gruppenanruf (Teams: isConference/multiParty); schaltet die Multiparty-Varianten der Regeln
   meeting?: boolean
-  // b=CT der Sitzung; Teams: 7000
-  maxBandwidthKbps?: number
   // DTLS-Rolle aus der letzten Aushandlung; ersetzt actpass in Folgeangeboten (Teams merkt sie je m-Zeile)
   dtlsRole?: 'active' | 'passive'
-  // Richtung der Daten-m-Zeile; Teams setzt die Daten-Modalität, normal sendrecv
-  dataDirection?: Direction
-  // SSRC je mid für Simulcast-m-Zeilen ohne a=ssrc (Teams vergibt einen Block von 100 und behält ihn)
-  simulcastSsrcs?: Record<string, number>
-  // cname der Empfangs-SSRC in Besprechungen
-  cname?: string
-  // Gegenseite hat VLA schon angeboten (dann keine Umbenennung auf -non-advertised)
-  remoteVla?: boolean
   // Zufallsquelle im Bereich [0, 1) für SSRCs und cname; Tests setzen sie fest
   random?: () => number
 }
@@ -110,16 +96,7 @@ export interface NgcToLocalOptions {
   // Aktuelle lokale Beschreibung (pc.localDescription.sdp). Bei Antworten nötig für: mid fehlender m-Zeilen,
   // Simulcast-Rückkehr (a=rid/a=simulcast:recv) und Teams' sendonly-Korrektur. Bei Folgeangeboten für Simulcast.
   localSdp?: string
-  // Obergrenze für die Video-Bandbreite (b=AS = Grenze − 90 kbit/s); Teams: 7000
-  maxBandwidthKbps?: number
-  // Simulcast-Ebenen, die pausiert starten (~ in a=simulcast). Teams pausiert anfangs alle und schaltet sie über
-  // Nachrichten des Medienservers frei; ohne diese Steuerung bleiben sie hier aktiv.
-  pausedRids?: string[]
-  // Richtung je Modalität, wie die App sie gesetzt hat (Teams: modalities). Fehlt sie, gilt die Richtung der ersten
-  // eigenen m-Zeile des Labels in localSdp.
-  modalities?: Partial<Record<MediaLabel, Direction>>
-  // cname für SSRCs, die aus a=x-ssrc-range entstehen
-  cname?: string
+  // Zufallsquelle für den cname der SSRCs, die aus a=x-ssrc-range entstehen; Tests setzen sie fest
   random?: () => number
 }
 
@@ -129,7 +106,7 @@ export interface NgcMediaInfo {
   label: MediaLabel | string
   kind: 'audio' | 'video' | 'application'
   // Richtung in der umgewandelten Beschreibung (Sicht der Gegenseite)
-  direction: string
+  direction: Direction
   // a=x-source-streamid; Teams nimmt ohne Attribut den Index der m-Zeile + 10 als streamMsid
   sourceStreamId?: string
   disabled: boolean
@@ -157,10 +134,6 @@ export interface OfferPlanOptions {
   meeting?: boolean
   // Richtung der Kamera-Modalität: 1:1 Standard inactive, Besprechung recvonly
   video?: Direction
-  // Richtung der Teilen-Modalität: Standard inactive (1:1) bzw. recvonly; beim Teilen sendonly
-  sharing?: Direction
-  // Video-m-Zeilen in Besprechungen; Standard MEETING_VIDEO_CHANNELS
-  videoChannels?: number
 }
 
 // ---------- Plan für das eigene Angebot ----------
@@ -168,28 +141,17 @@ export interface OfferPlanOptions {
 // m-Zeilen in Teams' Reihenfolge: Audio, Video × N, Teilen, Daten. Der Aufrufer legt dafür Transceiver in dieser
 // Reihenfolge an (addTransceiver mit der Richtung) und danach den Datenkanal. Teams legt in 1:1-Anrufen Video und
 // Teilen immer an (inaktiv, wenn nicht gebraucht); in Besprechungen empfangen alle Video-m-Zeilen, nur die erste
-// sendet die eigene Kamera.
+// sendet die eigene Kamera. Geteilt wird erst in einer späteren Aushandlung.
 export function offerPlan(opts: OfferPlanOptions = {}): PlannedMedia[] {
   const meeting = !!opts.meeting
   const video = opts.video ?? (meeting ? 'recvonly' : 'inactive')
-  const sharing = opts.sharing ?? (meeting ? 'recvonly' : 'inactive')
-  const channels = meeting ? Math.max(1, opts.videoChannels ?? MEETING_VIDEO_CHANNELS) : 1
-  const plan: PlannedMedia[] = [{ label: 'main-audio', kind: 'audio', direction: 'sendrecv' }]
-  for (let i = 0; i < channels; i++) plan.push({ label: 'main-video', kind: 'video', direction: i === 0 ? video : withoutSend(video) })
-  plan.push({ label: 'applicationsharing-video', kind: 'video', direction: sharing })
-  plan.push({ label: 'data', kind: 'application', direction: 'sendrecv' })
-  return plan
-}
-
-// Labels je mid nach der Reihenfolge der m-Zeilen (Plan oder Labelliste in derselben Reihenfolge)
-export function labelsByOrder(sdp: string, plan: (PlannedMedia | MediaLabel)[]): Record<string, MediaLabel> {
-  const labels: Record<string, MediaLabel> = {}
-  parse(sdp).media.forEach((s, i) => {
-    const m = mid(s)
-    const p = plan[i]
-    if (m !== undefined && p) labels[m] = typeof p === 'string' ? p : p.label
-  })
-  return labels
+  const videos = Array.from({ length: meeting ? MEETING_VIDEO_CHANNELS : 1 }, (_, i): PlannedMedia => ({ label: 'main-video', kind: 'video', direction: i === 0 ? video : withoutSend(video) }))
+  return [
+    { label: 'main-audio', kind: 'audio', direction: 'sendrecv' },
+    ...videos,
+    { label: 'applicationsharing-video', kind: 'video', direction: meeting ? 'recvonly' : 'inactive' },
+    { label: 'data', kind: 'application', direction: 'sendrecv' }
+  ]
 }
 
 // Codec-Reihenfolge für setCodecPreferences auf Video-Transceivern: H.264 vor AV1, dazu rtx, sonst nichts.
@@ -227,11 +189,11 @@ export function localToNgc(sdp: string, opts: LocalToNgcOptions): string {
     s.lines = s.lines.filter((l) => !isDirection(l))
     s.lines.push('a=rtpmap:127 x-data/90000', 'a=rtpmap:126 rtx/90000', 'a=fmtp:126 apt=127', `a=x-ssrc-range:${ssrc}-${ssrc}`)
     if (!has(s.lines, 'rtcp-mux')) s.lines.push('a=rtcp-mux')
-    s.lines.push('a=x-data-protocol:sctp', `a=${opts.dataDirection ?? 'sendrecv'}`)
+    s.lines.push('a=x-data-protocol:sctp', 'a=sendrecv')
   }
   // Bandbreite der Sitzung
   d.session = d.session.filter((l) => !l.startsWith('b='))
-  d.session.push(`b=CT:${opts.maxBandwidthKbps ?? MAX_BANDWIDTH_KBPS}`)
+  d.session.push(`b=CT:${MAX_BANDWIDTH_KBPS}`)
   // Labels
   for (const s of d.media) setAttr(s.lines, 'label', labelOf(s))
   // CN/16000 raus
@@ -245,17 +207,14 @@ export function localToNgc(sdp: string, opts: LocalToNgcOptions): string {
     if (s.port === 0 || !values(s.lines, 'simulcast').some((v) => v.trim().startsWith('send'))) continue
     removeAttr(s, 'rid')
     removeAttr(s, 'simulcast')
-    if (!has(s.lines, 'ssrc')) {
-      const ssrc = opts.simulcastSsrcs?.[mid(s) ?? ''] ?? 1 + Math.floor(random() * (0xffffff00 - 100))
-      s.lines.push(`a=ssrc:${ssrc} fake_attribute:fake_value`)
-    }
+    if (!has(s.lines, 'ssrc')) s.lines.push(`a=ssrc:${1 + Math.floor(random() * (0xffffff00 - 100))} fake_attribute:fake_value`)
     simulcast.add(s)
   }
-  // Besprechung: VLA als -non-advertised anbieten, solange die Gegenseite es nicht kennt (enableNonAdvVlaMultiparty)
-  if (meeting && !opts.remoteVla) for (const s of d.media) if (isVideoLabel(labelOf(s))) renameExt(s, URI_VLA, URI_VLA_NON_ADV)
+  // Besprechung: VLA als -non-advertised anbieten (enableNonAdvVlaMultiparty)
+  if (meeting) for (const s of d.media) if (isVideoLabel(labelOf(s))) renameExt(s, URI_VLA, URI_VLA_NON_ADV)
   // Besprechung: Empfangs-m-Zeilen tragen genau eine SSRC mit cname (enableOutgoingOutSdpReceiveSsrcFixup)
   if (meeting) {
-    const cname = opts.cname ?? randomCname(random)
+    const cname = randomCname(random)
     for (const s of d.media) {
       const dir = direction(s)
       if (s.port === 0 || (dir !== 'recvonly' && dir !== 'inactive')) continue
@@ -345,7 +304,7 @@ export function ngcToLocal(sdp: string, opts: NgcToLocalOptions): NgcToLocalResu
   const offer = opts.type === 'offer'
   const meeting = !!opts.meeting
   const local = opts.localSdp ? parse(opts.localSdp) : undefined
-  const cname = opts.cname ?? randomCname(opts.random ?? Math.random)
+  const cname = randomCname(opts.random ?? Math.random)
 
   // Angaben für den Aufrufer, bevor Labels und fmtp-Grenzen verschwinden
   const labels = d.media.map((s) => value(s.lines, 'label') || defaultLabel(s.type))
@@ -388,10 +347,8 @@ export function ngcToLocal(sdp: string, opts: NgcToLocalOptions): NgcToLocalResu
   // (enableIncomingSendOnlyModalityFixup)
   for (const s of d.media) {
     if (s.port === 0) continue
-    const label = labelAt(s)
-    const own = opts.modalities ? undefined : local && firstLocalOfLabel(d, local, labels, label)
-    const sendOnly = opts.modalities ? opts.modalities[label as MediaLabel] === 'sendonly' : !!own && direction(own) === 'sendonly'
-    if (sendOnly && direction(s) !== 'recvonly') setDirection(s, 'recvonly')
+    const own = local && firstLocalOfLabel(d, local, labels, labelAt(s))
+    if (own && direction(own) === 'sendonly' && direction(s) !== 'recvonly') setDirection(s, 'recvonly')
   }
   // Abgeschaltetes Audio als inaktive m-Zeile mit Transport, damit BUNDLE hält (enableIncomingNoAudioFixup)
   const audio = firstOfType(d, 'audio')
@@ -444,7 +401,7 @@ export function ngcToLocal(sdp: string, opts: NgcToLocalOptions): NgcToLocalResu
       const rids = values(own.lines, 'rid').filter((v) => /\ssend\b/.test(v)).map((v) => v.split(' ')[0])
       if (!rids.length) continue
       for (const r of rids) s.lines.push(`a=rid:${r} recv`)
-      s.lines.push(`a=simulcast:recv ${rids.map((r) => (opts.pausedRids?.includes(r) ? '~' : '') + r).join(';')}`)
+      s.lines.push(`a=simulcast:recv ${rids.join(';')}`)
     }
   }
   if (!has(d.session, 'extmap-allow-mixed')) d.session.push('a=extmap-allow-mixed')
@@ -455,11 +412,7 @@ export function ngcToLocal(sdp: string, opts: NgcToLocalOptions): NgcToLocalResu
     if (meeting && video) renameExt(s, URI_VLA_NON_ADV, URI_VLA)
     if (!(meeting && video)) s.lines = s.lines.filter((l) => !(attrName(l) === 'extmap' && extUri(l) === URI_VLA))
   }
-  applyBandwidth(d, opts.maxBandwidthKbps ?? MAX_BANDWIDTH_KBPS, labelAt)
-  applyShareStartBitrate(d, labelAt, (s) => {
-    const own = opts.modalities ? opts.modalities[labelAt(s) as MediaLabel] : localAt(s) && direction(localAt(s)!)
-    return own === 'sendonly' || own === 'sendrecv'
-  })
+  applyBandwidth(d, labelAt)
   // m=x-data zurück zu m=application (SCTP über DTLS); ohne BUNDLE-Zugehörigkeit abgelehnt
   const group = bundleGroup(d)
   for (const s of d.media) {
@@ -588,13 +541,12 @@ function fixReceiveSsrcs(d: Sdp): void {
   }
 }
 
-// Sendebandbreite je Video-m-Zeile als b=AS: Grenze minus Audio, aufgeteilt auf Kamera und Teilen, wenn beide senden.
-// Ob die eigene Seite sendet, liest Teams an der Richtung der Gegenseite ab (recvonly oder sendrecv).
-function applyBandwidth(d: Sdp, maxKbps: number, labelAt: (s: Section) => string): void {
-  let limit = maxKbps
-  const ct = d.session.find((l) => l.startsWith('b=CT:'))
-  const ctValue = ct ? Number(ct.slice(5)) : NaN
-  if (!Number.isNaN(ctValue) && (!limit || limit > ctValue)) limit = ctValue
+// Sendebandbreite je Video-m-Zeile als b=AS: Grenze (7000 oder ein kleineres b=CT der Gegenseite) minus Audio,
+// aufgeteilt auf Kamera und Teilen, wenn beide senden. Ob die eigene Seite sendet, liest Teams an der Richtung der
+// Gegenseite ab (recvonly oder sendrecv).
+function applyBandwidth(d: Sdp, labelAt: (s: Section) => string): void {
+  const ct = Number(d.session.find((l) => l.startsWith('b=CT:'))?.slice(5))
+  const limit = ct < MAX_BANDWIDTH_KBPS ? ct : MAX_BANDWIDTH_KBPS
   const video = Math.max(limit - AUDIO_BANDWIDTH_KBPS, 0)
   const localSends = (label: string): boolean => {
     const first = d.media.find((s) => s.port !== 0 && labelAt(s) === label)
@@ -610,18 +562,6 @@ function applyBandwidth(d: Sdp, maxKbps: number, labelAt: (s: Section) => string
     const at = s.lines.findIndex((l) => l.startsWith('c='))
     s.lines.splice(at + 1, 0, `b=AS:${Math.round(video * share)}`)
   }
-}
-
-// Während die eigene Seite teilt, setzt x-google-start-bitrate die Bandbreitenschätzung auf SHARE_START_BITRATE_KBPS.
-// Ohne das steht sie nach einem Audioanruf bei ein paar hundert kbit/s und wächst kaum, weil ein ruhiger Bildschirm
-// wenig sendet: Das Bild kommt matschig an und wird lange nicht scharf. Chromium setzt die Schätzung nur zurück, wenn
-// sich der Wert ändert, also einmal beim Start des Teilens und nicht bei jeder weiteren Aushandlung. Reicht die
-// Leitung nicht, regelt Chromium gleich wieder herunter.
-function applyShareStartBitrate(d: Sdp, labelAt: (s: Section) => string, ownSends: (s: Section) => boolean): void {
-  const s = d.media.find((x) => x.port !== 0 && labelAt(x) === 'applicationsharing-video')
-  const h264 = s && ownSends(s) ? firstCodec(s, { codec: 'h264', rate: 90000 }) : undefined
-  if (!s || !h264 || fmtpOf(s, h264.pt) === undefined) return
-  editFmtp(s, h264.pt, (p) => p.set('x-google-start-bitrate', String(SHARE_START_BITRATE_KBPS)))
 }
 
 // ---------- Vor setLocalDescription ----------

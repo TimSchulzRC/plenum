@@ -1,17 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import {
-  Roster,
-  admitAllBody,
-  admitBody,
-  lowerAllHandsBody,
-  muteOthersBody,
-  publishHandBody,
-  publishStateBody,
-  reactionBody,
-  removeHandBody,
-  type CallFrom
-} from '../src/shared/calling/roster.ts'
+import { Roster, admitBody, muteOthersBody, publishHandBody, reactionBody, removeHandBody, type CallFrom } from '../src/shared/calling/roster.ts'
 
 // Ausgedachte IDs und Namen
 const SELF = '8:orgid:00000000-0000-0000-0000-0000000000a1'
@@ -47,44 +36,44 @@ function inLobby(id: string, name: string) {
 }
 
 function newRoster() {
-  return new Roster({ selfMri: SELF, selfParticipantId: 'leg-a1', selfEndpointId: 'ep-a1' })
+  const r = new Roster({ selfMri: SELF })
+  r.setSelf({ participantId: 'leg-a1', endpointId: 'ep-a1' })
+  return r
+}
+
+// Volle Liste, wie sie in der Antwort auf Start oder Beitritt und in conversationUpdate steht
+function applyFull(r: Roster, roster: unknown): boolean {
+  return r.applyConversationUpdate({ links: {}, roster })
 }
 
 test('Volle Liste aus der Beitrittsantwort, ohne einen selbst', () => {
   const r = newRoster()
-  const changed = r.applyFull({
+  const roster = {
     type: 'Delta',
     sequenceNumber: 5,
     participantCounts: { totalParticipants: 3, lobbyParticipants: 1 },
-    participants: { [SELF]: inCall(SELF, 'Ich'), [ANNA]: inCall(ANNA, 'Anna Beispiel', { meetingRole: 'organizer' }), [GAST]: inLobby(GAST, 'Gast Person') }
-  })
-  assert.equal(changed, true)
+    participants: { [SELF]: inCall(SELF, 'Ich'), [ANNA]: inCall(ANNA, 'Anna Beispiel'), [GAST]: inLobby(GAST, 'Gast Person') }
+  }
+  assert.equal(applyFull(r, roster), true)
   const ids = r.participants().map((p) => p.id)
   assert.deepEqual(ids, [ANNA, GAST])
   const anna = r.participant(ANNA)!
   assert.equal(anna.displayName, 'Anna Beispiel')
   assert.equal(anna.tenantId, TENANT)
-  assert.equal(anna.meetingRole, 'organizer')
-  assert.equal(anna.endpoints[0].capabilities, 1090)
   assert.equal(anna.inLobby, false)
   assert.deepEqual(
     r.lobby().map((p) => p.id),
     [GAST]
   )
-  assert.equal(r.participantCounts()?.totalParticipants, 3)
   assert.equal(r.self()?.inCall, true)
   assert.equal(r.self()?.inLobby, false)
-})
-
-test('Die ganze Beitrittsantwort mit roster geht auch', () => {
-  const r = newRoster()
-  r.applyFull({ links: {}, roster: { type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: inCall(ANNA, 'Anna') } } })
-  assert.equal(r.participants().length, 1)
+  // Wiederholung ändert nichts
+  assert.equal(applyFull(r, roster), false)
 })
 
 test('Deltas fügen hinzu, ändern und entfernen', () => {
   const r = newRoster()
-  r.applyFull({ type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: inCall(ANNA, 'Anna') } })
+  applyFull(r, { type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: inCall(ANNA, 'Anna') } })
   assert.equal(r.applyDelta({ type: 'Delta', sequenceNumber: 2, participants: { [BEN]: { ...inCall(BEN, 'Ben'), version: 2 } } }), true)
   assert.equal(r.participants().length, 2)
   // Gleicher Inhalt mit neuer Version ändert nichts Sichtbares
@@ -114,23 +103,23 @@ test('Ältere Versionen eines Teilnehmers zählen nicht', () => {
 
 test('Deltas, die älter als die letzte volle Liste sind, fallen weg', () => {
   const r = newRoster()
-  r.applyFull({ type: 'Delta', sequenceNumber: 20, participants: { [ANNA]: inCall(ANNA, 'Anna') } })
+  applyFull(r, { type: 'Delta', sequenceNumber: 20, participants: { [ANNA]: inCall(ANNA, 'Anna') } })
   assert.equal(r.applyDelta({ type: 'Delta', sequenceNumber: 19, participants: { [BEN]: inCall(BEN, 'Ben') } }), false)
   assert.equal(r.participant(BEN), undefined)
 })
 
 test('Die volle Liste entfernt Fehlende, außer ein neueres Delta kennt sie', () => {
   const r = newRoster()
-  r.applyFull({ type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: inCall(ANNA, 'Anna'), [GAST]: inLobby(GAST, 'Gast') } })
+  applyFull(r, { type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: inCall(ANNA, 'Anna'), [GAST]: inLobby(GAST, 'Gast') } })
   r.applyDelta({ type: 'Delta', sequenceNumber: 7, participants: { [BEN]: { ...inCall(BEN, 'Ben'), version: 7 } } })
   // Volle Liste mit Stand 5: Ben (Version 7) ist neuer und bleibt, der Gast fehlt und geht
-  r.applyFull({ type: 'Delta', sequenceNumber: 5, participants: { [ANNA]: { ...inCall(ANNA, 'Anna'), version: 5 } } })
+  applyFull(r, { type: 'Delta', sequenceNumber: 5, participants: { [ANNA]: { ...inCall(ANNA, 'Anna'), version: 5 } } })
   assert.deepEqual(r.participants().map((p) => p.id).sort(), [ANNA, BEN].sort())
 })
 
 test('Die ältere Form MultiPartyEndpoint ersetzt die ganze Liste', () => {
   const r = newRoster()
-  r.applyFull({ type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: inCall(ANNA, 'Anna') } })
+  applyFull(r, { type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: inCall(ANNA, 'Anna') } })
   const { state: _s, version: _v, ...ben } = inCall(BEN, 'Ben')
   assert.equal(r.applyDelta({ type: 'MultiPartyEndpoint', sequenceNumber: 2, participants: { [BEN]: ben } }), true)
   assert.deepEqual(
@@ -159,7 +148,7 @@ test('Ein Body als JSON-Text wird gelesen', () => {
 
 test('Wer ohne Endpunkt im Anruf oder Wartebereich kommt, fällt aus der Liste', () => {
   const r = newRoster()
-  r.applyFull({ type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: inCall(ANNA, 'Anna') } })
+  applyFull(r, { type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: inCall(ANNA, 'Anna') } })
   r.applyDelta({ type: 'Delta', sequenceNumber: 2, participants: { [ANNA]: { state: 'active', version: 2, details: { id: ANNA }, endpoints: {} } } })
   assert.equal(r.participant(ANNA), undefined)
 })
@@ -174,7 +163,7 @@ test('Video, Bildschirm und Audio-Quellen in Teams-Reihenfolge', () => {
     ['applicationsharing-video', 300, 'sendonly'],
     ['data', 400, 'sendrecv']
   ])
-  r.applyFull({ type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: inCall(ANNA, 'Anna', {}, ms), [BEN]: inCall(BEN, 'Ben') } })
+  applyFull(r, { type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: inCall(ANNA, 'Anna', {}, ms), [BEN]: inCall(BEN, 'Ben') } })
   const anna = r.participant(ANNA)!
   assert.equal(anna.hasVideo, true)
   assert.deepEqual(anna.videoSourceIds, [205, 202])
@@ -184,8 +173,6 @@ test('Video, Bildschirm und Audio-Quellen in Teams-Reihenfolge', () => {
   const ben = r.participant(BEN)!
   assert.equal(ben.hasVideo, false)
   assert.equal(ben.sharing, false)
-  assert.equal(r.bySourceId(205)?.id, ANNA)
-  assert.equal(r.bySourceId(10)?.id, BEN)
 })
 
 test('Abgebildete Endpunkte zählen nicht für Ströme und Stummschaltung', () => {
@@ -196,7 +183,7 @@ test('Abgebildete Endpunkte zählen nicht für Ströme und Stummschaltung', () =
     mappedTo: 'ep-b2',
     call: { mediaStreams: streams([['video', 99, 'sendrecv'], ['audio', 98, 'sendrecv', true]]) }
   }
-  r.applyFull({ type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: p } })
+  applyFull(r, { type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: p } })
   const anna = r.participant(ANNA)!
   assert.equal(anna.hasVideo, false)
   assert.equal(anna.serverMuted, false)
@@ -212,28 +199,23 @@ test('Stumm: vom Server, selbst gemeldet und gemischt', () => {
   const mixed = inCall(GAST, 'Gast', {}, streams([['audio', 30, 'sendrecv']]))
   ;(mixed.endpoints as Record<string, any>)['ep-d4'].endpointState = { state: { isMuted: true } }
   ;(mixed.endpoints as Record<string, any>)['ep-d5'] = { participantId: 'leg-d5', call: { mediaStreams: streams([['audio', 31, 'sendrecv']]) } }
-  r.applyFull({ type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: server, [BEN]: self, [GAST]: mixed } })
+  applyFull(r, { type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: server, [BEN]: self, [GAST]: mixed } })
   assert.deepEqual([r.participant(ANNA)!.serverMuted, r.participant(ANNA)!.muted], [true, true])
   assert.deepEqual([r.participant(BEN)!.serverMuted, r.participant(BEN)!.muted], [false, true])
   assert.deepEqual([r.participant(GAST)!.serverMuted, r.participant(GAST)!.muted], [false, false])
 })
 
-test('Handzeichen und Spotlight aus den veröffentlichten Zuständen', () => {
+test('Handzeichen aus den veröffentlichten Zuständen', () => {
   const r = newRoster()
   const anna = inCall(ANNA, 'Anna', {
     publishedStates: [{ stateType: 'raiseHands', stateId: 'state-1', typeRank: 2, content: { skinTone: 'medium' } }]
   })
   const ben = inCall(BEN, 'Ben', { publishedStates: [{ stateType: 'spotlight', stateId: 'state-2', typeRank: 1, content: '{}' }] })
-  r.applyFull({ type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: anna, [BEN]: ben } })
+  applyFull(r, { type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: anna, [BEN]: ben } })
   const a = r.participant(ANNA)!
   assert.equal(a.handRaised, true)
-  assert.equal(a.handRank, 2)
   assert.equal(a.handStateId, 'state-1')
-  assert.deepEqual(a.publishedStates[0].content, { skinTone: 'medium' })
-  assert.equal(a.spotlighted, false)
-  const b = r.participant(BEN)!
-  assert.equal(b.handRaised, false)
-  assert.equal(b.spotlighted, true)
+  assert.equal(r.participant(BEN)!.handRaised, false)
   // Hand gesenkt: Zustand fehlt im nächsten Delta
   r.applyDelta({ type: 'Delta', sequenceNumber: 2, participants: { [ANNA]: { ...inCall(ANNA, 'Anna'), version: 2 } } })
   assert.equal(r.participant(ANNA)!.handRaised, false)
@@ -241,17 +223,15 @@ test('Handzeichen und Spotlight aus den veröffentlichten Zuständen', () => {
 
 test('Eigener Zustand: Wartebereich, Einlass, Stummschaltung durch andere, eigene Hand', () => {
   const r = newRoster()
-  r.applyFull({ type: 'Delta', sequenceNumber: 1, participants: { [SELF]: inLobby(SELF, 'Ich') } })
+  applyFull(r, { type: 'Delta', sequenceNumber: 1, participants: { [SELF]: inLobby(SELF, 'Ich') } })
   assert.deepEqual([r.self()?.inLobby, r.self()?.inCall], [true, false])
   assert.equal(r.lobby().length, 0)
   const admitted = inCall(SELF, 'Ich', {
     version: 2,
-    meetingRole: 'presenter',
     publishedStates: [{ stateType: 'raiseHands', stateId: 'own-hand', typeRank: 1, content: {} }]
   }, streams([['audio', 10, 'sendrecv', true]]))
   assert.equal(r.applyDelta({ type: 'Delta', sequenceNumber: 2, participants: { [SELF]: admitted } }), true)
-  const me = r.self()!
-  assert.deepEqual([me.inLobby, me.inCall, me.serverMuted, me.meetingRole, me.handRaised, me.handStateId], [false, true, true, 'presenter', true, 'own-hand'])
+  assert.deepEqual(r.self(), { inLobby: false, inCall: true, serverMuted: true, handRaised: true, handStateId: 'own-hand' })
 })
 
 test('Eigenes Gerät im Wartebereich, während ein anderes schon im Anruf ist', () => {
@@ -259,79 +239,54 @@ test('Eigenes Gerät im Wartebereich, während ein anderes schon im Anruf ist', 
   const me = inCall(SELF, 'Ich', {}, streams([['audio', 10, 'sendrecv']]), 'ep-other')
   ;(me.endpoints as Record<string, any>)['ep-other'].participantId = 'leg-other'
   ;(me.endpoints as Record<string, any>)['ep-a1'] = { participantId: 'leg-a1', lobby: { mediaStreams: [] } }
-  r.applyFull({ type: 'Delta', sequenceNumber: 1, participants: { [SELF]: me } })
+  applyFull(r, { type: 'Delta', sequenceNumber: 1, participants: { [SELF]: me } })
   assert.equal(r.self()?.inLobby, true)
   assert.equal(r.self()?.inCall, false)
   // Ohne bekannte eigene IDs gilt der Teilnehmer als Ganzes
   const loose = new Roster({ selfMri: SELF })
-  loose.applyFull({ type: 'Delta', sequenceNumber: 1, participants: { [SELF]: me } })
+  applyFull(loose, { type: 'Delta', sequenceNumber: 1, participants: { [SELF]: me } })
   assert.equal(loose.self()?.inLobby, false)
 })
 
-test('Gesprächszustand aus conversationUpdate, ältere Nummern zählen nicht', () => {
+test('conversationUpdate: eigener Teilnehmer aus subscriptionDetails, solange er nicht im Roster steht', () => {
   const r = newRoster()
-  const update = {
-    sequenceNumber: 3,
-    subject: 'Wochenrunde',
-    conversationController: 'https://conv.example.test/controller',
-    links: { admit: 'https://conv.example.test/admit', admitAll: 'https://conv.example.test/admitAll', mute: 'https://conv.example.test/mute' },
-    state: { isMultiParty: true, isHostless: false, conversationType: 'scheduledMeeting' },
-    activeModalities: { groupChat: { threadId: '19:meeting_example@thread.v2', messageId: '0' } },
-    meetingStates: { aiInterpreter: { value: { isPaused: false }, sequenceNumber: 1 } },
-    roster: { type: 'Delta', sequenceNumber: 4, participants: { [ANNA]: inCall(ANNA, 'Anna') } }
-  }
-  assert.equal(r.applyConversationUpdate(update), true)
-  const c = r.conversation()
-  assert.equal(c.isMultiParty, true)
-  assert.equal(c.conversationType, 'scheduledMeeting')
-  assert.equal(c.subject, 'Wochenrunde')
-  assert.equal(c.threadId, '19:meeting_example@thread.v2')
-  assert.equal(c.links.admit, 'https://conv.example.test/admit')
-  assert.equal(c.links.conversationController, 'https://conv.example.test/controller')
-  assert.ok(c.meetingStates?.aiInterpreter)
-  assert.equal(r.participants().length, 1)
-  // Wiederholung ändert nichts, ältere Nummer wird verworfen
-  assert.equal(r.applyConversationUpdate(update), false)
-  assert.equal(r.applyConversationUpdate({ ...update, sequenceNumber: 2, subject: 'Alt', roster: undefined }), false)
-  assert.equal(r.conversation().subject, 'Wochenrunde')
+  assert.equal(r.applyConversationUpdate({ subscriptionDetails: { selfParticipant: inLobby(SELF, 'Ich') } }), true)
+  assert.equal(r.self()?.inLobby, true)
+  assert.equal(r.applyConversationUpdate({ subscriptionDetails: { selfParticipant: inCall(SELF, 'Ich') } }), false)
 })
 
 test('Aufnahme, Transkription und Compliance-Aufnahme über Bot-Metadaten', () => {
   const r = newRoster()
-  assert.deepEqual(r.recording(), { recording: false, transcribing: false, compliance: false, complianceBannerText: undefined })
+  assert.deepEqual(r.recording(), { recording: false, transcribing: false, compliance: false })
   const bot = inCall(BOT, 'Recorder', {}, streams([['audio', 50, 'recvonly']]))
   ;(bot.endpoints as Record<string, any>)['ep-e5'].endpointMetadata = {
     __platform: { ui: { hidden: true } },
     processingModes: { recording: { state: 'Active', userId: ANNA }, realTimeTranscript: { state: 'Active' }, closedCaptions: { state: 'Inactive' } }
   }
-  r.applyFull({ type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: inCall(ANNA, 'Anna'), [BOT]: bot } })
-  assert.deepEqual(r.recording(), { recording: true, transcribing: true, compliance: false, complianceBannerText: undefined })
+  applyFull(r, { type: 'Delta', sequenceNumber: 1, participants: { [ANNA]: inCall(ANNA, 'Anna'), [BOT]: bot } })
+  assert.deepEqual(r.recording(), { recording: true, transcribing: true, compliance: false })
   // Der Bot ist versteckt
   assert.deepEqual(
     r.participants().map((p) => p.id),
     [ANNA]
   )
-  assert.equal(r.participants({ includeHidden: true }).length, 2)
   // Aufnahme beendet: Bot geht
   r.applyDelta({ type: 'Delta', sequenceNumber: 2, participants: { [BOT]: { state: 'inactive', version: 2, details: { id: BOT } } } })
   assert.equal(r.recording().recording, false)
-  // Compliance-Bot mit Metadaten als JSON-Text, Bannertext aus dem conversationUpdate
+  // Compliance-Bot mit Metadaten als JSON-Text
   const cr = inCall(BOT, 'Compliance', { version: 3 })
   ;(cr.endpoints as Record<string, any>)['ep-e5'].endpointMetadata = JSON.stringify({ __platform: { recording: { compliance: { state: 'Active', targets: {} } } } })
   r.applyDelta({ type: 'Delta', sequenceNumber: 3, participants: { [BOT]: cr } })
-  r.applyConversationUpdate({ sequenceNumber: 1, links: {}, complianceRecordingContent: { customBannerContent: { customBannerText: 'Dieser Anruf wird aufgezeichnet.' } } })
-  assert.deepEqual(r.recording(), { recording: false, transcribing: false, compliance: true, complianceBannerText: 'Dieser Anruf wird aufgezeichnet.' })
+  assert.deepEqual(r.recording(), { recording: false, transcribing: false, compliance: true })
 })
 
-test('Breakout-Angaben aus localParticipantUpdate', () => {
+test('Breakout-Angaben aus localParticipantUpdate: nur Änderungen zählen, ältere Nummern nicht', () => {
   const r = newRoster()
   assert.equal(r.applyLocalParticipantUpdate({ sequenceNumber: 2, breakoutDetails: { assignments: ['raum-1'] } }), true)
-  assert.deepEqual(r.conversation().breakoutDetails, { assignments: ['raum-1'] })
   assert.equal(r.applyLocalParticipantUpdate({ sequenceNumber: 1, breakoutDetails: {} }), false)
   assert.equal(r.applyLocalParticipantUpdate({ sequenceNumber: 3, breakoutDetails: { assignments: ['raum-1'] } }), false)
   // Ohne breakoutDetails setzt Teams sie zurück
   assert.equal(r.applyLocalParticipantUpdate({ sequenceNumber: 4 }), true)
-  assert.deepEqual(r.conversation().breakoutDetails, {})
 })
 
 const FROM: CallFrom = { id: SELF, displayName: 'Ich', endpointId: 'ep-a1', participantId: 'leg-a1', languageId: 'de-de' }
@@ -342,21 +297,11 @@ test('Body zum Heben und Senken der Hand', () => {
     from: FROM_JSON,
     publishedState: { content: {}, level: 'user', stateType: 'raiseHands', sequenceNumber: 1 }
   })
-  assert.deepEqual(publishHandBody(FROM, 2, 'dark').publishedState, { content: { skinTone: 'dark' }, level: 'user', stateType: 'raiseHands', sequenceNumber: 2 })
   assert.deepEqual(removeHandBody(FROM, 3, 'state-1'), { from: FROM_JSON, sequenceNumber: 3, scope: 'specified', stateIds: ['state-1'] })
-  assert.deepEqual(lowerAllHandsBody(FROM, 4), { from: FROM_JSON, sequenceNumber: 4, scope: 'all', stateType: 'raiseHands' })
-})
-
-test('Zustand für bestimmte Personen oder alle veröffentlichen', () => {
-  const spot = publishStateBody(FROM, { stateType: 'spotlight', sequenceNumber: 5, to: [ANNA] })
-  assert.equal(spot.scope, 'specified')
-  assert.deepEqual(spot.to, [{ id: ANNA }])
-  assert.equal(publishStateBody(FROM, { stateType: 'spotlight', sequenceNumber: 6, forEveryone: true }).scope, 'all')
 })
 
 test('Body für eine Reaktion', () => {
-  const body = reactionBody(FROM, { name: 'like', operationId: 'op-1', statusUrl: 'https://trouter.example.test/callAgent/x/op-1/conversation/sendMessageStatus/' })
-  assert.deepEqual(body, {
+  assert.deepEqual(reactionBody(FROM, { name: 'like', operationId: 'op-1' }), {
     from: FROM_JSON,
     messageContent: [
       {
@@ -364,28 +309,17 @@ test('Body für eine Reaktion', () => {
         payload: { values: [{ id: 'like', name: 'like', count: 1, attributes: {} }] },
         scope: 'all',
         to: [],
-        type: 'Reaction',
-        links: { sendMessageStatus: 'https://trouter.example.test/callAgent/x/op-1/conversation/sendMessageStatus/' }
+        type: 'Reaction'
       }
     ]
   })
-  const plain = reactionBody({ ...FROM, languageId: undefined }, { name: 'heart', operationId: 'op-2', skinTone: 'light' })
-  assert.equal(plain.from.languageId, '')
-  assert.equal((plain.messageContent[0] as any).links, undefined)
-  assert.deepEqual((plain.messageContent[0] as any).payload.values[0].attributes, { skinTone: 'light' })
+  assert.equal(reactionBody({ ...FROM, languageId: undefined }, { name: 'heart', operationId: 'op-2' }).from.languageId, '')
 })
 
 test('Bodies zum Einlassen und Stummschalten anderer', () => {
-  assert.deepEqual(admitBody(FROM, [{ id: GAST, displayName: 'Gast' }], { admitSuccess: 'https://cb.example.test/ok', admitFailure: 'https://cb.example.test/fail' }, 'cause-1'), {
+  assert.deepEqual(admitBody(FROM, [{ id: GAST, displayName: 'Gast' }], { admitSuccess: 'https://cb.example.test/ok', admitFailure: 'https://cb.example.test/fail' }), {
     participants: { from: FROM_JSON, to: [{ id: GAST, displayName: 'Gast' }] },
-    links: { admitFailure: 'https://cb.example.test/fail', admitSuccess: 'https://cb.example.test/ok' },
-    debugContent: { causeId: 'cause-1' }
-  })
-  assert.deepEqual(admitAllBody(FROM, 'op-9', 'https://cb.example.test/all'), {
-    participants: { from: FROM_JSON },
-    links: { admitAllStatus: 'https://cb.example.test/all' },
-    operationId: 'op-9',
-    debugContent: { causeId: 'op-9' }
+    links: { admitFailure: 'https://cb.example.test/fail', admitSuccess: 'https://cb.example.test/ok' }
   })
   assert.deepEqual(muteOthersBody(FROM, [ANNA, BEN]), {
     from: FROM_JSON,

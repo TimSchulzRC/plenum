@@ -2,14 +2,10 @@
 // Das Medienfenster hält die WebRTC-Verbindung zu Teams, Mikrofon, Kamera, Freigabe und den Ton. Die Anruf-
 // und Pop-out-Fenster bekommen die Videos wie bisher über die Medienbrücke (BridgeMessage).
 import type { BridgeMessage, CallDevices, MediaStreamInfo } from '../types'
+import type { VideoSubscription } from './media-control'
+import type { NgcMediaInfo, PlannedMedia } from './sdp-ngc'
 
-export type MediaLabelName = 'main-audio' | 'main-video' | 'applicationsharing-video' | 'data' | string
-
-export interface MediaPlanEntry {
-  kind: 'audio' | 'video' | 'application'
-  label: MediaLabelName
-  direction: 'sendrecv' | 'sendonly' | 'recvonly' | 'inactive'
-}
+export type MediaPlanEntry = PlannedMedia
 
 export interface MediaDevicesChoice {
   mic?: string
@@ -36,20 +32,12 @@ export interface MediaSetup {
 }
 
 // Rolle einer m-Zeile nach der Umwandlung aus sdp-ngc (ngcToLocal)
-export interface MidInfo {
-  mid: string
-  label: string
-  kind: 'audio' | 'video' | 'application'
-  direction: string
-  sourceStreamId?: string
-  // Abgelehnte m-Zeile (Port 0)
-  disabled?: boolean
-}
+export type MidInfo = NgcMediaInfo
 
 export interface LocalDescription {
   sdp: string
   // Rolle je a=mid, für localToNgc
-  labels: Record<string, MediaLabelName>
+  labels: Record<string, string>
 }
 
 export interface StreamLabel {
@@ -59,15 +47,8 @@ export interface StreamLabel {
   speaking?: boolean
 }
 
-export interface VideoRequest {
-  sourceId: number
-  streamMsid: number | string
+export interface VideoRequest extends VideoSubscription {
   mid?: string
-  subStreamIndex?: number
-  width?: number
-  height?: number
-  fps?: number
-  sharing?: boolean
 }
 
 export type MediaCommand =
