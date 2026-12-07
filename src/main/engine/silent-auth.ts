@@ -167,13 +167,13 @@ class AuthFailure extends Error {
 
 // Eigene Tokens eines Kontos in einem Mandanten, je Audience. Gleichzeitige Anfragen für dieselbe Audience
 // teilen sich eine Anmeldung, ein Refresh-Token im Speicher bedient alle Audiences.
-// Gehört der Token aus dem Anmeldefenster zu einer anderen Person als known? Objekt-IDs gelten je Mandant:
-// nur vergleichen, wenn known aus dem Mandanten des Tokens stammt (ein alter Eintrag eines Hauptkontos kann
-// noch die Identität aus einem Gastmandanten tragen). Ohne bekannte Identität (neues Konto): nein.
-export function otherAccount(t: OwnToken, known: { oid?: string; tid?: string } | undefined): boolean {
-  if (!known?.oid) return false
-  if (known.tid && t.tid && known.tid.toLowerCase() !== t.tid.toLowerCase()) return false
-  return decodeJwt(t.token)?.oid !== known.oid
+// Gehört der Token aus dem Anmeldefenster zu einer anderen Person als die Identität der Sitzung (aus dem
+// eigenen Token des Chat-Dienstes)? Objekt-IDs gelten je Mandant, ein anderer Mandant ist also auch eine
+// andere Person. Ohne Identität (neues Konto, noch kein Token des Chat-Dienstes): nein.
+export function otherAccount(t: OwnToken, me: { oid?: string; tid?: string }): boolean {
+  if (!me.oid) return false
+  if (me.tid && t.tid?.toLowerCase() !== me.tid.toLowerCase()) return true
+  return decodeJwt(t.token)?.oid !== me.oid
 }
 
 export class SilentAuth {
@@ -192,6 +192,8 @@ export class SilentAuth {
   private readonly now: () => number
   private readonly timers = new Map<string, NodeJS.Timeout>()
   private stopped = false
+  // Zählt clear(): Ein Austausch, der davor begann, speichert danach nichts mehr
+  private cleared = 0
   // Audience, für die Microsoft zuletzt eine Eingabe wollte (die nimmt das Anmeldefenster)
   private blocked?: string
 
@@ -275,6 +277,7 @@ export class SilentAuth {
   // Alles vergessen, etwa beim Abmelden
   clear(): void {
     this.stop()
+    this.cleared++
     this.tokens.clear()
     this.refresh = undefined
   }
@@ -311,8 +314,13 @@ export class SilentAuth {
         // Nach stop() oder clear() (Konto entfernt, anderer Mandant) nichts mehr einlösen oder speichern
         if (this.stopped) throw new Error('beendet')
         const before = this.refresh
+        const cleared = this.cleared
         const t = await this.redeem(aud, body, redirectUri)
-        const bad = this.stopped ? 'beendet' : check?.(t)
+        if (this.cleared !== cleared || this.stopped) {
+          this.refresh = this.cleared !== cleared ? undefined : before
+          throw new Error('beendet')
+        }
+        const bad = check?.(t)
         if (bad) {
           this.refresh = before
           throw new Error(bad)

@@ -322,16 +322,14 @@ test('Anmeldefenster: nimmt die blockierte Audience, ein anderes Konto wird verw
   assert.ok(auth.current(OUTLOOK_AUDIENCE))
 })
 
-test('Anmeldefenster: anderes Konto nur im selben Mandanten erkennbar', () => {
+test('Anmeldefenster: andere Person oder anderer Mandant als die Sitzung', () => {
   const tok = (oid: string | undefined, tid: string) => ({ token: jwt({ oid, tid }), aud: 'x', tid, exp: T0 })
-  // Neues Konto: nichts bekannt
-  assert.equal(otherAccount(tok('a', HOME), undefined), false)
-  assert.equal(otherAccount(tok('a', HOME), { tid: HOME }), false)
+  // Neues Konto oder noch kein Token des Chat-Dienstes: nichts zu vergleichen
+  assert.equal(otherAccount(tok('a', HOME), {}), false)
   assert.equal(otherAccount(tok('a', HOME), { oid: 'a', tid: HOME }), false)
   assert.equal(otherAccount(tok('b', HOME), { oid: 'a', tid: HOME }), true)
   assert.equal(otherAccount(tok(undefined, HOME), { oid: 'a', tid: HOME }), true)
-  // Alter Eintrag mit der Identität aus einem Gastmandanten: dieselbe Person hat im Heimatmandanten eine andere ID
-  assert.equal(otherAccount(tok('home-id', HOME), { oid: 'guest-id', tid: GUEST }), false)
+  assert.equal(otherAccount(tok('b', GUEST), { oid: 'a', tid: HOME }), true)
 })
 
 test('Anmeldefenster: ein stiller Versuch, der noch läuft, verwirft die Anmeldung danach nicht', async () => {
@@ -367,6 +365,27 @@ test('Nach clear(): weder eingereihte Anfragen noch der Code aus dem Anmeldefens
   const tokenCalls = tr.calls.token.length
   assert.equal(await req.complete(`${req.redirectUri}#code=late&state=${new URL(req.url).searchParams.get('state')}`), false)
   assert.equal(tr.calls.token.length, tokenCalls)
+})
+
+test('clear() während des Austauschs im Anmeldefenster: kein Refresh-Token bleibt', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  const tr = fakeTransport({ now: () => T0 })
+  const slow: AuthTransport = { ...tr, token: async (url, body, origin) => (new URLSearchParams(body).get('code') === 'window' && (await gate), tr.token(url, body, origin)) }
+  const auth = new SilentAuth(slow, { tenant: HOME, now: () => T0 })
+  // Schon ein Refresh-Token da: clear() verwirft ihn, der Austausch darf ihn nicht zurückholen
+  assert.ok(await auth.get(GRAPH_AUDIENCE))
+  const req = auth.interactive(GRAPH_AUDIENCE)
+  const done = req.complete(`${req.redirectUri}#code=window&state=${new URL(req.url).searchParams.get('state')}`)
+  await new Promise((r) => setImmediate(r))
+  auth.clear()
+  release()
+  assert.equal(await done, false)
+  // Wieder aufgenommen: kein Refresh-Token aus dem verworfenen Austausch, sondern eine neue stille Anmeldung
+  auth.keep([])
+  assert.ok(await auth.get(OUTLOOK_AUDIENCE))
+  assert.equal(tr.calls.token.at(-1)?.get('grant_type'), 'authorization_code')
+  auth.clear()
 })
 
 test('Neu verbinden und Erneuern: Pause weg, Tokens im Speicher verworfen', async () => {

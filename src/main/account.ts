@@ -185,7 +185,6 @@ export class AccountService extends EventEmitter<AccountEvents> {
     const parentId = record.parentId
     this.ownTokens = new OwnTokens(this.engine, record.id, {
       guest: parentId ? { session: () => engineSession(parentId) } : undefined,
-      identity: () => ({ oid: this.record.mri?.replace(/^8:orgid:/, ''), tid: this.record.tenantId }),
       onFailure: (kind, detail) => this.onOwnFailure(kind, detail)
     })
     if (parentId) this.engine.tokens.ownTenant = record.tenantId?.toLowerCase()
