@@ -225,7 +225,7 @@ function AccountRow({
         </span>
         <span className="pm-row-text">
           <span className="pm-row-name">
-            {name}
+            <span className="pm-row-label">{name}</span>
             {primary && <span className="pm-tag">{t('Hauptkonto')}</span>}
             {a.parentId && <span className="pm-tag subtle">{t('Gast')}</span>}
           </span>
