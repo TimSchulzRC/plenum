@@ -378,7 +378,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
     // Gastmandant: Die Web-App muss im vorgegebenen Mandanten laufen, sonst zeigte der Block
     // die Chats des Hauptkontos ein zweites Mal
     this.wrongTenant = !!(this.record.parentId && me.tid && this.record.tenantId && me.tid !== this.record.tenantId)
-    this.tenantUnchecked = false
+    // Nach dem Rückfall erst synchronisieren, wenn die Web-App ihren Mandanten genannt hat (forceReady
+    // kommt auch ohne). Der Takt prüft dann erneut.
+    if (me.tid) this.tenantUnchecked = false
     if (this.wrongTenant) {
       log.warn(`[${this.id}] Web-App läuft nicht im Gastmandanten`)
       this.engine.setStatus(
@@ -394,6 +396,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     // Takt zuerst: Läuft das Hauptkonto gerade fremd, prüft er alle 12 s den Rückweg
     clearInterval(this.intervalTimer)
     this.intervalTimer = setInterval(() => {
+      if (this.tenantUnchecked && this.engine.tokens.me.tid) return this.onReady()
       // Auch im Lauf: Eine Besprechung oder ein Link aus einem anderen Mandanten kann die Web-App dorthin bringen
       if (!this.record.parentId && this.leaveForeignTenant()) return
       // Kam die eigene Identität erst nach „bereit“ (Token des Chat-Dienstes später), jetzt übernehmen
