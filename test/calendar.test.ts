@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ACCOUNT_COLORS, accountColor, allDayOn, attendeeSegment, dragRange, findMeetingChat, insertAttendee, ipcErrorText, joinSources, localTime, mergeCalendars, parseAttendees, planEvents, wallHours } from '../src/renderer/src/lib/calendar.ts'
+import { ACCOUNT_COLORS, accountColor, allDayOn, attendeeSegment, dragRange, findMeetingChat, insertAttendee, ipcErrorText, joinSources, localTime, meetingLink, mergeCalendars, parseAttendees, planEvents, splitLinks, wallHours } from '../src/renderer/src/lib/calendar.ts'
 
 process.env.TZ = 'Europe/Berlin'
 
@@ -265,4 +265,28 @@ test('Teilnehmen nur mit eingeladenen Konten, nicht mit dem Konto, das nur einen
   assert.deepEqual(joinSources([blocker, organizer, invited]).map((s) => s.accountId), ['a', 'c'])
   // Ohne Link: alle bleiben
   assert.deepEqual(joinSources([blocker, invited]).map((s) => s.accountId), ['b', 'c'])
+})
+
+test('Links im Ort werden erkannt, Satzzeichen am Ende gehören nicht dazu', () => {
+  assert.deepEqual(splitLinks('Zoom; https://us02web.zoom.us/j/8123?pwd=abc; Raum 2'), [
+    { text: 'Zoom; ' },
+    { text: 'https://us02web.zoom.us/j/8123?pwd=abc', url: 'https://us02web.zoom.us/j/8123?pwd=abc' },
+    { text: '; Raum 2' }
+  ])
+  assert.deepEqual(splitLinks('Besprechungsraum 1'), [{ text: 'Besprechungsraum 1' }])
+  assert.deepEqual(splitLinks('(https://meet.google.com/abc-defg-hij)'), [
+    { text: '(' },
+    { text: 'https://meet.google.com/abc-defg-hij', url: 'https://meet.google.com/abc-defg-hij' },
+    { text: ')' }
+  ])
+})
+
+test('Besprechungslink im Ort: nur bekannte Anbieter und https', () => {
+  assert.equal(meetingLink('https://us02web.zoom.us/j/8123?pwd=abc'), 'https://us02web.zoom.us/j/8123?pwd=abc')
+  assert.equal(meetingLink('Online: https://firma.webex.com/meet/x'), 'https://firma.webex.com/meet/x')
+  assert.equal(meetingLink('https://www.example.com/anfahrt https://meet.google.com/abc'), 'https://meet.google.com/abc')
+  assert.equal(meetingLink('https://www.example.com/anfahrt'), undefined)
+  assert.equal(meetingLink('http://zoom.us/j/1'), undefined)
+  assert.equal(meetingLink('https://zoom.us.evil.com/j/1'), undefined)
+  assert.equal(meetingLink(undefined), undefined)
 })

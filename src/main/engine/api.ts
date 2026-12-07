@@ -315,18 +315,18 @@ export class TeamsApi {
 
   // Ein Termin mit Teilnehmern. Die Liste aus mt-v2.1 hat keine, die Teams-Web-App lädt sie wie hier je
   // Termin nach. Die ID aus mt (objectId) gilt auch bei Outlook und Graph.
-  async eventDetails(eventId: string): Promise<{ source: string; data: any }> {
+  async eventDetails(eventId: string, skipMt = false): Promise<{ source: string; data: any }> {
     const errors: string[] = []
     const id = encodeURIComponent(eventId)
     const tries: [string, () => Promise<any>][] = []
-    if (this.engine.tokens.has('mt')) {
+    if (!skipMt && this.engine.tokens.has('mt')) {
       tries.push(['mt', () => this.json('mt', `${this.base('mt')}/v2.0/me/calendars/events/${id}?shouldDecryptData=true`)])
     }
     if (this.engine.tokens.findBearer('outlook.office')) {
-      tries.push(['outlook', () => this.json('outlook', `https://outlook.office.com/api/v2.0/me/events/${id}?$select=Attendees,Organizer`)])
+      tries.push(['outlook', () => this.json('outlook', `https://outlook.office.com/api/v2.0/me/events/${id}?$select=Attendees,Organizer,Body`)])
     }
     if (this.engine.tokens.findBearer('graph.microsoft.com')) {
-      tries.push(['graph', () => this.json('graph', `https://graph.microsoft.com/v1.0/me/events/${id}?$select=attendees,organizer`)])
+      tries.push(['graph', () => this.json('graph', `https://graph.microsoft.com/v1.0/me/events/${id}?$select=attendees,organizer,body`)])
     }
     for (const [name, fn] of tries) {
       try {

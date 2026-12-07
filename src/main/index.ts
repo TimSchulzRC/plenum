@@ -182,6 +182,7 @@ function showNotification(n: NotifyPayload): void {
   notif.on('click', () => {
     liveNotifications.forget(notif)
     analytics.track('notification_clicked', { kind: n.kind }, { active: true })
+    if (n.activityId) acct?.markActivityItemRead(n.activityId)
     showMain()
     const nav: NavigateRequest = {
       accountId: n.accountId,
@@ -415,6 +416,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     signatureModelAvailable: () => signatureModel.available(),
     getActivity: (id) => get(id).getActivity(),
     markActivityRead: (id) => get(id).markActivityRead(),
+    markActivityItemRead: (id, activityId) => get(id).markActivityItemRead(activityId),
     getCallHistory: (id) => get(id).getCallHistory(),
     joinMeeting: (id, url) => calls.joinMeeting(get(id), url),
     startCall: (id, target, video) => calls.startCall(get(id), target, video),

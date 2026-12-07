@@ -1,4 +1,5 @@
-import { Spinner } from '@fluentui/react-components'
+import { Button, Spinner, Tooltip } from '@fluentui/react-components'
+import { CheckmarkCircle20Regular } from '@fluentui/react-icons'
 import { useEffect, useMemo, useState } from 'react'
 import { mergeByTime, type FromAccount } from '@shared/accounts'
 import { t } from '@shared/i18n'
@@ -38,30 +39,21 @@ export function ActivityView(): JSX.Element {
     .filter((a) => a.status === 'ready')
     .map((a) => a.id)
     .join(',')
+  const show = (id: string, items: ActivityItem[]) => setLists((l) => ({ ...l, [id]: { items } }))
 
   useEffect(() => {
     const ids = readyKey.split(',').filter(Boolean)
     let alive = true
-    const seen = new Set<string>()
-    const timers: ReturnType<typeof setTimeout>[] = []
     const load = (id: string) =>
       api
         .getActivity(id)
-        .then((items) => {
-          if (!alive) return
-          setLists((l) => ({ ...l, [id]: { items } }))
-          // Angesehen heißt gelesen, wie in Teams: kurz nachdem die erste Liste des Kontos da ist
-          if (seen.has(id)) return
-          seen.add(id)
-          if (items.some((i) => !i.read)) timers.push(setTimeout(() => void api.markActivityRead(id).catch(() => undefined), 2500))
-        })
+        .then((items) => alive && show(id, items))
         .catch((e: unknown) => alive && setLists((l) => ({ ...l, [id]: { ...l[id], error: ipcErrorText(e) } })))
     for (const id of ids) void load(id)
     const off = onEvent('activity-updated', (e) => ids.includes(e.accountId) && void load(e.accountId))
     return () => {
       alive = false
       off()
-      timers.forEach(clearTimeout)
     }
   }, [readyKey])
 
@@ -72,8 +64,13 @@ export function ActivityView(): JSX.Element {
   const chat = conv ? snapshot?.chats.find((c) => c.id === conv) : undefined
   const channelTeam = conv ? snapshot?.teams.find((t) => t.channels.some((c) => c.id === conv)) : undefined
 
+  const unread = accounts.filter((a) => lists[a.id]?.items?.some((i) => !i.read))
+  const markAllRead = () => unread.forEach((a) => void api.markActivityRead(a.id).then((items) => show(a.id, items)).catch(() => undefined))
+
   // Öffnet den Eintrag im Konto, zu dem er gehört. Kanäle öffnen in der Chat-Ansicht.
+  // Gelesen ist ein Eintrag erst, wenn man ihn öffnet (wie in Teams), nicht schon beim Ansehen der Liste.
   const open = (e: Entry) => {
+    if (!e.item.read) void api.markActivityItemRead(e.accountId, e.item.id).then((items) => show(e.accountId, items)).catch(() => undefined)
     const id = e.item.conversationId
     const team = id ? useStore.getState().snapshots[e.accountId]?.teams.find((t) => t.channels.some((c) => c.id === id)) : undefined
     if (team) {
@@ -101,6 +98,11 @@ export function ActivityView(): JSX.Element {
       <div className="list-pane">
         <div className="list-header">
           <h1>{t('Aktivität')}</h1>
+          {unread.length > 0 && (
+            <Tooltip content={t('Alle als gelesen markieren')} relationship="label">
+              <Button appearance="subtle" icon={<CheckmarkCircle20Regular />} onClick={markAllRead} />
+            </Tooltip>
+          )}
           <GroupToggle setting="groupActivityByAccount" />
         </div>
         <div className={`list-scroll ${grouped ? 'multi' : ''}`}>
@@ -170,6 +172,7 @@ function ActivityRow({ entry, selected, tag, onSelect }: { entry: Entry; selecte
             {it.actorName} {it.title}
           </div>
           <span className="a-time">{listTime(it.time)}</span>
+          {!it.read && <span className="a-dot" role="img" aria-label={t('Ungelesen')} />}
         </div>
         {(tag || it.location) && (
           <div className="a-loc">

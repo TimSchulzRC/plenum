@@ -58,6 +58,7 @@ export default {
   'Aktivität': 'Activity',
   'Nicht geladen: {error}': 'Not loaded: {error}',
   'Keine neuen Aktivitäten.': 'No new activity.',
+  'Alle als gelesen markieren': 'Mark all as read',
   'Wird geladen …': 'Loading…',
   'Aktivitäten nicht geladen': 'Activity not loaded',
   'Wird im Kanal geöffnet …': 'Opening in channel…',
