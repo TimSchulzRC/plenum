@@ -574,19 +574,37 @@ button {
 .acct-head:hover {
   background: color-mix(in srgb, var(--pane), var(--fg) 10%);
 }
+.acct-head {
+  container-type: scroll-state;
+}
 .acct-head:not(:first-child) {
   margin-top: 6px;
 }
-/* Füllt den Abstand über dem Kopf, damit beim Kleben keine Chats durch die Lücke scheinen.
+/* Füllt den Abstand zwischen zwei gestapelten Köpfen, damit keine Chats durch die Lücke scheinen.
+   Oben klebend liegt der Nachbar darüber, unten klebend darunter. Über dem obersten Kopf des
+   unteren Stapels bleibt die Lücke frei, dort sieht man die Chats darüber.
    Fängt auch Klicks ab, sonst träfen sie die verdeckte Chatzeile. */
-.acct-head:not(:first-child)::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 100%;
-  height: 6px;
-  background: var(--pane);
+@container scroll-state(stuck: top) {
+  .acct-head:not(:first-child)::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    height: 6px;
+    background: var(--pane);
+  }
+}
+@container scroll-state(stuck: bottom) {
+  .acct-head::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    height: 6px;
+    background: var(--pane);
+  }
 }
 .acct-head > svg {
   flex-shrink: 0;
@@ -3120,7 +3138,8 @@ button {
 .main-pane .acct-head:hover {
   background: color-mix(in srgb, var(--content), var(--fg) 10%);
 }
-.main-pane .acct-head:not(:first-child)::before {
+.main-pane .acct-head::before,
+.main-pane .acct-head::after {
   background: var(--content);
 }
 
