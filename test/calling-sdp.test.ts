@@ -559,6 +559,24 @@ test('ngcToLocal: b=AS aus b=CT minus Audio, geteilt nur wenn Kamera und Teilen 
   assert.ok(low.media[1].includes('b=AS:1910'))
 })
 
+test('ngcToLocal: Startrate für die Bandbreitenschätzung nur auf der Teilen-m-Zeile, solange man selbst teilt', () => {
+  const START = 'x-google-start-bitrate'
+  assert.ok(!meetingAnswer.sdp.includes(START))
+  assert.ok(!p2pAnswer.sdp.includes(START))
+  const sharingOffer = edit(meetingOffer, (q) => {
+    q.media[7] = q.media[7].map((l) => (l === 'a=recvonly' ? 'a=sendrecv' : l))
+  })
+  const sharingAnswer = edit(fx('service-meeting-answer.sdp'), (q) => {
+    q.media[7] = q.media[7].map((l) => (l === 'a=sendonly' ? 'a=recvonly' : l))
+  })
+  const sdp = parts(ngcToLocal(sharingAnswer, { type: 'answer', meeting: true, localSdp: sharingOffer }).sdp)
+  assert.deepEqual(attrs(sdp.media[7], 'fmtp')[0], `a=fmtp:102 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42C02A;${START}=1750`)
+  for (const m of sdp.media.slice(0, 7)) assert.ok(!m.some((l) => l.includes(START)))
+  // Die App gibt ihre Richtung vor (Teams: modalities)
+  const byModality = ngcToLocal(sharingAnswer, { type: 'answer', meeting: true, localSdp: meetingOffer, modalities: { 'applicationsharing-video': 'sendonly' } })
+  assert.ok(parts(byModality.sdp).media[7].some((l) => l.includes(`${START}=1750`)))
+})
+
 test('ngcToLocal: VLA nur in Besprechungen, dort mit echtem Namen', () => {
   assert.ok(fx('service-p2p-answer.sdp').includes(VLA))
   assert.ok(!p2pAnswer.sdp.includes('video-layers-allocation'))

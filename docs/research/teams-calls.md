@@ -327,6 +327,11 @@ In a 1:1 peer-to-peer call none of this is needed: the remote video simply arriv
 
 Screen sharing is an extra video transceiver in the same peer connection (`applicationsharing-video`, sendonly when sharing), captured with `getDisplayMedia` and `contentHint: 'text'`. There is no RDP-based `m=applicationsharing` line in the browser. Incoming screen shares arrive on that m-line; in meetings they need a source request like video *(inferred)*. Starting or stopping a share is a media renegotiation with modality `ScreenSharer`. The `contentSharing` links (`ContentSharingManager`) are for PowerPoint Live style content, not for screen video.
 
+Plenum deviates from Teams in two places, both measured in a loopback test with Electron 45 (static 1080p chat window, after an audio-only phase):
+
+- `contentHint: 'motion'` instead of `'text'`. With `'text'` (or a screen track without a hint) WebRTC runs OpenH264 in screen-content mode, and its QP never went below 26, even with 4 Mbit/s available. Edges and small text stay smeared (PSNR 40 dB after a content change). With `'motion'` the encoder runs in camera mode and refines a still image down to QP 13 (48 dB). `degradationPreference: 'maintain-resolution'` keeps 1080p either way.
+- `x-google-start-bitrate=1750` on the sharing m-line of the remote description while Plenum shares. After an audio-only phase the bandwidth estimate sits at a few hundred kbit/s, and a mostly static screen sends too little to raise it. Chromium resets the estimate to the start value only when that value changes, so this fires once when sharing starts.
+
 ### Does stock Electron WebRTC suffice?
 
 Yes for the default path. Test with Plenum's Electron 45.3.4 under Linux (Xvfb):

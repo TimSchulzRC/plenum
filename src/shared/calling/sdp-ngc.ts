@@ -23,6 +23,9 @@ export const MEETING_VIDEO_CHANNELS = 6
 const MAX_BANDWIDTH_KBPS = 7000 // maxBandwidthInKbps
 const AUDIO_BANDWIDTH_KBPS = 90 // audioBandwidthInKbps
 const VIDEO_BANDWIDTH_SHARE = 0.3 // videoBandwidthAllocation, Rest geht ans Teilen
+// Eigene Vorgabe, nicht von Teams: Startwert der Bandbreitenschätzung beim Teilen. 1750 ist in Teams' RES_TABLE
+// die kleinste Rate für 1080p.
+const SHARE_START_BITRATE_KBPS = 1750
 const SCTP_PORT = 5000
 const H264_SEND_PROFILE = '42C02A' // h264SendProfileOverride, in die Gegenseiten-Beschreibung geschrieben
 const H264_PROFILE_MEETING = '64001f' // h264SdpProfileMultiparty, eigene Empfangsangabe in Besprechungen
@@ -453,6 +456,10 @@ export function ngcToLocal(sdp: string, opts: NgcToLocalOptions): NgcToLocalResu
     if (!(meeting && video)) s.lines = s.lines.filter((l) => !(attrName(l) === 'extmap' && extUri(l) === URI_VLA))
   }
   applyBandwidth(d, opts.maxBandwidthKbps ?? MAX_BANDWIDTH_KBPS, labelAt)
+  applyShareStartBitrate(d, labelAt, (s) => {
+    const own = opts.modalities ? opts.modalities[labelAt(s) as MediaLabel] : localAt(s) && direction(localAt(s)!)
+    return own === 'sendonly' || own === 'sendrecv'
+  })
   // m=x-data zurück zu m=application (SCTP über DTLS); ohne BUNDLE-Zugehörigkeit abgelehnt
   const group = bundleGroup(d)
   for (const s of d.media) {
@@ -603,6 +610,18 @@ function applyBandwidth(d: Sdp, maxKbps: number, labelAt: (s: Section) => string
     const at = s.lines.findIndex((l) => l.startsWith('c='))
     s.lines.splice(at + 1, 0, `b=AS:${Math.round(video * share)}`)
   }
+}
+
+// Während die eigene Seite teilt, setzt x-google-start-bitrate die Bandbreitenschätzung auf SHARE_START_BITRATE_KBPS.
+// Ohne das steht sie nach einem Audioanruf bei ein paar hundert kbit/s und wächst kaum, weil ein ruhiger Bildschirm
+// wenig sendet: Das Bild kommt matschig an und wird lange nicht scharf. Chromium setzt die Schätzung nur zurück, wenn
+// sich der Wert ändert, also einmal beim Start des Teilens und nicht bei jeder weiteren Aushandlung. Reicht die
+// Leitung nicht, regelt Chromium gleich wieder herunter.
+function applyShareStartBitrate(d: Sdp, labelAt: (s: Section) => string, ownSends: (s: Section) => boolean): void {
+  const s = d.media.find((x) => x.port !== 0 && labelAt(x) === 'applicationsharing-video')
+  const h264 = s && ownSends(s) ? firstCodec(s, { codec: 'h264', rate: 90000 }) : undefined
+  if (!s || !h264 || fmtpOf(s, h264.pt) === undefined) return
+  editFmtp(s, h264.pt, (p) => p.set('x-google-start-bitrate', String(SHARE_START_BITRATE_KBPS)))
 }
 
 // ---------- Vor setLocalDescription ----------

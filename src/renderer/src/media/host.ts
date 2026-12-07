@@ -411,7 +411,10 @@ class CallMedia {
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: SHARE_CONSTRAINTS, audio: false })
       const track = stream.getVideoTracks()[0]
       if (!track) return { changed: false, on: false }
-      track.contentHint = 'text'
+      // Nicht 'text' wie Teams: Damit kodiert OpenH264 im Bildschirm-Modus, und der geht im Test nie unter QP 26,
+      // auch mit 4 Mbit/s nicht. Text und Kanten bleiben verwaschen. Mit 'motion' wird ein ruhiges Bild nach und
+      // nach scharf (QP 13). Die Auflösung hält trotzdem degradationPreference unten.
+      track.contentHint = 'motion'
       track.onended = () => {
         if (this.screen === track) emit({ ev: 'shareEnded' })
       }
