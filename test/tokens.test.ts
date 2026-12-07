@@ -64,3 +64,13 @@ test('Graph-Token: Audience als Adresse oder als App-ID, der länger gültige ge
   const outlook = add(t, { aud: 'https://outlook.office.com', tid: HOME }, 4000)
   assert.equal(t.bearerFor(['https://outlook.office.com/', 'https://outlook.office.com']), outlook)
 })
+
+test('Identität der Sitzung für das Anmeldefenster: me, sonst ein anderer eigener Token', () => {
+  const t = new TokenStore()
+  assert.deepEqual(t.identity(), {})
+  add(t, { aud: SPACES, oid: 'me-home', tid: HOME }, 5000)
+  assert.equal(t.identity().oid, 'me-home')
+  assert.equal(t.identity().tid, HOME)
+  add(t, { aud: CHATSVCAGG, oid: 'me-home', tid: HOME }, 2000)
+  assert.equal(t.identity(), t.me)
+})

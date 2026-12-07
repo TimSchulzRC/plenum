@@ -123,7 +123,7 @@ export class OwnTokens {
     if (!auth) return undefined
     // Die Audience, an der es hing (andere holt danach der Refresh-Token). Nur dasselbe Konto: Wählt man im
     // Fenster ein anderes, gehörten Skype-Token und die übrigen Tokens zu zwei Personen.
-    const req = auth.interactive(auth.blockedAudience ?? SPACES_AUDIENCE, (t) => (otherAccount(t, this.engine.tokens.me) ? 'anderes Konto gewählt' : undefined))
+    const req = auth.interactive(auth.blockedAudience ?? SPACES_AUDIENCE, (t) => (otherAccount(t, this.engine.tokens.identity()) ? 'anderes Konto gewählt' : undefined))
     return {
       ...req,
       session: this.opts.guest?.session() ?? this.engine.ses,

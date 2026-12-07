@@ -159,6 +159,17 @@ export class TokenStore {
     return this.ownSkype && this.ownUsable(this.ownSkype.tid) ? (this.ownCalling ?? {}) : {}
   }
 
+  // Wer die Sitzung ist: me, sonst die Person hinter einem anderen eigenen Token (etwa Spaces, solange der
+  // Chat-Dienst noch eine Eingabe will). {} ohne eigene Tokens.
+  identity(): { oid?: string; tid?: string } {
+    if (this.me.oid) return this.me
+    for (const t of this.own.values()) {
+      const info = decodeJwt(t.token)
+      if (info?.oid) return info
+    }
+    return {}
+  }
+
   // Woher me stammt (Log): eigener Token des Chat-Dienstes oder noch keiner
   get meSource(): 'own' | 'vorläufig' {
     return this.me.oid ? 'own' : 'vorläufig'

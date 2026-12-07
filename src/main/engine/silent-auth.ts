@@ -167,9 +167,9 @@ class AuthFailure extends Error {
 
 // Eigene Tokens eines Kontos in einem Mandanten, je Audience. Gleichzeitige Anfragen für dieselbe Audience
 // teilen sich eine Anmeldung, ein Refresh-Token im Speicher bedient alle Audiences.
-// Gehört der Token aus dem Anmeldefenster zu einer anderen Person als die Identität der Sitzung (aus dem
-// eigenen Token des Chat-Dienstes)? Objekt-IDs gelten je Mandant, ein anderer Mandant ist also auch eine
-// andere Person. Ohne Identität (neues Konto, noch kein Token des Chat-Dienstes): nein.
+// Gehört der Token aus dem Anmeldefenster zu einer anderen Person als die Identität der Sitzung (aus den
+// eigenen Tokens, TokenStore.identity)? Objekt-IDs gelten je Mandant, ein anderer Mandant ist also auch eine
+// andere Person. Ohne Identität (neues Konto, noch kein eigener Token): nein.
 export function otherAccount(t: OwnToken, me: { oid?: string; tid?: string }): boolean {
   if (!me.oid) return false
   if (me.tid && t.tid?.toLowerCase() !== me.tid.toLowerCase()) return true
@@ -325,13 +325,13 @@ export class SilentAuth {
           this.refresh = before
           throw new Error(bad)
         }
-        return t
+        // Gleich hier, ohne await dazwischen: Ein clear() danach verwirft den Token wieder
+        this.redirectUri = redirectUri
+        this.accept(aud, t)
       })
       this.queue = run.catch(() => undefined)
       try {
-        const t = await run
-        this.redirectUri = redirectUri
-        this.accept(aud, t)
+        await run
         this.opts.log?.('Anmeldung im Fenster abgeschlossen')
         this.retry()
         return true
