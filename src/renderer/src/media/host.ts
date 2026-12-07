@@ -443,19 +443,30 @@ class CallMedia {
     return { changed, on: !!this.screen }
   }
 
-  // Nach 10 s ins Log, ob überhaupt Bilder kodiert werden. Ein zu großer Bildschirm lieferte stumm 0.
+  // Nach 10 s und nach 1 min ins Log, wie das geteilte Bild rausgeht: ob überhaupt Bilder kodiert werden (ein
+  // zu großer Bildschirm lieferte stumm 0), in welcher Größe, mit welcher Bitrate und wie stark komprimiert
+  // (QP: je höher, desto matschiger; H.264 reicht bis 51). Nur Zahlen.
   private checkShare(track: MediaStreamTrack, sender: RTCRtpSender): void {
-    setTimeout(() => {
-      if (this.screen !== track) return
-      void sender
-        .getStats()
-        .then((stats) => {
-          stats.forEach((r: any) => {
-            if (r.type === 'outbound-rtp') log(`Teilen nach 10 s: ${r.framesEncoded ?? 0} Bilder kodiert, ${r.frameWidth ?? 0}×${r.frameHeight ?? 0}, ${r.encoderImplementation ?? '?'}`)
-          })
-        })
-        .catch(() => undefined)
-    }, 10_000)
+    const started = Date.now()
+    for (const after of [10_000, 60_000]) {
+      setTimeout(() => {
+        if (this.screen !== track) return
+        void sender
+          .getStats()
+          .then((stats) => log(`Teilen nach ${after / 1000} s: ${shareStats(stats, (Date.now() - started) / 1000, this.shareLimitKbps())}`))
+          .catch(() => undefined)
+      }, after)
+    }
+  }
+
+  // b=AS der Teilen-m-Zeile in der Beschreibung der Gegenseite: so viel darf Chromium höchstens senden
+  private shareLimitKbps(): number | undefined {
+    const sdp = this.pc?.remoteDescription?.sdp
+    const mid = this.slot('applicationsharing-video')?.transceiver.mid
+    if (!sdp || !mid) return undefined
+    const section = sdp.split(/\r?\n(?=m=)/).find((x) => new RegExp(`^a=mid:${mid}\\r?$`, 'm').test(x))
+    const as = section && /^b=AS:(\d+)/m.exec(section)
+    return as ? Number(as[1]) : undefined
   }
 
   setSound(volume: number, muted: boolean): void {
@@ -634,6 +645,34 @@ function discardStaged(): void {
 async function both<T>(fn: (m: CallMedia) => T | Promise<T>): Promise<T> {
   if (stagedMedia) await Promise.resolve(fn(stagedMedia)).catch((e: unknown) => log(`Neue Verbindung: ${String(e).slice(0, 80)}`))
   return fn(media)
+}
+
+// Logzeile zum Teilen aus den Statistiken des Senders
+function shareStats(stats: RTCStatsReport, seconds: number, limitKbps: number | undefined): string {
+  let out: any
+  let pair: any
+  const codecs = new Map<string, string>()
+  stats.forEach((r: any) => {
+    if (r.type === 'outbound-rtp') out = r
+    if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') pair = r
+    if (r.type === 'codec') codecs.set(r.id, String(r.mimeType ?? '').replace(/^video\//, ''))
+  })
+  if (!out) return 'kein Sendestrom'
+  const frames = out.framesEncoded ?? 0
+  const kbps = (n: number | undefined) => (typeof n === 'number' ? Math.round(n / 1000) : '?')
+  const parts = [
+    `${frames} Bilder kodiert`,
+    `${out.frameWidth ?? 0}×${out.frameHeight ?? 0}`,
+    `${out.framesPerSecond ?? 0} B/s`,
+    `${codecs.get(out.codecId) ?? '?'} ${out.encoderImplementation ?? '?'}`,
+    `${kbps(((out.bytesSent ?? 0) * 8) / Math.max(seconds, 1))} kbit/s im Mittel`,
+    `Ziel ${kbps(out.targetBitrate)} kbit/s`,
+    `QP ${frames && typeof out.qpSum === 'number' ? Math.round(out.qpSum / frames) : '?'}`,
+    `Grenze ${out.qualityLimitationReason ?? '?'}`,
+    `verfügbar ${kbps(pair?.availableOutgoingBitrate)} kbit/s`,
+    `b=AS ${limitKbps ?? '-'}`
+  ]
+  return parts.join(', ')
 }
 
 // ---------- Medienbrücke (Senderseite) ----------

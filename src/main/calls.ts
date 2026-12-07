@@ -20,7 +20,7 @@ import { callbackUrl, clientInformation, CONVERSATION_PATHS, modalities, newId, 
 import type { CallSession, EndReason, SessionEvent } from './calling/session'
 import { TRAP_URL, TurnCredentials } from './calling/turn'
 import type { SocketLike } from './calling/trouter'
-import { localToNgc, ngcToLocal, offerPlan, type MediaLabel } from '@shared/calling/sdp-ngc'
+import { localToNgc, ngcToLocal, offerPlan, type MediaLabel, type NgcMediaInfo } from '@shared/calling/sdp-ngc'
 import { admitBody, muteOthersBody, publishHandBody, reactionBody, removeHandBody, Roster } from '@shared/calling/roster'
 import {
   remoteStreamId,
@@ -133,6 +133,8 @@ interface Call {
   mediaReady?: Promise<void>
   localSdp?: string
   midInfo: MidInfo[]
+  // Zuletzt geloggte Empfangsgrenze der Gegenseite fürs Teilen
+  shareCaps?: string
   tracks: TrackInfo[]
   dtlsRole?: 'active' | 'passive'
   levels: { remote: number; self: number }
@@ -692,9 +694,20 @@ export class CallManager {
     return session
   }
 
+  // Rollen der m-Zeilen merken. Was die Gegenseite beim Teilen annimmt (max-fs, max-fps), einmal je Änderung
+  // ins Log: Plenum teilt höchstens 1080p wie Teams im Browser, das zeigt, ob der Empfänger mehr nähme.
+  private setMidInfo(call: Call, media: NgcMediaInfo[]): void {
+    call.midInfo = media
+    const caps = media.find((m) => m.label === 'applicationsharing-video' && !m.disabled)?.recvCaps
+    const text = caps ? `max-fs ${caps.maxFs ?? '-'}, max-fps ${caps.maxFps ?? '-'}, max-br ${caps.maxBr ?? '-'}` : 'keine Angabe'
+    if (text === call.shareCaps) return
+    call.shareCaps = text
+    log.info(`call: Gegenseite nimmt beim Teilen ${text}`)
+  }
+
   private async applyAnswer(call: Call, sdp: string, provisional: boolean): Promise<void> {
     const local = ngcToLocal(sdp, { type: 'answer', meeting: call.meeting || !!call.session?.multiParty, localSdp: call.localSdp })
-    call.midInfo = local.media
+    this.setMidInfo(call, local.media)
     await this.media.cmd({ op: 'applyAnswer', sdp: local.sdp, provisional, media: local.media })
     if (!provisional) call.dtlsRole = dtlsRoleAfter('local', call.localSdp, local.sdp)
     this.updateMediaMapping(call)
@@ -793,7 +806,7 @@ export class CallManager {
 
   private async answerOn(call: Call, sdp: string, staged = false): Promise<string> {
     const remote = ngcToLocal(sdp, { type: 'offer', meeting: call.meeting, localSdp: call.localSdp })
-    call.midInfo = remote.media
+    this.setMidInfo(call, remote.media)
     const local = await this.media.cmd({ op: 'answer', sdp: remote.sdp, media: remote.media, meeting: call.meeting, staged }, 30_000)
     call.dtlsRole = dtlsRoleAfter('remote', local.sdp, remote.sdp)
     this.updateMediaMapping(call)
@@ -934,7 +947,7 @@ export class CallManager {
       await this.prepareMedia(call, turn, { video, plan: false })
       if (this.call !== call || ring.session.ended) return
       const remote = ngcToLocal(offerNgc, { type: 'offer', meeting: call.meeting })
-      call.midInfo = remote.media
+      this.setMidInfo(call, remote.media)
       const local = await this.media.cmd({ op: 'answer', sdp: remote.sdp, media: remote.media, meeting: call.meeting }, 30_000)
       call.dtlsRole = dtlsRoleAfter('remote', local.sdp, remote.sdp)
       this.updateMediaMapping(call)

@@ -37,4 +37,6 @@ test('Teilen: höchstens 1920 × 1080 wie Teams, nur max, damit das Seitenverhä
   assert.deepEqual(SHARE_CONSTRAINTS.height, { max: 1080 })
   // max-fs 8160 Makroblöcke, die Grenze, die Teams beim Teilen empfängt
   assert.ok(Math.ceil(1920 / 16) * Math.ceil(1080 / 16) <= 8160)
+  // max-fps 1500 (Hundertstel) beim Empfang, Teams sendet höchstens 15
+  assert.equal((SHARE_CONSTRAINTS.frameRate as ConstrainDoubleRange).max, 15)
 })
