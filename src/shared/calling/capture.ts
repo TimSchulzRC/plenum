@@ -16,6 +16,11 @@ export function cameraConstraints(deviceId: string | undefined, fallback: boolea
   return withDevice(base, deviceId, fallback)
 }
 
+// Bildschirm teilen: höchstens 1920 × 1080 wie Teams (webrtcScreensharingInitialConstraints, Empfang max-fs
+// 8160). Größer kann es auch nicht werden: Ein skalierter 4K-Monitor am Mac liefert 5120 × 2880, das
+// kann kein H.264-Encoder, und es käme gar kein Bild an. max statt exact hält das Seitenverhältnis.
+export const SHARE_CONSTRAINTS: MediaTrackConstraints = { width: { max: 1920 }, height: { max: 1080 }, frameRate: { ideal: 15, max: 30 } }
+
 function withDevice(base: MediaTrackConstraints, deviceId: string | undefined, fallback: boolean): MediaTrackConstraints[] {
   if (!deviceId) return [base]
   const exact = { ...base, deviceId: { exact: deviceId } }

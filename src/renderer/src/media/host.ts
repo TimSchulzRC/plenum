@@ -7,7 +7,7 @@
 // Die Videos gehen wie bisher über die Medienbrücke an das Anruffenster und die Pop-outs: je Empfänger eine
 // lokale WebRTC-Verbindung, auf der dieses Fenster die gewünschten Tracks sendet.
 import { acceptsChannelId, MAIN_CHANNEL_LABEL, MAIN_CHANNEL_OPTIONS, MediaControl } from '@shared/calling/media-control'
-import { cameraConstraints, micConstraints } from '@shared/calling/capture'
+import { cameraConstraints, micConstraints, SHARE_CONSTRAINTS } from '@shared/calling/capture'
 import { mungeLocal, videoCodecPreferences } from '@shared/calling/sdp-ngc'
 import {
   remoteStreamId,
@@ -408,7 +408,7 @@ class CallMedia {
     const s = this.slot('applicationsharing-video')
     if (on && !this.screen) {
       // Die Auswahl zeigt das Anruffenster (setDisplayMediaRequestHandler im Hauptprozess)
-      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: false })
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: SHARE_CONSTRAINTS, audio: false })
       const track = stream.getVideoTracks()[0]
       if (!track) return { changed: false, on: false }
       track.contentHint = 'text'
@@ -438,8 +438,24 @@ class CallMedia {
       } catch {
         /* nicht jede Version kennt es */
       }
+      this.checkShare(this.screen, s.transceiver.sender)
     }
     return { changed, on: !!this.screen }
+  }
+
+  // Nach 10 s ins Log, ob überhaupt Bilder kodiert werden. Ein zu großer Bildschirm lieferte stumm 0.
+  private checkShare(track: MediaStreamTrack, sender: RTCRtpSender): void {
+    setTimeout(() => {
+      if (this.screen !== track) return
+      void sender
+        .getStats()
+        .then((stats) => {
+          stats.forEach((r: any) => {
+            if (r.type === 'outbound-rtp') log(`Teilen nach 10 s: ${r.framesEncoded ?? 0} Bilder kodiert, ${r.frameWidth ?? 0}×${r.frameHeight ?? 0}, ${r.encoderImplementation ?? '?'}`)
+          })
+        })
+        .catch(() => undefined)
+    }, 10_000)
   }
 
   setSound(volume: number, muted: boolean): void {

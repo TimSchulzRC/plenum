@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cameraConstraints, micConstraints } from '../src/shared/calling/capture.ts'
+import { cameraConstraints, micConstraints, SHARE_CONSTRAINTS } from '../src/shared/calling/capture.ts'
 
 test('Mikrofon: gewähltes Gerät und Rauschunterdrückung mit exact, sonst nimmt Chromium die offene Quelle', () => {
   const [first, ...rest] = micConstraints('mic-2', false, false)
@@ -30,4 +30,11 @@ test('Kamera: gewähltes Gerät mit exact, Auflösung nur ideal', () => {
   assert.deepEqual(first.width, { ideal: 1280 })
   assert.equal(second.deviceId, undefined)
   assert.equal(cameraConstraints('cam-2', false).length, 1)
+})
+
+test('Teilen: höchstens 1920 × 1080 wie Teams, nur max, damit das Seitenverhältnis bleibt', () => {
+  assert.deepEqual(SHARE_CONSTRAINTS.width, { max: 1920 })
+  assert.deepEqual(SHARE_CONSTRAINTS.height, { max: 1080 })
+  // max-fs 8160 Makroblöcke, die Grenze, die Teams beim Teilen empfängt
+  assert.ok(Math.ceil(1920 / 16) * Math.ceil(1080 / 16) <= 8160)
 })
