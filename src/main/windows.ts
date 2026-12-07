@@ -114,6 +114,21 @@ export function createIncomingWindow(): BrowserWindow {
     hasShadow: true,
     transparent: true,
     backgroundColor: '#00000000',
-    title: t('Eingehender Anruf')
+    title: t('Eingehender Anruf'),
+    // Klingelton ohne vorherigen Klick
+    webPreferences: { autoplayPolicy: 'no-user-gesture-required' }
+  })
+}
+
+// Medienfenster eines Anrufs: unsichtbar, hält die WebRTC-Verbindung zu Teams (src/renderer/src/media/host.ts)
+export function createMediaWindow(): BrowserWindow {
+  return createUiWindow('/media', {
+    show: false,
+    width: 320,
+    height: 240,
+    skipTaskbar: true,
+    title: 'Plenum media',
+    // Ton der Gegenseite und Freizeichen ohne vorherigen Klick
+    webPreferences: { backgroundThrottling: false, spellcheck: false, autoplayPolicy: 'no-user-gesture-required' }
   })
 }

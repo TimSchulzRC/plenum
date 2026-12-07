@@ -138,6 +138,8 @@ export class TokenStore {
   // Sie gelten nur, solange die Sitzung in diesem Mandanten läuft (ownUsable). reset() lässt sie stehen.
   ownSkype?: { token: string; exp: number; at: number; tid?: string }
   ownBases = new Map<Family, string>()
+  // Adressen für Anrufe aus authz (calling_*), siehe src/main/calling
+  ownCalling?: { conversationService?: string; trouter?: string; registrar?: string }
   // Versionskennung, mit der sich die Web-App bei den Teams-Diensten meldet (kein Geheimnis)
   clientVersion?: string
   me: JwtInfo = {}
@@ -150,6 +152,10 @@ export class TokenStore {
   onChange?: (family: Family) => void
   // Eigene Werte haben sich geändert (Token, Skype-Token, Adressen): Startbedingung neu prüfen
   onOwn?: () => void
+  // Gastmandant: Mandant, für den die eigenen Tokens gelten (klein geschrieben). Als Identität zählt dann nur
+  // ein Token des Chat-Dienstes aus genau diesem Mandanten, eigen wie mitgelesen. So bekommt der Gastmandant
+  // nie die Identität des Hauptkontos, auch wenn seine Web-App im Heimatmandanten landet.
+  ownTenant?: string
 
   // Alles Erfasste verwerfen (Neuladen in einem anderen Mandanten oder nach abgelaufener Sitzung):
   // Bereit ist die Engine erst wieder mit frischen Tokens der Web-App
@@ -166,6 +172,7 @@ export class TokenStore {
 
   // Selbst geholten Token übernehmen (siehe SilentAuth)
   addOwn(t: { token: string; exp: number; aud: string; tid?: string }): void {
+    if (!this.inOwnTenant(t.tid)) return
     this.own.set(`${t.aud}|${t.tid ?? ''}`, { ...t, at: Date.now() })
     this.meFromOwnToken(t.token, t.aud)
     this.onOwn?.()
@@ -176,6 +183,7 @@ export class TokenStore {
     this.own.clear()
     this.ownSkype = undefined
     this.ownBases.clear()
+    this.ownCalling = undefined
     if (this.meFromOwn) {
       this.me = {}
       this.meFromOwn = false
@@ -183,20 +191,28 @@ export class TokenStore {
   }
 
   // Skype-Token und Adressen aus authz übernehmen
-  setOwnAuthz(a: { skypeToken: string; exp: number; tid?: string; bases: Partial<Record<Family, string>> }): void {
+  setOwnAuthz(a: { skypeToken: string; exp: number; tid?: string; bases: Partial<Record<Family, string>>; calling?: { conversationService?: string; trouter?: string; registrar?: string } }): void {
     this.ownSkype = { token: a.skypeToken, exp: a.exp, at: Date.now(), tid: a.tid }
     this.ownBases = new Map(Object.entries(a.bases) as [Family, string][])
+    this.ownCalling = a.calling
     this.onOwn?.()
   }
 
-  // Wer man ist, aus einem eigenen Token des Chat-Dienstes, solange die Web-App keinen geliefert hat. Nur
-  // ohne idp: Ein Token mit idp gehört zu einem Gastmandanten, dann stimmt der Heimatmandant nicht.
+  // Wer man ist, aus einem eigenen Token des Chat-Dienstes, solange die Web-App keinen geliefert hat. Beim
+  // Hauptkonto nur ohne idp: Ein Token mit idp gehört zu einem Gastmandanten, dann stimmt der Heimatmandant
+  // nicht. Beim Gastmandanten (ownTenant) trägt der Token den idp-Claim, dort zählt der Mandant.
   private meFromOwnToken(token: string, aud: string): void {
     if (this.meFromChat || !aud.includes('chatsvcagg')) return
     const info = decodeJwt(token)
-    if (!info?.oid || info.idp) return
+    if (!info?.oid) return
+    if (this.ownTenant ? !this.inOwnTenant(info.tid) : info.idp) return
     this.me = { ...info }
     this.meFromOwn = true
+  }
+
+  // Gehört ein Token mit diesem Mandanten zu ownTenant? Ohne ownTenant: jeder
+  private inOwnTenant(tid: string | undefined): boolean {
+    return !this.ownTenant || tid?.toLowerCase() === this.ownTenant
   }
 
   // Gelten die eigenen Werte für die Sitzung? Nur im selben Mandanten (oder solange keiner bekannt ist).
@@ -229,6 +245,11 @@ export class TokenStore {
     return this.ownSkype && this.ownUsable(this.ownSkype.tid) ? this.ownBases.get(family) : undefined
   }
 
+  // Adressen für Anrufe, wenn sie für die Sitzung gelten (sonst nimmt src/main/calling die globalen)
+  callingUrls(): { conversationService?: string; trouter?: string; registrar?: string } {
+    return this.ownSkype && this.ownUsable(this.ownSkype.tid) ? (this.ownCalling ?? {}) : {}
+  }
+
   // Kann die Familie mit eigenen Werten angesprochen werden (Adresse und Anmeldung)?
   ownHas(family: Family): boolean {
     if (!this.ownBase(family)) return false
@@ -257,14 +278,6 @@ export class TokenStore {
     return { skype: this.skype(), bearer: aud ? this.findBearer(aud) : undefined, clientVersion: this.clientVersion }
   }
 
-  // Scopes des neuesten mitgelesenen Tokens dieser Audience (Vergleich mit eigenen Tokens im Log)
-  capturedScopes(match: (aud: string) => boolean): string[] | undefined {
-    let best: { token: string; exp?: number } | undefined
-    for (const t of this.bearers.values()) if (match(t.aud) && (!best || (t.exp ?? 0) > (best.exp ?? 0))) best = t
-    const scp = best && decodeJwt(best.token)?.scp
-    return scp ? scp.split(/\s+/).filter(Boolean) : undefined
-  }
-
   capture(url: string, method: string, headers: Record<string, string | string[]>): void {
     noteAuthorize(this.authRedirects, url)
     const lower: Record<string, string> = {}
@@ -283,7 +296,7 @@ export class TokenStore {
         // App eins davon, hielte sie sich für den Gast dort (falsche Namen, falscher Mandant, kein Postfach).
         // Ohne Token des Chat-Dienstes ist me vorläufig: Ein Token ohne idp (eigener Mandant) ersetzt dann ein
         // vorläufiges eines Gastmandanten.
-        if (info.oid) {
+        if (info.oid && this.inOwnTenant(info.tid)) {
           if (info.aud.includes('chatsvcagg')) {
             this.me = { ...info }
             this.meFromChat = true

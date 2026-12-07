@@ -14,11 +14,6 @@ export const PRESENCE_AUDIENCE = 'https://presence.teams.microsoft.com'
 export const SUBSTRATE_AUDIENCE = 'https://substrate.office.com'
 export const TEAMS_AUDIENCES = [CHATSVCAGG_AUDIENCE, SPACES_AUDIENCE, PRESENCE_AUDIENCE, SUBSTRATE_AUDIENCE]
 
-// PLENUM_OWN_TEAMS=0: Teams wie bisher nur mit den Werten der Web-App (Vergleich vorher/nachher)
-export function ownTeamsEnabled(env: Record<string, string | undefined> = process.env): boolean {
-  return env.PLENUM_OWN_TEAMS !== '0'
-}
-
 export const AUTHZ_URL = 'https://teams.microsoft.com/api/authsvc/v1.0/authz'
 
 // Welche Schlüssel aus regionGtms welche Familie liefern, der erste vorhandene gewinnt. So wählt die
@@ -39,6 +34,22 @@ export interface AuthzResult {
   exp: number
   region?: string
   bases: Partial<Record<Family, string>>
+  // Adressen für Anrufe in der Region (Unterhaltungsdienst, Trouter, Registrar), nur Hosts von Microsoft
+  calling?: { conversationService?: string; trouter?: string; registrar?: string }
+}
+
+const CALLING_KEYS = { conversationService: 'calling_conversationServiceUrl', trouter: 'calling_trouterUrl', registrar: 'calling_registrarUrl' } as const
+
+function callingUrls(gtms: Record<string, unknown>): AuthzResult['calling'] {
+  const out: NonNullable<AuthzResult['calling']> = {}
+  for (const [k, key] of Object.entries(CALLING_KEYS) as [keyof typeof CALLING_KEYS, string][]) {
+    const v = gtms[key]
+    if (typeof v !== 'string') continue
+    // Der Trouter kommt als wss://, die Hostprüfung kennt nur https (der Trouter macht wieder wss daraus)
+    const url = k === 'trouter' ? v.replace(/^wss:/, 'https:') : v
+    if (mayReceiveTokens(url)) out[k] = url
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 // Antwort von /authz lesen. undefined, wenn kein Skype-Token drin ist. Adressen nur, wenn sie zu einer
@@ -73,7 +84,7 @@ export function parseAuthz(json: unknown, now: number): AuthzResult | undefined 
   }
   const region = typeof j.region === 'string' && /^[a-z0-9-]+$/i.test(j.region) ? j.region : undefined
   if (!bases.csa && region) bases.csa = CSA_FALLBACK + region
-  return { skypeToken, exp, region, bases }
+  return { skypeToken, exp, region, bases, calling: callingUrls(gtms) }
 }
 
 // Basis-URL einer Familie aus einer Adresse in regionGtms, so wie classify sie aus Anfragen der
@@ -174,6 +185,8 @@ export interface AuthzOptions {
   // Versionskennung der Web-App, sobald bekannt
   clientVersion?: () => string | undefined
   onResult: (r: AuthzResult) => void
+  // Teams lässt das Konto so nicht (401/403 mit frischem Spaces-Token)
+  onDenied?: (status: number) => void
   log?: (line: string) => void
   now?: () => number
 }
@@ -244,13 +257,14 @@ export class TeamsAuthz {
       if (res.status !== 200) {
         const kind = classifyAuthzStatus(res.status)
         if (kind === 'transient') this.failures++
-        this.note(`${kind}:${res.status}`, `Skype-Token: authz antwortet mit HTTP ${res.status}, Teams nutzt den Skype-Token der Web-App`)
+        else this.opts.onDenied?.(res.status)
+        this.note(`${kind}:${res.status}`, `Skype-Token: authz antwortet mit HTTP ${res.status}`)
         return undefined
       }
       const r = parseAuthz(res.json, this.now())
       if (!r) {
         this.failures++
-        this.note('no-token', 'Skype-Token: authz-Antwort ohne Skype-Token, Teams nutzt den Skype-Token der Web-App')
+        this.note('no-token', 'Skype-Token: authz-Antwort ohne Skype-Token')
         return undefined
       }
       this.failures = 0

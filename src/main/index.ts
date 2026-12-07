@@ -1,10 +1,11 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { AccountService, type AccountRecord, type NotifyPayload } from './account'
 import { copyLoginCookies, engineSession } from './engine/engine'
 import { CallManager } from './calls'
+import { TeamsSounds } from './teams-sounds'
 import { handleMediaProtocol, registerMediaScheme } from './media-protocol'
 import { imageAction } from './image-actions'
 import { chooseFolder, deliverAttachment, downloadsDir, saveAttachmentsTo, showSavedFile, type AttachmentFile } from './mail-files'
@@ -89,6 +90,8 @@ let mainWindow: BrowserWindow | null = null
 let settings: AppSettings
 const accounts = new Map<string, AccountService>()
 let calls: CallManager
+// Klassische Teams-Töne für Klingeln und Freiton
+let sounds: TeamsSounds
 let updater: Updater
 let mcp: McpServer
 let quitting = false
@@ -277,8 +280,9 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       const gone = [a, ...[...accounts.values()].filter((c) => c.record.parentId === id)]
       for (const acct of gone) accounts.delete(acct.id)
       for (const acct of gone) {
+        await calls.removeAccount(acct.id)
+        await acct.stop()
         await acct.engine.clearData().catch(() => undefined)
-        acct.stop()
       }
       saveRecords()
       emitAccounts()
@@ -337,7 +341,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
           ...(a.engine.tokens.ownSkype ? [{ family: 'own', audience: 'skypetoken', expires: a.engine.tokens.ownSkype.exp }] : [])
         ],
         url: a.engine.currentUrl,
-        seen: [...[...a.engine.lastBodies.entries()].map(([k, v]) => ['BODY ' + k + ' ' + v, { at: Date.now(), count: 0, method: '' }] as const), ...a.engine.tokens.seen.entries()].sort((x, y) => y[1].at - x[1].at).slice(0, 200).map(([k, v]) => `${k} (${v.count})`)
+        seen: [...a.engine.tokens.seen.entries()].sort((x, y) => y[1].at - x[1].at).slice(0, 200).map(([k, v]) => `${k} (${v.count})`)
       }
     },
     debugRaw: async (id, family, url, method, body) => {
@@ -429,6 +433,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     callAction: (action, arg) => calls.action(action, arg),
     getCallState: () => calls.state,
     getIncomingCall: () => calls.incoming,
+    teamsSound: (sound) => sounds.get(sound),
     answerIncoming: (call, mode) => calls.answer(call, mode),
     openCallWindow: () => calls.openCallWindow(),
     openCallChat: () =>
@@ -438,15 +443,10 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       }),
     popoutStream: (streamId, label) => calls.popout(streamId, label),
     setCallCompact: (on) => calls.setCompact(on),
-    showCallInTeams: () => calls.showInTeams(),
     pickDisplaySource: (sid) => calls.pickDisplaySource(sid),
     openScreenCaptureSettings: () => {
       if (process.platform === 'darwin') void shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture')
     },
-    getBackgrounds: () => calls.getBackgrounds(),
-    setBackground: (bid) => calls.setBackground(bid),
-    addBackground: () => calls.addBackground(sender()),
-    closeBackgrounds: () => calls.closeBackgrounds(),
     getCallDevices: () => calls.getDevices(),
     setCallDevice: (kind, did) => calls.setDevice(kind, did),
     setCallSound: (sound) => calls.setSound(sound),
@@ -541,10 +541,9 @@ function startMcp(): void {
   void mcp.start()
 }
 
+// Bevorzugte Geräte aus den Einstellungen für Anrufe
 function pushPrefs(): void {
-  for (const a of accounts.values()) {
-    a.engine.send('engine:cmd', { ch: 'prefs', prefs: { camera: settings.preferredCamera, mic: settings.preferredMic, speaker: settings.preferredSpeaker } })
-  }
+  calls?.setPreferredDevices({ camera: settings.preferredCamera, mic: settings.preferredMic, speaker: settings.preferredSpeaker })
 }
 
 const usage = usageContext(() => accounts)
@@ -688,22 +687,26 @@ app.on('before-quit', () => {
   if (quitting) return
   quitting = true
   for (const a of accounts.values()) void a.engine.ses.cookies.flushStore().catch(() => undefined)
-  for (const a of accounts.values()) a.stop()
+  // Laufenden Anruf beenden und die Endpunkte abmelden, damit Teams nicht weiter hierher klingelt und zustellt.
+  // will-quit wartet kurz darauf.
+  shutdownWork = Promise.all([calls?.stopAll(), ...[...accounts.values()].map((a) => a.stop())]).then(() => undefined)
   void mcp?.stop()
   signatureModel.stop()
 })
 // Wartende Nutzungsdaten noch senden, höchstens zwei Sekunden lang. Ohne PostHog-Client
 // (kein Schlüssel) beendet sich die App wie bisher in einem Durchgang.
 let analyticsDrain: 'idle' | 'running' | 'done' = 'idle'
+let shutdownWork: Promise<void> | undefined
 app.on('will-quit', (e) => {
-  if (analyticsDrain === 'done' || (analyticsDrain === 'idle' && !analytics.needsDrain)) return
+  if (analyticsDrain === 'done' || (analyticsDrain === 'idle' && !analytics.needsDrain && !shutdownWork)) return
   e.preventDefault()
   if (analyticsDrain === 'running') return
   analyticsDrain = 'running'
   // Ist nichts mehr zu senden, löst shutdown() noch während dieses Ereignisses auf. Ein app.quit()
   // an dieser Stelle ignoriert Electron, weil es das Beenden gerade erst abbricht. Deshalb erst
   // in der nächsten Runde der Ereignisschleife.
-  void analytics.shutdown().finally(() => {
+  const unregister = Promise.race([shutdownWork, new Promise((r) => setTimeout(r, 2_000))])
+  void Promise.all([analytics.shutdown(), unregister]).finally(() => {
     analyticsDrain = 'done'
     setImmediate(() => app.quit())
   })
@@ -749,7 +752,10 @@ void app.whenReady().then(() => {
   lastUpdate = updater.state
   buildMenu()
   setupIpc()
-  calls = new CallManager(() => [...accounts.values()], broadcast, () => quitting)
+  calls = new CallManager(broadcast, () => quitting)
+  sounds = new TeamsSounds({ dir: join(app.getPath('userData'), 'sounds'), fetch: (url) => net.fetch(url), log: (text) => log.info(text) })
+  setTimeout(() => void sounds.warm(), 20_000)
+  pushPrefs()
   handleMediaProtocol((id) => accounts.get(id))
 
   const records = store.loadAccounts()
@@ -771,11 +777,24 @@ void app.whenReady().then(() => {
     }
   )
 
-  // Aktivität an die Web-Apps weitergeben, damit die Präsenz nicht auf "Abwesend" fällt.
-  setInterval(() => {
+  // Präsenz: Aktivität melden, damit sie nicht auf „Abwesend“ fällt, solange man am Rechner ist
+  const reportActivity = (): void => {
     const idle = powerMonitor.getSystemIdleTime()
-    if (idle < 120) for (const a of accounts.values()) a.engine.send('engine:cmd', { ch: 'action', action: 'activity' })
-  }, 30_000)
+    const locked = powerMonitor.getSystemIdleState(1) === 'locked'
+    for (const a of accounts.values()) a.reportActivity(idle, locked)
+  }
+  setInterval(reportActivity, 30_000)
+  setTimeout(reportActivity, 5_000)
+  powerMonitor.on('lock-screen', reportActivity)
+  powerMonitor.on('unlock-screen', reportActivity)
+  powerMonitor.on('suspend', () => {
+    calls?.suspend()
+    for (const a of accounts.values()) a.suspend()
+  })
+  powerMonitor.on('resume', () => {
+    calls?.resume()
+    for (const a of accounts.values()) a.resume()
+  })
   startResourceMonitor({ accounts: () => accounts.values(), calls: () => calls, uiWindows })
   setTimeout(pushPrefs, 5000)
   updater.start()

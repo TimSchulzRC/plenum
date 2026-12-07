@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { TokenStore, type Family } from './tokens'
 import { loginCookieToSet, mayReceiveTokens, teamsStartUrl } from './hosts'
 import { redactAuthUrl } from './silent-auth'
-import type { AccountStatus, BridgeMessage, CallState, IncomingCall, MediaStreamInfo } from '@shared/types'
+import type { AccountStatus } from '@shared/types'
 import { log } from '../log'
 import { analytics } from '../analytics'
 import { t } from '@shared/i18n'
@@ -53,12 +53,7 @@ export function chromeUserAgent(): string {
 export interface EngineEvents {
   status: [AccountStatus, string | undefined]
   ready: []
-  realtime: [string]
   'endpoint-changed': [Family]
-  'call-state': [CallState | null]
-  'incoming-call': [IncomingCall | null]
-  bridge: [BridgeMessage]
-  streams: [MediaStreamInfo[]]
 }
 
 export class Engine extends EventEmitter<EngineEvents> {
@@ -71,9 +66,8 @@ export class Engine extends EventEmitter<EngineEvents> {
   private quitting = false
   private readyTimer?: NodeJS.Timeout
   private lastUrl = ''
-  private debuggerAttached = false
-  wsFrames = 0
-  lastBodies = new Map<string, string>()
+  // Ohne Web-App (eigene Tokens): Neuladen startet sie nicht, ein geschlossenes Fenster beendet sie
+  headless = false
 
   constructor(
     readonly accountId: string,
@@ -135,23 +129,13 @@ export class Engine extends EventEmitter<EngineEvents> {
       if (bare) delete details.requestHeaders[bare]
       try {
         // Eigene Anfragen tragen nur Tokens, die schon erfasst sind: nicht noch einmal merken, sonst kämen
-        // nach reset() alte zurück. Ohne Vorlage (bare) gibt es nichts zu lernen.
-        if (!own && !bare) this.tokens.capture(details.url, details.method, details.requestHeaders as Record<string, string>)
+        // nach reset() alte zurück. Ohne Vorlage (bare) gibt es nichts zu lernen. Ohne Web-App gelten nur die
+        // eigenen Werte, auch wenn jemand die Web-App zum Ansehen öffnet (sie könnte im falschen Mandanten landen).
+        if (!own && !bare && !this.headless) this.tokens.capture(details.url, details.method, details.requestHeaders as Record<string, string>)
       } catch (e) {
         log.warn('capture failed', e)
       }
       cb({ requestHeaders: details.requestHeaders })
-    })
-
-    // Diagnose: Request-Bodies bestimmter Aufrufe der Web-App mitschreiben
-    ses.webRequest.onBeforeRequest({ urls: ['*://*/*forceavailability*', '*://*/*/me/endpoints/*', '*://*/*conversationFolder*', '*://*/*folders*'] }, (d, cb) => {
-      try {
-        const bytes = d.uploadData?.[0]?.bytes
-        if (bytes) this.lastBodies.set(`${d.method} ${d.url.split('?')[0]}`, Buffer.from(bytes).toString('utf8').slice(0, 500))
-      } catch {
-        /* ignore */
-      }
-      cb({})
     })
 
     // Sitzungs-Cookies der Microsoft-Anmeldung dauerhaft speichern, damit man nach einem
@@ -186,9 +170,22 @@ export class Engine extends EventEmitter<EngineEvents> {
     })
   }
 
+  // Läuft die Web-App (Fenster da, sichtbar oder nicht)?
+  get running(): boolean {
+    return !!this.win && !this.win.isDestroyed()
+  }
+
+  // Ohne Web-App starten: bereit wird die Engine mit eigenen Werten (TokenStore.onOwn)
+  startHeadless(): void {
+    this.headless = true
+    if (this.status !== 'ready') this.setStatus('starting')
+    this.startedAt ||= Date.now()
+  }
+
   start(): void {
-    if (this.win && !this.win.isDestroyed()) return
-    this.setStatus('starting')
+    if (this.running) return
+    // Ohne Web-App bereit (Fenster nur zum Ansehen oder Anmelden): Status bleibt, der Abgleich läuft weiter
+    if (this.status !== 'ready') this.setStatus('starting')
     this.startedAt ||= Date.now()
     const win = new BrowserWindow({
       show: false,
@@ -212,17 +209,20 @@ export class Engine extends EventEmitter<EngineEvents> {
     this.win = win
     win.on('close', (e) => {
       if (this.quitting) return
-      // Fenster nur verstecken, die Web-App läuft weiter.
+      this.shownForLogin = false
+      // Ohne Web-App: Fenster zu heißt Web-App aus. Sonst nur verstecken, die Web-App läuft weiter.
+      if (this.headless) return this.stopWebApp()
       e.preventDefault()
       win.hide()
-      this.shownForLogin = false
     })
     win.on('closed', () => {
       this.win = null
     })
 
     const wc = win.webContents
-    wc.setAudioMuted(false)
+    // Die Web-App bleibt stumm: Anrufe laufen über Plenum selbst. Ihr eigener Anruf-Endpunkt würde sonst
+    // unsichtbar mitklingeln.
+    wc.setAudioMuted(true)
     wc.setWindowOpenHandler(({ url, frameName, features }) => {
       log.info(`[${this.accountId}] window.open ${redactAuthUrl(url).slice(0, 160)} name=${frameName} features=${features}`)
       try {
@@ -274,42 +274,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       const msg = (e as unknown as { message?: string }).message ?? ''
       if (msg.startsWith('[tm]')) log.info(`[engine ${this.accountId}] ${msg}`)
     })
-    this.attachDebugger(wc)
     void win.loadURL(this.startUrl)
-  }
-
-  private attachDebugger(wc: WebContents): void {
-    try {
-      wc.debugger.attach('1.3')
-      this.debuggerAttached = true
-    } catch (e) {
-      log.warn('debugger attach failed', e)
-      return
-    }
-    const dbg = wc.debugger
-    const enableNetwork = (sessionId?: string) =>
-      dbg.sendCommand('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 }, sessionId).catch(() => undefined)
-    void enableNetwork()
-    void dbg
-      .sendCommand('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true })
-      .catch(() => undefined)
-    dbg.on('message', (_e, method, params, sessionId) => {
-      if (method === 'Target.attachedToTarget') {
-        const sid = (params as { sessionId: string }).sessionId
-        void enableNetwork(sid)
-        void dbg.sendCommand('Runtime.runIfWaitingForDebugger', {}, sid).catch(() => undefined)
-        return
-      }
-      if (method === 'Network.webSocketFrameReceived') {
-        this.wsFrames++
-        const payload = (params as { response?: { payloadData?: string } }).response?.payloadData ?? ''
-        this.emit('realtime', payload)
-      }
-      void sessionId
-    })
-    dbg.on('detach', () => {
-      this.debuggerAttached = false
-    })
   }
 
   private onNavigate(url: string): void {
@@ -358,10 +323,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       const own = this.tokens.source('chatsvc') === 'own' && this.tokens.source('csa') === 'own'
       this.readyTimer = setTimeout(() => {
         this.setStatus('ready')
-        if (this.shownForLogin && this.win && !this.win.isDestroyed()) {
-          this.win.hide()
-          this.shownForLogin = false
-        }
+        this.closeLoginWindow()
         // Anmelde-Cookies sofort auf die Platte schreiben
         void this.ses.cookies.flushStore().catch(() => undefined)
         this.emit('ready')
@@ -371,11 +333,16 @@ export class Engine extends EventEmitter<EngineEvents> {
 
   private forceReady(): void {
     this.setStatus('ready')
-    if (this.shownForLogin && this.win && !this.win.isDestroyed()) {
-      this.win.hide()
-      this.shownForLogin = false
-    }
+    this.closeLoginWindow()
     this.emit('ready')
+  }
+
+  // Angemeldet: Ein Fenster, das nur zum Anmelden offen war, verschwindet. Ohne Web-App endet sie damit.
+  private closeLoginWindow(): void {
+    if (!this.shownForLogin || !this.win || this.win.isDestroyed()) return
+    this.shownForLogin = false
+    if (this.headless) this.stopWebApp()
+    else this.win.hide()
   }
 
   setStatus(s: AccountStatus, detail?: string): void {
@@ -414,6 +381,8 @@ export class Engine extends EventEmitter<EngineEvents> {
       clearTimeout(this.readyFallback)
       this.readyFallback = undefined
     }
+    // Ohne Web-App gibt es nichts neu zu laden, eigene Werte erneuert OwnTokens
+    if (this.headless && !this.running) return
     if (!this.win || this.win.isDestroyed()) return this.start()
     this.setStatus('starting')
     void this.win.loadURL(this.startUrl)
@@ -486,16 +455,18 @@ export class Engine extends EventEmitter<EngineEvents> {
     return 'https://teams.microsoft.com'
   }
 
-  // Datei in ein <input type=file> der Web-App legen (z.B. eigenes Hintergrundbild).
-  async setFileInput(selector: string, path: string): Promise<boolean> {
-    const wc = this.webContents
-    if (!wc || !this.debuggerAttached) return false
-    const dbg = wc.debugger
-    const doc = (await dbg.sendCommand('DOM.getDocument', { depth: 0 })) as { root: { nodeId: number } }
-    const found = (await dbg.sendCommand('DOM.querySelector', { nodeId: doc.root.nodeId, selector })) as { nodeId: number }
-    if (!found.nodeId) return false
-    await dbg.sendCommand('DOM.setFileInputFiles', { files: [path], nodeId: found.nodeId })
-    return true
+  // Web-App beenden, die Engine bleibt (Konto ohne Web-App, Fenster geschlossen). Mitgelesenes verwerfen,
+  // danach gelten wieder die eigenen Werte.
+  stopWebApp(): void {
+    if (!this.running) return
+    clearTimeout(this.readyTimer)
+    clearTimeout(this.readyFallback)
+    this.readyFallback = undefined
+    this.win?.destroy()
+    this.win = null
+    this.shownForLogin = false
+    this.tokens.reset()
+    this.checkReady()
   }
 
   destroy(): void {
@@ -503,13 +474,6 @@ export class Engine extends EventEmitter<EngineEvents> {
     clearTimeout(this.readyTimer)
     clearTimeout(this.readyFallback)
     this.readyFallback = undefined
-    if (this.debuggerAttached) {
-      try {
-        this.win?.webContents.debugger.detach()
-      } catch {
-        /* ignore */
-      }
-    }
     if (this.win && !this.win.isDestroyed()) this.win.destroy()
     this.win = null
   }

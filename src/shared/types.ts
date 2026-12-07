@@ -447,6 +447,12 @@ export interface CallState {
   available: Partial<Record<CallAction, boolean>>
   conversationId?: string
   error?: string
+  // Grund, wenn der Anruf ohne Verbindung endet (abgelehnt, besetzt …)
+  endText?: string
+  // Besprechung: Personen im Wartebereich, die man einlassen kann
+  lobby?: { id: string; name: string }[]
+  recording?: boolean
+  transcribing?: boolean
 }
 
 export type CallAction =
@@ -457,10 +463,12 @@ export type CallAction =
   | 'stopShare'
   | 'raiseHand'
   | 'join'
-  | 'toggleChat'
-  | 'toggleRoster'
   | 'react'
   | 'cancelJoin'
+  // Besprechung: aus dem Wartebereich einlassen (Argument: MRI oder 'all')
+  | 'admit'
+  // Besprechung: andere stummschalten (Argument: MRI oder 'all')
+  | 'muteParticipant'
 
 export interface IncomingCall {
   accountId: string
@@ -495,20 +503,6 @@ export type BridgeMessage =
   | { type: 'map'; receiverId: number; mids: Record<string, string> }
   // Engine hat die Verbindung verloren, Empfänger soll neu abonnieren
   | { type: 'failed'; receiverId: number }
-
-export interface BackgroundOption {
-  id: string
-  label: string
-  kind: 'none' | 'blur' | 'image'
-  selected: boolean
-  thumbnail?: string
-}
-
-export interface BackgroundList {
-  items: BackgroundOption[]
-  canUpload: boolean
-  error?: string
-}
 
 export interface DeviceOption {
   id: string
