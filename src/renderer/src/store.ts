@@ -157,6 +157,9 @@ function trackNavigation(): void {
   })
 }
 
+// Bedingungen, unter denen das Hauptfenster seine Oberfläche freigeben darf (Composer: keine Anhänge im Speicher)
+export const releaseGuards: (() => boolean)[] = []
+
 let initialized = false
 export function initStore(): void {
   if (initialized) return
@@ -171,9 +174,17 @@ export function initStore(): void {
     if (s.view === prev.view && s.selection === prev.selection && s.currentAccountId === prev.currentAccountId) return
     void api.saveNavState({ view: s.view, currentAccountId: s.currentAccountId, selection: s.selection })
   })
-  // Nicht freigeben, solange etwas Ungesichertes offen ist: neue Mail, Dialog (Termin, Einstellungen)
-  Object.assign(window, { plenumCanRelease: () => !document.querySelector('.compose-title, [role="dialog"], [role="alertdialog"]') })
-  void Promise.all([api.listAccounts(), api.getSettings(), api.getCallState(), api.restoreMainState()]).then(([accounts, settings, call, restored]) => {
+  // Nicht freigeben, solange etwas Ungesichertes offen ist: neue Mail, Dialog (Termin, Einstellungen),
+  // Anhänge eines Chat-Entwurfs (liegen nur im Speicher)
+  Object.assign(window, {
+    plenumCanRelease: () => releaseGuards.every((ok) => ok()) && !document.querySelector('.compose-title, [role="dialog"], [role="alertdialog"]')
+  })
+  // Navigation (Klick auf eine Mitteilung) erst, wenn Konten und Snapshots da sind: Ob eine Unterhaltung ein
+  // Kanal ist, steht nur im Snapshot
+  let navReady = false
+  let queued: NavigateRequest | undefined
+  onEvent('navigate', (n) => (navReady ? applyNavigate(n) : (queued = n)))
+  void Promise.all([api.listAccounts(), api.getSettings(), api.getCallState(), api.restoreMainState()]).then(async ([accounts, settings, call, restored]) => {
     const primary = primaryAccountId(accounts, settings.primaryAccountId)
     const nav = restored.nav
     useStore.setState({
@@ -183,12 +194,19 @@ export function initStore(): void {
       currentAccountId: nav ? keepCurrent(nav.currentAccountId, accounts, primary) : primary,
       ...(nav ? { view: nav.view, selection: nav.selection } : {})
     })
-    if (restored.navigate) applyNavigate(restored.navigate)
-    for (const a of accounts) {
-      void api.getSnapshot(a.id).then((snap) => {
-        if (snap && snap.chats.length + snap.teams.length > 0) useStore.setState((s) => ({ snapshots: { ...s.snapshots, [a.id]: snap } }))
-      })
-    }
+    await Promise.all(
+      accounts.map((a) =>
+        api
+          .getSnapshot(a.id)
+          .then((snap) => {
+            if (snap && snap.chats.length + snap.teams.length > 0) useStore.setState((s) => ({ snapshots: { ...s.snapshots, [a.id]: snap } }))
+          })
+          .catch(() => undefined)
+      )
+    )
+    navReady = true
+    for (const n of [restored.navigate, queued]) if (n) applyNavigate(n)
+    queued = undefined
   })
   onEvent('accounts', (accounts) => {
     useStore.setState((s) => {
@@ -211,7 +229,6 @@ export function initStore(): void {
     const key = `${t.accountId}|${t.conversationId}`
     useStore.setState((s) => ({ typing: { ...s.typing, [key]: { name: t.name, until: Date.now() + 6000 } } }))
   })
-  onEvent('navigate', applyNavigate)
 }
 
 function applyNavigate(n: NavigateRequest): void {

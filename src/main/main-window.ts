@@ -37,6 +37,8 @@ export class MainWindow {
   private pending?: NavigateRequest
   private nav?: SavedNav
   private timer?: ReturnType<typeof setTimeout>
+  // Zählt jedes Zeigen: Eine Freigabe, die vor dem letzten Zeigen begann, verfällt
+  private shown = 0
   private readonly opts: MainWindowOptions
 
   constructor(opts: MainWindowOptions) {
@@ -81,7 +83,10 @@ export class MainWindow {
       win.hide()
     })
     win.on('hide', () => this.schedule())
-    win.on('show', () => clearTimeout(this.timer))
+    win.on('show', () => {
+      this.shown++
+      clearTimeout(this.timer)
+    })
     win.on('closed', () => {
       clearTimeout(this.timer)
       if (this.win !== win) return
@@ -101,6 +106,7 @@ export class MainWindow {
   async release(): Promise<boolean> {
     const win = this.win
     if (!win || win.isDestroyed() || win.isVisible() || this.opts.quitting()) return false
+    const shown = this.shown
     let timeout: ReturnType<typeof setTimeout> | undefined
     const ok = await Promise.race([
       win.webContents.executeJavaScript('typeof window.plenumCanRelease === "function" ? window.plenumCanRelease() : true', true).then(
@@ -110,7 +116,7 @@ export class MainWindow {
       new Promise<boolean>((r) => (timeout = setTimeout(() => r(true), ASK_TIMEOUT_MS)))
     ])
     clearTimeout(timeout)
-    if (this.win !== win || win.isDestroyed() || win.isVisible() || this.opts.quitting()) return false
+    if (this.win !== win || win.isDestroyed() || win.isVisible() || this.shown !== shown || this.opts.quitting()) return false
     if (!ok) {
       this.schedule()
       return false

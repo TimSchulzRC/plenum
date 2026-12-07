@@ -23,7 +23,7 @@ import { shortcutAt } from '../lib/emoji-shortcuts'
 import { gifHtml } from '../lib/gif'
 import { EMOJI_PICKER, EMOJI_SHORTCUTS } from '../lib/html'
 import { fileSize } from '../lib/mail'
-import { useStore } from '../store'
+import { releaseGuards, useStore } from '../store'
 import { PersonAvatar } from './Avatars'
 import { GifPicker } from './GifPicker'
 
@@ -79,6 +79,8 @@ const isImage = (f: File) => IMAGE_TYPES.has(f.type)
 
 // Angehängte Dateien eines Entwurfs. Nur für die Sitzung: Die Bytes passen nicht in den localStorage.
 const draftFiles = new Map<string, PendingFile[]>()
+// Das Hauptfenster darf seine Oberfläche nicht freigeben, solange Anhänge nur hier liegen (store.ts)
+releaseGuards.push(() => draftFiles.size === 0 && !document.querySelector('.composer-files .chip-file'))
 // Offene Eingabefelder je Entwurf, damit ein fehlgeschlagenes Senden dort landet, wo der Entwurf gerade steht
 type Restore = (html: string, subject: string, files: PendingFile[]) => boolean
 const liveComposers = new Map<string, Restore>()

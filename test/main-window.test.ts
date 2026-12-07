@@ -121,3 +121,17 @@ test('PLENUM_UI_RELEASE_S nur ab 5 Sekunden', () => {
   assert.equal(releaseSeconds('2'), DEFAULT_RELEASE_S)
   assert.equal(releaseSeconds('30'), 30)
 })
+
+test('Wird das Fenster während der Rückfrage gezeigt, verfällt die Freigabe', async () => {
+  const { mw, made } = setup()
+  mw.show()
+  made[0].hide()
+  let answer!: (v: boolean) => void
+  made[0].webContents.executeJavaScript = () => new Promise((r) => (answer = r))
+  const pending = mw.release()
+  made[0].show()
+  made[0].hide()
+  answer(true)
+  assert.equal(await pending, false)
+  assert.equal(made[0].destroyed, false)
+})
