@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { parseXml, find, findAll, textOf } from '../src/main/icloud/xml.ts'
 import { eventsInRange } from '../src/main/icloud/ics.ts'
 import { AuthError, CalDav, parseCalendars, type Fetch } from '../src/main/icloud/caldav.ts'
-import { folderKind, hasAttachments, mapAttachments, mapFolder, messageId, parseMessageId, previewPart, previewText, subjectHeader, trustedSpecialUse } from '../src/main/icloud/imap-map.ts'
+import { folderKind, hasAttachments, mapAttachments, mapFolder, messageId, parseMessageId, previewPart, previewText, subjectHeader, specialPaths } from '../src/main/icloud/imap-map.ts'
 
 process.env.TZ = 'Europe/Berlin'
 
@@ -291,10 +291,13 @@ test('Ordner: Sonderordner nach SPECIAL-USE, Posteingang heißt inbox, Noselect 
 })
 
 test('Papierkorb und Archiv: nur vom Server genannt oder unter dem iCloud-Namen, nicht aus einem anderen Namen geraten', () => {
-  assert.equal(trustedSpecialUse({ path: 'Bin', specialUse: '\\Trash', specialUseSource: 'name' }), undefined)
-  assert.equal(trustedSpecialUse({ path: 'Deleted Messages', specialUse: undefined, specialUseSource: undefined }), '\\Trash')
-  assert.equal(trustedSpecialUse({ path: 'Papierkorb', specialUse: '\\Trash', specialUseSource: 'extension' }), '\\Trash')
-  assert.equal(trustedSpecialUse({ path: 'Archive', specialUse: '\\Archive', specialUseSource: 'name' }), '\\Archive')
+  const f = (path: string, specialUse?: string, specialUseSource?: 'extension' | 'name') => ({ path, specialUse, specialUseSource })
+  // Ohne SPECIAL-USE: geratenes „Bin“ zählt nicht, der iCloud-Name schon
+  assert.deepEqual([...specialPaths([f('Bin', '\\Trash', 'name'), f('Deleted Messages'), f('Archive', '\\Archive', 'name')])], [['\\Trash', 'Deleted Messages'], ['\\Archive', 'Archive']])
+  // Vom Server genannt gewinnt gegen einen gewöhnlichen Ordner mit dem iCloud-Namen
+  assert.deepEqual([...specialPaths([f('Papierkorb', '\\Trash', 'extension'), f('Deleted Messages')])], [['\\Trash', 'Papierkorb']])
+  assert.deepEqual([...specialPaths([f('Deleted Messages'), f('Papierkorb', '\\Trash', 'extension')])], [['\\Trash', 'Papierkorb']])
+  assert.equal(specialPaths([f('Bin', '\\Trash', 'name')]).size, 0)
 })
 
 test('Mail-IDs: Ordner mit Doppelpunkt und Leerzeichen kommen heil zurück', () => {

@@ -8,7 +8,7 @@ import type { Email } from 'postal-mime'
 import type { AccountInfo, AccountStatus, CalendarEvent, EventAttendees, MailFolder, MailMessage, MailPage, MailThreadFiles } from '@shared/types'
 import { msg, t } from '@shared/i18n'
 import { AuthError, CalDav, type Fetch } from './caldav'
-import { contentIdOf, folderPath, mapFolder, mapMessage, mapSummary, parseMessageId, previewPart, previewText, trustedSpecialUse } from './imap-map'
+import { contentIdOf, folderPath, mapFolder, mapMessage, mapSummary, parseMessageId, previewPart, previewText, specialPaths } from './imap-map'
 import { sortFolders } from '../engine/mail'
 import { Limiter, type ImageEntry } from '../engine/mail-images'
 
@@ -234,10 +234,7 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
     if (f && Date.now() - f.at < 5_000) return f.list
     const list = this.withClient(async (c) => {
       const raw = await c.list({ statusQuery: { messages: true, unseen: true } })
-      this.paths = new Map(raw.flatMap((x) => {
-        const use = trustedSpecialUse(x)
-        return use ? [[use, x.path] as const] : []
-      }))
+      this.paths = specialPaths(raw)
       return sortFolders(raw.map(mapFolder).filter((x): x is MailFolder => !!x))
     }, !background)
     this.folders = { at: Date.now(), list }
