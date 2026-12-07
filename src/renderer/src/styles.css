@@ -2964,8 +2964,19 @@ button {
   color: var(--fg-2);
 }
 .activity-item.unread .a-title {
-  font-weight: 650;
+  font-weight: 700;
   color: var(--fg);
+}
+.activity-item.unread .a-prev {
+  color: var(--fg-2);
+}
+.activity-item .a-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--brand-fg);
+  flex-shrink: 0;
 }
 .activity-item .a-loc {
   font-size: 12px;
@@ -3560,4 +3571,36 @@ button {
 }
 .settings .primary-account {
   min-width: 240px;
+}
+.ev-location {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ev-location a {
+  color: var(--brand-fg);
+  text-decoration: none;
+}
+.ev-location a:hover {
+  text-decoration: underline;
+}
+.ev-body {
+  display: block;
+  margin-top: 8px;
+  padding: 8px 10px;
+  max-height: 220px;
+  overflow-y: auto;
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--fg-2);
+  background: var(--hover-soft);
+  border-radius: 6px;
+}
+.ev-body a {
+  color: var(--brand-fg);
+  text-decoration: none;
+}
+.ev-body a:hover {
+  text-decoration: underline;
 }

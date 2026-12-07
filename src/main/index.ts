@@ -423,6 +423,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     signatureModelAvailable: () => signatureModel.available(),
     getActivity: (id) => get(id).getActivity(),
     markActivityRead: (id) => get(id).markActivityRead(),
+    markActivityItemRead: (id, activityId) => get(id).markActivityItemRead(activityId),
     getCallHistory: (id) => get(id).getCallHistory(),
     joinMeeting: (id, url) => calls.joinMeeting(get(id), url),
     startCall: (id, target, video) => calls.startCall(get(id), target, video),

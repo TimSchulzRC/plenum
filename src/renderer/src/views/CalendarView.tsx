@@ -23,7 +23,7 @@ import { countResponses, eventAttendees } from '@shared/attendees'
 import { api } from '../api'
 import { clock, fmt } from '../lib/format'
 import { accountTitle } from '@shared/accounts'
-import { accountColor, allDayOn, dragRange, findMeetingChat, ipcErrorText, joinSources, mergeCalendars, wallHours, type MergedEvent } from '../lib/calendar'
+import { accountColor, allDayOn, dragRange, findMeetingChat, ipcErrorText, joinSources, meetingLink, mergeCalendars, splitLinks, wallHours, type MergedEvent } from '../lib/calendar'
 import { usePrimaryAccount, useStore } from '../store'
 import { NewEventDialog, type EventDraft } from '../components/NewEventDialog'
 import { MailAvatar } from '../components/Avatars'
@@ -161,9 +161,12 @@ export function CalendarView(): JSX.Element {
     setOpen(null)
   }
 
-  // Hat die Kopie eines Kontos keinen Link, gilt der einer anderen Kopie derselben Besprechung
+  // Hat die Kopie eines Kontos keinen Link, gilt der einer anderen Kopie derselben Besprechung.
+  // Ohne Teams-Link zählt ein Besprechungslink im Ort (Zoom, Meet, Webex …), den joinMeeting extern öffnet.
   const joinUrlFor = (m: Merged, accountId: string) =>
-    m.sources.find((s) => s.accountId === accountId)?.event.joinUrl || m.sources.find((s) => s.event.joinUrl)?.event.joinUrl
+    m.sources.find((s) => s.accountId === accountId)?.event.joinUrl ||
+    m.sources.find((s) => s.event.joinUrl)?.event.joinUrl ||
+    meetingLink(m.event.location)
 
   const join = (m: Merged, accountId: string) => {
     const url = joinUrlFor(m, accountId)
@@ -392,9 +395,9 @@ export function CalendarView(): JSX.Element {
       {open && (
         <Popover open onOpenChange={(_e, d) => !d.open && setOpen(null)} positioning={{ target: open.el, position: 'after' }} withArrow>
           <PopoverSurface style={{ width: 360 }}>
-            <EventDetails m={open.m} multi={multi} byId={byId} color={color} accountId={preferred(open.m).accountId} />
+            <EventDetails key={open.m.key} m={open.m} multi={multi} byId={byId} color={color} accountId={preferred(open.m).accountId} />
             <div style={{ display: 'flex', gap: 8 }}>
-              {open.m.sources.some((s) => s.event.joinUrl) && <JoinButton m={open.m} active={primaryId} byId={byId} onJoin={(id) => join(open.m, id)} />}
+              {(open.m.sources.some((s) => s.event.joinUrl) || meetingLink(open.m.event.location)) && <JoinButton m={open.m} active={primaryId} byId={byId} onJoin={(id) => join(open.m, id)} />}
               <ChatButton m={open.m} preferred={preferred(open.m).accountId} onOpen={openChat} />
             </div>
           </PopoverSurface>
@@ -443,6 +446,9 @@ function EventDetails({
   accountId: string
 }): JSX.Element {
   const ev = m.event
+  const details = useEventDetails(m, accountId)
+  // Einladungstext aus der Kopie des bevorzugten Kontos, sonst aus einer anderen
+  const body = details.loaded[accountId]?.body ?? Object.values(details.loaded).find((r) => r.body)?.body
   return (
     <>
       <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>{ev.subject}</div>
@@ -450,11 +456,12 @@ function EventDetails({
         {ev.isAllDay ? fmt(ev.start, 'longDay') : `${fmt(ev.start, 'longDay')} · ${clock(ev.start)} – ${clock(ev.end)}`}
       </div>
       {ev.location && (
-        <div style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
-          <Location16Regular /> {ev.location}
+        <div style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'flex-start', marginBottom: 4 }}>
+          <Location16Regular style={{ flexShrink: 0, marginTop: 2 }} />
+          <LinkedText className="ev-location" text={ev.location} />
         </div>
       )}
-      <Attendees key={m.key} m={m} accountId={accountId} addressOf={(id) => byId(id)?.upn} />
+      <Attendees m={m} loaded={details.loaded} pending={details.pending} accountId={accountId} addressOf={(id) => byId(id)?.upn} />
       {multi && (
         <div style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'flex-start', marginBottom: 4 }}>
           <CalendarLtr16Regular style={{ flexShrink: 0, marginTop: 2 }} />
@@ -468,9 +475,56 @@ function EventDetails({
           </div>
         </div>
       )}
+      {body && <LinkedText className="ev-body" text={body} />}
       <div style={{ height: 6 }} />
     </>
   )
+}
+
+// Text mit anklickbaren Links, die im Browser aufgehen
+function LinkedText({ text, className }: { text: string; className?: string }): JSX.Element {
+  return (
+    <span className={className}>
+      {splitLinks(text).map((p, i) =>
+        p.url ? (
+          <a
+            key={i}
+            href={p.url}
+            title={p.url}
+            onClick={(e) => {
+              e.preventDefault()
+              void api.openExternal(p.url!)
+            }}
+          >
+            {p.text}
+          </a>
+        ) : (
+          <span key={i}>{p.text}</span>
+        )
+      )}
+    </span>
+  )
+}
+
+// Beim Öffnen je Konto nachladen: Kopien ohne Teilnehmerliste (auch wenn eine andere eine hat: Die des
+// Organisators kennt die Antworten) und die des bevorzugten Kontos für den Einladungstext.
+function useEventDetails(m: Merged, accountId: string): { loaded: Record<string, EventAttendees>; pending: boolean } {
+  const wanted = m.sources.filter((s) => !s.event.attendees || s.accountId === accountId)
+  const [loaded, setLoaded] = useState<Record<string, EventAttendees>>({})
+  const [pending, setPending] = useState(wanted.length > 0)
+  useEffect(() => {
+    if (!wanted.length) return
+    let alive = true
+    void Promise.allSettled(
+      wanted.map((s) => api.getEventAttendees(s.accountId, s.event.id).then((r) => alive && setLoaded((x) => ({ ...x, [s.accountId]: r }))))
+    ).then(() => alive && setPending(false))
+    return () => {
+      alive = false
+    }
+    // Neu laden nur für einen anderen Termin (key am Aufrufer), nicht bei jeder neuen Liste aus dem Kalender
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [m.key])
+  return { loaded, pending }
 }
 
 const RESPONSES: Record<AttendeeResponse, { label: Msg; icon: JSX.Element }> = {
@@ -481,24 +535,20 @@ const RESPONSES: Record<AttendeeResponse, { label: Msg; icon: JSX.Element }> = {
 }
 
 // Organisator und Eingeladene mit ihrer Antwort. Die Liste aus mt-v2.1 hat keine Teilnehmer, dann
-// lädt der Termin sie beim Öffnen je Konto nach. Ohne Teilnehmer steht nur der Organisator da.
-function Attendees({ m, accountId, addressOf }: { m: Merged; accountId: string; addressOf: (id: string) => string | undefined }): JSX.Element | null {
-  // Kopien ohne Liste nachladen, auch wenn eine andere eine hat: Die des Organisators kennt die Antworten
-  const missing = m.sources.filter((s) => !s.event.attendees)
-  const [loaded, setLoaded] = useState<Record<string, EventAttendees>>({})
-  const [pending, setPending] = useState(missing.length > 0)
-  useEffect(() => {
-    if (!missing.length) return
-    let alive = true
-    void Promise.allSettled(
-      missing.map((s) => api.getEventAttendees(s.accountId, s.event.id).then((r) => alive && setLoaded((x) => ({ ...x, [s.accountId]: r }))))
-    ).then(() => alive && setPending(false))
-    return () => {
-      alive = false
-    }
-    // Neu laden nur für einen anderen Termin (key), nicht bei jeder neuen Liste aus dem Kalender
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [m.key])
+// lädt der Termin sie beim Öffnen je Konto nach (useEventDetails). Ohne Teilnehmer steht nur der Organisator da.
+function Attendees({
+  m,
+  loaded,
+  pending,
+  accountId,
+  addressOf
+}: {
+  m: Merged
+  loaded: Record<string, EventAttendees>
+  pending: boolean
+  accountId: string
+  addressOf: (id: string) => string | undefined
+}): JSX.Element | null {
   const sources = m.sources.map((s) => {
     const r = loaded[s.accountId]
     return r && !s.event.attendees ? { ...s, event: { ...s.event, attendees: r.attendees, organizerEmail: s.event.organizerEmail ?? r.organizerEmail } } : s

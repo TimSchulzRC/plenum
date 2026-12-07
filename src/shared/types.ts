@@ -207,9 +207,11 @@ export interface CalendarEvent {
   attendees?: EventAttendee[]
 }
 
+// Was ein Termin beim Öffnen nachlädt: Teilnehmer und den Einladungstext (Klartext, Links als URL)
 export interface EventAttendees {
   attendees: EventAttendee[]
   organizerEmail?: string
+  body?: string
 }
 
 export type AttendeeResponse = 'accepted' | 'tentative' | 'declined' | 'none'

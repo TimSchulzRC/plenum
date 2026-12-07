@@ -195,6 +195,40 @@ export function joinSources<S extends { event: { joinUrl?: string; iCalUId?: str
   return list.length ? list : sources
 }
 
+// Text mit Links in Stücke teilen, z. B. den Ort „Zoom; https://us02web.zoom.us/j/123?pwd=x“.
+// Satzzeichen am Ende („…/j/123.“ oder „…; Raum 2“) gehören nicht zum Link.
+export function splitLinks(text: string): { text: string; url?: string }[] {
+  const parts: { text: string; url?: string }[] = []
+  let last = 0
+  for (const m of text.matchAll(/\bhttps?:\/\/[^\s<>"]+/gi)) {
+    const url = m[0].replace(/[.,;:!?)\]}'"]+$/, '')
+    const at = m.index ?? 0
+    if (at > last) parts.push({ text: text.slice(last, at) })
+    parts.push({ text: url, url })
+    last = at + url.length
+  }
+  if (last < text.length) parts.push({ text: text.slice(last) })
+  return parts
+}
+
+// Anbieter von Videokonferenzen, deren Link im Ort steht, wenn die Einladung nicht aus Teams kommt
+const MEETING_HOSTS = /(^|\.)(zoom\.us|zoom\.com|zoomgov\.com|meet\.google\.com|webex\.com|teams\.microsoft\.com|teams\.live\.com|gotomeeting\.com|meet\.goto\.com|whereby\.com|meet\.jit\.si)$/i
+
+// Erster Besprechungslink im Text (nur https), sonst undefined
+export function meetingLink(text?: string): string | undefined {
+  if (!text) return undefined
+  for (const p of splitLinks(text)) {
+    if (!p.url) continue
+    try {
+      const u = new URL(p.url)
+      if (u.protocol === 'https:' && MEETING_HOSTS.test(u.hostname)) return p.url
+    } catch {
+      /* kein gültiger Link */
+    }
+  }
+  return undefined
+}
+
 // Electron setzt „Error invoking remote method 'api': Error: “ vor jede Meldung aus dem Hauptprozess
 export function ipcErrorText(e: unknown): string {
   return (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')

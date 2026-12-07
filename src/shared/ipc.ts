@@ -122,6 +122,7 @@ export interface ApiMethods {
   signatureModelAvailable(): boolean
   getActivity(accountId: string): ActivityItem[]
   markActivityRead(accountId: string): void
+  markActivityItemRead(accountId: string, activityId: string): void
   getCallHistory(accountId: string): CallLogEntry[]
 
   joinMeeting(accountId: string, joinUrl: string, opts: { video: boolean; audio: boolean }): void
