@@ -44,7 +44,7 @@ export default {
   '{name} wartet im Wartebereich.': '{name} is waiting in the lobby.',
   '{n} Personen warten im Wartebereich.': '{n} people are waiting in the lobby.',
   'Aufnahme': 'Recording',
-  'Transkription läuft': 'Transcribing',
+  'Transkription': 'Transcription',
   'Extern': 'External',
   'Profil anzeigen': 'View profile',
   'Mikrofon##Anruf': 'Mic',

@@ -797,7 +797,7 @@ export default function CallApp(): JSX.Element {
             <Tooltip content={state.recording ? t('Dieser Anruf wird aufgezeichnet.') : t('Dieser Anruf wird transkribiert.')} relationship="label">
               <span className="cw-rec">
                 <Record16Filled />
-                {state.recording ? t('Aufnahme') : t('Transkription läuft')}
+                {state.recording ? t('Aufnahme') : t('Transkription')}
               </span>
             </Tooltip>
           )}
