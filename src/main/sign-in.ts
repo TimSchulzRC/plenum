@@ -68,6 +68,7 @@ export function openSignInWindow(o: SignInWindowOptions): BrowserWindow {
       if (e.isMainFrame && redirected(e.url, c)) c.stop()
     })
     c.setWindowOpenHandler(({ url }) => {
+      if (redirected(url, c)) return { action: 'deny' }
       // Hilfeseiten und Links aus der Anmeldung im Browser, Anmeldefenster des Anbieters hier
       if (isLoginPopup(url)) {
         return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: { session: o.session } } }

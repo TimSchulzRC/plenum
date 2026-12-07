@@ -299,8 +299,11 @@ export class SilentAuth {
       const body = new URLSearchParams({ client_id: this.clientId, grant_type: 'authorization_code', code: r.code, redirect_uri: redirectUri, code_verifier: verifier, scope: scopeFor(aud), client_info: '1' })
       // In die Reihe der stillen Versuche: Ein älterer, der noch läuft, kann danach die Anmeldung nicht mehr verwerfen
       const run = this.queue.then(async () => {
+        // Nach stop() oder clear() (Konto entfernt, anderer Mandant) nichts mehr einlösen oder speichern
+        if (this.stopped) throw new Error('beendet')
         const before = this.refresh
         const t = await this.redeem(aud, body, redirectUri)
+        if (this.stopped) throw new Error('beendet')
         const bad = check?.(t)
         if (bad) {
           this.refresh = before

@@ -26,6 +26,8 @@ export type OwnFailure = 'interaction' | 'config' | 'denied' | 'identity'
 export interface OwnTokensOptions {
   // Gastmandant: Sitzung des Hauptkontos für die stille Anmeldung
   guest?: { session: () => Session }
+  // Gespeicherte Identität des Kontos (Objekt-ID), solange noch kein eigener Token des Chat-Dienstes da ist
+  identity?: () => string | undefined
   // Netzfehler zählen nicht, die wiederholt SilentAuth selbst
   onFailure?: (kind: OwnFailure, detail: string) => void
 }
@@ -125,9 +127,8 @@ export class OwnTokens {
     // Die Audience, an der es hing (andere holt danach der Refresh-Token). Nur dasselbe Konto: Wählt man im
     // Fenster ein anderes, gehörten Skype-Token und die übrigen Tokens zu zwei Personen.
     const req = auth.interactive(auth.blockedAudience ?? SPACES_AUDIENCE, (t) => {
-      const oid = decodeJwt(t.token)?.oid
-      const me = this.engine.tokens.me.oid
-      return me && oid && oid !== me ? 'anderes Konto gewählt' : undefined
+      const me = this.engine.tokens.me.oid || this.opts.identity?.()
+      return me && decodeJwt(t.token)?.oid !== me ? 'anderes Konto gewählt' : undefined
     })
     return {
       ...req,

@@ -338,17 +338,22 @@ test('Anmeldefenster: ein stiller Versuch, der noch läuft, verwirft die Anmeldu
   assert.ok(await auth.get(OUTLOOK_AUDIENCE))
 })
 
-test('Nach clear(): eine schon eingereihte Anfrage startet nicht mehr', async () => {
+test('Nach clear(): weder eingereihte Anfragen noch der Code aus dem Anmeldefenster', async () => {
   const tr = fakeTransport({ now: () => T0, delay: 5 })
   const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
   const first = auth.get(GRAPH_AUDIENCE)
   await new Promise((r) => setImmediate(r))
   assert.equal(tr.calls.authorize.length, 1)
   const queued = auth.get(OUTLOOK_AUDIENCE)
+  const req = auth.interactive(GRAPH_AUDIENCE)
   auth.clear()
   await first
   assert.equal(await queued, undefined)
   assert.equal(tr.calls.authorize.length, 1)
+  // Auch der Code aus dem Anmeldefenster wird nicht mehr eingelöst
+  const tokenCalls = tr.calls.token.length
+  assert.equal(await req.complete(`${req.redirectUri}#code=late&state=${new URL(req.url).searchParams.get('state')}`), false)
+  assert.equal(tr.calls.token.length, tokenCalls)
 })
 
 test('Neu verbinden und Erneuern: Pause weg, Tokens im Speicher verworfen', async () => {

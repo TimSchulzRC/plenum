@@ -185,6 +185,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     const parentId = record.parentId
     this.ownTokens = new OwnTokens(this.engine, record.id, {
       guest: parentId ? { session: () => engineSession(parentId) } : undefined,
+      identity: () => this.record.mri?.replace(/^8:orgid:/, ''),
       onFailure: (kind, detail) => this.onOwnFailure(kind, detail)
     })
     if (parentId) this.engine.tokens.ownTenant = record.tenantId?.toLowerCase()
@@ -262,9 +263,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
   start(): void {
     if (this.started) return
     this.started = true
-    this.engine.start()
-    // Doppelter Gastmandant: keine Tokens, kein Trouter, keine Präsenz (siehe setDuplicate)
+    // Doppelter Gastmandant: keine Tokens, kein Trouter, keine Präsenz, der Status bleibt (siehe setDuplicate)
     if (this.duplicate) return
+    this.engine.start()
     this.startOwn()
   }
 
