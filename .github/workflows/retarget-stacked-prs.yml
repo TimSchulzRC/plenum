@@ -9,11 +9,14 @@ name: Gestapelte PRs umhängen
 # geschlossen statt umgehängt (#85). Beim Mergen also nicht „Branch löschen“ wählen, das
 # erledigt dieser Workflow.
 #
-# pull_request_target läuft mit dem Workflow aus main und checkt keinen PR-Code aus. Die
-# Branch-Namen kommen nur über env ins Skript.
+# Auslöser ist pull_request, nicht pull_request_target: GitHub sperrt pull_request_target in
+# öffentlichen Repos standardmäßig. Der Job läuft nur, wenn der Kopf des gemergten PRs in
+# diesem Repo liegt, und dann hat das Token die angefragten Schreibrechte. Ein Branch aus
+# einem Fork ist nie Basis eines anderen PRs hier, da gibt es nichts umzuhängen. Der Workflow
+# checkt keinen Code aus, die Branch-Namen kommen nur über env ins Skript.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
 
 permissions:
