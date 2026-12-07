@@ -26,8 +26,6 @@ import {
   ArrowDownload16Regular,
   CheckmarkCircle16Regular,
   FolderOpen16Regular,
-  MoreHorizontal16Regular,
-  Open16Regular,
   Save16Regular,
   Important16Filled,
   Flag16Filled,
@@ -744,13 +742,16 @@ function Recipients({ label, list, accountId }: { label: string; list: MailAddre
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path
 
-// Anhänge einer Mail. Klick auf den Namen öffnet, der Pfeil lädt direkt in den Download-Ordner.
-// „Speichern unter …“ gibt es im Menü (… oder Rechtsklick), ab zwei Anhängen auch für alle.
-function MailAttachments({ m, onError }: { m: MailMessage; onError: (e?: string) => void }): JSX.Element {
-  const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
-  const [saved, setSaved] = useState<{ text: string; path: string } | null>(null)
+type SaveMode = 'download' | 'saveAs'
+type Saved = { text: string; path: string }
 
-  const run = async (key: string, fn: () => Promise<{ text: string; path: string } | null>) => {
+// Öffnen und Speichern von Anhängen, für die Liste über der Mail und die Dateien unter den Chat-Blasen.
+// pending: laufende Speichervorgänge (Mail/Anhang/Modus oder 'all'), saved: die letzte Rückmeldung.
+function useAttachmentActions(accountId: string, onError: (e?: string) => void) {
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
+  const [saved, setSaved] = useState<Saved | null>(null)
+
+  const run = async (key: string, fn: () => Promise<Saved | null>) => {
     onError(undefined)
     setPending((p) => new Set(p).add(key))
     try {
@@ -767,18 +768,27 @@ function MailAttachments({ m, onError }: { m: MailMessage; onError: (e?: string)
     }
   }
 
-  const open = (a: MailAttachment) => void api.openMailAttachment(m.accountId, m.id, a.id, 'open').catch((e) => onError(ipcErrorText(e)))
-  const save = (a: MailAttachment, mode: 'download' | 'saveAs') =>
-    void run(a.id, async () => {
-      const path = await api.openMailAttachment(m.accountId, m.id, a.id, mode)
+  const saving = (messageId: string, attachmentId: string, mode: SaveMode) => pending.has(`${messageId}/${attachmentId}/${mode}`)
+  const open = (messageId: string, attachmentId: string) =>
+    void api.openMailAttachment(accountId, messageId, attachmentId, 'open').catch((e) => onError(ipcErrorText(e)))
+  // Je Anhang nur ein Speichervorgang. Die Links im Chat sind nicht abschaltbar, ein Doppelklick
+  // käme sonst zweimal an, bevor pending neu gerendert ist.
+  const busy = useRef(new Set<string>())
+  const save = (messageId: string, attachmentId: string, mode: SaveMode) => {
+    const id = `${messageId}/${attachmentId}`
+    if (busy.current.has(id)) return
+    busy.current.add(id)
+    void run(`${id}/${mode}`, async () => {
+      const path = await api.openMailAttachment(accountId, messageId, attachmentId, mode)
       if (!path) return null
       const file = fileName(path)
       return { text: mode === 'download' ? t('„{name}“ in Downloads gespeichert', { name: file }) : t('„{name}“ gespeichert', { name: file }), path }
-    })
-  const saveAll = (target: 'downloads' | 'choose') =>
+    }).finally(() => busy.current.delete(id))
+  }
+  const saveAll = (m: MailMessage, target: 'downloads' | 'choose') =>
     void run('all', async () => {
       const r = await api.saveMailAttachments(
-        m.accountId,
+        accountId,
         m.id,
         m.attachments.map((a) => a.id),
         target
@@ -792,87 +802,76 @@ function MailAttachments({ m, onError }: { m: MailMessage; onError: (e?: string)
       return { text, path: r.paths[0] }
     })
 
-  const items = (a: MailAttachment) => (
-    <MenuList>
-      <MenuItem icon={<Open16Regular />} onClick={() => open(a)}>
-        {t('Öffnen')}
-      </MenuItem>
-      <MenuItem icon={<ArrowDownload16Regular />} onClick={() => save(a, 'download')}>
-        {t('In Downloads speichern')}
-      </MenuItem>
-      <MenuItem icon={<Save16Regular />} onClick={() => save(a, 'saveAs')}>
-        {t('Speichern unter …')}
-      </MenuItem>
-    </MenuList>
-  )
+  return { pending, saved, saving, open, save, saveAll }
+}
+type AttachmentActions = ReturnType<typeof useAttachmentActions>
 
+// Anhänge einer Mail. Klick auf den Namen öffnet, der Pfeil lädt direkt in den Download-Ordner, die
+// Diskette fragt nach dem Ort. Ab zwei Anhängen gibt es beides auch für alle.
+function MailAttachments({ m, actions }: { m: MailMessage; actions: AttachmentActions }): JSX.Element {
+  const { pending, saving, open, save, saveAll } = actions
   return (
-    <>
-      <div className="mail-attachments">
-        {m.attachments.map((a) => (
-          <Menu key={a.id} openOnContext positioning="below-start">
-            <MenuTrigger disableButtonEnhancement>
-              <div className="mail-attachment">
-                <button className="open" title={t('{name} öffnen', { name: a.name })} onClick={() => open(a)}>
-                  {/^image\//.test(a.contentType ?? '') ? <Image20Regular /> : <Document20Regular />}
-                  <span className="att-name">{a.name}</span>
-                  <span className="att-size">{fileSize(a.size)}</span>
-                </button>
-                <Tooltip content={t('In Downloads speichern')} relationship="label">
-                  <button className="icon-btn" disabled={pending.has(a.id)} onClick={() => save(a, 'download')}>
-                    {pending.has(a.id) ? <Spinner size="extra-tiny" /> : <ArrowDownload16Regular />}
-                  </button>
-                </Tooltip>
-                <Menu positioning="below-end">
-                  <MenuTrigger disableButtonEnhancement>
-                    <Tooltip content={t('Weitere Optionen')} relationship="label">
-                      <button className="icon-btn">
-                        <MoreHorizontal16Regular />
-                      </button>
-                    </Tooltip>
-                  </MenuTrigger>
-                  <MenuPopover>{items(a)}</MenuPopover>
-                </Menu>
-              </div>
-            </MenuTrigger>
-            <MenuPopover>{items(a)}</MenuPopover>
-          </Menu>
-        ))}
-        {m.attachments.length > 1 && (
-          <Menu positioning="below-start">
-            <MenuTrigger disableButtonEnhancement>
-              {(triggerProps: MenuButtonProps) => (
-                <SplitButton
-                  className="mail-save-all"
-                  size="small"
-                  icon={pending.has('all') ? <Spinner size="extra-tiny" /> : <ArrowDownload16Regular />}
-                  menuButton={triggerProps}
-                  primaryActionButton={{ onClick: () => saveAll('downloads'), disabled: pending.has('all') }}
-                >
-                  {t('Alle herunterladen')}
-                </SplitButton>
-              )}
-            </MenuTrigger>
-            <MenuPopover>
-              <MenuList>
-                <MenuItem icon={<FolderOpen16Regular />} disabled={pending.has('all')} onClick={() => saveAll('choose')}>
-                  {t('Alle speichern unter …')}
-                </MenuItem>
-              </MenuList>
-            </MenuPopover>
-          </Menu>
-        )}
-      </div>
-      {saved && (
-        <div className="mail-saved">
-          <CheckmarkCircle16Regular />
-          <span className="text">{saved.text}</span>
-          <Button size="small" appearance="transparent" onClick={() => void api.showSavedFile(saved.path)}>
-            {t('Im Ordner zeigen')}
-          </Button>
-        </div>
+    <div className="mail-attachments">
+      {m.attachments.map((a) => {
+        const download = saving(m.id, a.id, 'download')
+        const saveAs = saving(m.id, a.id, 'saveAs')
+        return (
+          <div key={a.id} className="mail-attachment">
+            <button className="open" title={t('{name} öffnen', { name: a.name })} onClick={() => open(m.id, a.id)}>
+              {/^image\//.test(a.contentType ?? '') ? <Image20Regular /> : <Document20Regular />}
+              <span className="att-name">{a.name}</span>
+              <span className="att-size">{fileSize(a.size)}</span>
+            </button>
+            <Tooltip content={t('In Downloads speichern')} relationship="label">
+              <button className="icon-btn" disabled={download || saveAs} onClick={() => save(m.id, a.id, 'download')}>
+                {download ? <Spinner size="extra-tiny" /> : <ArrowDownload16Regular />}
+              </button>
+            </Tooltip>
+            <Tooltip content={t('Speichern unter …')} relationship="label">
+              <button className="icon-btn" disabled={download || saveAs} onClick={() => save(m.id, a.id, 'saveAs')}>
+                {saveAs ? <Spinner size="extra-tiny" /> : <Save16Regular />}
+              </button>
+            </Tooltip>
+          </div>
+        )
+      })}
+      {m.attachments.length > 1 && (
+        <Menu positioning="below-start">
+          <MenuTrigger disableButtonEnhancement>
+            {(triggerProps: MenuButtonProps) => (
+              <SplitButton
+                className="mail-save-all"
+                size="small"
+                icon={pending.has('all') ? <Spinner size="extra-tiny" /> : <ArrowDownload16Regular />}
+                menuButton={triggerProps}
+                primaryActionButton={{ onClick: () => saveAll(m, 'downloads'), disabled: pending.has('all') }}
+              >
+                {t('Alle herunterladen')}
+              </SplitButton>
+            )}
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList>
+              <MenuItem icon={<FolderOpen16Regular />} disabled={pending.has('all')} onClick={() => saveAll(m, 'choose')}>
+                {t('Alle speichern unter …')}
+              </MenuItem>
+            </MenuList>
+          </MenuPopover>
+        </Menu>
       )}
-    </>
+    </div>
+  )
+}
+
+function SavedNotice({ saved }: { saved: Saved }): JSX.Element {
+  return (
+    <div className="mail-saved">
+      <CheckmarkCircle16Regular />
+      <span className="text">{saved.text}</span>
+      <Button size="small" appearance="transparent" onClick={() => void api.showSavedFile(saved.path)}>
+        {t('Im Ordner zeigen')}
+      </Button>
+    </div>
   )
 }
 
@@ -974,12 +973,17 @@ function MailReader({
   }, [base, chat, threadFiles, secret])
   const fileLinks = useRef(bubbleFiles?.links)
   fileLinks.current = bubbleFiles?.links
+  const actions = useAttachmentActions(target.accountId, setError)
+  const attachmentActions = useRef(actions)
+  attachmentActions.current = actions
   useEffect(
     () =>
       onEvent('mail-file-link', (url) => {
-        const [key, n] = url.slice(MAIL_FILE_LINK.length).split('/')
+        const [key, n, mode] = url.slice(MAIL_FILE_LINK.length).split('/')
         const link = key === secret ? fileLinks.current?.[Number(n)] : undefined
-        if (link) void api.openMailAttachment(target.accountId, link.messageId, link.attachmentId, 'open').catch((e) => setError(ipcErrorText(e)))
+        if (!link) return
+        if (mode === 'download' || mode === 'saveAs') attachmentActions.current.save(link.messageId, link.attachmentId, mode)
+        else attachmentActions.current.open(link.messageId, link.attachmentId)
       }),
     [secret, target.accountId]
   )
@@ -1171,7 +1175,8 @@ function MailReader({
           </div>
         </div>
         )}
-        {m.attachments.length > 0 && <MailAttachments m={m} onError={setError} />}
+        {m.attachments.length > 0 && <MailAttachments m={m} actions={actions} />}
+        {actions.saved && <SavedNotice saved={actions.saved} />}
         {doc.blocked > 0 && !remote && (
           <div className="mail-blocked">
             <Image20Regular />
