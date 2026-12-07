@@ -96,10 +96,11 @@ export class OwnTokens {
     auth.keep(this.audiences)
   }
 
-  // Token für eine weitere Ressource bei Bedarf, nur im Hauptkonto (Heimatmandant)
+  // Token für eine Zusatzfunktion bei Bedarf, nur im Hauptkonto (Heimatmandant). Ohne ihn fällt das Konto
+  // nicht auf die Web-App zurück.
   async token(audience: string): Promise<string | undefined> {
     if (this.opts.guest) return undefined
-    return (await this.auth?.get(audience))?.token
+    return (await this.auth?.get(audience, true))?.token
   }
 
   stop(): void {
