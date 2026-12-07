@@ -11,6 +11,7 @@ import { chooseFolder, deliverAttachment, downloadsDir, saveAttachmentsTo, showS
 import { SignatureModel } from './signature-model'
 import { store } from './store'
 import { createMainWindow, uiWindows } from './windows'
+import { MainWindow, releaseSeconds } from './main-window'
 import { currentBundlePath, renameBundleAfterQuit, Updater } from './updater'
 import { log } from './log'
 import { migrateLegacyUserData, renamedBundlePath } from './legacy-data'
@@ -37,7 +38,12 @@ import type { AppSettings, DebugInfo, NavigateRequest, UpdateState } from '@shar
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
 app.commandLine.appendSwitch('disable-background-timer-throttling')
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
-app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns,MediaSessionService')
+// IsolateSandboxedIframes: Jede angezeigte Mail (iframe mit sandbox, ohne Skripte) bekäme sonst einen
+// eigenen Renderer-Prozess, unter Linux gemessen 75 MB.
+app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns,MediaSessionService,IsolateSandboxedIframes')
+// Netzwerkdienst im Hauptprozess statt in einem eigenen Hilfsprozess (unter Linux gemessen 90 MB weniger).
+// Stürzt er ab, endet damit die ganze App statt nur der Dienst; Chromium selbst macht es auf Android so.
+app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2')
 app.commandLine.appendSwitch('allow-loopback-in-peer-connection')
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 if (process.env.TM_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', process.env.TM_DEBUG_PORT)
@@ -85,7 +91,14 @@ if (!app.requestSingleInstanceLock()) {
 // Der Updater nimmt nur Bundles mit derselben ID an, und macOS knüpft Mitteilungen daran.
 const BUNDLE_ID = 'io.github.timschulzrc.teamseverywhere'
 
-let mainWindow: BrowserWindow | null = null
+// Wird nach einer Weile im Versteck freigegeben, siehe main-window.ts
+const mainWindow = new MainWindow({
+  create: createMainWindow,
+  quitting: () => quitting,
+  releaseMs: releaseSeconds(process.env.PLENUM_UI_RELEASE_S) * 1000,
+  broadcast,
+  onRelease: () => log.info('Hauptfenster versteckt, Oberfläche freigegeben')
+})
 let settings: AppSettings
 const accounts = new Map<string, AccountService>()
 let calls: CallManager
@@ -166,7 +179,7 @@ let notificationError: string | undefined
 
 function showNotification(n: NotifyPayload): void {
   if (!settings.notifications) return
-  const focused = mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()
+  const focused = mainWindow.isFocused()
   if (focused && focusContext.accountId === n.accountId && focusContext.conversationId === n.conversationId) return
   const acct = accounts.get(n.accountId)
   const multi = accounts.size > 1
@@ -183,14 +196,13 @@ function showNotification(n: NotifyPayload): void {
     liveNotifications.forget(notif)
     analytics.track('notification_clicked', { kind: n.kind }, { active: true })
     if (n.activityId) acct?.markActivityItemRead(n.activityId)
-    showMain()
     const nav: NavigateRequest = {
       accountId: n.accountId,
       view: n.kind === 'channel' ? 'teams' : n.kind === 'activity' ? 'activity' : 'chat',
       conversationId: n.conversationId,
       teamId: n.teamId
     }
-    broadcast('navigate', nav)
+    mainWindow.navigate(nav)
   })
   notif.on('close', () => liveNotifications.forget(notif))
   notif.show()
@@ -237,17 +249,7 @@ function testNotification(): Promise<{ ok: boolean; error?: string }> {
 }
 
 function showMain(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    mainWindow = createMainWindow()
-    mainWindow.on('close', (e) => {
-      if (!quitting) {
-        e.preventDefault()
-        mainWindow?.hide()
-      }
-    })
-  }
   mainWindow.show()
-  mainWindow.focus()
 }
 
 function get(id: string): AccountService {
@@ -361,8 +363,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     createChat: (id, mris, topic) => get(id).createChat(mris, topic),
     openChatWith: async (id, mri) => {
       const conversationId = await get(id).createChat([mri])
-      showMain()
-      broadcast('navigate', { accountId: id, view: 'chat', conversationId })
+      mainWindow.navigate({ accountId: id, view: 'chat', conversationId })
     },
     reorderFolder: (id, folderId, order) => get(id).folderActions([{ action: 'ReorderItems', folderId, newItemsOrder: order }]),
     addToFolder: (id, folderId, itemId, index) => get(id).folderActions([{ action: 'AddItem', folderId, itemId, itemIndex: index ?? 0 }]),
@@ -422,15 +423,15 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     startCall: (id, target, video) => calls.startCall(get(id), target, video),
     callAction: (action, arg) => calls.action(action, arg),
     getCallState: () => calls.state,
+    saveNavState: (nav) => mainWindow.saveNav(nav),
+    // Nur die Oberfläche des Hauptfensters (MainApp) ruft das auf
+    restoreMainState: () => mainWindow.restore(),
     getIncomingCall: () => calls.incoming,
     teamsSound: (sound) => sounds.get(sound),
     answerIncoming: (call, mode) => calls.answer(call, mode),
     openCallWindow: () => calls.openCallWindow(),
     openCallChat: () =>
-      calls.openCallChat((accountId, conversationId) => {
-        showMain()
-        broadcast('navigate', { accountId, view: 'chat', conversationId })
-      }),
+      calls.openCallChat((accountId, conversationId) => mainWindow.navigate({ accountId, view: 'chat', conversationId })),
     popoutStream: (streamId, label) => calls.popout(streamId, label),
     setCallCompact: (on) => calls.setCompact(on),
     pickDisplaySource: (sid) => calls.pickDisplaySource(sid),
@@ -587,8 +588,7 @@ function buildMenu(): void {
         {
           label: t('Nach Updates suchen …'),
           click: () => {
-            showMain()
-            broadcast('navigate', { accountId: '', view: 'settings', settingsPage: 'updates' })
+            mainWindow.navigate({ accountId: '', view: 'settings', settingsPage: 'updates' })
             void updater.check()
           }
         },
@@ -646,8 +646,7 @@ function buildMenu(): void {
 }
 
 function openSettings(): void {
-  showMain()
-  broadcast('navigate', { accountId: '', view: 'settings' })
+  mainWindow.navigate({ accountId: '', view: 'settings' })
 }
 
 // ⌘ , vor der Seite abfangen: Electron gibt das Kürzel erst an die Seite im vorderen Fenster

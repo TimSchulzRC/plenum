@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import { create } from 'zustand'
-import type { AccountInfo, AccountSnapshot, AppSettings, CallState, Presence, SettingsPage, UpdateState } from '@shared/types'
+import type { AccountInfo, AccountSnapshot, AppSettings, CallState, NavigateRequest, Presence, SettingsPage, UpdateState } from '@shared/types'
 import { api, onEvent } from './api'
 import { primaryAccountId } from '@shared/accounts'
 import { groupedByAccount } from '@shared/analytics'
@@ -157,6 +157,9 @@ function trackNavigation(): void {
   })
 }
 
+// Bedingungen, unter denen das Hauptfenster seine Oberfläche freigeben darf (Composer: keine Anhänge im Speicher)
+export const releaseGuards: (() => boolean)[] = []
+
 let initialized = false
 export function initStore(): void {
   if (initialized) return
@@ -165,13 +168,45 @@ export function initStore(): void {
   useStore.subscribe((s, prev) => {
     if (!s.settingsPage !== !prev.settingsPage) window.teams.setFocusContext(s.settingsPage ? {} : focusContext)
   })
-  void Promise.all([api.listAccounts(), api.getSettings(), api.getCallState()]).then(([accounts, settings, call]) => {
-    useStore.setState({ accounts, settings, currentAccountId: primaryAccountId(accounts, settings.primaryAccountId), callState: call })
-    for (const a of accounts) {
-      void api.getSnapshot(a.id).then((snap) => {
-        if (snap && snap.chats.length + snap.teams.length > 0) useStore.setState((s) => ({ snapshots: { ...s.snapshots, [a.id]: snap } }))
-      })
-    }
+  // Der Hauptprozess gibt ein verstecktes Hauptfenster nach einer Weile frei (src/main/main-window.ts).
+  // Er merkt sich, was offen war, und die neue Oberfläche macht dort weiter.
+  useStore.subscribe((s, prev) => {
+    if (s.view === prev.view && s.selection === prev.selection && s.currentAccountId === prev.currentAccountId) return
+    void api.saveNavState({ view: s.view, currentAccountId: s.currentAccountId, selection: s.selection })
+  })
+  // Nicht freigeben, solange etwas Ungesichertes offen ist: neue Mail, Dialog (Termin, Einstellungen),
+  // Anhänge eines Chat-Entwurfs (liegen nur im Speicher)
+  Object.assign(window, {
+    plenumCanRelease: () => releaseGuards.every((ok) => ok()) && !document.querySelector('.compose-title, [role="dialog"], [role="alertdialog"]')
+  })
+  // Navigation (Klick auf eine Mitteilung) erst, wenn Konten und Snapshots da sind: Ob eine Unterhaltung ein
+  // Kanal ist, steht nur im Snapshot
+  let navReady = false
+  let queued: NavigateRequest | undefined
+  onEvent('navigate', (n) => (navReady ? applyNavigate(n) : (queued = n)))
+  void Promise.all([api.listAccounts(), api.getSettings(), api.getCallState(), api.restoreMainState()]).then(async ([accounts, settings, call, restored]) => {
+    const primary = primaryAccountId(accounts, settings.primaryAccountId)
+    const nav = restored.nav
+    useStore.setState({
+      accounts,
+      settings,
+      callState: call,
+      currentAccountId: nav ? keepCurrent(nav.currentAccountId, accounts, primary) : primary,
+      ...(nav ? { view: nav.view, selection: nav.selection } : {})
+    })
+    await Promise.all(
+      accounts.map((a) =>
+        api
+          .getSnapshot(a.id)
+          .then((snap) => {
+            if (snap && snap.chats.length + snap.teams.length > 0) useStore.setState((s) => ({ snapshots: { ...s.snapshots, [a.id]: snap } }))
+          })
+          .catch(() => undefined)
+      )
+    )
+    navReady = true
+    for (const n of [restored.navigate, queued]) if (n) applyNavigate(n)
+    queued = undefined
   })
   onEvent('accounts', (accounts) => {
     useStore.setState((s) => {
@@ -194,17 +229,18 @@ export function initStore(): void {
     const key = `${t.accountId}|${t.conversationId}`
     useStore.setState((s) => ({ typing: { ...s.typing, [key]: { name: t.name, until: Date.now() + 6000 } } }))
   })
-  onEvent('navigate', (n) => {
-    const s = useStore.getState()
-    // Klick auf eine Mitteilung: die Unterhaltung zeigen, nicht das Einstellungsfenster davor
-    if (n.view !== 'settings') s.closeSettings()
-    const action = navigateAction(n, s.accounts, s.snapshots[n.accountId]?.teams)
-    if (action.kind === 'settings') {
-      // ⌘ , bei offener Bildansicht oder offenem Dialog: nicht dahinter öffnen, die liegen höher
-      if (document.querySelector('.image-viewer, [role="dialog"][aria-modal="true"]:not(.settings-dialog)')) return
-      return s.openSettings(n.settingsPage)
-    }
-    if (action.kind === 'open') return s.open(action.accountId, action.sel, action.view)
-    s.setView(action.view)
-  })
+}
+
+function applyNavigate(n: NavigateRequest): void {
+  const s = useStore.getState()
+  // Klick auf eine Mitteilung: die Unterhaltung zeigen, nicht das Einstellungsfenster davor
+  if (n.view !== 'settings') s.closeSettings()
+  const action = navigateAction(n, s.accounts, s.snapshots[n.accountId]?.teams)
+  if (action.kind === 'settings') {
+    // ⌘ , bei offener Bildansicht oder offenem Dialog: nicht dahinter öffnen, die liegen höher
+    if (document.querySelector('.image-viewer, [role="dialog"][aria-modal="true"]:not(.settings-dialog)')) return
+    return s.openSettings(n.settingsPage)
+  }
+  if (action.kind === 'open') return s.open(action.accountId, action.sel, action.view)
+  s.setView(action.view)
 }

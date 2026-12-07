@@ -27,6 +27,8 @@ import type {
   IncomingCall,
   Message,
   NavigateRequest,
+  MainRestore,
+  SavedNav,
   Gif,
   Person,
   Presence,
@@ -129,6 +131,9 @@ export interface ApiMethods {
   startCall(accountId: string, target: { mris?: string[]; conversationId?: string }, video: boolean): void
   callAction(action: CallAction, arg?: string): void
   getCallState(): CallState | null
+  // Hauptfenster: Ansicht für den Hauptprozess merken, beim Start der Oberfläche zurückholen
+  saveNavState(nav: SavedNav): void
+  restoreMainState(): MainRestore
   getIncomingCall(): IncomingCall | null
   // Klassischer Teams-Ton (src/shared/teams-sounds.ts) als MP3, null ohne Datei
   teamsSound(sound: TeamsSound): Uint8Array | null

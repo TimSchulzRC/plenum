@@ -96,7 +96,8 @@ export class MailImageStore {
   private source: MailImageSource
   private maxBytes: number
 
-  constructor(source: MailImageSource, maxBytes = 80 * 1024 * 1024) {
+  // Je Konto. Reicht für die zuletzt geöffneten und vorgeladenen Mails, ältere laden beim Öffnen neu.
+  constructor(source: MailImageSource, maxBytes = 32 * 1024 * 1024) {
     this.source = source
     this.maxBytes = maxBytes
   }
