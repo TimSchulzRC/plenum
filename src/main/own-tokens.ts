@@ -12,6 +12,7 @@ import type { Engine } from './engine/engine'
 import { GRAPH_AUDIENCE, OUTLOOK_AUDIENCE, SilentAuth } from './engine/silent-auth'
 import { sessionTransport } from './engine/silent-auth-transport'
 import { SPACES_AUDIENCE, TEAMS_AUDIENCES, TeamsAuthz, type AuthzResult } from './engine/teams-auth'
+import { decodeJwt } from './engine/tokens'
 import { log } from './log'
 
 export const MAIL_AUDIENCES = [GRAPH_AUDIENCE, OUTLOOK_AUDIENCE]
@@ -116,18 +117,18 @@ export class OwnTokens {
     this.authz?.start()
   }
 
-  // Gleich wieder still anmelden („Neu verbinden“), auch den Skype-Token
-  retry(): void {
-    this.auth?.retry()
-    void this.authz?.fetch()
-  }
-
   // Anmeldung im Anmeldefenster: in der Sitzung, deren Cookies die stille Anmeldung nimmt (beim Gastmandanten
   // die des Hauptkontos), im Mandanten des Kontos. undefined: noch nicht gestartet.
   signIn(): { session: Session; url: string; redirectUri: string; complete: (location: string) => Promise<boolean> } | undefined {
     const auth = this.auth
     if (!auth) return undefined
-    const req = auth.interactive(SPACES_AUDIENCE)
+    // Die Audience, an der es hing (andere holt danach der Refresh-Token). Nur dasselbe Konto: Wählt man im
+    // Fenster ein anderes, gehörten Skype-Token und die übrigen Tokens zu zwei Personen.
+    const req = auth.interactive(auth.blockedAudience ?? SPACES_AUDIENCE, (t) => {
+      const oid = decodeJwt(t.token)?.oid
+      const me = this.engine.tokens.me.oid
+      return me && oid && oid !== me ? 'anderes Konto gewählt' : undefined
+    })
     return {
       ...req,
       session: this.opts.guest?.session() ?? this.engine.ses,
@@ -139,7 +140,7 @@ export class OwnTokens {
     }
   }
 
-  // Die Dienste lehnen die Tokens ab: neu holen, auch den Skype-Token
+  // Die Dienste lehnen die Tokens ab („Neu verbinden“ oder 401): neu holen, auch den Skype-Token
   renew(): void {
     this.auth?.renew()
     void this.authz?.fetch()

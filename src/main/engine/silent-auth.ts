@@ -183,6 +183,8 @@ export class SilentAuth {
   private readonly now: () => number
   private readonly timers = new Map<string, NodeJS.Timeout>()
   private stopped = false
+  // Audience, für die Microsoft zuletzt eine Eingabe wollte (die nimmt das Anmeldefenster)
+  private blocked?: string
 
   private readonly transport: AuthTransport
   private readonly opts: SilentAuthOptions
@@ -196,6 +198,10 @@ export class SilentAuth {
 
   get tenant(): string {
     return this.opts.tenant
+  }
+
+  get blockedAudience(): string | undefined {
+    return this.blocked
   }
 
   // Gültiger eigener Token dieser Audience (läuft noch mindestens FRESH_MARGIN), sonst undefined
@@ -220,7 +226,8 @@ export class SilentAuth {
     if (this.now() < this.pausedUntil) return Promise.resolve(undefined)
     // Audiences nacheinander: Die zweite nimmt dann den Refresh-Token der ersten statt einer zweiten Anmeldung
     const p = this.queue
-      .then(() => this.current(aud) ?? (this.now() < this.pausedUntil ? undefined : this.acquire(aud)))
+      // Nach stop() oder clear() startet auch eine schon eingereihte Anfrage nicht mehr
+      .then(() => this.current(aud) ?? (this.stopped || this.now() < this.pausedUntil ? undefined : this.acquire(aud)))
       .finally(() => this.running.delete(aud))
     this.running.set(aud, p)
     this.queue = p.catch(() => undefined)
@@ -276,8 +283,8 @@ export class SilentAuth {
 
   // Anmeldung im Anmeldefenster: Adresse für /authorize mit Eingabe. complete() löst die Weiterleitung an die
   // Redirect-URI ein (Code mit PKCE) und holt danach alle frisch gehaltenen Audiences über den Refresh-Token.
-  // false: abgebrochen oder abgelehnt, der Grund steht im Log.
-  interactive(audience: string): { url: string; redirectUri: string; complete: (location: string) => Promise<boolean> } {
+  // false: abgebrochen, abgelehnt oder von check verworfen (anderes Konto), der Grund steht im Log.
+  interactive(audience: string, check?: (t: OwnToken) => string | undefined): { url: string; redirectUri: string; complete: (location: string) => Promise<boolean> } {
     const aud = norm(audience)
     const redirectUri = this.redirectUri ?? this.opts.redirectUris?.()[0] ?? TEAMS_WEB_REDIRECT_URIS[0]
     const { verifier, challenge } = pkcePair()
@@ -290,8 +297,20 @@ export class SilentAuth {
         return false
       }
       const body = new URLSearchParams({ client_id: this.clientId, grant_type: 'authorization_code', code: r.code, redirect_uri: redirectUri, code_verifier: verifier, scope: scopeFor(aud), client_info: '1' })
-      try {
+      // In die Reihe der stillen Versuche: Ein älterer, der noch läuft, kann danach die Anmeldung nicht mehr verwerfen
+      const run = this.queue.then(async () => {
+        const before = this.refresh
         const t = await this.redeem(aud, body, redirectUri)
+        const bad = check?.(t)
+        if (bad) {
+          this.refresh = before
+          throw new Error(bad)
+        }
+        return t
+      })
+      this.queue = run.catch(() => undefined)
+      try {
+        const t = await run
         this.redirectUri = redirectUri
         this.accept(aud, t)
         this.opts.log?.('Anmeldung im Fenster abgeschlossen')
@@ -307,6 +326,7 @@ export class SilentAuth {
 
   private accept(aud: string, t: OwnToken): void {
     this.failures = 0
+    if (this.blocked === aud) this.blocked = undefined
     this.tokens.set(aud, t)
     this.note(`ok:${aud}`, `Eigener Token für ${hostOf(aud)} geholt, gültig ${Math.round((t.exp - this.now()) / 60_000)} min`)
     this.opts.onToken?.(t)
@@ -322,6 +342,7 @@ export class SilentAuth {
       const now = this.now()
       if (f.kind === 'interaction') {
         this.refresh = undefined
+        this.blocked = aud
         this.pausedUntil = now + INTERACTION_PAUSE
         this.note(`interaction:${f.reason}`, `Eigene Tokens: Microsoft verlangt eine Eingabe (${f.reason})`)
       } else if (f.kind === 'config') {

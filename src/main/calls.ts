@@ -380,6 +380,11 @@ export class CallManager {
     await e?.engine.stop().catch(() => undefined)
   }
 
+  // Konto läuft nicht mehr (doppelter Gastmandant): abmelden, er startet mit dem nächsten Skype-Token wieder
+  async stopAccount(accountId: string): Promise<void> {
+    await this.engines.get(accountId)?.engine.stop().catch(() => undefined)
+  }
+
   async stopAll(): Promise<void> {
     await Promise.all([...this.engines.keys()].map((id) => this.removeAccount(id)))
   }

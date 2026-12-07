@@ -323,10 +323,10 @@ export class AccountService extends EventEmitter<AccountEvents> {
     })
   }
 
-  // „Neu verbinden“: gleich wieder still anmelden und abgleichen
+  // „Neu verbinden“: Tokens neu holen (auch wenn die alten noch gültig aussehen) und abgleichen
   reconnect(): void {
     if (!this.started || this.duplicate) return
-    this.ownTokens.retry()
+    this.ownTokens.renew()
     if (this.engine.status === 'ready') void this.fullSync()
   }
 
@@ -414,17 +414,22 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   // Gastmandant mit dem Mandanten des eigenen Hauptkontos: läuft nicht (keine Tokens, kein Trouter, keine
   // Präsenz, kein Abgleich), in den Einstellungen entfernen
+  get isDuplicate(): boolean {
+    return this.duplicate
+  }
+
   setDuplicate(on: boolean): void {
     if (on === this.duplicate) return
     this.duplicate = on
     if (on) {
       log.warn(`[${this.id}] Gastmandant ist der Mandant des Hauptkontos`)
-      // clear statt stop: Auch Antworten, die schon unterwegs sind, bringen keine Tokens mehr
-      this.ownTokens.clear()
       clearInterval(this.intervalTimer)
       clearInterval(this.presenceTimer)
+      // Erst abmelden (nimmt die Tokens beim Aufruf), dann clear statt stop: Auch Antworten, die schon
+      // unterwegs sind, bringen keine Tokens mehr
       void this.chatTrouter.stop()
       void this.presenceReporter.stop()
+      this.ownTokens.clear()
       this.engine.setStatus('error', t(DUPLICATE_TEXT))
     } else if (this.started) {
       this.engine.setStatus('starting')

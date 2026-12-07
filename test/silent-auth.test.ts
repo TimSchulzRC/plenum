@@ -297,6 +297,60 @@ test('Anmeldefenster: /authorize mit Eingabe, Code mit PKCE eingelöst, danach w
   assert.ok(lines.some((l) => /Anmeldung im Fenster abgeschlossen/.test(l)))
 })
 
+test('Anmeldefenster: nimmt die blockierte Audience, ein anderes Konto wird verworfen', async () => {
+  let n = 0
+  const tr = fakeTransport({
+    now: () => T0,
+    authorizeReply: (u, r) => (u.searchParams.get('scope')!.startsWith(OUTLOOK_AUDIENCE) && !n++ ? { location: `${r}#error=interaction_required&error_description=AADSTS50076&state=${u.searchParams.get('state')}` } : 'code'),
+    tokenReply: (p) => (p.get('code') === 'other' ? { status: 200, json: { access_token: jwt({ aud: OUTLOOK_AUDIENCE, oid: 'someone-else', tid: HOME, exp: Math.floor(T0 / 1000) + 3600 }), expires_in: 3600, refresh_token: 'rt-other' } } : undefined)
+  })
+  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
+  assert.equal(await auth.get(OUTLOOK_AUDIENCE), undefined)
+  assert.equal(auth.blockedAudience, OUTLOOK_AUDIENCE)
+  const req = auth.interactive(auth.blockedAudience!, (t) => (/someone-else/.test(Buffer.from(t.token.split('.')[1], 'base64url').toString()) ? 'anderes Konto' : undefined))
+  const state = new URL(req.url).searchParams.get('state')
+  assert.match(new URL(req.url).searchParams.get('scope')!, /^https:\/\/outlook\.office\.com/)
+  // Anderes Konto: verworfen, kein Refresh-Token von ihm, die Pause bleibt
+  assert.equal(await req.complete(`${req.redirectUri}#code=other&state=${state}`), false)
+  assert.equal(auth.current(OUTLOOK_AUDIENCE), undefined)
+  assert.equal(auth.blockedAudience, OUTLOOK_AUDIENCE)
+  assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
+  // Dasselbe Konto: angenommen
+  assert.equal(await req.complete(`${req.redirectUri}#code=ok&state=${state}`), true)
+  assert.equal(auth.blockedAudience, undefined)
+  assert.ok(auth.current(OUTLOOK_AUDIENCE))
+})
+
+test('Anmeldefenster: ein stiller Versuch, der noch läuft, verwirft die Anmeldung danach nicht', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  const tr = fakeTransport({ now: () => T0, authorizeReply: (u, r) => ({ location: `${r}#error=login_required&error_description=AADSTS50058&state=${u.searchParams.get('state')}` }) })
+  const slow: AuthTransport = { ...tr, authorize: async (url, redirectUri) => (await gate, tr.authorize(url, redirectUri)) }
+  const auth = new SilentAuth(slow, { tenant: HOME, now: () => T0 })
+  const req = auth.interactive(GRAPH_AUDIENCE)
+  const silent = auth.get(OUTLOOK_AUDIENCE)
+  const done = req.complete(`${req.redirectUri}#code=window&state=${new URL(req.url).searchParams.get('state')}`)
+  release()
+  assert.equal(await silent, undefined)
+  assert.equal(await done, true)
+  // Nach der Anmeldung: keine Pause, Outlook über den Refresh-Token
+  assert.equal(auth.pausedReason, undefined)
+  assert.ok(await auth.get(OUTLOOK_AUDIENCE))
+})
+
+test('Nach clear(): eine schon eingereihte Anfrage startet nicht mehr', async () => {
+  const tr = fakeTransport({ now: () => T0, delay: 5 })
+  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
+  const first = auth.get(GRAPH_AUDIENCE)
+  await new Promise((r) => setImmediate(r))
+  assert.equal(tr.calls.authorize.length, 1)
+  const queued = auth.get(OUTLOOK_AUDIENCE)
+  auth.clear()
+  await first
+  assert.equal(await queued, undefined)
+  assert.equal(tr.calls.authorize.length, 1)
+})
+
 test('Neu verbinden und Erneuern: Pause weg, Tokens im Speicher verworfen', async () => {
   let now = T0
   let deny = true

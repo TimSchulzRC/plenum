@@ -12,8 +12,6 @@ export const TEAMS_ORIGIN = 'https://teams.microsoft.com'
 
 // Markiert Aufrufe aus request(), der Header selbst geht nicht ins Netz.
 const OWN_REQUEST_HEADER = 'x-te-own-request'
-// Eigene Anfrage ohne Vorlage (bare): nur die übergebenen Header
-const BARE_REQUEST_HEADER = 'x-te-bare-request'
 const TOKEN_HEADERS = new Set(['authorization', 'authentication', 'x-skypetoken'])
 
 export function chromeUserAgent(): string {
@@ -57,8 +55,6 @@ export class Engine extends EventEmitter<EngineEvents> {
           for (const k of Object.keys(details.requestHeaders)) if (TOKEN_HEADERS.has(k.toLowerCase())) delete details.requestHeaders[k]
         }
       }
-      const bare = Object.keys(details.requestHeaders).find((k) => k.toLowerCase() === BARE_REQUEST_HEADER)
-      if (bare) delete details.requestHeaders[bare]
       cb({ requestHeaders: details.requestHeaders })
     })
 
@@ -134,7 +130,6 @@ export class Engine extends EventEmitter<EngineEvents> {
       headers['referer'] = TEAMS_ORIGIN + '/'
     }
     headers[OWN_REQUEST_HEADER] = '1'
-    if (init.bare) headers[BARE_REQUEST_HEADER] = '1'
     // Graph und Outlook antworten mit Access-Control-Allow-Origin: *. Mit Cookies lehnt Chromium das
     // ab (net::ERR_FAILED), und sie brauchen nur den Bearer-Token.
     const credentials = init.bare || family === 'graph' || family === 'outlook' || init.omitCookies ? 'omit' : 'include'

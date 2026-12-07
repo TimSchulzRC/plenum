@@ -130,11 +130,15 @@ function markDuplicates(): void {
   for (const a of accounts.values()) {
     // Nur gegen den bestätigten Heimatmandanten: Ein alter Eintrag kann noch einen Gastmandanten tragen
     const home = a.record.parentId ? accounts.get(a.record.parentId)?.record.homeTenantId : undefined
-    a.setDuplicate(!!home && a.record.tenantId?.toLowerCase() === home.toLowerCase())
+    const dup = !!home && a.record.tenantId?.toLowerCase() === home.toLowerCase()
+    // Anruf-Trouter abmelden, solange die Tokens noch da sind. Ohne Tokens startet er nicht wieder.
+    if (dup && !a.isDuplicate) void calls?.stopAccount(a.id)
+    a.setDuplicate(dup)
   }
 }
 
-function addAccountService(rec: AccountRecord, autoShowLogin: boolean): AccountService {
+// start: false beim App-Start, dann starten die Konten erst nach markDuplicates
+function addAccountService(rec: AccountRecord, autoShowLogin: boolean, start = true): AccountService {
   const acct = new AccountService(rec, { autoShowLogin })
   accounts.set(rec.id, acct)
   calls?.setupSession(acct)
@@ -152,7 +156,7 @@ function addAccountService(rec: AccountRecord, autoShowLogin: boolean): AccountS
   acct.on('typing', (t) => broadcast('typing', { accountId: rec.id, ...t }))
   acct.on('activity-updated', () => broadcast('activity-updated', { accountId: rec.id }))
   acct.on('notify', (n) => showNotification(n))
-  acct.start()
+  if (start) acct.start()
   return acct
 }
 
@@ -745,8 +749,10 @@ void app.whenReady().then(() => {
   const records = store.loadAccounts()
   // Das Anmeldefenster öffnet beim Start nur für das Hauptkonto von selbst
   const primary = primaryAccountId(records, settings.primaryAccountId)
-  for (const r of records) addAccountService(r, r.id === primary)
+  for (const r of records) addAccountService(r, r.id === primary, false)
+  // Doppelte Gastmandanten erkennen, bevor sie Tokens holen
   markDuplicates()
+  for (const a of accounts.values()) a.start()
   startMcp()
   showMain()
 
