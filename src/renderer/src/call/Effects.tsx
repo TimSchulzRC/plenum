@@ -59,8 +59,14 @@ export function DeviceChevron({ kind, volume, disabled }: { kind: 'video' | 'mic
       .catch(() => setDevices({ cameras: [], mics: [], speakers: [] }))
   }, [open])
 
+  // Haken sofort setzen, das Medienfenster braucht für ein neues Mikrofon einen Moment. Scheitert der
+  // Wechsel, zeigt das nächste Öffnen wieder das Gerät, das wirklich läuft.
   const select = (k: 'camera' | 'mic' | 'speaker' | 'noise', id: string) => {
-    void api.setCallDevice(k, id).then(() => setOpen(false))
+    if (k === 'noise') setDevices((d) => d && { ...d, noiseSuppression: !d.noiseSuppression })
+    void api
+      .setCallDevice(k, id)
+      .catch(() => undefined)
+      .finally(() => setOpen(false))
   }
 
   const checked: Record<string, string[]> = {}

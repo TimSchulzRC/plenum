@@ -7,6 +7,7 @@
 // Die Videos gehen wie bisher über die Medienbrücke an das Anruffenster und die Pop-outs: je Empfänger eine
 // lokale WebRTC-Verbindung, auf der dieses Fenster die gewünschten Tracks sendet.
 import { acceptsChannelId, MAIN_CHANNEL_LABEL, MAIN_CHANNEL_OPTIONS, MediaControl } from '@shared/calling/media-control'
+import { cameraConstraints, micConstraints } from '@shared/calling/capture'
 import { mungeLocal, videoCodecPreferences } from '@shared/calling/sdp-ngc'
 import {
   remoteStreamId,
@@ -62,6 +63,20 @@ function beeps(ctx: AudioContext, out: AudioNode): () => void {
   return () => clearInterval(timer)
 }
 
+// Erste Constraints, die ein Gerät liefern. Fehler landen nur mit ihrem Namen im Log.
+async function capture(kind: 'audio' | 'video', attempts: MediaTrackConstraints[]): Promise<MediaStreamTrack | null> {
+  for (const c of attempts) {
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ [kind]: c })
+      const track = kind === 'audio' ? s.getAudioTracks()[0] : s.getVideoTracks()[0]
+      if (track) return track
+    } catch (e) {
+      log(`${kind === 'audio' ? 'Mikrofon' : 'Kamera'} nicht verfügbar${typeof c.deviceId === 'object' ? ' (gewähltes Gerät)' : ''}: ${(e as Error).name}`)
+    }
+  }
+  return null
+}
+
 interface Slot {
   label: string
   transceiver: RTCRtpTransceiver
@@ -93,6 +108,7 @@ class CallMedia {
     this.volume = setup.volume
     this.soundMuted = setup.soundMuted
     this.devices = { ...setup.devices }
+    this.noiseSuppression = setup.noiseSuppression ?? true
     await this.resolvePreferred(setup.preferred)
     const pc = new RTCPeerConnection({ iceServers: setup.iceServers, bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require', iceTransportPolicy: 'all' })
     this.pc = pc
@@ -111,7 +127,7 @@ class CallMedia {
     // Gerätenamen sieht die Seite erst nach der ersten Freigabe
     const hadMic = this.devices.mic
     if (await this.resolvePreferred(setup.preferred)) {
-      if (this.devices.mic && this.devices.mic !== hadMic) await this.openMic()
+      if (this.devices.mic && this.devices.mic !== hadMic) await this.openMic(!this.mic)
     }
     if (setup.camera) await this.openCamera()
     if (setup.plan) {
@@ -230,40 +246,37 @@ class CallMedia {
     return changed
   }
 
-  private async openMic(): Promise<void> {
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          deviceId: this.devices.mic ? { ideal: this.devices.mic } : undefined,
-          echoCancellation: true,
-          noiseSuppression: this.noiseSuppression,
-          autoGainControl: true
-        }
-      })
-      this.mic?.stop()
-      this.mic = s.getAudioTracks()[0] ?? null
-      if (this.mic) this.mic.enabled = !this.muted
-    } catch (e) {
-      log(`Mikrofon nicht verfügbar: ${(e as Error).name}`)
-      this.mic = null
-    }
-  }
-
-  private async openCamera(): Promise<boolean> {
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: this.devices.camera ? { ideal: this.devices.camera } : undefined, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }
-      })
-      this.camera?.stop()
-      this.camera = s.getVideoTracks()[0] ?? null
-      if (this.camera) this.camera.contentHint = 'motion'
-      bridge.scan()
-      return !!this.camera
-    } catch (e) {
-      log(`Kamera nicht verfügbar: ${(e as Error).name}`)
-      this.camera = null
+  // fallback: fehlt das gewählte Gerät, das Standardgerät nehmen (Anrufstart). Ohne fallback bleibt
+  // beim Scheitern das bisherige Mikrofon.
+  private async openMic(fallback = true): Promise<boolean> {
+    const track = await capture('audio', micConstraints(this.devices.mic, this.noiseSuppression, fallback))
+    if (!track) {
+      if (fallback) {
+        this.mic?.stop()
+        this.mic = null
+      }
       return false
     }
+    if (this.mic !== track) this.mic?.stop()
+    this.mic = track
+    this.mic.enabled = !this.muted
+    return true
+  }
+
+  private async openCamera(fallback = true): Promise<boolean> {
+    const track = await capture('video', cameraConstraints(this.devices.camera, fallback))
+    if (!track) {
+      if (fallback) {
+        this.camera?.stop()
+        this.camera = null
+      }
+      return false
+    }
+    if (this.camera !== track) this.camera?.stop()
+    this.camera = track
+    this.camera.contentHint = 'motion'
+    bridge.scan()
+    return true
   }
 
   // Nach einem Angebot der Gegenseite: eigene Tracks den m-Zeilen zuordnen (Rolle aus sdp-ngc)
@@ -463,17 +476,26 @@ class CallMedia {
       return { changed: false }
     }
     if (kind === 'mic' || kind === 'noise') {
+      const prev = { mic: this.devices.mic, noise: this.noiseSuppression }
       if (kind === 'mic') this.devices.mic = id
-      else this.noiseSuppression = id === 'toggle' ? !this.noiseSuppression : id === 'on'
-      await this.openMic()
+      else this.noiseSuppression = id === 'on'
+      if (!(await this.openMic(false))) {
+        this.devices.mic = prev.mic
+        this.noiseSuppression = prev.noise
+        throw new Error('device-unavailable')
+      }
       const s = this.slot('main-audio')
       if (s) await s.transceiver.sender.replaceTrack(this.mic)
       return { changed: false }
     }
     if (kind === 'camera') {
+      const prev = this.devices.camera
       this.devices.camera = id
       if (this.camera) {
-        await this.openCamera()
+        if (!(await this.openCamera(false))) {
+          this.devices.camera = prev
+          throw new Error('device-unavailable')
+        }
         const s = this.slot('main-video')
         if (s) await s.transceiver.sender.replaceTrack(this.camera)
       }

@@ -330,6 +330,8 @@ export class CallManager {
   private devices: { mic?: string; camera?: string; speaker?: string } = {}
   // Geräte aus den Einstellungen (Namen)
   private preferred: { mic?: string; camera?: string; speaker?: string } = {}
+  // Rauschunterdrückung, gilt auch für die zweite Verbindung beim Umzug und den nächsten Anruf
+  private noiseSuppression = true
   private normalBounds?: Electron.Rectangle
   private closeTimer?: NodeJS.Timeout
   private pendingDisplay?: { cb: (s: any) => void; sources: DesktopCapturerSource[] }
@@ -664,7 +666,7 @@ export class CallManager {
   }
 
   private mediaSetup(call: Call, iceServers: MediaSetup['iceServers'], camera: boolean, plan?: MediaSetup['plan']): MediaSetup {
-    return { iceServers, plan, meeting: call.meeting, camera, muted: call.muted, devices: this.devices, preferred: this.preferred, volume: this.sound.volume, soundMuted: this.sound.muted }
+    return { iceServers, plan, meeting: call.meeting, camera, muted: call.muted, devices: this.devices, preferred: this.preferred, noiseSuppression: this.noiseSuppression, volume: this.sound.volume, soundMuted: this.sound.muted }
   }
 
   private async ownOffer(call: Call): Promise<string> {
@@ -1645,9 +1647,16 @@ export class CallManager {
     return this.media.cmd({ op: 'devices' }, 10_000)
   }
 
+  // Scheitert der Wechsel im Medienfenster, bleibt die bisherige Wahl
   async setDevice(kind: 'camera' | 'mic' | 'speaker' | 'noise', id: string): Promise<void> {
-    if (kind === 'camera' || kind === 'mic' || kind === 'speaker') this.devices[kind] = id
+    if (kind === 'noise') {
+      const on = id === 'toggle' ? !this.noiseSuppression : id === 'on'
+      if (this.media.wcId) await this.media.cmd({ op: 'device', kind, id: on ? 'on' : 'off' })
+      this.noiseSuppression = on
+      return
+    }
     if (this.media.wcId) await this.media.cmd({ op: 'device', kind, id })
+    this.devices[kind] = id
   }
 
   setPreferredDevices(p: { mic?: string; camera?: string; speaker?: string }): void {

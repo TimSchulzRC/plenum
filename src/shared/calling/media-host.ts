@@ -29,6 +29,8 @@ export interface MediaSetup {
   devices: MediaDevicesChoice
   // Geräte aus den Einstellungen, dort als Name gespeichert
   preferred?: MediaDevicesChoice
+  // Rauschunterdrückung des Mikrofons, fehlt sie: an
+  noiseSuppression?: boolean
   volume: number
   soundMuted: boolean
 }
