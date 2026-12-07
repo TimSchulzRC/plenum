@@ -91,7 +91,7 @@ test('Zugang bleibt bis kurz vor Ablauf im Speicher, danach neu geholt', async (
   assert.equal(c.calls(), 2)
 })
 
-test('trap scheitert: alter Zugang bleibt, ohne alten keine Server; nichts Geheimes im Log', async () => {
+test('trap scheitert oder liefert keinen Zugang: alter Zugang bleibt, ohne alten keine Server; nichts Geheimes im Log', async () => {
   const fail = async () => ({ status: 503 })
   const down = async () => {
     throw new Error('getaddrinfo ENOTFOUND')
@@ -99,6 +99,9 @@ test('trap scheitert: alter Zugang bleibt, ohne alten keine Server; nichts Gehei
   const first = credentials([fail])
   assert.deepEqual(await first.creds.get(), [])
   assert.ok(first.logs.some((l) => l.includes('HTTP 503')))
+  const empty = credentials([async () => ({ status: 200, json: { tokens: [] } })])
+  assert.deepEqual(await empty.creds.get(), [])
+  assert.ok(empty.logs.some((l) => l.includes('ohne Zugang')))
 
   const c = credentials([ok(), fail, down])
   await c.creds.get()
@@ -108,10 +111,4 @@ test('trap scheitert: alter Zugang bleibt, ohne alten keine Server; nichts Gehei
   assert.equal(c.calls(), 3)
   assert.ok(c.logs.some((l) => l.includes('nicht erreichbar')))
   assert.ok(c.logs.every((l) => !l.includes(PASS) && !l.includes(USER)))
-})
-
-test('trap-Antwort ohne Zugang: keine Server', async () => {
-  const c = credentials([async () => ({ status: 200, json: { tokens: [] } })])
-  assert.deepEqual(await c.creds.get(), [])
-  assert.ok(c.logs.some((l) => l.includes('ohne Zugang')))
 })

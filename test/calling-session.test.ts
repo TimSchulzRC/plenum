@@ -5,7 +5,6 @@ import { CALL_TIMEOUTS, type IncomingInvite, type LocalParticipant } from '../sr
 
 // Ausgedachte Adressen und IDs
 const SURL = 'https://trouter.example-01.teams.microsoft.com/v4/f/TESTSURL/'
-const SESSION = '00000000-0000-4000-8000-0000000000aa'
 const SVC = 'https://api.flightproxy.teams.microsoft.com/api/v2/epconv/'
 const API = 'https://api.flightproxy.teams.microsoft.com/api/v2/ep/conv-test'
 const SELF: LocalParticipant = {
@@ -25,9 +24,9 @@ const CONV_LINKS = {
 }
 const CALL_LINKS = { callLeg: `${API}/callLeg`, mediaRenegotiation: `${API}/mediaRenegotiation` }
 
-// Rückruf-Adresse dieser Sitzung (Pfad wie in den Anfragen)
+// Rückruf-Adresse (die Sitzung darin wertet erst die Engine aus, hier zählt der Pfad)
 function cb(path: string): string {
-  return `${SURL}callAgent/${SESSION}/0badf00d${path}`
+  return `${SURL}callAgent/00000000-0000-4000-8000-0000000000aa/0badf00d${path}`
 }
 
 interface Sent {
@@ -56,8 +55,6 @@ function harness(kind: SessionKind, o: { reply?: Responder; surl?: string | null
   const timers: Timer[] = []
   const deps: SessionDeps = {
     self: SELF,
-    sessionId: SESSION,
-    callId: 'call-0001',
     surl: () => (o.surl === null ? undefined : (o.surl ?? SURL)),
     conversationServiceUrl: () => SVC,
     http: async (method, url, body, opts) => {
@@ -71,7 +68,7 @@ function harness(kind: SessionKind, o: { reply?: Responder; surl?: string | null
     },
     answerOffer: async (sdp, x) => {
       offers.push(sdp)
-      fresh.push({ fresh: x?.fresh === true, escalation: x?.escalation === true })
+      fresh.push(x)
       return o.answerOffer ? o.answerOffer(sdp) : 'v=0 eigene-antwort'
     },
     onEvent: (e) => events.push(e),
@@ -99,15 +96,12 @@ function harness(kind: SessionKind, o: { reply?: Responder; surl?: string | null
   const phases = (): string[] => events.filter((e) => e.type === 'phase').map((e: any) => e.phase)
   const ended = () => events.find((e) => e.type === 'ended') as Extract<SessionEvent, { type: 'ended' }> | undefined
   const named = (name: string) => sent.filter((s) => s.name === name)
-  return { session, opts: o, sent, events, logs, applied, offers, fresh, timers, fire, active, phases, ended, named }
+  return { session, opts: o, sent, events, logs, applied, offers, fresh, fire, active, phases, ended, named }
 }
 
-// Mikrotasks und eingereihte Rückrufe abarbeiten
-async function settle(s: CallSession): Promise<void> {
-  for (let i = 0; i < 5; i++) {
-    await new Promise((r) => setImmediate(r))
-    await s.idle()
-  }
+// Mikrotasks und damit alle eingereihten Rückrufe abarbeiten (Netz und Zeitgeber sind ersetzt)
+function settle(): Promise<void> {
+  return new Promise((r) => setImmediate(r))
 }
 
 const START_REPLY = { status: 201, json: { conversationController: `${API}/controller`, sequenceNumber: 1, state: { isMultiParty: false }, links: CONV_LINKS } }
@@ -125,7 +119,7 @@ async function outgoing(o: Parameters<typeof harness>[1] = {}) {
 async function connectedOutgoing(keepAliveS: number | null = 60) {
   const h = await outgoing()
   h.session.handle(cb('/call/acceptance/'), { callAcceptance: { mediaContent: { blob: 'v=0 antwort' }, links: CALL_LINKS, callKeepAliveInterval: keepAliveS } }, 'msg-acc')
-  await settle(h.session)
+  await settle()
   return h
 }
 
@@ -137,32 +131,30 @@ test('Ausgehend: Startanfrage mit Angebot an den Unterhaltungsdienst, Adressen a
   assert.equal(start.method, 'POST')
   assert.equal(start.url, SVC)
   assert.equal(start.name, 'startCall')
-  assert.equal(start.callId, 'call-0001')
+  assert.equal(start.callId, h.session.callId)
   assert.equal(start.body.callInvitation.mediaContent.blob, 'v=0 angebot')
   assert.deepEqual(start.body.participants.to, [{ id: PEER }])
-  assert.ok(start.body.callInvitation.links.acceptance.startsWith(`${SURL}callAgent/${SESSION}/`))
+  assert.ok(start.body.callInvitation.links.acceptance.startsWith(`${SURL}callAgent/${h.session.sessionId}/`))
   assert.equal(h.session.phase, 'starting')
   assert.deepEqual(h.session.convLinks, CONV_LINKS)
-  assert.equal(h.session.conversationController, `${API}/controller`)
-  const conv = h.events.find((e) => e.type === 'conversation') as any
-  assert.equal(conv.full, true)
+  assert.equal(h.events.filter((e) => e.type === 'conversation').length, 1)
   assert.ok(h.active(CALL_TIMEOUTS.outgoingSetup))
 })
 
 test('Ausgehend: progress klingelt, vorläufige Antwort, callAcceptance verbindet mit Bestätigung in der Antwort', async () => {
   const h = await outgoing()
   assert.deepEqual(h.session.handle(cb('/call/progress/'), { callProgress: { status: 'ringing' } }, 'msg-1'), { status: 200 })
-  await settle(h.session)
+  await settle()
   assert.equal(h.session.phase, 'ringing')
   h.session.handle(cb('/call/mediaAnswer/'), { mediaAnswer: { mediaContent: { blob: 'v=0 vorläufig' } } }, 'msg-2')
-  await settle(h.session)
+  await settle()
   assert.deepEqual(h.applied, [{ sdp: 'v=0 vorläufig', provisional: true }])
 
   const reply = h.session.handle(cb('/call/acceptance/'), { callAcceptance: { mediaContent: { blob: 'v=0 antwort' }, links: CALL_LINKS, callKeepAliveInterval: 60 } }, 'msg-3')
   assert.equal(reply.status, 200)
   const ack = JSON.parse(reply.body ?? '{}')
-  assert.match(ack.callAcceptanceAcknowledgement.links.mediaRenegotiation, new RegExp(`^${SURL}callAgent/${SESSION}/[0-9a-f]{8}/call/mediaRenegotiation/$`))
-  await settle(h.session)
+  assert.match(ack.callAcceptanceAcknowledgement.links.mediaRenegotiation, new RegExp(`^${SURL}callAgent/${h.session.sessionId}/[0-9a-f]{8}/call/mediaRenegotiation/$`))
+  await settle()
   assert.equal(h.session.phase, 'connected')
   assert.deepEqual(h.applied.at(-1), { sdp: 'v=0 antwort', provisional: false })
   assert.equal(h.session.callLinks.callLeg, CALL_LINKS.callLeg)
@@ -173,7 +165,7 @@ test('Ausgehend: progress klingelt, vorläufige Antwort, callAcceptance verbinde
 test('Vorläufige Antwort nach der endgültigen wird nicht mehr angewendet', async () => {
   const h = await connectedOutgoing()
   h.session.handle(cb('/call/mediaAnswer/'), { mediaAnswer: { mediaContent: { blob: 'v=0 spät' } } }, 'msg-late')
-  await settle(h.session)
+  await settle()
   assert.deepEqual(
     h.applied.map((a) => a.sdp),
     ['v=0 antwort']
@@ -183,9 +175,8 @@ test('Vorläufige Antwort nach der endgültigen wird nicht mehr angewendet', asy
 test('Wartebereich: callAcceptance vom Controller lobby', async () => {
   const h = await outgoing()
   h.session.handle(cb('/call/acceptance/'), { callAcceptance: { controllerName: 'lobby', links: CALL_LINKS } }, 'msg-lobby')
-  await settle(h.session)
+  await settle()
   assert.equal(h.session.phase, 'lobby')
-  assert.equal(h.session.inLobby, true)
   assert.equal(h.session.connected, true)
 })
 
@@ -195,7 +186,7 @@ test('Gleicher Rückruf zweimal (Message-ID): nur einmal bearbeitet', async () =
   h.session.handle(cb('/conversation/rosterUpdate/'), roster, 'msg-r1')
   h.session.handle(cb('/conversation/rosterUpdate/'), roster, 'msg-r1')
   h.session.handle(cb('/conversation/rosterUpdate/'), roster, 'msg-r2')
-  await settle(h.session)
+  await settle()
   assert.equal(h.events.filter((e) => e.type === 'roster').length, 2)
 })
 
@@ -203,15 +194,16 @@ test('conversationUpdate: ältere Folgenummern werden übergangen, neuere übern
   const h = await outgoing()
   h.session.handle(cb('/conversation/conversationUpdate/'), { sequenceNumber: 5, links: { mute: `${API}/mute` } }, 'u5')
   h.session.handle(cb('/conversation/conversationUpdate/'), { sequenceNumber: 3, links: { mute: `${API}/mute-alt` } }, 'u3')
-  await settle(h.session)
+  await settle()
   assert.equal(h.session.convLinks.mute, `${API}/mute`)
-  assert.equal(h.events.filter((e) => e.type === 'conversation' && !e.full).length, 1)
+  // Antwort auf start und u5
+  assert.equal(h.events.filter((e) => e.type === 'conversation').length, 2)
 })
 
 test('Keepalive des Anrufs alle 0,9 × callKeepAliveInterval an callLeg, 404 beendet den Anruf', async () => {
   const h = await connectedOutgoing(60)
   h.fire(54_000)
-  await settle(h.session)
+  await settle()
   const ka = h.named('keepAlive')
   assert.equal(ka.length, 1)
   assert.equal(ka[0].url, CALL_LINKS.callLeg)
@@ -219,7 +211,7 @@ test('Keepalive des Anrufs alle 0,9 × callKeepAliveInterval an callLeg, 404 bee
   assert.equal(h.session.phase, 'connected')
   h.opts.reply = (s) => (s.name === 'keepAlive' ? { status: 404 } : { status: 200 })
   h.fire(54_000)
-  await settle(h.session)
+  await settle()
   assert.equal(h.ended()?.reason, 'failed')
   assert.equal(h.ended()?.end.code, 404)
   assert.equal(h.active(54_000), false)
@@ -238,7 +230,7 @@ test('Auflegen im Gespräch: leave mit Code 0', async () => {
 test('Auflegen beim Klingeln: leave mit Code 487', async () => {
   const h = await outgoing()
   h.session.handle(cb('/call/progress/'), { callProgress: {} }, 'p1')
-  await settle(h.session)
+  await settle()
   await h.session.hangup()
   const [leave] = h.named('leave')
   assert.equal(leave.body.callTransactionEnd.code, 487)
@@ -270,7 +262,7 @@ test('Rückrufe vor der Antwort auf start: Annahme verbindet, Adressen der Antwo
   await new Promise((r) => setImmediate(r))
   h.session.handle(cb('/call/progress/'), { callProgress: {} }, 'p')
   h.session.handle(cb('/call/acceptance/'), { callAcceptance: { mediaContent: { blob: 'v=0 antwort' }, links: CALL_LINKS } }, 'acc')
-  await settle(h.session)
+  await settle()
   assert.equal(h.session.phase, 'connected')
   release(START_REPLY)
   await started
@@ -302,27 +294,25 @@ test('Startanfrage abgelehnt: Ende failed mit Code aus dem Körper oder dem Stat
   assert.equal(h2.ended()?.end.subCode, 10037)
 })
 
-test('Startanfrage nicht erreichbar: Ende failed und Fehler weitergereicht', async () => {
-  const h = harness('outgoing', {
-    reply: () => {
-      throw new Error('netz-weg')
-    }
-  })
-  await assert.rejects(h.session.start({ offer: 'v=0', modalities: ['Audio'], to: [{ id: PEER }] }), /netz-weg/)
-  assert.equal(h.ended()?.reason, 'failed')
-})
-
 // Engine.http liefert Status 0 für fremde Hosts und nach vier gescheiterten Versuchen
-test('Startanfrage mit Status 0 (verworfen oder nie angekommen) gilt als gescheitert', async () => {
-  const h = harness('outgoing', { reply: () => ({ status: 0 }) })
-  await assert.rejects(h.session.start({ offer: 'v=0', modalities: ['Audio'], to: [{ id: PEER }] }))
-  assert.equal(h.ended()?.reason, 'failed')
-})
-
-test('Start ohne Trouter-Adresse beendet die Sitzung sofort als failed', async () => {
-  const h = harness('outgoing', { surl: null })
-  await assert.rejects(h.session.start({ offer: 'v=0', modalities: ['Audio'], to: [{ id: PEER }] }), /trouter-down/)
-  assert.equal(h.ended()?.reason, 'failed')
+test('Startanfrage nicht erreichbar, mit Status 0 oder ohne Trouter-Adresse: Ende failed und Fehler weitergereicht', async () => {
+  const cases: [Parameters<typeof harness>[1], RegExp][] = [
+    [
+      {
+        reply: () => {
+          throw new Error('netz-weg')
+        }
+      },
+      /netz-weg/
+    ],
+    [{ reply: () => ({ status: 0 }) }, /start-0/],
+    [{ surl: null }, /trouter-down/]
+  ]
+  for (const [o, error] of cases) {
+    const h = harness('outgoing', o)
+    await assert.rejects(h.session.start({ offer: 'v=0', modalities: ['Audio'], to: [{ id: PEER }] }), error)
+    assert.equal(h.ended()?.reason, 'failed')
+  }
 })
 
 test('Gegenseite lehnt ab, ist besetzt, nicht erreichbar oder nimmt nicht ab', async () => {
@@ -338,7 +328,7 @@ test('Gegenseite lehnt ab, ist besetzt, nicht erreichbar oder nimmt nicht ab', a
     const h = await outgoing()
     h.session.handle(cb('/call/progress/'), { callProgress: {} }, 'p')
     h.session.handle(cb('/call/end/'), { callEnd: { code } }, 'e')
-    await settle(h.session)
+    await settle()
     assert.equal(h.ended()?.reason, reason, `Code ${code}`)
   }
 })
@@ -346,12 +336,12 @@ test('Gegenseite lehnt ab, ist besetzt, nicht erreichbar oder nimmt nicht ab', a
 test('Ende durch die Gegenseite im Gespräch: remote, danach keine Bearbeitung mehr', async () => {
   const h = await connectedOutgoing()
   h.session.handle(cb('/call/end/'), { callEnd: { code: 0, phrase: 'bye' } }, 'end')
-  await settle(h.session)
+  await settle()
   assert.equal(h.ended()?.reason, 'remote')
   // Nach dem Ende: callAcceptance mit 410, Rest still übergangen
   assert.equal(h.session.handle(cb('/call/acceptance/'), { callAcceptance: {} }, 'acc2').status, 410)
   assert.deepEqual(h.session.handle(cb('/conversation/rosterUpdate/'), { participants: {} }, 'r9'), { status: 200 })
-  await settle(h.session)
+  await settle()
   assert.equal(h.events.filter((e) => e.type === 'roster').length, 0)
   assert.equal(h.events.filter((e) => e.type === 'ended').length, 1)
 })
@@ -363,7 +353,7 @@ test('Endgültige Antwort lässt sich nicht anwenden: auflegen', async () => {
     }
   })
   h.session.handle(cb('/call/acceptance/'), { callAcceptance: { mediaContent: { blob: 'v=0 kaputt' }, links: CALL_LINKS } }, 'acc')
-  await settle(h.session)
+  await settle()
   assert.equal(h.session.ended, true)
   assert.equal(h.named('leave').length, 1)
 })
@@ -372,7 +362,7 @@ test('Endgültige Antwort lässt sich nicht anwenden: auflegen', async () => {
 test('Aufbau-Zeitgeber ausgehend: legt mit 487 auf, Grund timeout', async () => {
   const h = await outgoing()
   h.fire(CALL_TIMEOUTS.outgoingSetup)
-  await settle(h.session)
+  await settle()
   assert.equal(h.named('leave')[0]?.body.callTransactionEnd.code, 487)
   assert.equal(h.ended()?.reason, 'timeout')
 })
@@ -412,25 +402,16 @@ test('Keepalive der Unterhaltung: nennt die Rückrufe erneut an notificationLink
   // random 0 → 2 700 s × 0,9
   const every = Math.floor(CALL_TIMEOUTS.conversationKeepAlive * 0.9)
   h.fire(every)
-  await settle(h.session)
+  await settle()
   const [ka] = h.named('updateConversationLinks')
   assert.equal(ka.url, CONV_LINKS.notificationLinks)
-  assert.ok(ka.body.links.conversationUpdate.startsWith(`${SURL}callAgent/${SESSION}/`))
+  assert.ok(ka.body.links.conversationUpdate.startsWith(`${SURL}callAgent/${h.session.sessionId}/`))
   assert.ok(h.active(every), 'neu geplant')
   h.opts.reply = () => ({ status: 410 })
   h.fire(every)
-  await settle(h.session)
+  await settle()
   assert.equal(h.ended()?.reason, 'failed')
   assert.equal(h.ended()?.end.code, 410)
-})
-
-test('Für alle beenden: DELETE an den conversationController', async () => {
-  const h = await connectedOutgoing()
-  await h.session.endForAll()
-  const [del] = h.named('deleteConversation')
-  assert.equal(del.method, 'DELETE')
-  assert.equal(del.url, `${API}/controller`)
-  assert.equal(h.ended()?.reason, 'local')
 })
 
 // ---------- Neuverhandlung ----------
@@ -442,13 +423,11 @@ test('Eigenes neues Angebot: Antwort kommt als mediaAnswer, Bestätigung an medi
   const [reneg] = h.named('renegotiate')
   assert.equal(reneg.url, CALL_LINKS.mediaRenegotiation)
   assert.equal(reneg.body.mediaNegotiation.mediaContent.blob, 'v=0 mit kamera')
-  assert.equal(h.session.renegotiating, true)
   await assert.rejects(h.session.renegotiate('v=0 noch eins', ['Audio']), /renegotiation-busy/)
   h.session.handle(cb('/call/mediaAnswer/'), { mediaAnswer: { mediaContent: { blob: 'v=0 antwort kamera' }, links: { mediaAcknowledgement: `${API}/ack` } } }, 'ma')
   assert.equal(await p, 'v=0 antwort kamera')
-  await settle(h.session)
+  await settle()
   assert.equal(h.named('mediaAcknowledgement')[0]?.url, `${API}/ack`)
-  assert.equal(h.session.renegotiating, false)
   assert.equal(h.active(CALL_TIMEOUTS.mediaAnswer), false)
 })
 
@@ -466,24 +445,17 @@ test('Eigenes neues Angebot: Zeitüberschreitung, Ablehnung und HTTP-Fehler', as
   await assert.rejects(harness('outgoing').session.renegotiate('v=0', ['Audio']), /no-link:mediaRenegotiation/)
 })
 
-test('Neues Angebot der Gegenseite: beantworten an links.mediaAnswer, leere Modalitäten heißen Halten', async () => {
-  const h = await connectedOutgoing()
-  h.session.handle(cb('/call/mediaRenegotiation/'), { mediaNegotiation: { callModalities: [], mediaContent: { blob: 'v=0 halten' }, links: { mediaAnswer: `${API}/answer`, rejection: `${API}/reject` } } }, 'mn')
-  await settle(h.session)
-  assert.deepEqual(h.offers, ['v=0 halten'])
-  const [ans] = h.named('renegotiationAnswer')
-  assert.equal(ans.url, `${API}/answer`)
-  assert.equal(ans.body.mediaAnswer.mediaContent.blob, 'v=0 eigene-antwort')
-  assert.deepEqual(h.events.find((e) => e.type === 'remoteHold'), { type: 'remoteHold', on: true })
-})
-
-test('Wechsel zum Gruppenanruf: der Dienst schickt ein ganz neues Angebot, das eine neue Verbindung braucht', async () => {
+// Wechsel zum Gruppenanruf: Der Dienst schickt ein ganz neues Angebot, das eine neue Verbindung braucht
+test('Neues Angebot der Gegenseite: Antwort an links.mediaAnswer, beim Wechsel zum Gruppenanruf auf neuer Verbindung', async () => {
   const h = await connectedOutgoing()
   const links = { mediaAnswer: `${API}/answer`, rejection: `${API}/reject` }
   h.session.handle(cb('/call/mediaRenegotiation/'), { mediaNegotiation: { mediaContent: { blob: 'v=0 kamera' }, links } }, 'mn-1')
-  await settle(h.session)
+  await settle()
+  const [ans] = h.named('renegotiationAnswer')
+  assert.equal(ans.url, `${API}/answer`)
+  assert.equal(ans.body.mediaAnswer.mediaContent.blob, 'v=0 eigene-antwort')
   h.session.handle(cb('/call/mediaRenegotiation/'), { mediaNegotiation: { mediaContent: { blob: 'v=0 gruppe', newOffer: true, isTwoPartyToMultiPartyEscalation: true }, links } }, 'mn-2')
-  await settle(h.session)
+  await settle()
   assert.deepEqual(h.offers, ['v=0 kamera', 'v=0 gruppe'])
   assert.deepEqual(h.fresh, [
     { fresh: false, escalation: false },
@@ -498,7 +470,7 @@ test('Umzug auf den Medienserver: Code 0 heißt geklappt, alles andere gescheite
   h.session.handle(cb('/call/retargetCompletion/'), { retargetCompleted: { code: 0 } }, 'rt-1')
   h.session.handle(cb('/call/retargetCompletion/'), { retargetCompleted: { code: 480, subCode: 10 } }, 'rt-2')
   h.session.handle(cb('/call/retargetCompletion/'), { retargetCompleted: {} }, 'rt-3')
-  await settle(h.session)
+  await settle()
   assert.deepEqual(
     h.events.filter((e) => e.type === 'retarget'),
     [
@@ -517,7 +489,7 @@ test('Neues Angebot der Gegenseite ohne Antwort der Medien: Ablehnung 488', asyn
   await h.session.start({ offer: 'v=0', modalities: ['Audio'], to: [{ id: PEER }] })
   h.session.handle(cb('/call/acceptance/'), { callAcceptance: { links: CALL_LINKS } }, 'acc')
   h.session.handle(cb('/call/mediaRenegotiation/'), { mediaNegotiation: { mediaContent: { blob: 'v=0 x' }, links: { mediaAnswer: `${API}/answer`, rejection: `${API}/reject` } } }, 'mn')
-  await settle(h.session)
+  await settle()
   const [rej] = h.named('rejectRenegotiation')
   assert.equal(rej.url, `${API}/reject`)
   assert.equal(rej.body.mediaNegotiationFailure.code, 488)
@@ -527,10 +499,9 @@ test('Gleichzeitige Angebote: das der Gegenseite wird mit 491 abgelehnt', async 
   const h = await connectedOutgoing()
   const own = h.session.renegotiate('v=0 eigenes', ['Audio', 'Video'])
   h.session.handle(cb('/call/mediaRenegotiation/'), { mediaNegotiation: { mediaContent: { blob: 'v=0 fremd' }, links: { mediaAnswer: `${API}/answer`, rejection: `${API}/reject` } } }, 'mn')
-  await settle(h.session)
+  await settle()
   assert.equal(h.named('rejectRenegotiation')[0]?.body.mediaNegotiationFailure.code, 491)
   assert.deepEqual(h.offers, [])
-  assert.equal(h.session.renegotiating, true)
   await h.session.hangup()
   await assert.rejects(own, /renegotiation-ended/)
 })
@@ -567,7 +538,7 @@ async function ringing(invite: IncomingInvite = INVITE, reply: Responder = incom
   const h = harness('incoming', { reply })
   h.session.setInvite(invite)
   const offer = await h.session.attach()
-  await settle(h.session)
+  await settle()
   return { ...h, offer }
 }
 
@@ -594,7 +565,6 @@ test('Eingehend ohne Angebot im Push: attach fordert es an und liefert es aus de
   const h = await ringing({ ...INVITE, offer: undefined }, reply)
   assert.equal(h.named('attach')[0].body.attach.requireMediaContent, true)
   assert.equal(h.offer, 'v=0 angebot-attach')
-  assert.equal(h.session.offer, 'v=0 angebot-attach')
 })
 
 test('attach abgelehnt: Ende failed', async () => {
@@ -622,7 +592,7 @@ test('Annehmen: Bestätigung kommt erst als Rückruf', async () => {
   await h.session.accept('v=0 eigene-antwort', ['Audio'])
   assert.equal(h.session.phase, 'accepting')
   h.session.handle(cb('/call/acceptance/'), { callAcceptanceAcknowledgement: { links: { mediaRenegotiation: `${API}/reneg` } } }, 'ack')
-  await settle(h.session)
+  await settle()
   assert.equal(h.session.phase, 'connected')
   assert.equal(h.session.callLinks.mediaRenegotiation, `${API}/reneg`)
 })
@@ -657,11 +627,11 @@ test('Ablehnen: DELETE an callLeg mit Code 603, auch über hangup beim Klingeln'
 test('Anrufer legt auf oder anderes Gerät nimmt an', async () => {
   const a = await ringing()
   a.session.handle(cb('/call/end/'), { callEnd: { code: 487 } }, 'e1')
-  await settle(a.session)
+  await settle()
   assert.equal(a.ended()?.reason, 'missed')
   const b = await ringing()
   b.session.handle(cb('/call/end/'), { callEnd: { code: 0, acceptedElsewhereBy: { id: SELF.id } } }, 'e2')
-  await settle(b.session)
+  await settle()
   assert.equal(b.ended()?.reason, 'answered-elsewhere')
   assert.equal(b.ended()?.end.acceptedElsewhere, true)
 })
@@ -695,9 +665,9 @@ function addReply(s: Sent): HttpReply {
   return s.name === 'startCall' || s.name === 'join' ? { ...START_REPLY, json: { ...START_REPLY.json, links: ADD_LINKS } } : { status: 202 }
 }
 
-function assertAddLinks(body: any): void {
-  assert.match(body.links.addParticipantSuccess, new RegExp(`^${SURL}callAgent/${SESSION}/[0-9a-f]{8}/conversation/addParticipantSuccess/$`))
-  assert.match(body.links.addParticipantFailure, new RegExp(`^${SURL}callAgent/${SESSION}/[0-9a-f]{8}/conversation/addParticipantFailure/$`))
+function assertAddLinks(body: any, session: string): void {
+  assert.match(body.links.addParticipantSuccess, new RegExp(`^${SURL}callAgent/${session}/[0-9a-f]{8}/conversation/addParticipantSuccess/$`))
+  assert.match(body.links.addParticipantFailure, new RegExp(`^${SURL}callAgent/${session}/[0-9a-f]{8}/conversation/addParticipantFailure/$`))
 }
 
 test('Einladen im 1:1-Anruf: addParticipant mit Rückruf-Links, ohne Chat', async () => {
@@ -711,7 +681,7 @@ test('Einladen im 1:1-Anruf: addParticipant mit Rückruf-Links, ohne Chat', asyn
   assert.deepEqual(add.body.participants.to, [{ id: '28:bot', displayName: 'Bot' }])
   assert.equal(add.body.participants.from.id, SELF.id)
   assert.equal(add.body.groupChat, undefined)
-  assertAddLinks(add.body)
+  assertAddLinks(add.body, h.session.sessionId)
 })
 
 test('Einladen im Meeting: addParticipantAndModality mit dem Chat', async () => {
@@ -724,7 +694,7 @@ test('Einladen im Meeting: addParticipantAndModality mit dem Chat', async () => 
   assert.deepEqual(add.body.groupChat, groupChat)
   assert.equal(add.body.groupContext, null)
   assert.deepEqual(add.body.participants.to, [{ id: '28:bot' }])
-  assertAddLinks(add.body)
+  assertAddLinks(add.body, h.session.sessionId)
 })
 
 test('ohne Einladungs-Link kein Einladen', async () => {

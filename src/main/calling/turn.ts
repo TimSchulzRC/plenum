@@ -1,13 +1,9 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 // TURN-Zugang für Anrufe, wie die Teams-Web-App ihn holt: GET /trap/tokens mit dem Skype-Token liefert
 // Benutzername und Kennwort für die Relays von Teams (Realm „rtcmedia“). Daraus wird ein RTCIceServer.
 // Die Zugangsdaten bleiben im Speicher und gehen nie ins Log.
 
 export const TRAP_URL = 'https://teams.microsoft.com/trap/tokens'
-export const TURN_HOST = 'default.relay.teams.microsoft.com'
-const UDP_PORT = 3478
-const TCP_PORT = 443
-const TLS_PORT = 443
+const TURN_HOST = 'default.relay.teams.microsoft.com'
 // Erneuern wie die Web-App: max(Laufzeit − 9720 min, 4 % der Laufzeit) nach dem Abruf
 const EARLY_REFRESH_MIN = 9720
 const EARLY_REFRESH_PERCENT = 4
@@ -25,22 +21,29 @@ export interface TrapToken {
   expires: number
 }
 
-// Antwort lesen: { expires, tokens: [{ realm, username, password }] } oder ein einzelnes Objekt mit realm
-export function parseTrap(json: any): TrapToken | null {
-  if (!json || typeof json !== 'object') return null
-  const expires = Number(json.expires) || 0
-  const list: any[] = Array.isArray(json.tokens) ? json.tokens : json.realm ? [json] : []
-  const clean = (r: unknown) => String(r ?? '').replace(/"/g, '')
-  const tok = list.find((t) => clean(t?.realm) === 'rtcmedia') ?? list[0]
-  if (!tok || typeof tok.username !== 'string' || typeof tok.password !== 'string') return null
-  return { username: tok.username, password: tok.password, expires: expires || Number(tok.expires) || 0 }
+interface TrapEntry {
+  realm?: unknown
+  username?: unknown
+  password?: unknown
+  expires?: unknown
 }
 
-export function iceServers(tok: TrapToken | null, host = TURN_HOST): IceServer[] {
+// Antwort lesen: { expires, tokens: [{ realm, username, password }] } oder ein einzelnes Objekt mit realm
+export function parseTrap(json: unknown): TrapToken | null {
+  if (!json || typeof json !== 'object') return null
+  const reply = json as TrapEntry & { tokens?: unknown }
+  const list: (TrapEntry | null)[] = Array.isArray(reply.tokens) ? reply.tokens : reply.realm ? [reply] : []
+  const tok = list.find((t) => String(t?.realm ?? '').replace(/"/g, '') === 'rtcmedia') ?? list[0]
+  if (typeof tok?.username !== 'string' || typeof tok.password !== 'string') return null
+  return { username: tok.username, password: tok.password, expires: Number(reply.expires) || Number(tok.expires) || 0 }
+}
+
+// UDP 3478, TCP 443 und TLS 443 am Relay von Teams
+export function iceServers(tok: TrapToken | null): IceServer[] {
   if (!tok) return []
   return [
     {
-      urls: [`turn:${host}:${UDP_PORT}?transport=udp`, `turn:${host}:${TCP_PORT}?transport=tcp`, `turns:${host}:${TLS_PORT}?transport=tcp`],
+      urls: [`turn:${TURN_HOST}:3478?transport=udp`, `turn:${TURN_HOST}:443?transport=tcp`, `turns:${TURN_HOST}:443?transport=tcp`],
       username: tok.username,
       credential: tok.password
     }

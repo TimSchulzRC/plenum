@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 // Ein Anruf auf Ebene der Signalisierung: Anfragen an den Anrufdienst, Rückrufe über den Trouter, Zeitgeber.
 // Medien (SDP im Dialekt sdp-ngc) kommen und gehen über die Rückrufe in deps, Netz und Uhr ebenso. So lässt
 // sich der Ablauf ohne Electron testen.
@@ -30,6 +29,7 @@ import {
   renegotiationBody,
   renegotiationRejectBody,
   startCallBody,
+  type CallbackKind,
   type CallEndInfo,
   type GroupChat,
   type IncomingInvite,
@@ -46,27 +46,22 @@ export type EndReason = 'local' | 'remote' | 'declined' | 'busy' | 'unavailable'
 
 export interface HttpReply {
   status: number
-  json?: any
+  json?: unknown
 }
 
 export type SessionEvent =
   | { type: 'phase'; phase: SessionPhase }
-  | { type: 'conversation'; json: any; full: boolean }
-  | { type: 'roster'; json: any }
-  | { type: 'localParticipant'; json: any }
-  | { type: 'message'; json: any }
-  | { type: 'videoControl'; json: any }
-  | { type: 'dominantSpeaker'; json: any }
-  | { type: 'operation'; kind: string; json: any }
-  | { type: 'remoteHold'; on: boolean }
+  | { type: 'conversation'; json: unknown }
+  | { type: 'roster'; json: unknown }
+  | { type: 'localParticipant'; json: unknown }
+  | { type: 'message'; json: unknown }
+  | { type: 'operation'; kind: CallbackKind; json: unknown }
   // Der Dienst hat den Anruf auf den Medienserver umgezogen (ok) oder ist damit gescheitert
   | { type: 'retarget'; ok: boolean }
   | { type: 'ended'; reason: EndReason; end: CallEndInfo }
 
 export interface SessionDeps {
   self: LocalParticipant
-  sessionId?: string
-  callId?: string
   surl(): string | undefined
   conversationServiceUrl(): string
   // Ein Aufruf mit Kopfzeilen, Token und Wiederholungen. name nur fürs Log.
@@ -75,9 +70,10 @@ export interface SessionDeps {
   // fresh: Der Dienst schickt ein ganz neues Angebot (mediaContent.newOffer). Teams beantwortet es auf einer
   // neuen Verbindung. escalation: Wechsel vom 1:1- zum Gruppenanruf, ob er klappt, sagt erst retarget.
   applyAnswer(sdp: string, provisional: boolean): Promise<void>
-  answerOffer(sdp: string, o?: { fresh: boolean; escalation: boolean }): Promise<string | null>
+  answerOffer(sdp: string, o: { fresh: boolean; escalation: boolean }): Promise<string | null>
   onEvent(e: SessionEvent): void
   log(line: string): void
+  // Für Tests: Zeitgeber und Zufall ersetzen
   setTimer?: (fn: () => void, ms: number) => () => void
   random?: () => number
 }
@@ -94,6 +90,57 @@ export interface StartOptions {
   // Beitreten statt anrufen (Besprechung, laufender Gruppenanruf)
   join?: boolean
 }
+
+// Felder aus Antworten und Rückrufen des Dienstes, die die Sitzung liest. Ungeprüft: Zugriffe über ?., Werte
+// vor Gebrauch geprüft.
+interface MediaContent {
+  blob?: unknown
+  newOffer?: unknown
+  isTwoPartyToMultiPartyEscalation?: unknown
+}
+
+type Links = Record<string, unknown>
+
+interface Conversation {
+  sequenceNumber?: unknown
+  links?: Links
+  state?: { isMultiParty?: unknown }
+}
+
+interface Acceptance {
+  links?: Links
+  controllerName?: unknown
+  callKeepAliveInterval?: unknown
+  mediaContent?: MediaContent
+}
+
+interface MediaAnswer {
+  mediaContent?: MediaContent
+  links?: { mediaAcknowledgement?: unknown }
+  noRingBack?: unknown
+}
+
+interface MediaNegotiation {
+  mediaContent?: MediaContent
+  links?: { mediaAnswer?: unknown; rejection?: unknown }
+}
+
+interface AttachReply {
+  callInvitation?: { links?: Links; mediaContent?: MediaContent }
+  additionalActionResponses?: { output?: unknown }[]
+}
+
+interface Callback {
+  callAcceptance?: Acceptance
+  callAcceptanceAcknowledgement?: Acceptance
+  mediaAnswer?: MediaAnswer
+  mediaNegotiation?: MediaNegotiation
+  mediaNegotiationFailure?: { code?: unknown }
+  retargetCompleted?: { code?: unknown }
+}
+
+// Adressen zum Anruf aus der Antwort auf attach
+const ATTACH_CALL_LINKS = ['mediaAnswer', 'acceptance', 'callLeg', 'redirection', 'newOffer', 'progress']
 
 interface Deferred<T> {
   promise: Promise<T>
@@ -122,6 +169,15 @@ function str(v: unknown): string | undefined {
   return typeof v === 'string' && v ? v : undefined
 }
 
+// Adressen (links.*) aus einer Antwort übernehmen, nur nicht leere Texte; only begrenzt auf diese Namen
+function adoptLinks(target: Record<string, string>, links: unknown, only?: readonly string[]): void {
+  if (!links || typeof links !== 'object') return
+  for (const [k, v] of Object.entries(links)) {
+    const url = str(v)
+    if (url && (!only || only.includes(k))) target[k] = url
+  }
+}
+
 // Ende eines klingelnden ausgehenden Anrufs nach Code des Dienstes
 function outgoingEndReason(code: number): EndReason {
   if (code === 603) return 'declined'
@@ -137,15 +193,13 @@ function httpFailed(status: number): boolean {
 }
 
 export class CallSession {
-  readonly sessionId: string
-  callId: string
+  readonly sessionId = newId()
+  callId = newId()
   readonly kind: SessionKind
   phase: SessionPhase = 'new'
   // Unterhaltung (leave, mute, publishState …) und Anruf (callLeg, mediaRenegotiation …)
   readonly convLinks: Record<string, string> = {}
   readonly callLinks: Record<string, string> = {}
-  conversationController?: string
-  inLobby = false
   multiParty = false
   // Chat des Anrufs (Meeting oder Gruppenchat), für Einladungen
   private groupChat: GroupChat | null = null
@@ -165,16 +219,11 @@ export class CallSession {
   private cancelRenegotiation?: () => void
   private startDone = false
   private cancelAfterStart = false
-  private sawAnswer = false
-  // Eingehend
   private invite?: IncomingInvite
-  private offerFromAttach?: string
 
   constructor(kind: SessionKind, deps: SessionDeps) {
     this.kind = kind
     this.deps = deps
-    this.sessionId = deps.sessionId ?? newId()
-    this.callId = deps.callId ?? newId()
     this.setTimer = deps.setTimer ?? defaultTimer
   }
 
@@ -212,6 +261,17 @@ export class CallSession {
     return this.deps.http(method, url, body, { callId: this.callId, name })
   }
 
+  // Anfrage beim Aufbau (start, attach, accept). Scheitert sie ganz (kein Trouter, keine Adresse, Netz), ist der
+  // Anruf vorbei. body erst hier bauen, weil schon das am fehlenden Trouter scheitern kann.
+  private async setupRequest(url: string | undefined, body: () => unknown, name: string): Promise<HttpReply> {
+    try {
+      return await this.http('POST', url, body(), name)
+    } catch (e) {
+      this.end('failed', { code: 0, phrase: (e as Error).message, acceptedElsewhere: false })
+      throw e
+    }
+  }
+
   // ---------- ausgehend und Beitritt ----------
 
   async start(o: StartOptions): Promise<void> {
@@ -220,19 +280,18 @@ export class CallSession {
     this.armSetupTimer(CALL_TIMEOUTS.outgoingSetup)
     this.groupChat = o.groupChat ?? null
     if (o.muted) this.pendingMute = true
-    let res: HttpReply
-    try {
-      const base = { surl: this.surl(), session: this.sessionId, from: this.deps.self, sdp: o.offer, modalities: o.modalities, muted: o.muted, subject: o.subject, groupChat: o.groupChat, meetingInfo: o.meetingInfo, meetingData: o.meetingData }
-      const body = o.join ? joinBody(base) : startCallBody({ ...base, to: o.to ?? [] })
-      res = await this.http('POST', this.deps.conversationServiceUrl(), body, o.join ? 'join' : 'startCall')
-    } catch (e) {
-      this.end('failed', { code: 0, phrase: (e as Error).message, acceptedElsewhere: false })
-      throw e
-    }
+    const res = await this.setupRequest(
+      this.deps.conversationServiceUrl(),
+      () => {
+        const base = { surl: this.surl(), session: this.sessionId, from: this.deps.self, sdp: o.offer, modalities: o.modalities, muted: o.muted, subject: o.subject, groupChat: o.groupChat, meetingInfo: o.meetingInfo, meetingData: o.meetingData }
+        return o.join ? joinBody(base) : startCallBody({ ...base, to: o.to ?? [] })
+      },
+      o.join ? 'join' : 'startCall'
+    )
     if (this.cancelAfterStart) {
       // Während der Startanfrage aufgelegt: jetzt mit den Adressen aus der Antwort abbrechen
       this.cancelAfterStart = false
-      const leave = str(res.json?.links?.leave)
+      const leave = str((res.json as Conversation | undefined)?.links?.leave)
       if (!httpFailed(res.status) && leave) await this.http('POST', leave, leaveBody(this.deps.self, END_CANCEL), 'cancel').catch(() => undefined)
       return
     }
@@ -243,7 +302,7 @@ export class CallSession {
       throw new Error(`start-${res.status}`)
     }
     this.startDone = true
-    if (res.json) this.processConversation(res.json, true)
+    this.processConversation(res.json, true)
     this.sendPendingMute()
   }
 
@@ -253,7 +312,6 @@ export class CallSession {
     this.invite = inv
     this.callId = inv.callId
     this.multiParty = inv.multiParty
-    this.conversationController = inv.conversationController
     this.groupChat = inv.groupChat ?? null
     this.setPhase('incoming')
   }
@@ -263,52 +321,37 @@ export class CallSession {
     const inv = this.invite
     if (!inv) throw new Error('no-invite')
     this.armSetupTimer(inv.ringFor ? Math.min(inv.ringFor + 5000, 120_000) : CALL_TIMEOUTS.incomingSetup, 'missed')
-    let res: HttpReply
-    try {
-      res = await this.http('POST', inv.attachUrl, attachBody({ surl: this.surl(), session: this.sessionId, from: this.deps.self, conversationController: inv.conversationController, requireMediaContent: !inv.offer }), 'attach')
-    } catch (e) {
-      this.end('failed', { code: 0, phrase: (e as Error).message, acceptedElsewhere: false })
-      throw e
-    }
+    const res = await this.setupRequest(
+      inv.attachUrl,
+      () => attachBody({ surl: this.surl(), session: this.sessionId, from: this.deps.self, conversationController: inv.conversationController, requireMediaContent: !inv.offer }),
+      'attach'
+    )
     if (this.ended) return undefined
     if (httpFailed(res.status)) {
       this.end('failed', { code: res.status, acceptedElsewhere: false })
       throw new Error(`attach-${res.status}`)
     }
-    const ci = res.json?.callInvitation ?? {}
-    const links = ci.links ?? {}
-    for (const k of ['mediaAnswer', 'acceptance', 'callLeg', 'redirection', 'newOffer', 'progress']) if (str(links[k])) this.callLinks[k] = links[k]
-    this.offerFromAttach = str(ci.mediaContent?.blob)
-    const out = res.json?.additionalActionResponses?.[0]?.output
-    if (out) this.processConversation(out, true)
+    const reply = res.json as AttachReply | undefined
+    adoptLinks(this.callLinks, reply?.callInvitation?.links, ATTACH_CALL_LINKS)
+    this.processConversation(reply?.additionalActionResponses?.[0]?.output, true)
     if (this.callLinks.progress) {
       this.http('POST', this.callLinks.progress, progressBody(this.deps.self), 'progress').catch((e) => this.deps.log(`Anruf: progress gescheitert (${(e as Error).message})`))
     }
-    return inv.offer ?? this.offerFromAttach
-  }
-
-  get offer(): string | undefined {
-    return this.invite?.offer ?? this.offerFromAttach
+    return inv.offer ?? str(reply?.callInvitation?.mediaContent?.blob)
   }
 
   async accept(answer: string, modalities: Modality[]): Promise<void> {
     if (this.phase !== 'incoming') throw new Error('not-incoming')
     this.setPhase('accepting')
     this.armSetupTimer(CALL_TIMEOUTS.incomingSetup)
-    let res: HttpReply
-    try {
-      res = await this.http('POST', this.callLinks.acceptance, acceptanceBody({ surl: this.surl(), session: this.sessionId, from: this.deps.self, sdp: answer, modalities }), 'accept')
-    } catch (e) {
-      this.end('failed', { code: 0, phrase: (e as Error).message, acceptedElsewhere: false })
-      throw e
-    }
+    const res = await this.setupRequest(this.callLinks.acceptance, () => acceptanceBody({ surl: this.surl(), session: this.sessionId, from: this.deps.self, sdp: answer, modalities }), 'accept')
     if (this.ended) return
     if (httpFailed(res.status)) {
       // Der Anruf ist schon vorbei oder woanders angenommen
       this.end('failed', { code: res.status, acceptedElsewhere: false })
       throw new Error(`accept-${res.status}`)
     }
-    if (res.json?.callAcceptanceAcknowledgement) this.onAcceptanceAck(res.json)
+    this.onAcceptanceAck((res.json as Callback | undefined)?.callAcceptanceAcknowledgement)
   }
 
   async decline(): Promise<void> {
@@ -339,13 +382,6 @@ export class CallSession {
     } catch (e) {
       this.deps.log(`Anruf: Auflegen gescheitert (${(e as Error).message})`)
     }
-  }
-
-  // Für alle beenden (nur Organisator, Gruppenanruf)
-  async endForAll(): Promise<void> {
-    const url = this.conversationController
-    this.end('local', { code: 0, acceptedElsewhere: false })
-    if (url) await this.http('DELETE', url, leaveBody(this.deps.self, END_LOCAL_HANGUP), 'deleteConversation').catch(() => undefined)
   }
 
   setMuted(muted: boolean): void {
@@ -379,15 +415,17 @@ export class CallSession {
     return d.promise
   }
 
-  private failRenegotiation(reason: string): void {
+  // Laufende eigene Neuverhandlung abschließen: Zeitgeber aus, Promise zum Auflösen zurück
+  private takeRenegotiation(): Deferred<string> | undefined {
     const d = this.renegotiation
+    if (!d) return undefined
     this.renegotiation = undefined
     this.cancelRenegotiation?.()
-    d?.reject(new Error(`renegotiation-${reason}`))
+    return d
   }
 
-  get renegotiating(): boolean {
-    return !!this.renegotiation
+  private failRenegotiation(reason: string): void {
+    this.takeRenegotiation()?.reject(new Error(`renegotiation-${reason}`))
   }
 
   // POST an eine Adresse der Unterhaltung (publishState, sendMessage, admit, mute, addParticipant …)
@@ -416,7 +454,7 @@ export class CallSession {
   // ---------- Rückrufe ----------
 
   // Eine Trouter-Anfrage an diese Sitzung. Antwortet sofort; was Zeit braucht, läuft danach in Reihe.
-  handle(url: string, body: any, messageId?: string): { status: number; body?: string } {
+  handle(url: string, body: unknown, messageId?: string): { status: number; body?: string } {
     if (messageId) {
       if (this.seen.has(messageId)) return { status: 200 }
       this.seen.add(messageId)
@@ -424,43 +462,33 @@ export class CallSession {
     }
     const kind = callbackKind(url, body)
     if (this.ended && kind !== 'callEnd' && kind !== 'conversationEnd') return { status: kind === 'callAcceptance' ? 410 : 200 }
-    // Annahme bestätigen, im Körper der Antwort wie die Web-App (supportsSynchronousTrouterResponse)
-    let reply: { status: number; body?: string } = { status: 200 }
-    if (kind === 'callAcceptance') {
-      try {
-        reply = { status: 200, body: JSON.stringify(acceptanceAckBody(this.surl(), this.sessionId)) }
-      } catch {
-        reply = { status: 200 }
-      }
-    }
     this.enqueue(() => this.process(kind, body))
-    return reply
+    // Annahme bestätigen, im Körper der Antwort wie die Web-App (supportsSynchronousTrouterResponse)
+    const surl = kind === 'callAcceptance' ? this.deps.surl() : undefined
+    return surl ? { status: 200, body: JSON.stringify(acceptanceAckBody(surl, this.sessionId)) } : { status: 200 }
   }
 
   private enqueue(fn: () => Promise<void> | void): void {
     this.queue = this.queue.then(fn).catch((e) => this.deps.log(`Anruf: Rückruf gescheitert (${(e as Error).message})`))
   }
 
-  // Für Tests: alle eingereihten Rückrufe abgearbeitet
-  idle(): Promise<void> {
-    return this.queue
-  }
-
-  private async process(kind: string, body: any): Promise<void> {
+  private async process(kind: CallbackKind, body: unknown): Promise<void> {
+    // Bei Schlüsseln im Körper ist body ein Objekt (callbackKind)
+    const b = body as Callback
     switch (kind) {
       case 'callProgress':
         if (this.phase === 'starting') this.setPhase('ringing')
         return
       case 'mediaAnswer':
-        return this.onMediaAnswer(body.mediaAnswer)
+        return this.onMediaAnswer(b.mediaAnswer)
       case 'callAcceptance':
-        return this.onAcceptance(body.callAcceptance)
+        return this.onAcceptance(b.callAcceptance)
       case 'callAcceptanceAcknowledgement':
-        return this.onAcceptanceAck(body)
+        return this.onAcceptanceAck(b.callAcceptanceAcknowledgement)
       case 'mediaNegotiation':
-        return this.onRemoteOffer(body.mediaNegotiation)
+        return this.onRemoteOffer(b.mediaNegotiation)
       case 'mediaNegotiationFailure':
-        if (this.renegotiation) this.failRenegotiation(`rejected-${body.mediaNegotiationFailure?.code ?? ''}`)
+        if (this.renegotiation) this.failRenegotiation(`rejected-${b.mediaNegotiationFailure?.code ?? ''}`)
         return
       case 'mediaAcknowledgement':
         return
@@ -479,53 +507,45 @@ export class CallSession {
       case 'receiveMessage':
         this.deps.onEvent({ type: 'message', json: body })
         return
-      case 'controlVideoStreaming':
-        this.deps.onEvent({ type: 'videoControl', json: body })
-        return
-      case 'dominantSpeakerInfo':
-        this.deps.onEvent({ type: 'dominantSpeaker', json: body })
-        return
       case 'retargetCompleted': {
         // Wie Teams (handleRetargetCompleted): Code 0 heißt geklappt, sonst bleibt der Anruf, wo er war
-        const code = body?.retargetCompleted?.code
+        const code = b.retargetCompleted?.code
         const ok = code === 0
         this.deps.log(`Anruf: Umleitung auf den Medienserver ${ok ? 'abgeschlossen' : `gescheitert (Code ${typeof code === 'number' ? code : '?'})`}`)
         this.deps.onEvent({ type: 'retarget', ok })
         return
       }
+      case 'unknown':
+        this.deps.log(`Anruf: unbekannter Rückruf (${body && typeof body === 'object' ? Object.keys(body).slice(0, 6).join(',') : typeof body})`)
+        return
       default:
-        if (kind !== 'unknown') this.deps.onEvent({ type: 'operation', kind, json: body })
-        else this.deps.log(`Anruf: unbekannter Rückruf (${body && typeof body === 'object' ? Object.keys(body).slice(0, 6).join(',') : typeof body})`)
+        this.deps.onEvent({ type: 'operation', kind, json: body })
     }
   }
 
-  private async onMediaAnswer(a: any): Promise<void> {
+  private async onMediaAnswer(a: MediaAnswer | undefined): Promise<void> {
     const blob = str(a?.mediaContent?.blob)
-    if (this.renegotiation) {
-      const d = this.renegotiation
-      this.renegotiation = undefined
-      this.cancelRenegotiation?.()
+    const d = this.takeRenegotiation()
+    if (d) {
       const ack = str(a?.links?.mediaAcknowledgement)
       if (ack) this.http('POST', ack, null, 'mediaAcknowledgement').catch(() => undefined)
       if (blob) d.resolve(blob)
       else d.reject(new Error('renegotiation-no-sdp'))
       return
     }
-    if (this.kind === 'incoming' || this.connected) return
-    // Vorläufige Antwort beim Klingeln (frühe Medien)
+    // Vorläufige Antwort beim Klingeln (frühe Medien), nicht mehr nach der Annahme oder dem Ende
+    if (this.kind === 'incoming' || this.connected || this.ended) return
     if (a?.noRingBack !== true && this.phase === 'starting') this.setPhase('ringing')
-    if (blob && !this.sawAnswer) await this.deps.applyAnswer(blob, true).catch((e) => this.deps.log(`Anruf: vorläufige Antwort nicht angewendet (${(e as Error).message})`))
+    if (blob) await this.deps.applyAnswer(blob, true).catch((e) => this.deps.log(`Anruf: vorläufige Antwort nicht angewendet (${(e as Error).message})`))
   }
 
-  private async onAcceptance(a: any): Promise<void> {
+  private async onAcceptance(a: Acceptance | undefined): Promise<void> {
     if (!a || this.connected) return
     this.cancelSetup?.()
-    this.storeCallLinks(a.links)
-    this.inLobby = a.controllerName === 'lobby'
+    adoptLinks(this.callLinks, a.links)
     this.scheduleKeepAlive(a.callKeepAliveInterval)
+    this.setPhase(a.controllerName === 'lobby' ? 'lobby' : 'connected')
     const blob = str(a.mediaContent?.blob)
-    this.sawAnswer = true
-    this.setPhase(this.inLobby ? 'lobby' : 'connected')
     if (blob) {
       try {
         await this.deps.applyAnswer(blob, false)
@@ -538,48 +558,37 @@ export class CallSession {
     this.sendPendingMute()
   }
 
-  private onAcceptanceAck(body: any): void {
-    const a = body?.callAcceptanceAcknowledgement
+  private onAcceptanceAck(a: Acceptance | undefined): void {
     if (!a || this.connected) return
     this.cancelSetup?.()
-    this.storeCallLinks(a.links)
+    adoptLinks(this.callLinks, a.links)
     this.scheduleKeepAlive(a.callKeepAliveInterval)
     this.setPhase('connected')
     this.sendPendingMute()
   }
 
-  private storeCallLinks(links: any): void {
-    if (!links || typeof links !== 'object') return
-    for (const [k, v] of Object.entries(links)) if (str(v)) this.callLinks[k] = v as string
-  }
-
-  private async onRemoteOffer(n: any): Promise<void> {
+  private async onRemoteOffer(n: MediaNegotiation | undefined): Promise<void> {
     const blob = str(n?.mediaContent?.blob)
     const answerUrl = str(n?.links?.mediaAnswer)
     const rejectUrl = str(n?.links?.rejection)
-    if (Array.isArray(n?.callModalities)) this.deps.onEvent({ type: 'remoteHold', on: n.callModalities.length === 0 })
     // Gleichzeitige Angebote: unseres läuft schon, ihres ablehnen wie bei SIP (491)
-    if (this.renegotiation || !blob || !answerUrl) {
-      if (rejectUrl) await this.http('POST', rejectUrl, renegotiationRejectBody(this.deps.self, { code: this.renegotiation ? 491 : 488, subCode: 0, phrase: 'RenegotiationRejected' }), 'rejectRenegotiation').catch(() => undefined)
-      return
-    }
+    if (this.renegotiation || !blob || !answerUrl) return this.rejectOffer(rejectUrl, this.renegotiation ? 491 : 488)
     const escalation = n?.mediaContent?.isTwoPartyToMultiPartyEscalation === true
     const fresh = n?.mediaContent?.newOffer === true || escalation
     if (fresh) this.deps.log(`Anruf: neues Angebot${escalation ? ' (Wechsel zum Gruppenanruf)' : ''}, neue Verbindung`)
-    let answer: string | null = null
-    try {
-      answer = await this.deps.answerOffer(blob, { fresh, escalation })
-    } catch (e) {
+    const answer = await this.deps.answerOffer(blob, { fresh, escalation }).catch((e) => {
       this.deps.log(`Anruf: neues Angebot nicht beantwortet (${(e as Error).message})`)
-    }
-    if (!answer) {
-      if (rejectUrl) await this.http('POST', rejectUrl, renegotiationRejectBody(this.deps.self, { code: 488, subCode: 0, phrase: 'RenegotiationRejected' }), 'rejectRenegotiation').catch(() => undefined)
-      return
-    }
+      return null
+    })
+    if (!answer) return this.rejectOffer(rejectUrl, 488)
     await this.http('POST', answerUrl, renegotiationAnswerBody(this.surl(), this.sessionId, this.deps.self, answer, this.callId), 'renegotiationAnswer')
   }
 
-  private onRemoteEnd(body: any): void {
+  private async rejectOffer(url: string | undefined, code: number): Promise<void> {
+    if (url) await this.http('POST', url, renegotiationRejectBody(this.deps.self, { code, subCode: 0, phrase: 'RenegotiationRejected' }), 'rejectRenegotiation').catch(() => undefined)
+  }
+
+  private onRemoteEnd(body: unknown): void {
     const end = parseCallEnd(body)
     let reason: EndReason = 'remote'
     if (end.acceptedElsewhere) reason = 'answered-elsewhere'
@@ -589,15 +598,15 @@ export class CallSession {
   }
 
   // Antwort auf start/join/attach (full) oder conversationUpdate
-  private processConversation(json: any, full: boolean): void {
+  private processConversation(json: unknown, full: boolean): void {
     if (!json || typeof json !== 'object' || this.ended) return
-    const seq = typeof json.sequenceNumber === 'number' ? json.sequenceNumber : -1
+    const c = json as Conversation
+    const seq = typeof c.sequenceNumber === 'number' ? c.sequenceNumber : -1
     if (!full && seq >= 0 && seq < this.conversationSeq) return
     if (seq >= 0) this.conversationSeq = seq
-    if (str(json.conversationController)) this.conversationController = json.conversationController
-    if (json.links && typeof json.links === 'object') for (const [k, v] of Object.entries(json.links)) if (str(v)) this.convLinks[k] = v as string
-    if (json.state && typeof json.state.isMultiParty === 'boolean') this.multiParty = json.state.isMultiParty
-    this.deps.onEvent({ type: 'conversation', json, full })
+    adoptLinks(this.convLinks, c.links)
+    if (typeof c.state?.isMultiParty === 'boolean') this.multiParty = c.state.isMultiParty
+    this.deps.onEvent({ type: 'conversation', json })
     this.scheduleConversationKeepAlive()
   }
 
@@ -653,7 +662,7 @@ export class CallSession {
         this.end('failed', { code: res.status, phrase: 'conversation-gone', acceptedElsewhere: false })
         return
       }
-      if (res.json && typeof res.json === 'object' && res.json.links) this.processConversation(res.json, false)
+      if ((res.json as Conversation | undefined)?.links) this.processConversation(res.json, false)
     } catch (e) {
       this.deps.log(`Anruf: Unterhaltung erneuern gescheitert (${(e as Error).message})`)
     }

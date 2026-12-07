@@ -2,13 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deflateRawSync, deflateSync } from 'node:zlib'
 import {
-  CALL_PATHS,
   CONVERSATION_PATHS,
   END_CANCEL,
   END_DECLINE,
   END_LOCAL_HANGUP,
-  ENDPOINT_CAPABILITIES,
-  NGC_CONTENT_TYPE,
   acceptanceAckBody,
   acceptanceBody,
   attachBody,
@@ -44,6 +41,7 @@ const SELF: LocalParticipant = {
 }
 const PEER = '8:orgid:00000000-0000-0000-0000-0000000000b2'
 const CONTROLLER = 'https://api.flightproxy.teams.microsoft.com/api/v2/ep/conv-test/controller'
+const NGC = 'application/sdp-ngc-1.0'
 
 function allStrings(o: unknown, out: string[] = []): string[] {
   if (typeof o === 'string') out.push(o)
@@ -56,16 +54,16 @@ function callbacks(o: unknown): string[] {
 }
 
 test('Rückruf-Adresse: surl mit oder ohne Schrägstrich, eigene 8 Hex-Zeichen je Adresse', () => {
-  assert.equal(callbackUrl(SURL, SESSION, CALL_PATHS.end, 'abcd0123'), `${SURL}callAgent/${SESSION}/abcd0123/call/end/`)
-  assert.equal(callbackUrl(SURL.slice(0, -1), SESSION, CALL_PATHS.end, 'abcd0123'), `${SURL}callAgent/${SESSION}/abcd0123/call/end/`)
-  const a = callbackUrl(SURL, SESSION, CALL_PATHS.progress)
-  const b = callbackUrl(SURL, SESSION, CALL_PATHS.progress)
+  assert.equal(callbackUrl(SURL, SESSION, '/call/end/', 'abcd0123'), `${SURL}callAgent/${SESSION}/abcd0123/call/end/`)
+  assert.equal(callbackUrl(SURL.slice(0, -1), SESSION, '/call/end/', 'abcd0123'), `${SURL}callAgent/${SESSION}/abcd0123/call/end/`)
+  const a = callbackUrl(SURL, SESSION, '/call/progress/')
+  const b = callbackUrl(SURL, SESSION, '/call/progress/')
   assert.match(a, /\/callAgent\/[^/]+\/[0-9a-f]{8}\/call\/progress\/$/)
   assert.notEqual(a, b)
 })
 
 test('Sitzung aus der Rückruf-Adresse, auch als reiner Pfad und kodiert', () => {
-  assert.equal(sessionOfUrl(callbackUrl(SURL, SESSION, CALL_PATHS.acceptance)), SESSION)
+  assert.equal(sessionOfUrl(callbackUrl(SURL, SESSION, '/call/acceptance/')), SESSION)
   assert.equal(sessionOfUrl(`/v4/f/TESTSURL/callAgent/${SESSION}/0badf00d/conversation/rosterUpdate/?x=1`), SESSION)
   assert.equal(sessionOfUrl('/v4/f/TESTSURL/callAgent/a%20b/0badf00d/call/end/'), 'a b')
   assert.equal(sessionOfUrl('/v4/f/TESTSURL/messaging'), undefined)
@@ -73,14 +71,14 @@ test('Sitzung aus der Rückruf-Adresse, auch als reiner Pfad und kodiert', () =>
 })
 
 test('Art des Rückrufs: Schlüssel im Körper vor dem Pfad, sonst der Pfad', () => {
-  const end = callbackUrl(SURL, SESSION, CALL_PATHS.end)
+  const end = callbackUrl(SURL, SESSION, '/call/end/')
   assert.equal(callbackKind(end, { callEnd: { code: 487 } }), 'callEnd')
   // Der Körper entscheidet, auch wenn der Pfad etwas anderes sagt
-  assert.equal(callbackKind(callbackUrl(SURL, SESSION, CALL_PATHS.acceptance), { callAcceptanceAcknowledgement: {} }), 'callAcceptanceAcknowledgement')
+  assert.equal(callbackKind(callbackUrl(SURL, SESSION, '/call/acceptance/'), { callAcceptanceAcknowledgement: {} }), 'callAcceptanceAcknowledgement')
   assert.equal(callbackKind(`${callbackUrl(SURL, SESSION, CONVERSATION_PATHS.rosterUpdate)}?seq=3`, { participants: {} }), 'rosterUpdate')
   assert.equal(callbackKind(callbackUrl(SURL, SESSION, CONVERSATION_PATHS.conversationUpdate), { sequenceNumber: 4 }), 'conversationUpdate')
-  assert.equal(callbackKind(callbackUrl(SURL, SESSION, CALL_PATHS.dominantSpeakerInfo), {}), 'dominantSpeakerInfo')
-  assert.equal(callbackKind(callbackUrl(SURL, SESSION, CALL_PATHS.controlVideoStreaming), undefined), 'controlVideoStreaming')
+  assert.equal(callbackKind(callbackUrl(SURL, SESSION, '/call/csrcInfo/'), {}), 'csrcInfo')
+  assert.equal(callbackKind(callbackUrl(SURL, SESSION, '/call/controlVideoStreaming/'), undefined), 'controlVideoStreaming')
   assert.equal(callbackKind(end, {}), 'unknown')
   assert.equal(callbackKind(undefined, null), 'unknown')
 })
@@ -108,9 +106,9 @@ test('Neuer Anruf: Empfänger, Angebot, Fähigkeiten und alle Rückrufe auf der 
   })
   assert.deepEqual(body.participants.to, [{ id: PEER, displayName: 'Max Muster' }, { id: '8:orgid:00000000-0000-0000-0000-0000000000c3' }])
   assert.equal(body.participants.from.endpointId, SELF.endpointId)
-  assert.deepEqual(body.callInvitation.mediaContent, { contentType: NGC_CONTENT_TYPE, blob: 'v=0 angebot' })
+  assert.deepEqual(body.callInvitation.mediaContent, { contentType: NGC, blob: 'v=0 angebot' })
   assert.deepEqual(body.callInvitation.callModalities, ['Audio', 'Video'])
-  assert.equal(body.endpointCapabilities, ENDPOINT_CAPABILITIES)
+  assert.equal(body.endpointCapabilities, 1255)
   assert.deepEqual(body.endpointState, { endpointStateSequenceNumber: 0, state: { isMuted: true } })
   assert.equal(body.conversationRequest.suppressDialout, false)
   assert.deepEqual(Object.keys(body.callInvitation.links).sort(), ['acceptance', 'end', 'mediaAnswer', 'progress', 'redirection'])
@@ -124,13 +122,12 @@ test('Neuer Anruf: Empfänger, Angebot, Fähigkeiten und alle Rückrufe auf der 
   }
   // Jede Adresse eigene Zufallszeichen
   assert.equal(new Set(urls).size, urls.length)
-})
 
-test('Ohne Stummschaltung kein state im endpointState', () => {
-  const body: any = startCallBody({ surl: SURL, session: SESSION, from: SELF, sdp: 'x', modalities: ['Audio'], to: [{ id: PEER }] })
-  assert.deepEqual(body.endpointState, { endpointStateSequenceNumber: 0 })
-  assert.equal(body.groupChat, null)
-  assert.equal(body.meetingInfo, null)
+  // Ohne Stummschaltung kein state im endpointState
+  const plain: any = startCallBody({ surl: SURL, session: SESSION, from: SELF, sdp: 'x', modalities: ['Audio'], to: [{ id: PEER }] })
+  assert.deepEqual(plain.endpointState, { endpointStateSequenceNumber: 0 })
+  assert.equal(plain.groupChat, null)
+  assert.equal(plain.meetingInfo, null)
 })
 
 test('Beitritt: ohne Empfänger, ohne Anwahl, meetingData nur wenn angegeben', () => {
@@ -138,6 +135,7 @@ test('Beitritt: ohne Empfänger, ohne Anwahl, meetingData nur wenn angegeben', (
   const plain: any = joinBody({ ...base, groupChat: { threadId: '19:test-thread@thread.v2', messageId: null }, meetingInfo: { tenantId: 't-1', organizerId: 'o-1' } })
   assert.equal(plain.participants.to, undefined)
   assert.equal(plain.conversationRequest.suppressDialout, true)
+  assert.deepEqual(Object.keys(plain.conversationRequest.links), ['conversationEnd', 'conversationUpdate', 'localParticipantUpdate', 'addParticipantSuccess', 'addParticipantFailure', 'receiveMessage'])
   assert.deepEqual(plain.groupChat, { threadId: '19:test-thread@thread.v2', messageId: null })
   assert.deepEqual(plain.meetingInfo, { tenantId: 't-1', organizerId: 'o-1' })
   assert.equal('meetingData' in plain, false)
@@ -168,8 +166,8 @@ test('progress, Annahme und Bestätigung der Annahme', () => {
 })
 
 test('Auflegen, Abbrechen und Ablehnen tragen die richtigen Codes', () => {
-  assert.equal((leaveBody(SELF, END_LOCAL_HANGUP) as any).callTransactionEnd.code, 0)
-  const cancel: any = leaveBody(SELF, END_CANCEL)
+  assert.equal(leaveBody(SELF, END_LOCAL_HANGUP).callTransactionEnd.code, 0)
+  const cancel = leaveBody(SELF, END_CANCEL)
   assert.equal(cancel.callTransactionEnd.code, 487)
   assert.equal(cancel.conversationTransactionEnd.code, 0)
   assert.equal(cancel.participants.from.id, SELF.id)
@@ -177,13 +175,13 @@ test('Auflegen, Abbrechen und Ablehnen tragen die richtigen Codes', () => {
 })
 
 test('Neues eigenes Angebot: mediaAnswer und rejection teilen die Zufallszeichen', () => {
-  const body: any = renegotiationBody(SURL, SESSION, SELF, 'v=0 neu', ['Audio', 'Video'])
+  const body = renegotiationBody(SURL, SESSION, SELF, 'v=0 neu', ['Audio', 'Video'])
   const { mediaAnswer, rejection } = body.mediaNegotiation.links
   assert.match(mediaAnswer, /\/call\/mediaAnswer\/$/)
   assert.match(rejection, /\/call\/rejection\/$/)
   assert.equal(mediaAnswer.replace('/call/mediaAnswer/', ''), rejection.replace('/call/rejection/', ''))
   assert.deepEqual(body.mediaNegotiation.callModalities, ['Audio', 'Video'])
-  const answer: any = renegotiationAnswerBody(SURL, SESSION, SELF, 'v=0 antwort', 'call-1')
+  const answer = renegotiationAnswerBody(SURL, SESSION, SELF, 'v=0 antwort', 'call-1')
   assert.equal(answer.mediaAnswer.mediaContent.blob, 'v=0 antwort')
   assert.deepEqual(answer.debugContent, { callId: 'call-1', endpointId: SELF.endpointId })
   assert.deepEqual(renegotiationRejectBody(SELF, { code: 491, subCode: 0, phrase: 'RenegotiationRejected' }), {
@@ -192,7 +190,7 @@ test('Neues eigenes Angebot: mediaAnswer und rejection teilen die Zufallszeichen
 })
 
 test('Keepalive der Unterhaltung nennt alle Rückrufe der Unterhaltung erneut', () => {
-  const body: any = conversationKeepAliveBody(SURL, SESSION, SELF)
+  const body = conversationKeepAliveBody(SURL, SESSION, SELF)
   assert.deepEqual(Object.keys(body.links).sort(), Object.keys(CONVERSATION_PATHS).sort())
   for (const u of callbacks(body)) assert.equal(sessionOfUrl(u), SESSION)
 })
@@ -207,7 +205,7 @@ function payload(extra: Record<string, any> = {}, notification: Record<string, a
       from: { id: PEER, displayName: 'Max Muster' },
       to: { participantId: 'leg-0001' },
       links: { attach: 'https://api.flightproxy.teams.microsoft.com/api/v2/ep/attach-test' },
-      mediaContent: { blob: OFFER_VIDEO, contentType: NGC_CONTENT_TYPE },
+      mediaContent: { blob: OFFER_VIDEO, contentType: NGC },
       routingTimeout: '00:00:45',
       ...notification
     },
@@ -251,22 +249,16 @@ test('Eingehender Anruf: Anrufer, eigene Teilnehmer-ID, Adressen, Angebot und Kl
   assert.deepEqual(inv.groupChat, { threadId: '19:test-thread@thread.v2', messageId: '1700000000000' })
 })
 
-test('Video aus callModalities, sonst aus dem Angebot', () => {
+// Im Dialekt sdp-ngc steht die Richtung vor a=label (siehe test/fixtures/calling/service-p2p-answer.sdp). Die
+// Richtung zählt nur im eigenen m-Abschnitt, nicht die des folgenden (meist x-data).
+test('Video aus callModalities, sonst aus dem Angebot im Dialekt sdp-ngc', () => {
   assert.equal(parseIncoming(payload({}, { callModalities: ['Audio'] }))?.video, false)
   assert.equal(parseIncoming(payload({}, { callModalities: ['Audio', 'Video'] }))?.video, true)
+  assert.equal(parseIncoming(payload())?.video, true)
   const audioOnly = OFFER_VIDEO.replace('m=video 50020', 'm=video 0')
   assert.equal(parseIncoming(payload({}, { mediaContent: { blob: audioOnly } }))?.video, false)
   assert.equal(parseIncoming(payload({}, { mediaContent: undefined }))?.video, false)
-})
-
-// Im Dialekt sdp-ngc steht die Richtung vor a=label (siehe test/fixtures/calling/service-p2p-answer.sdp). Die
-// Richtung zählt nur im eigenen m-Abschnitt, nicht die des folgenden (meist x-data).
-test('Video-Angebot im Dialekt sdp-ngc (Richtung vor a=label) gilt als Video', () => {
-  assert.equal(parseIncoming(payload())?.video, true)
-})
-
-test('Audio-Angebot mit inaktivem Video und folgendem Datenkanal gilt nicht als Video', () => {
-  const offer = [
+  const inactiveVideoThenData = [
     'v=0',
     'm=audio 50010 RTP/SAVP 111',
     'a=sendrecv',
@@ -279,7 +271,7 @@ test('Audio-Angebot mit inaktivem Video und folgendem Datenkanal gilt nicht als 
     'a=label:data',
     ''
   ].join('\r\n')
-  assert.equal(parseIncoming(payload({}, { mediaContent: { blob: offer } }))?.video, false)
+  assert.equal(parseIncoming(payload({}, { mediaContent: { blob: inactiveVideoThenData } }))?.video, false)
 })
 
 test('Eingehender Anruf ohne attach oder conversationController: null', () => {
@@ -318,10 +310,12 @@ test('Besprechungslink meetup-join: Thread, Nachricht, Mandant und Organisator',
 })
 
 test('Besprechungslink ohne oder mit kaputtem context: nur Thread und Nachricht', () => {
-  const link = parseMeetingLink('https://teams.microsoft.com/l/meetup-join/19%3ameeting_TESTMEETING%40thread.v2/1700000000000?context=%7Bkaputt')
-  assert.equal(link?.threadId, '19:meeting_TESTMEETING@thread.v2')
-  assert.equal(link?.messageId, '1700000000000')
-  assert.equal(link?.tenantId, undefined)
+  for (const context of ['%7Bkaputt', 'null']) {
+    const link = parseMeetingLink(`https://teams.microsoft.com/l/meetup-join/19%3ameeting_TESTMEETING%40thread.v2/1700000000000?context=${context}`)
+    assert.equal(link?.threadId, '19:meeting_TESTMEETING@thread.v2')
+    assert.equal(link?.messageId, '1700000000000')
+    assert.equal(link?.tenantId, undefined)
+  }
 })
 
 test('Besprechungslink /meet/<Code>?p=<Kennwort>', () => {
@@ -330,11 +324,8 @@ test('Besprechungslink /meet/<Code>?p=<Kennwort>', () => {
   assert.equal(parseMeetingLink('https://teams.microsoft.com/meet/1234567890123')?.meetingData?.passcode, undefined)
 })
 
-test('Kein Besprechungslink: null', () => {
+test('Kein Besprechungslink oder kaputte Prozent-Kodierung: null statt Ausnahme', () => {
   assert.equal(parseMeetingLink('kein link'), null)
   assert.equal(parseMeetingLink('https://teams.microsoft.com/l/chat/19:abc@thread.v2/0'), null)
-})
-
-test('Besprechungslink mit kaputter Prozent-Kodierung: null statt Ausnahme', () => {
   assert.equal(parseMeetingLink('https://teams.microsoft.com/l/meetup-join/19%3ameeting_%E0%A4%A@thread.v2/0'), null)
 })

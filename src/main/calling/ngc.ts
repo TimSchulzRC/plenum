@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 // Bausteine des Anrufprotokolls der Teams-Web-App („NGC“): Rückruf-Adressen, Kopfzeilen und die Körper der
 // Anfragen an den Anrufdienst. Rein und ohne Electron, damit die Tests sie direkt laden.
 //
@@ -6,29 +5,29 @@
 // Umgekehrt nennt Plenum dem Dienst Rückruf-Adressen auf seiner Trouter-Verbindung:
 // <surl>callAgent/<Sitzung>/<8 Hex>/<Pfad>. Was dort ankommt, ordnet der Körper zu (callAcceptance, callEnd …)
 // oder, wo der fehlt, der Pfad (rosterUpdate, conversationUpdate …).
+//
+// JSON des Dienstes ist ungeprüft: In den Typen dafür steht unknown, wo der Code den Wert prüft, und der
+// erwartete Typ, wo er ihn unverändert weiterreicht.
 import { inflateRawSync, inflateSync } from 'node:zlib'
 import { randomBytes, randomUUID } from 'node:crypto'
 
-export const NGC_CONTENT_TYPE = 'application/sdp-ngc-1.0'
+const NGC_CONTENT_TYPE = 'application/sdp-ngc-1.0'
 export const DEFAULT_CONVERSATION_SERVICE = 'https://api.flightproxy.teams.microsoft.com/api/v2/epconv/'
 // Version des Anruf-Stacks der Web-App (Kennung im X-Microsoft-Skype-Client)
 const TS_CALLING_VERSION = '2026.42.01.12'
 
 // Rückrufe zum Anruf (callInvitation, callAcceptance, mediaNegotiation)
-export const CALL_PATHS = {
+const CALL_PATHS = {
   mediaAcknowledgement: '/call/mediaAcknowledgement/',
   rejection: '/call/rejection/',
-  acknowledgement: '/call/acknowledgement/',
   mediaRenegotiation: '/call/mediaRenegotiation/',
   replacement: '/call/replacement/',
   progress: '/call/progress/',
   mediaAnswer: '/call/mediaAnswer/',
-  newMediaOffer: '/call/newMediaOffer/',
   redirection: '/call/redirection/',
   balanceUpdate: '/call/balanceUpdate/',
   acceptance: '/call/acceptance/',
   controlVideoStreaming: '/call/controlVideoStreaming/',
-  dominantSpeakerInfo: '/call/dominantSpeakerInfo/',
   csrcInfo: '/call/csrcInfo/',
   end: '/call/end/',
   retargetCompletion: '/call/retargetCompletion/',
@@ -36,7 +35,7 @@ export const CALL_PATHS = {
   updateMediaDescriptions: '/call/updateMediaDescriptions'
 } as const
 
-// Rückrufe zur Unterhaltung (Roster, Zustand, Nachrichten)
+// Rückrufe zur Unterhaltung (Roster, Zustand, Nachrichten). Der Keepalive der Unterhaltung nennt sie alle.
 export const CONVERSATION_PATHS = {
   conversationEnd: '/conversation/conversationEnd/',
   conversationUpdate: '/conversation/conversationUpdate/',
@@ -59,11 +58,19 @@ export const CONVERSATION_PATHS = {
   updateMeetingStatesStatus: '/conversation/updateMeetingStatesStatus/',
   muteUnmuteAsync: '/conversation/muteUnmuteAsync/'
 } as const
+type ConversationPath = keyof typeof CONVERSATION_PATHS
+
+// Welche Rückrufe welche Anfrage nennt, wie in der Web-App
+const START_CONVERSATION_LINKS = ['conversationEnd', 'conversationUpdate', 'localParticipantUpdate', 'addParticipantSuccess', 'addParticipantFailure', 'addModalitySuccess', 'addModalityFailure', 'confirmUnmute', 'receiveMessage'] as const
+const JOIN_CONVERSATION_LINKS = ['conversationEnd', 'conversationUpdate', 'localParticipantUpdate', 'addParticipantSuccess', 'addParticipantFailure', 'receiveMessage'] as const
+const INVITATION_LINKS = ['progress', 'mediaAnswer', 'acceptance', 'redirection', 'end'] as const
+const ACCEPTED_CALL_LINKS = ['mediaRenegotiation', 'transfer', 'replacement', 'balanceUpdate', 'retargetCompletion', 'controlVideoStreaming', 'updateMediaDescriptions'] as const
+const MEDIA_CONTROLLER_LINKS = ['controlVideoStreaming', 'csrcInfo'] as const
 
 // Fähigkeiten dieses Endpunkts, wie die Web-App sie meldet: 1 Gruppenvideo, 2 Bildschirmfreigabe über den
 // Dienst, 4 Gruppenanrufe ohne Gastgeber, 32 bei Konflikt automatisch beitreten, 64 Stummschalten durch den
 // Dienst, 128 komprimierte Rückrufe, 1024 immer gesetzt
-export const ENDPOINT_CAPABILITIES = 1 | 2 | 4 | 32 | 64 | 128 | 1024
+const ENDPOINT_CAPABILITIES = 1 | 2 | 4 | 32 | 64 | 128 | 1024
 
 export const CALL_TIMEOUTS = {
   outgoingSetup: 90_000,
@@ -82,12 +89,17 @@ export interface LocalParticipant {
 
 export type Modality = 'Audio' | 'Video' | 'ScreenSharer' | 'ScreenViewer'
 
-export function randomHex8(): string {
-  return randomBytes(4).toString('hex')
+interface Recipient {
+  id: string
+  displayName?: string
 }
 
 export function newId(): string {
   return randomUUID()
+}
+
+function randomHex8(): string {
+  return randomBytes(4).toString('hex')
 }
 
 // Rückruf-Adresse. Jede bekommt eigene 8 Hex-Zeichen wie in der Web-App.
@@ -96,10 +108,14 @@ export function callbackUrl(surl: string, sessionId: string, path: string, rand 
   return `${base}callAgent/${sessionId}/${rand}${path}`
 }
 
-export function linkSet<K extends string>(surl: string, sessionId: string, paths: Record<K, string>, keys: readonly K[]): Record<K, string> {
-  const out = {} as Record<K, string>
-  for (const k of keys) out[k] = callbackUrl(surl, sessionId, paths[k])
-  return out
+const PATHS = { ...CALL_PATHS, ...CONVERSATION_PATHS }
+
+function linkSet<K extends keyof typeof PATHS>(surl: string, sessionId: string, keys: readonly K[]): Record<K, string> {
+  return Object.fromEntries(keys.map((k) => [k, callbackUrl(surl, sessionId, PATHS[k])])) as Record<K, string>
+}
+
+function roster(surl: string, sessionId: string) {
+  return { type: 'Delta', rosterUpdate: callbackUrl(surl, sessionId, CONVERSATION_PATHS.rosterUpdate) }
 }
 
 // Sitzung einer Rückruf-Adresse: …/callAgent/<Sitzung>/<8 Hex>/…
@@ -128,14 +144,14 @@ const BODY_KEYS = [
   'conversationEnd',
   'mediaOfferReady'
 ] as const
-export type CallbackKind = (typeof BODY_KEYS)[number] | keyof typeof CONVERSATION_PATHS | 'controlVideoStreaming' | 'dominantSpeakerInfo' | 'csrcInfo' | 'unknown'
+export type CallbackKind = (typeof BODY_KEYS)[number] | ConversationPath | (typeof MEDIA_CONTROLLER_LINKS)[number] | 'unknown'
 
-export function callbackKind(url: string | undefined, body: any): CallbackKind {
-  if (body && typeof body === 'object') for (const k of BODY_KEYS) if (k in body) return k
+export function callbackKind(url: string | undefined, body: unknown): CallbackKind {
+  const key = body && typeof body === 'object' ? BODY_KEYS.find((k) => k in body) : undefined
+  if (key) return key
   const path = (url ?? '').split('?')[0]
-  for (const [k, p] of Object.entries(CONVERSATION_PATHS)) if (path.endsWith(p)) return k as CallbackKind
-  for (const k of ['controlVideoStreaming', 'dominantSpeakerInfo', 'csrcInfo'] as const) if (path.endsWith(CALL_PATHS[k])) return k
-  return 'unknown'
+  const conversation = (Object.keys(CONVERSATION_PATHS) as ConversationPath[]).find((k) => path.endsWith(CONVERSATION_PATHS[k]))
+  return conversation ?? MEDIA_CONTROLLER_LINKS.find((k) => path.endsWith(CALL_PATHS[k])) ?? 'unknown'
 }
 
 // Kennung im X-Microsoft-Skype-Client: SkypeSpaces/<Version>/os=…; osVer=…; deviceType=…; browser=…; browserVer=…/TsCallingVersion=…
@@ -156,12 +172,16 @@ export function requestHeaders(opts: { skypeToken: string; callId: string; clien
   return h
 }
 
-export function mediaContent(blob: string): { contentType: string; blob: string } {
+function mediaContent(blob: string) {
   return { contentType: NGC_CONTENT_TYPE, blob }
 }
 
-export function participant(p: LocalParticipant): Record<string, unknown> {
+function participant(p: LocalParticipant) {
   return { id: p.id, displayName: p.displayName, endpointId: p.endpointId, participantId: p.participantId, languageId: p.languageId }
+}
+
+function recipients(to: Recipient[]): Recipient[] {
+  return to.map((t) => (t.displayName ? { id: t.id, displayName: t.displayName } : { id: t.id }))
 }
 
 export function modalities(opts: { video?: boolean; sharing?: boolean }): Modality[] {
@@ -169,28 +189,6 @@ export function modalities(opts: { video?: boolean; sharing?: boolean }): Modali
   if (opts.video) out.push('Video')
   if (opts.sharing) out.push('ScreenSharer')
   return out
-}
-
-function conversationRequestLinks(surl: string, session: string): Record<string, string> {
-  return linkSet(surl, session, CONVERSATION_PATHS, [
-    'conversationEnd',
-    'conversationUpdate',
-    'localParticipantUpdate',
-    'addParticipantSuccess',
-    'addParticipantFailure',
-    'addModalitySuccess',
-    'addModalityFailure',
-    'confirmUnmute',
-    'receiveMessage'
-  ])
-}
-
-function invitationLinks(surl: string, session: string): Record<string, string> {
-  return linkSet(surl, session, CALL_PATHS, ['progress', 'mediaAnswer', 'acceptance', 'redirection', 'end'])
-}
-
-export function mediaControllerLinks(surl: string, session: string): Record<string, string> {
-  return linkSet(surl, session, CALL_PATHS, ['controlVideoStreaming', 'csrcInfo'])
 }
 
 export interface GroupChat {
@@ -210,7 +208,7 @@ export interface MeetingData {
   passcode?: string
 }
 
-export interface StartOptions {
+interface StartOptions {
   surl: string
   session: string
   from: LocalParticipant
@@ -223,23 +221,28 @@ export interface StartOptions {
   meetingData?: MeetingData | null
 }
 
-function endpointState(muted: boolean | undefined, seq: number): Record<string, unknown> {
-  return muted ? { endpointStateSequenceNumber: seq, state: { isMuted: true } } : { endpointStateSequenceNumber: seq }
+function conversationRequest(o: StartOptions, suppressDialout: boolean, links: readonly ConversationPath[]) {
+  return {
+    conversationType: null,
+    subject: o.subject,
+    suppressDialout,
+    roster: roster(o.surl, o.session),
+    properties: { allowConversationWithoutHost: true, enableGroupCallEventMessages: true, enableGroupCallUpgradeMessage: false },
+    links: linkSet(o.surl, o.session, links)
+  }
+}
+
+// Zustand beim Start: Stummschaltung nur, wenn gesetzt
+function initialEndpointState(muted: boolean | undefined) {
+  return muted ? { endpointStateSequenceNumber: 0, state: { isMuted: true } } : { endpointStateSequenceNumber: 0 }
 }
 
 // Neuer Anruf an Personen (1:1 oder Gruppe, mit groupChat für Gruppenchats)
-export function startCallBody(o: StartOptions & { to: { id: string; displayName?: string }[] }): Record<string, unknown> {
+export function startCallBody(o: StartOptions & { to: Recipient[] }) {
   return {
-    conversationRequest: {
-      conversationType: null,
-      subject: o.subject,
-      suppressDialout: false,
-      roster: { type: 'Delta', rosterUpdate: callbackUrl(o.surl, o.session, CONVERSATION_PATHS.rosterUpdate) },
-      properties: { allowConversationWithoutHost: true, enableGroupCallEventMessages: true, enableGroupCallUpgradeMessage: false },
-      links: conversationRequestLinks(o.surl, o.session)
-    },
+    conversationRequest: conversationRequest(o, false, START_CONVERSATION_LINKS),
     contentSharing: null,
-    participants: { from: participant(o.from), to: o.to.map((t) => (t.displayName ? { id: t.id, displayName: t.displayName } : { id: t.id })) },
+    participants: { from: participant(o.from), to: recipients(o.to) },
     capabilities: null,
     endpointCapabilities: ENDPOINT_CAPABILITIES,
     clientEndpointCapabilities: null,
@@ -247,14 +250,14 @@ export function startCallBody(o: StartOptions & { to: { id: string; displayName?
     groupContext: null,
     groupChat: o.groupChat ?? null,
     meetingInfo: o.meetingInfo ?? null,
-    endpointState: endpointState(o.muted, 0),
+    endpointState: initialEndpointState(o.muted),
     callInvitation: {
       callModalities: o.modalities,
       replaces: null,
       transferor: null,
       customContext: null,
-      links: invitationLinks(o.surl, o.session),
-      clientContentForMediaController: mediaControllerLinks(o.surl, o.session),
+      links: linkSet(o.surl, o.session, INVITATION_LINKS),
+      clientContentForMediaController: linkSet(o.surl, o.session, MEDIA_CONTROLLER_LINKS),
       mediaContent: mediaContent(o.sdp),
       voicemailSettings: {}
     }
@@ -262,23 +265,9 @@ export function startCallBody(o: StartOptions & { to: { id: string; displayName?
 }
 
 // Beitritt zu einer bestehenden oder durch threadId bestimmten Unterhaltung (Besprechung, Gruppenanruf)
-export function joinBody(o: StartOptions): Record<string, unknown> {
-  const body: Record<string, unknown> = {
-    conversationRequest: {
-      conversationType: null,
-      subject: o.subject,
-      suppressDialout: true,
-      roster: { type: 'Delta', rosterUpdate: callbackUrl(o.surl, o.session, CONVERSATION_PATHS.rosterUpdate) },
-      properties: { allowConversationWithoutHost: true, enableGroupCallEventMessages: true, enableGroupCallUpgradeMessage: false },
-      links: linkSet(o.surl, o.session, CONVERSATION_PATHS, [
-        'conversationEnd',
-        'conversationUpdate',
-        'localParticipantUpdate',
-        'addParticipantSuccess',
-        'addParticipantFailure',
-        'receiveMessage'
-      ])
-    },
+export function joinBody(o: StartOptions) {
+  return {
+    conversationRequest: conversationRequest(o, true, JOIN_CONVERSATION_LINKS),
     groupContext: null,
     groupChat: o.groupChat ?? null,
     participants: { from: participant(o.from) },
@@ -287,22 +276,21 @@ export function joinBody(o: StartOptions): Record<string, unknown> {
     clientEndpointCapabilities: null,
     endpointMetadata: {},
     meetingInfo: o.meetingInfo ?? null,
-    endpointState: endpointState(o.muted, 0),
+    endpointState: initialEndpointState(o.muted),
     callInvitation: {
       replaces: null,
       transferor: null,
-      links: invitationLinks(o.surl, o.session),
-      clientContentForMediaController: mediaControllerLinks(o.surl, o.session),
+      links: linkSet(o.surl, o.session, INVITATION_LINKS),
+      clientContentForMediaController: linkSet(o.surl, o.session, MEDIA_CONTROLLER_LINKS),
       mediaContent: mediaContent(o.sdp),
       callModalities: o.modalities
-    }
+    },
+    ...(o.meetingData ? { meetingData: o.meetingData } : {})
   }
-  if (o.meetingData) body.meetingData = o.meetingData
-  return body
 }
 
 // Eingehender Anruf: klingelnder Endpunkt werden und gleich der Unterhaltung beitreten (Roster, Ende)
-export function attachBody(o: { surl: string; session: string; from: LocalParticipant; conversationController: string; requireMediaContent: boolean }): Record<string, unknown> {
+export function attachBody(o: { surl: string; session: string; from: LocalParticipant; conversationController: string; requireMediaContent: boolean }) {
   return {
     attach: { requireMediaContent: o.requireMediaContent, links: { end: callbackUrl(o.surl, o.session, CALL_PATHS.end) } },
     capabilities: null,
@@ -312,17 +300,7 @@ export function attachBody(o: { surl: string; session: string; from: LocalPartic
         input: {
           capabilities: null,
           endpointCapabilities: ENDPOINT_CAPABILITIES,
-          conversationRequest: {
-            roster: { type: 'Delta', rosterUpdate: callbackUrl(o.surl, o.session, CONVERSATION_PATHS.rosterUpdate) },
-            links: linkSet(o.surl, o.session, CONVERSATION_PATHS, [
-              'conversationEnd',
-              'conversationUpdate',
-              'localParticipantUpdate',
-              'addParticipantSuccess',
-              'addParticipantFailure',
-              'receiveMessage'
-            ])
-          },
+          conversationRequest: { roster: roster(o.surl, o.session), links: linkSet(o.surl, o.session, JOIN_CONVERSATION_LINKS) },
           endpointMetadata: {},
           participants: { from: participant(o.from) }
         },
@@ -334,11 +312,11 @@ export function attachBody(o: { surl: string; session: string; from: LocalPartic
   }
 }
 
-export function progressBody(from: LocalParticipant): Record<string, unknown> {
+export function progressBody(from: LocalParticipant) {
   return { callProgress: { sender: participant(from), status: 'ringing', phrase: 'ringing' } }
 }
 
-export function acceptanceBody(o: { surl: string; session: string; from: LocalParticipant; sdp: string; modalities: Modality[] }): Record<string, unknown> {
+export function acceptanceBody(o: { surl: string; session: string; from: LocalParticipant; sdp: string; modalities: Modality[] }) {
   return {
     callAcceptance: {
       acceptedBy: participant(o.from),
@@ -346,21 +324,17 @@ export function acceptanceBody(o: { surl: string; session: string; from: LocalPa
       capabilities: null,
       endpointCapabilities: ENDPOINT_CAPABILITIES,
       clientEndpointCapabilities: null,
-      links: linkSet(o.surl, o.session, CALL_PATHS, ['mediaRenegotiation', 'transfer', 'replacement', 'balanceUpdate', 'retargetCompletion', 'controlVideoStreaming', 'updateMediaDescriptions']),
-      clientContentForMediaController: mediaControllerLinks(o.surl, o.session),
+      links: linkSet(o.surl, o.session, ACCEPTED_CALL_LINKS),
+      clientContentForMediaController: linkSet(o.surl, o.session, MEDIA_CONTROLLER_LINKS),
       mediaContent: mediaContent(o.sdp),
       callKeepAliveInterval: null
     }
   }
 }
 
-// Antwort auf callAcceptance (im Körper der Trouter-Antwort oder an links.acknowledgement)
-export function acceptanceAckBody(surl: string, session: string): Record<string, unknown> {
-  return {
-    callAcceptanceAcknowledgement: {
-      links: linkSet(surl, session, CALL_PATHS, ['mediaRenegotiation', 'transfer', 'replacement', 'balanceUpdate', 'retargetCompletion', 'controlVideoStreaming', 'updateMediaDescriptions'])
-    }
-  }
+// Antwort auf callAcceptance, im Körper der Trouter-Antwort
+export function acceptanceAckBody(surl: string, session: string) {
+  return { callAcceptanceAcknowledgement: { links: linkSet(surl, session, ACCEPTED_CALL_LINKS) } }
 }
 
 export interface TransactionEnd {
@@ -375,7 +349,7 @@ export const END_CANCEL: TransactionEnd = { code: 487, subCode: 0, phrase: 'Call
 export const END_DECLINE: TransactionEnd = { code: 603, subCode: 0, phrase: 'CallEndReasonLocalUserInitiated', resultCategories: ['Success'] }
 
 // Auflegen nach dem Verbinden (Code 0) oder Abbrechen beim Klingeln (487)
-export function leaveBody(from: LocalParticipant, end: TransactionEnd): Record<string, unknown> {
+export function leaveBody(from: LocalParticipant, end: TransactionEnd) {
   return {
     participants: { from: participant(from) },
     conversationTransactionEnd: { reason: 'noError', code: 0, phrase: 'CallEndReasonConversationNoModality' },
@@ -383,29 +357,30 @@ export function leaveBody(from: LocalParticipant, end: TransactionEnd): Record<s
   }
 }
 
-export function callEndBody(end: TransactionEnd): Record<string, unknown> {
+export function callEndBody(end: TransactionEnd) {
   return { callEnd: end }
 }
 
-export function keepAliveBody(): Record<string, unknown> {
+export function keepAliveBody() {
   return { callParticipantUpdate: {} }
 }
 
 // Unterhaltung am Leben halten und dabei alle Rückruf-Adressen erneut nennen
-export function conversationKeepAliveBody(surl: string, session: string, from: LocalParticipant): Record<string, unknown> {
+export function conversationKeepAliveBody(surl: string, session: string, from: LocalParticipant) {
   return {
     participants: { from: participant(from) },
-    roster: { type: 'Delta', rosterUpdate: callbackUrl(surl, session, CONVERSATION_PATHS.rosterUpdate) },
-    links: linkSet(surl, session, CONVERSATION_PATHS, Object.keys(CONVERSATION_PATHS) as (keyof typeof CONVERSATION_PATHS)[])
+    roster: roster(surl, session),
+    links: linkSet(surl, session, Object.keys(CONVERSATION_PATHS) as ConversationPath[])
   }
 }
 
-export function endpointStateBody(from: LocalParticipant, muted: boolean, seq: number): Record<string, unknown> {
+export function endpointStateBody(from: LocalParticipant, muted: boolean, seq: number) {
   return { from: participant(from), endpointState: { state: { isMuted: muted }, endpointStateSequenceNumber: seq } }
 }
 
 // Eigenes neues Angebot im laufenden Anruf (Kamera, Freigabe). Antwort kommt als mediaAnswer an links.mediaAnswer.
-export function renegotiationBody(surl: string, session: string, from: LocalParticipant, sdp: string, callModalities: Modality[] = []): Record<string, unknown> {
+// mediaAnswer und rejection teilen sich die Zufallszeichen.
+export function renegotiationBody(surl: string, session: string, from: LocalParticipant, sdp: string, callModalities: Modality[]) {
   const rand = randomHex8()
   return {
     mediaNegotiation: {
@@ -418,37 +393,31 @@ export function renegotiationBody(surl: string, session: string, from: LocalPart
 }
 
 // Antwort auf ein neues Angebot der Gegenseite
-export function renegotiationAnswerBody(surl: string, session: string, from: LocalParticipant, sdp: string, callId: string): Record<string, unknown> {
+export function renegotiationAnswerBody(surl: string, session: string, from: LocalParticipant, sdp: string, callId: string) {
   return {
     mediaAnswer: {
       callModalities: [],
       sender: participant(from),
       links: { mediaAcknowledgement: callbackUrl(surl, session, CALL_PATHS.mediaAcknowledgement) },
-      clientContentForMediaController: mediaControllerLinks(surl, session),
+      clientContentForMediaController: linkSet(surl, session, MEDIA_CONTROLLER_LINKS),
       mediaContent: mediaContent(sdp)
     },
     debugContent: { callId, endpointId: from.endpointId }
   }
 }
 
-export function renegotiationRejectBody(from: LocalParticipant, end: TransactionEnd): Record<string, unknown> {
+export function renegotiationRejectBody(from: LocalParticipant, end: TransactionEnd) {
   return { mediaNegotiationFailure: { sender: participant(from), ...end } }
 }
 
 // Weitere Personen einladen wie die Web-App: mit den Rückruf-Links für Erfolg und Fehler, in Meetings und
 // Gruppenchats (über links.addParticipantAndModality) zusätzlich mit dem Chat. Ohne die Links lehnte der Dienst
 // im Live-Test mit 400 ab.
-export function addParticipantBody(o: {
-  surl: string
-  session: string
-  from: LocalParticipant
-  to: { id: string; displayName?: string }[]
-  groupChat?: GroupChat | null
-}): Record<string, unknown> {
+export function addParticipantBody(o: { surl: string; session: string; from: LocalParticipant; to: Recipient[]; groupChat?: GroupChat | null }) {
   return {
-    participants: { from: participant(o.from), to: o.to.map((p) => (p.displayName ? { id: p.id, displayName: p.displayName } : { id: p.id })) },
+    participants: { from: participant(o.from), to: recipients(o.to) },
     ...(o.groupChat ? { groupContext: null, groupChat: o.groupChat } : {}),
-    links: linkSet(o.surl, o.session, CONVERSATION_PATHS, ['addParticipantSuccess', 'addParticipantFailure'])
+    links: linkSet(o.surl, o.session, ['addParticipantSuccess', 'addParticipantFailure'])
   }
 }
 
@@ -459,32 +428,35 @@ export const INCOMING_CALL_EVENTS = new Set([107, 109, 111, 119, 125, 126])
 // Anruf auf einem anderen Gerät begonnen (115) bzw. keiner mehr aktiv (116): Banner der Web-App, für Plenum ohne Bedeutung
 export const ACTIVE_CALL_EVENTS = new Set([115, 116])
 
-// Inhalt eines eingehenden Anrufs aus dem Push: gp ist Base64-JSON, cp Base64-zlib
-export function decodePush(body: any): any | null {
+// Inhalt eines eingehenden Anrufs aus dem Push: gp ist Base64-JSON (selten JSON-Text oder ein Objekt), cp
+// Base64-zlib (mit oder ohne Kopf). null, wenn nichts lesbar ist.
+export function decodePush(body: unknown): unknown {
   if (!body || typeof body !== 'object') return null
+  const { gp, cp } = body as { gp?: unknown; cp?: unknown }
   try {
-    if (typeof body.gp === 'string') {
-      try {
-        return JSON.parse(Buffer.from(body.gp, 'base64').toString('utf8'))
-      } catch {
-        return JSON.parse(body.gp)
-      }
-    }
-    if (body.gp && typeof body.gp === 'object') return body.gp
-    if (typeof body.cp === 'string') {
-      const raw = Buffer.from(body.cp, 'base64')
-      let text: string
-      try {
-        text = inflateSync(raw).toString('utf8')
-      } catch {
-        text = inflateRawSync(raw).toString('utf8')
-      }
-      return JSON.parse(text)
-    }
+    if (typeof gp === 'string') return parseGp(gp)
+    if (gp && typeof gp === 'object') return gp
+    if (typeof cp === 'string') return JSON.parse(inflate(Buffer.from(cp, 'base64')).toString('utf8'))
   } catch {
     return null
   }
   return null
+}
+
+function parseGp(gp: string): unknown {
+  try {
+    return JSON.parse(Buffer.from(gp, 'base64').toString('utf8'))
+  } catch {
+    return JSON.parse(gp)
+  }
+}
+
+function inflate(raw: Buffer): Buffer {
+  try {
+    return inflateSync(raw)
+  } catch {
+    return inflateRawSync(raw)
+  }
 }
 
 export interface IncomingInvite {
@@ -503,6 +475,26 @@ export interface IncomingInvite {
   ringFor?: number
 }
 
+interface Push {
+  callNotification?: {
+    callId?: unknown
+    from?: { id?: unknown; displayName?: unknown }
+    to?: { participantId?: unknown }
+    links?: { attach?: unknown }
+    mediaContent?: { blob?: unknown }
+    callModalities?: unknown
+    routingTimeout?: unknown
+  }
+  conversationInvitation?: { conversationController?: unknown; isMultiParty?: unknown }
+  debugContent?: { callId?: unknown }
+  groupChat?: { threadId?: string; messageId?: string | null }
+  meetingInfo?: unknown
+}
+
+function asString(v: unknown): string | undefined {
+  return typeof v === 'string' ? v : undefined
+}
+
 function hms(v: unknown): number | undefined {
   if (typeof v !== 'string') return undefined
   const m = /^(\d+):(\d{2}):(\d{2})(?:\.\d+)?$/.exec(v)
@@ -517,27 +509,28 @@ function offerSendsVideo(offer: string): boolean {
     .some((sec) => /^m=video [1-9]/.test(sec) && /\na=label:main-video\b/.test(sec) && /\na=(sendrecv|sendonly)\b/.test(sec))
 }
 
-export function parseIncoming(payload: any): IncomingInvite | null {
-  const n = payload?.callNotification
-  const inv = payload?.conversationInvitation
+export function parseIncoming(payload: unknown): IncomingInvite | null {
+  const p = payload as Push | null | undefined
+  const n = p?.callNotification
+  const inv = p?.conversationInvitation
   const attachUrl = n?.links?.attach
   const conversationController = inv?.conversationController
   if (typeof attachUrl !== 'string' || typeof conversationController !== 'string') return null
-  const offer = typeof n.mediaContent?.blob === 'string' ? n.mediaContent.blob : undefined
-  const video = Array.isArray(n.callModalities) ? n.callModalities.includes('Video') : !!offer && offerSendsVideo(offer)
+  const offer = asString(n?.mediaContent?.blob)
+  const video = Array.isArray(n?.callModalities) ? n.callModalities.includes('Video') : !!offer && offerSendsVideo(offer)
   return {
-    callId: String(payload?.debugContent?.callId ?? n.callId ?? newId()),
-    callerId: String(n.from?.id ?? ''),
-    callerName: typeof n.from?.displayName === 'string' ? n.from.displayName : undefined,
-    ownParticipantId: String(n.to?.participantId ?? newId()),
+    callId: String(p?.debugContent?.callId ?? n?.callId ?? newId()),
+    callerId: String(n?.from?.id ?? ''),
+    callerName: asString(n?.from?.displayName),
+    ownParticipantId: String(n?.to?.participantId ?? newId()),
     attachUrl,
     conversationController,
-    multiParty: !!inv.isMultiParty,
+    multiParty: !!inv?.isMultiParty,
     offer,
     video,
-    groupChat: payload.groupChat?.threadId ? { threadId: payload.groupChat.threadId, messageId: payload.groupChat.messageId ?? null } : undefined,
-    meeting: !!payload.meetingInfo,
-    ringFor: hms(n.routingTimeout)
+    groupChat: p?.groupChat?.threadId ? { threadId: p.groupChat.threadId, messageId: p.groupChat.messageId ?? null } : undefined,
+    meeting: !!p?.meetingInfo,
+    ringFor: hms(n?.routingTimeout)
   }
 }
 
@@ -550,12 +543,21 @@ export interface CallEndInfo {
   acceptedElsewhere: boolean
 }
 
-export function parseCallEnd(body: any): CallEndInfo {
-  const e = body?.callEnd ?? body?.conversationEnd ?? body ?? {}
+interface EndJson {
+  code?: unknown
+  subCode?: unknown
+  phrase?: unknown
+  acceptedElsewhereBy?: unknown
+}
+
+// Aus callEnd, conversationEnd oder der Antwort selbst
+export function parseCallEnd(body: unknown): CallEndInfo {
+  const b = (body ?? {}) as EndJson & { callEnd?: EndJson; conversationEnd?: EndJson }
+  const e = b.callEnd ?? b.conversationEnd ?? b
   return {
     code: typeof e.code === 'number' ? e.code : Number(e.code) || 0,
     subCode: typeof e.subCode === 'number' ? e.subCode : undefined,
-    phrase: typeof e.phrase === 'string' ? e.phrase : undefined,
+    phrase: asString(e.phrase),
     acceptedElsewhere: !!e.acceptedElsewhereBy
   }
 }
@@ -573,33 +575,28 @@ export interface MeetingLink {
 // /l/meetup-join/<thread>/<message>?context={"Tid":…,"Oid":…} oder /meet/<code>?p=<passcode>
 export function parseMeetingLink(raw: string): MeetingLink | null {
   let u: URL
-  try {
-    u = new URL(raw)
-  } catch {
-    return null
-  }
   let path: string
   try {
+    u = new URL(raw)
     path = decodeURIComponent(u.pathname)
   } catch {
     return null
   }
   const join = /\/l\/meetup-join\/(19:[^/]+@thread\.(?:v2|skype|tacv2))\/([^/?#]+)/.exec(path)
   if (join) {
-    let ctx: any = {}
-    try {
-      ctx = JSON.parse(u.searchParams.get('context') ?? '{}')
-    } catch {
-      ctx = {}
-    }
-    return {
-      threadId: join[1],
-      messageId: join[2],
-      tenantId: typeof ctx.Tid === 'string' ? ctx.Tid : undefined,
-      organizerId: typeof ctx.Oid === 'string' ? ctx.Oid : undefined
-    }
+    const ctx = meetingContext(u.searchParams.get('context'))
+    return { threadId: join[1], messageId: join[2], tenantId: asString(ctx?.Tid), organizerId: asString(ctx?.Oid) }
   }
   const meet = /\/meet\/(\d+)/.exec(path)
   if (meet) return { meetingData: { meetingUrl: raw, meetingCode: meet[1], passcode: u.searchParams.get('p') ?? undefined } }
   return null
+}
+
+// context eines Besprechungslinks; kaputt heißt ohne Mandant und Organisator
+function meetingContext(raw: string | null): { Tid?: unknown; Oid?: unknown } | undefined {
+  try {
+    return JSON.parse(raw ?? '{}')
+  } catch {
+    return undefined
+  }
 }
