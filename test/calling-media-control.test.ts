@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, mock, test } from 'node:test'
 import {
+  DATA_ID_BOT,
   DATA_ID_MEDIA_CONTROL,
   FrameAssembler,
   MediaControl,
@@ -333,6 +334,14 @@ test('dsh vom Server, auch vor dem ack und zerteilt; bwe und sr_res bleiben stil
   for (const f of big) mc.receive(f)
   assert.deepEqual(speakers, [[300, 200, 100], [200]])
   assert.ok(!logs.some((l) => l.includes('unbekannte')))
+})
+
+test('Bot-Daten (Daten-ID 3) gehen zusammengesetzt an onBotData', () => {
+  const got: string[] = []
+  const { mc } = setup({ onBotData: (d) => void got.push(new TextDecoder().decode(d)) })
+  const json = JSON.stringify({ recognitionResults: [{ id: 'bot/1', text: 'Hallo zusammen, alle da?' }] })
+  for (const f of fragments({ dataId: DATA_ID_BOT, sourceId: 7, recipients: [], data: new TextEncoder().encode(json) }, 0, 20)) mc.receive(f)
+  assert.deepEqual(got, [json])
 })
 
 test('Unbekanntes, falsche Version, kaputtes JSON und fremde Daten-IDs', () => {

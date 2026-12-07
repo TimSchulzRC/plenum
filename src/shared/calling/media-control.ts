@@ -24,7 +24,8 @@
 //   Byte 6–9   Quell-ID: MSI unseres `data`-Stroms aus dem Roster, vorher 0xfffffffe
 //   Byte 10    Zahl der Empfänger
 //   ab 11      Empfänger, je 4 Byte (MCP: nur 0xfffffffc)
-//   danach     Nutzdaten; bei der MCP (Daten-ID 18) ein Byte 0x01 und ein JSON-Array von Nachrichten
+//   danach     Nutzdaten; bei der MCP (Daten-ID 18) ein Byte 0x01 und ein JSON-Array von Nachrichten, bei den
+//              Bots (Daten-ID 3) JSON ohne Versionsbyte
 //
 // Teams zerteilt in der Standardeinstellung nicht (enableFragmentation aus), liest aber zerteilte Nachrichten.
 
@@ -40,8 +41,9 @@ export function acceptsChannelId(id: number | null | undefined): boolean {
   return typeof id === 'number' && id % 2 === 0
 }
 
-// Daten-IDs auf dem Kanal: 0 Ereignisse an andere Teilnehmer, 18 MCP, 32 Videoabos im 1:1-Anruf (bei Teams aus).
-// Ausgewertet wird nur die MCP.
+// Daten-IDs auf dem Kanal: 0 Ereignisse an andere Teilnehmer, 3 Bots (Transkript, Untertitel), 18 MCP, 32 Videoabos
+// im 1:1-Anruf (bei Teams aus). Ausgewertet wird die MCP, die Bot-Daten gehen an onBotData.
+export const DATA_ID_BOT = 3
 export const DATA_ID_MEDIA_CONTROL = 18
 // Quell-ID, solange das Roster unseren `data`-Strom noch nicht kennt
 export const SOURCE_ID_UNKNOWN = 0xfffffffe
@@ -266,6 +268,8 @@ export interface MediaControlOptions {
   log?(line: string): void
   // Verlauf der dominanten Sprecher als MSIs, der aktuelle zuerst
   onDominantSpeakers?(history: number[]): void
+  // Nachricht eines Bots (Daten-ID 3), zusammengesetzt
+  onBotData?(data: Uint8Array): void
   onState?(state: McpState): void
 }
 
@@ -315,6 +319,10 @@ export class MediaControl {
   receive(data: ArrayBuffer | ArrayBufferView): void {
     if (this.state === 'closed') return
     for (const msg of this.assembler.push(data)) {
+      if (msg.dataId === DATA_ID_BOT && this.opts.onBotData) {
+        this.opts.onBotData(msg.data)
+        continue
+      }
       if (msg.dataId !== DATA_ID_MEDIA_CONTROL) {
         if (!this.ignoredDataIds.has(msg.dataId)) this.log(`Daten-ID ${msg.dataId} wird nicht ausgewertet`)
         this.ignoredDataIds.add(msg.dataId)

@@ -485,6 +485,17 @@ export type CallAction =
   // Besprechung: andere stummschalten (Argument: MRI oder 'all')
   | 'muteParticipant'
 
+// Eine Zeile aus dem Live-Transkript. event: Hinweis wie „… hat die Transkription gestartet“.
+// Die letzte Zeile einer Person wächst, solange sie noch spricht.
+export interface TranscriptEntry {
+  id: string
+  speaker?: string
+  // Beginn der Zeile, ms seit 1970
+  at?: number
+  text: string
+  event?: boolean
+}
+
 export interface IncomingCall {
   accountId: string
   id: string
