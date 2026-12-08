@@ -304,13 +304,13 @@ export function MailView(): JSX.Element {
   const hoverProps = (x: MailSummary) => ({
     onMouseEnter: () => {
       clearTimeout(hoverTimer.current)
-      hoverTimer.current = setTimeout(() => prefetchMail(x, loadHidden(CHAT_KEY)), HOVER_DELAY)
+      hoverTimer.current = setTimeout(() => prefetchMail(x, chatView()), HOVER_DELAY)
     },
     onMouseLeave: () => clearTimeout(hoverTimer.current),
     onMouseDown: (e: { button: number }) => {
       if (e.button !== 0) return
       clearTimeout(hoverTimer.current)
-      prefetchMail(x, loadHidden(CHAT_KEY))
+      prefetchMail(x, chatView())
     }
   })
   // Gruppen wie in Outlook (Heute, Gestern, Diese Woche …), bei jedem Rendern neu, so wie listTime
@@ -877,11 +877,14 @@ const modelCache = new Map<string, SigRange[]>()
 // die Chat-Ansicht zeigt sie trotzdem unter dem Verlauf.
 const sentCache = new Map<string, SentMail[]>()
 
-// Signaturen ausblenden: einmal eingestellt, gilt für alle Mails. Standard ist an.
+// Chat-Ansicht und Einklappen gibt es nur mit dem Experiment in Einstellungen › Experimente
+// (mailChatLab). Ohne steht jede Mail da wie in Outlook. Mit ihm gelten die Schalter über der Mail,
+// einmal eingestellt für alle Mails, und sie sind zu Beginn an.
+// Signaturen ausblenden
 const HIDE_SIG_KEY = 'mail.hideSignatures'
-// Kopfzeilen zitierter Nachrichten einklappen: eigener Schalter, ebenfalls Standard an
+// Kopfzeilen zitierter Nachrichten einklappen: eigener Schalter
 const HIDE_HEAD_KEY = 'mail.hideHeaders'
-// Verlauf als Chat statt als Mail, Standard an
+// Verlauf als Chat statt als Mail
 const CHAT_KEY = 'mail.chat'
 function loadHidden(key: string): boolean {
   try {
@@ -897,6 +900,9 @@ function saveHidden(key: string, hidden: boolean): void {
     /* ignore */
   }
 }
+
+// Ob eine Mail jetzt als Chat aufgeht, fürs Vorladen des Verlaufs aus der Liste
+const chatView = () => !!useStore.getState().settings?.mailChatLab && loadHidden(CHAT_KEY)
 
 const name = (a?: AccountInfo) => (a ? accountTitle(a).name : t('Konto'))
 
@@ -1079,9 +1085,14 @@ function MailReader({
   const m = useMemo(() => (base ? withImages(base, images) : null), [base, images])
   const [error, setError] = useState<string>()
   const [remote, setRemote] = useState(false)
-  const [hideSig, setHideSig] = useState(() => loadHidden(HIDE_SIG_KEY))
-  const [hideHead, setHideHead] = useState(() => loadHidden(HIDE_HEAD_KEY))
-  const [chat, setChat] = useState(() => loadHidden(CHAT_KEY))
+  // Ohne das Experiment gelten die gespeicherten Schalter nicht, die Mail steht unverändert da
+  const lab = useStore((s) => !!s.settings?.mailChatLab)
+  const [hideSigPick, setHideSig] = useState(() => loadHidden(HIDE_SIG_KEY))
+  const [hideHeadPick, setHideHead] = useState(() => loadHidden(HIDE_HEAD_KEY))
+  const [chatPick, setChat] = useState(() => loadHidden(CHAT_KEY))
+  const hideSig = lab && hideSigPick
+  const hideHead = lab && hideHeadPick
+  const chat = lab && chatPick
   // Antwort unten im Lesebereich, der Verlauf bleibt darüber sichtbar
   const [reply, setReply] = useState<MailReplyKind | null>(null)
   // Selbst gezogene Höhe der Antwort, sonst null
@@ -1116,7 +1127,7 @@ function MailReader({
   // Signaturen, die nur das Sprachmodell fand (Teile ohne Regel-Treffer). Die Zeilennummern gelten
   // nur für dieselbe Aufteilung: Mit externen Bildern kommen Zeilen dazu, deshalb je remote getrennt.
   // Ist das Modell in den Einstellungen aus, gelten auch frühere Ergebnisse nicht.
-  const modelOn = useStore((s) => s.settings?.mailSignatureModel !== false)
+  const modelOn = useStore((s) => s.settings?.mailSignatureModel !== false) && lab
   const modelKey = `${target.accountId}|${target.id}|${remote ? 'remote' : 'local'}`
   const [, setModelTick] = useState(0)
   const modelSig = modelOn ? modelCache.get(modelKey) : undefined
@@ -1319,10 +1330,12 @@ function MailReader({
           </>
         )}
         <div style={{ flex: 1 }} />
-        <Tooltip content={chat ? t('Als Mail anzeigen') : t('Als Chat anzeigen')} relationship="label">
-          <Button size="small" appearance="subtle" icon={chat ? <DocumentText20Regular /> : <Chat20Regular />} onClick={toggleChat} />
-        </Tooltip>
-        {!chat && doc.headers > 0 && (
+        {lab && (
+          <Tooltip content={chat ? t('Als Mail anzeigen') : t('Als Chat anzeigen')} relationship="label">
+            <Button size="small" appearance="subtle" icon={chat ? <DocumentText20Regular /> : <Chat20Regular />} onClick={toggleChat} />
+          </Tooltip>
+        )}
+        {lab && !chat && doc.headers > 0 && (
           <Tooltip
             content={
               hideHead
@@ -1334,7 +1347,7 @@ function MailReader({
             <ToggleButton size="small" appearance="subtle" icon={<DocumentHeader20Regular />} checked={hideHead} onClick={toggleHeaders} />
           </Tooltip>
         )}
-        {!chat && doc.signatures > 0 && (
+        {lab && !chat && doc.signatures > 0 && (
           <Tooltip
             content={
               hideSig

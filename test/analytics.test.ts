@@ -150,6 +150,8 @@ test('Stand der Einstellungen: fehlende Werte als Standard der App', () => {
   assert.equal(snap.setting_groupMeetingChats, true)
   assert.equal(snap.setting_mailSignatureModel, true)
   assert.equal(snap.setting_chatPreviews, false)
+  // Experimente sind aus, bis jemand sie einschaltet
+  assert.equal(snap.setting_mailChatLab, false)
   assert.equal(snap.setting_mailSwipeLeft, 'archive')
   assert.equal(snap.setting_mailSwipeRight, 'delete')
   assert.equal(snap.setting_callVideoFit, 'contain')

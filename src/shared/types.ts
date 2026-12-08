@@ -641,7 +641,11 @@ export interface AppSettings {
   // Aktivität und Anrufe zeigen alle Konten in einer Liste, auf Wunsch je Konto eine
   groupActivityByAccount?: boolean
   groupCallsByAccount?: boolean
-  // Signaturen in Mails zusätzlich mit Apple Intelligence (auf dem Gerät) suchen. Fehlt: an.
+  // Experiment: Mails als Chat zeigen, Signaturen und Kopfzeilen zitierter Nachrichten einklappen.
+  // Fehlt: aus, Mails stehen da wie in Outlook.
+  mailChatLab?: boolean
+  // Signaturen in Mails zusätzlich mit Apple Intelligence (auf dem Gerät) suchen, nur mit mailChatLab.
+  // Fehlt: an.
   mailSignatureModel?: boolean
   // Signaturen je Konto aus Outlook, die zuletzt geladene Fassung. Fehlt ein Konto: noch nie geladen.
   mailSignatures?: Record<string, MailSignatures>
@@ -686,7 +690,7 @@ export interface MailSignatures {
 }
 
 // Bereiche im Einstellungsfenster
-export type SettingsPage = 'accounts' | 'appearance' | 'mail' | 'notifications' | 'devices' | 'permissions' | 'updates' | 'mcp' | 'privacy' | 'feedback' | 'diagnostics'
+export type SettingsPage = 'accounts' | 'appearance' | 'mail' | 'notifications' | 'devices' | 'permissions' | 'updates' | 'mcp' | 'labs' | 'privacy' | 'feedback' | 'diagnostics'
 
 // Freigaben des Systems, die Anrufe brauchen (macOS: Datenschutz & Sicherheit)
 export type MediaPermission = 'microphone' | 'camera' | 'screen'
