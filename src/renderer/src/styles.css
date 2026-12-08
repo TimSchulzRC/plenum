@@ -722,6 +722,15 @@ button {
 .settings .acct-meta .acct-upn {
   flex: 0 1 auto;
 }
+/* Hinweis unter der Kontozeile, bündig mit dem Namen (36 px Bild + 12 px Abstand) */
+.settings .row.acct-row:has(+ .acct-note) {
+  padding-bottom: 2px;
+  border-bottom: 0;
+}
+.settings .acct-note {
+  margin: 0 0 8px 48px;
+  line-height: 1.45;
+}
 .settings .acct-actions {
   display: flex;
   flex-shrink: 0;
