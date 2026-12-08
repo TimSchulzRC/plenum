@@ -424,14 +424,16 @@ function ThreadPane({
 
 // Erwähnen im Kanal: zuerst die Mitglieder des Kanals bzw. Teams, wie im Gruppenchat schon beim
 // bloßen @. Ab zwei Buchstaben kommt dazu, wen das Verzeichnis findet, falls die Mitglieder nicht
-// schon die Liste füllen. Der Hauptprozess merkt sich die Mitglieder, darum hier keine eigene Ablage.
+// schon die acht Zeilen füllen. Der Hauptprozess merkt sich die Mitglieder, darum hier keine eigene Ablage.
 async function searchMentions(accountId: string, teamId: string, channelId: string, q: string): Promise<Person[]> {
   const query = q.trim()
-  const members = matchMentions(await api.getChannelMembers(accountId, teamId, channelId).catch(() => [] as Person[]), query)
-  if (query.length < 2 || members.length >= 8) return members
+  // Beides gleichzeitig, damit eine langsame Mitgliederliste die Suche nicht aufhält
+  const all = api.getChannelMembers(accountId, teamId, channelId).catch(() => [] as Person[])
+  const directory = query.length < 2 ? Promise.resolve([] as Person[]) : api.searchPeople(accountId, query).catch(() => [] as Person[])
+  const members = matchMentions(await all, query)
+  if (members.length >= 8) return members
   const seen = new Set(members.map((p) => p.mri))
-  const found = await api.searchPeople(accountId, query).catch(() => [] as Person[])
-  return [...members, ...found.filter((p) => !seen.has(p.mri))]
+  return [...members, ...(await directory).filter((p) => !seen.has(p.mri))]
 }
 
 // Hält eine Liste unten, solange niemand hochgescrollt hat. Auch wenn sie schmaler wird

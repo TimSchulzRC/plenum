@@ -1180,23 +1180,24 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return mris.map((m) => this.people.get(m) ?? { mri: m, displayName: m })
   }
 
-  // Wen man im Kanal mit @ erwähnen kann. Für zehn Minuten gemerkt, damit nicht jedes Öffnen
-  // des Kanals die Liste neu lädt.
-  private channelMembers = new Map<string, { at: number; people: Promise<Person[]> }>()
+  // Wen man im Kanal mit @ erwähnen kann. Die Mitgliederliste bleibt zehn Minuten gemerkt, damit
+  // nicht jedes Öffnen des Kanals sie neu lädt.
+  private channelMembers = new Map<string, { at: number; mris: Promise<string[]> }>()
 
-  getChannelMembers(teamId: string, channelId: string): Promise<Person[]> {
+  async getChannelMembers(teamId: string, channelId: string): Promise<Person[]> {
     const source = mentionMembersThread(teamId, channelId, this.channelIndex.get(channelId))
-    const hit = this.channelMembers.get(source)
-    if (hit && Date.now() - hit.at < 10 * 60_000) return hit.people
-    const people = this.api.thread(source).then(async (t) => {
-      const found = await this.getPeople(threadMemberMris(t, this.record.mri))
-      // Ohne aufgelösten Namen ließe sich niemand finden
-      return found.filter((p) => p.displayName && p.displayName !== p.mri).sort((a, b) => compareText(a.displayName, b.displayName))
-    })
-    this.channelMembers.set(source, { at: Date.now(), people })
-    // Fehler nicht merken, der nächste Versuch fragt neu
-    people.catch(() => this.channelMembers.get(source)?.people === people && this.channelMembers.delete(source))
-    return people
+    let hit = this.channelMembers.get(source)
+    if (!hit || Date.now() - hit.at >= 10 * 60_000) {
+      const entry = { at: Date.now(), mris: this.api.thread(source).then((t) => threadMemberMris(t, this.record.mri)) }
+      this.channelMembers.set(source, entry)
+      // Fehler nicht merken, der nächste Versuch fragt neu
+      entry.mris.catch(() => this.channelMembers.get(source) === entry && this.channelMembers.delete(source))
+      hit = entry
+    }
+    // Namen jedes Mal aus dem Personenspeicher: Fehlte beim ersten Mal das Token, kommen sie beim
+    // nächsten @. Ohne aufgelösten Namen ließe sich niemand finden.
+    const found = await this.getPeople((await hit.mris).filter((m) => !this.unresolvable.has(m)))
+    return found.filter((p) => p.displayName && p.displayName !== p.mri).sort((a, b) => compareText(a.displayName, b.displayName))
   }
 
   // GIFs für den GIF-Knopf im Eingabefeld. Ein leerer Suchbegriff liefert, was Giphy gerade beliebt findet.
