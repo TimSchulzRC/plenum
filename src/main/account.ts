@@ -28,7 +28,7 @@ import {
   sortChats,
   toMs
 } from './engine/parse'
-import { editProperties, outgoingMentions } from './engine/mentions'
+import { editProperties, mentionMembersThread, outgoingMentions, threadMemberMris } from './engine/mentions'
 import { parseGiphys } from './engine/giphy'
 import type {
   AccountInfo,
@@ -1178,6 +1178,25 @@ export class AccountService extends EventEmitter<AccountEvents> {
       await this.flushPeople()
     }
     return mris.map((m) => this.people.get(m) ?? { mri: m, displayName: m })
+  }
+
+  // Wen man im Kanal mit @ erwähnen kann. Für zehn Minuten gemerkt, damit nicht jedes Öffnen
+  // des Kanals die Liste neu lädt.
+  private channelMembers = new Map<string, { at: number; people: Promise<Person[]> }>()
+
+  getChannelMembers(teamId: string, channelId: string): Promise<Person[]> {
+    const source = mentionMembersThread(teamId, channelId, this.channelIndex.get(channelId))
+    const hit = this.channelMembers.get(source)
+    if (hit && Date.now() - hit.at < 10 * 60_000) return hit.people
+    const people = this.api.thread(source).then(async (t) => {
+      const found = await this.getPeople(threadMemberMris(t, this.record.mri))
+      // Ohne aufgelösten Namen ließe sich niemand finden
+      return found.filter((p) => p.displayName && p.displayName !== p.mri).sort((a, b) => compareText(a.displayName, b.displayName))
+    })
+    this.channelMembers.set(source, { at: Date.now(), people })
+    // Fehler nicht merken, der nächste Versuch fragt neu
+    people.catch(() => this.channelMembers.get(source)?.people === people && this.channelMembers.delete(source))
+    return people
   }
 
   // GIFs für den GIF-Knopf im Eingabefeld. Ein leerer Suchbegriff liefert, was Giphy gerade beliebt findet.

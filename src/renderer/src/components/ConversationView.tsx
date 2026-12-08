@@ -6,7 +6,7 @@ import type { ChatSummary, Message, Person } from '@shared/types'
 import { api, onEvent } from '../api'
 import { draftKey } from '../lib/drafts'
 import { dayLabel, sameDay } from '../lib/format'
-import { editableMentions } from '../lib/mentions'
+import { editableMentions, matchMentions } from '../lib/mentions'
 import { cacheKey, fetchHorizons, fetchMessages, horizonCache, messageCache, receiptsEnabled as hasReceipts } from '../lib/prefetch'
 import { readReceipt } from '../lib/receipts'
 import { conversationVisible, personName, setConversationFocus, useStore } from '../store'
@@ -134,12 +134,7 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
   const names = useCallback((mri: string) => personName(snapshot, mri), [snapshot])
   // Erwähnen lassen sich die Mitglieder des Chats, gesucht wird in jedem Wort des Namens
   const mentionMembers = useCallback(
-    (q: string): Person[] => {
-      const query = q.trim().toLowerCase()
-      return chat.members
-        .map((m) => snapshot?.people[m] ?? { mri: m, displayName: names(m) })
-        .filter((p) => p.displayName && (!query || p.displayName.toLowerCase().startsWith(query) || p.displayName.toLowerCase().split(/[\s,]+/).some((w) => w.startsWith(query))))
-    },
+    (q: string): Person[] => matchMentions(chat.members.map((m) => snapshot?.people[m] ?? { mri: m, displayName: names(m) }), q),
     [chat.members, snapshot, names]
   )
   const [horizons, setHorizons] = useState<Record<string, number> | null>(() => horizonCache.peek(cacheKey(accountId, chat.id)) ?? null)

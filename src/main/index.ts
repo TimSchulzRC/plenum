@@ -639,6 +639,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     getReadHorizons: (id, conv) => get(id).getReadHorizons(conv),
     sendTyping: (id, conv) => get(id).sendTyping(conv),
     searchPeople: (id, q) => get(id).searchPeople(q),
+    getChannelMembers: (id, teamId, channelId) => get(id).getChannelMembers(teamId, channelId),
     searchGifs: (id, q) => get(id).searchGifs(q),
     getPeople: (id, mris) => get(id).getPeople(mris),
     getPresence: (id, mris) => get(id).getPresence(mris),

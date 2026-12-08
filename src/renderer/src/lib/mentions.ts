@@ -1,4 +1,4 @@
-import type { MessageMention } from '@shared/types'
+import type { MessageMention, Person } from '@shared/types'
 
 // Beim Bearbeiten: Erwähnungen aus Teams (<span itemtype="…/Mention" itemid="0">) wieder zu
 // Erwähnungen des Eingabefelds machen. Beim Speichern nummeriert der Hauptprozess alle neu und
@@ -11,5 +11,15 @@ export function editableMentions(html: string, mentions: MessageMention[] | unde
     if (!m) return whole
     const type = m.type && m.type !== 'person' ? ` data-type="${attr(m.type)}"` : ''
     return `<span class="mention" contenteditable="false" data-mri="${attr(m.mri)}"${type}>${inner}</span>`
+  })
+}
+
+// Wen das Eingabefeld zum Erwähnen anbietet: ohne Suchtext alle, sonst wessen Name oder eines
+// seiner Wörter so beginnt
+export function matchMentions(people: Person[], q: string): Person[] {
+  const query = q.trim().toLowerCase()
+  return people.filter((p) => {
+    const name = p.displayName?.toLowerCase()
+    return !!name && (!query || name.startsWith(query) || name.split(/[\s,]+/).some((w) => w.startsWith(query)))
   })
 }
