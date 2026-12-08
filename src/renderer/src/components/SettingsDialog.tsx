@@ -161,7 +161,7 @@ export function SettingsDialog(): JSX.Element | null {
           {current.id === 'permissions' && <PermissionSettings perms={perms} onChange={setPerms} />}
           {current.id === 'updates' && <UpdatesPage />}
           {current.id === 'mcp' && <McpSettings />}
-          {current.id === 'privacy' && analyticsInfo && <PrivacyPage installId={analyticsInfo.installId} />}
+          {current.id === 'privacy' && analyticsInfo && <PrivacyPage available={analyticsInfo.available} installId={analyticsInfo.installId} />}
           {current.id === 'feedback' && <FeedbackSection />}
           {current.id === 'diagnostics' && <DiagnosticsPage />}
         </div>
@@ -697,14 +697,18 @@ function UpdatesPage(): JSX.Element | null {
   )
 }
 
-function PrivacyPage({ installId }: { installId?: string }): JSX.Element {
+function PrivacyPage({ available, installId }: { available: boolean; installId?: string }): JSX.Element {
+  const settings = useStore((s) => s.settings)
+  const set = useSet()
   return (
     <section>
       <div className="row">
         <div className="grow">
-          {t('Anonyme Nutzungsdaten und Fehlerberichte')}
+          {t('Anonyme Nutzungsdaten und Fehlerberichte senden')}
           <div className="hint">
-            {t('Die App sendet, welche Funktionen genutzt werden und wo Fehler auftreten. Nachrichten, Namen, Mailadressen und Kontodaten gehen nie mit.')}{' '}
+            {available
+              ? t('Die App sendet, welche Funktionen genutzt werden und wo Fehler auftreten. Nachrichten, Namen, Mailadressen und Kontodaten gehen nie mit. Die Daten helfen, Plenum zu verbessern.')
+              : t('Diese Ausgabe sendet keine Nutzungsdaten.')}{' '}
             <a
               href={USAGE_DATA_DOC}
               onClick={(e) => {
@@ -716,6 +720,7 @@ function PrivacyPage({ installId }: { installId?: string }): JSX.Element {
             </a>
           </div>
         </div>
+        {available && <Switch aria-label={t('Anonyme Nutzungsdaten und Fehlerberichte senden')} checked={settings?.usageData !== false} onChange={(_e, d) => set({ usageData: d.checked })} />}
       </div>
       {installId && (
         <div className="row">

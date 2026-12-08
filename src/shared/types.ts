@@ -635,6 +635,8 @@ export interface AppSettings {
   // Erinnerung an Termine je Hauptkonto: Minuten vor Beginn oder false für aus.
   // Fehlt ein Konto: DEFAULT_EVENT_REMINDER.
   eventReminders?: Record<string, number | false>
+  // Anonyme Nutzungsdaten und Fehlerberichte senden (docs/analytics.md). Fehlt: an.
+  usageData?: boolean
 }
 
 // Wie in Outlook: eine Viertelstunde vor Beginn. 0 heißt bei Beginn.

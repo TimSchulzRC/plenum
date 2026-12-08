@@ -2,7 +2,9 @@
 //
 // - Der Projektschlüssel kommt beim Bauen aus POSTHOG_KEY (Release-Workflow). Ohne Schlüssel,
 //   etwa bei `pnpm run dev` oder in Forks, ist alles aus.
-// - Mit Schlüssel sendet die App immer. Sie fragt nicht und hat keinen Schalter dafür.
+// - Mit Schlüssel sendet die App, solange Einstellungen › Datenschutz es nicht ausschaltet
+//   (usageData, Standard: an). Feedback aus den Einstellungen geht auch dann raus, das schickt
+//   die Person selbst ab.
 // - Kennung ist eine zufällige ID pro Installation, nie Name, Mailadresse oder Konto.
 import { app, net } from 'electron'
 import { randomUUID } from 'node:crypto'
@@ -72,6 +74,18 @@ class Analytics {
   private dynamic: () => AnalyticsProps = () => ({})
   private lastClientError = ''
   private shutDown = false
+  private enabled = true
+
+  // Schalter in Einstellungen › Datenschutz. Aus: nichts mehr aufnehmen. Was der Client aus den
+  // Sekunden davor noch in der Warteschlange hat, sendet er noch.
+  setEnabled(on: boolean): void {
+    if (this.enabled === on) return
+    this.enabled = on
+    if (on) return
+    const client = this.client
+    this.client = null
+    if (client) void client.disable().catch(() => undefined)
+  }
 
   get available(): boolean {
     return this.key.length > 0
@@ -123,7 +137,7 @@ class Analytics {
   }
 
   track(event: string, props?: AnalyticsProps, opts: TrackOptions = {}): void {
-    if (!this.available || this.shutDown) return
+    if (!this.available || !this.enabled || this.shutDown) return
     if (opts.throttle && !this.throttle.allow(opts.throttle.key, opts.throttle.ms)) return
     const now = Date.now()
     const properties: Record<string, unknown> = {
@@ -143,7 +157,7 @@ class Analytics {
   }
 
   captureError(err: unknown, opts: ErrorOptions): void {
-    if (!this.available || this.shutDown) return
+    if (!this.available || !this.enabled || this.shutDown) return
     const error = scrubError(err)
     if (!this.throttle.allow(`${opts.source}|${error.name}|${error.message.slice(0, 120)}`, ERROR_THROTTLE)) return
     const properties: Record<string, unknown> = {

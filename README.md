@@ -42,7 +42,7 @@ You sign in on Microsoft's own sign-in page, inside a window of the app. Plenum 
 - The sign-in stays in the app's data folder on your Mac (`~/Library/Application Support/Plenum`).
 - The app talks to Microsoft's servers and, for iCloud accounts, to Apple's. There is no Plenum server in between, and none exists.
 - Your iCloud app-specific password is stored encrypted with the macOS keychain.
-- Release builds send anonymous usage data and error reports to PostHog in the EU. There is no switch for this yet. Messages, names, mail addresses, account data and IP addresses are never sent. The full list of events is in [docs/analytics.md](docs/analytics.md) (German). Builds you make yourself send nothing.
+- Release builds send anonymous usage data and error reports to PostHog in the EU. You can turn this off under Settings → Privacy. Messages, names, mail addresses, account data and IP addresses are never sent. The full list of events is in [docs/analytics.md](docs/analytics.md) (German). Builds you make yourself send nothing.
 
 Found a security problem? See [SECURITY.md](SECURITY.md).
 

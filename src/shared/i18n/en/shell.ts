@@ -95,9 +95,10 @@ export default {
   'Herunterladen': 'Download',
   'Neu starten und installieren': 'Restart and install',
   'Nach Updates suchen': 'Check for updates',
-  'Anonyme Nutzungsdaten und Fehlerberichte': 'Anonymous usage data and error reports',
-  'Die App sendet, welche Funktionen genutzt werden und wo Fehler auftreten. Nachrichten, Namen, Mailadressen und Kontodaten gehen nie mit.':
-    'The app sends which features are used and where errors occur. Messages, names, email addresses and account data are never included.',
+  'Anonyme Nutzungsdaten und Fehlerberichte senden': 'Send anonymous usage data and error reports',
+  'Die App sendet, welche Funktionen genutzt werden und wo Fehler auftreten. Nachrichten, Namen, Mailadressen und Kontodaten gehen nie mit. Die Daten helfen, Plenum zu verbessern.':
+    'The app sends which features are used and where errors occur. Messages, names, email addresses and account data are never included. The data helps improve Plenum.',
+  'Diese Ausgabe sendet keine Nutzungsdaten.': 'This build sends no usage data.',
   'Was genau gesendet wird': 'What exactly is sent',
   'Anonyme ID dieser Installation': 'Anonymous ID of this installation',
   'Für Fehlerberichte.': 'For bug reports.',

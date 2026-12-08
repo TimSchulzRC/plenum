@@ -37,7 +37,7 @@ Du meldest dich auf der Anmeldeseite von Microsoft an, in einem Fenster der App.
 - Die Anmeldung bleibt im Datenordner der App auf deinem Mac (`~/Library/Application Support/Plenum`).
 - Die App spricht mit den Servern von Microsoft und bei iCloud-Konten mit denen von Apple. Einen Plenum-Server dazwischen gibt es nicht.
 - Dein app-spezifisches iCloud-Passwort liegt verschlüsselt über den macOS-Schlüsselbund auf dem Gerät.
-- Release-Builds senden anonyme Nutzungsdaten und Fehlerberichte an PostHog in der EU. Einen Schalter dafür gibt es noch nicht. Nachrichten, Namen, Mailadressen, Kontodaten und IP-Adressen gehen nie mit. Welche Ereignisse die App sendet, steht in [docs/analytics.md](docs/analytics.md). Selbst gebaute Versionen senden nichts.
+- Release-Builds senden anonyme Nutzungsdaten und Fehlerberichte an PostHog in der EU. Unter Einstellungen → Datenschutz kannst du das ausschalten. Nachrichten, Namen, Mailadressen, Kontodaten und IP-Adressen gehen nie mit. Welche Ereignisse die App sendet, steht in [docs/analytics.md](docs/analytics.md). Selbst gebaute Versionen senden nichts.
 
 Eine Sicherheitslücke gefunden? Siehe [SECURITY.md](SECURITY.md).
 

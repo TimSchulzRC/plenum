@@ -4,9 +4,11 @@ Plenum sendet anonyme Nutzungsdaten und Fehlerberichte an [PostHog](https://post
 
 ## Wann die App sendet
 
-- Builds mit Projektschlüssel senden immer, ohne Abfrage und ohne Schalter. Die Release-Pipeline setzt den Schlüssel aus den Repository-Variablen. `pnpm run dev` und Builds aus Forks haben keinen Schlüssel und senden nichts.
+- Builds mit Projektschlüssel senden, solange der Schalter unter Einstellungen › Datenschutz an ist. Er ist anfangs an, die App fragt nicht nach. Die Release-Pipeline setzt den Schlüssel aus den Repository-Variablen. `pnpm run dev` und Builds aus Forks haben keinen Schlüssel und senden nichts.
+- Ist der Schalter aus (`usageData: false` in `settings.json`), sendet die App keine Nutzungsdaten und keine Fehlerberichte mehr, auch nicht das Ausschalten selbst. Was in den Sekunden davor entstand und noch in der Warteschlange lag (höchstens 10 Sekunden), geht noch raus. Wer wieder einschaltet, sendet ein `setting_changed` mit `usageData` und den aktuellen Stand der Einstellungen.
+- Feedback unter Einstellungen › Feedback geht auch bei ausgeschaltetem Schalter raus, denn das schickt die Person selbst ab.
 - Unter Einstellungen › Datenschutz steht die anonyme ID der Installation. Wer einen Fehler meldet, kann sie nennen, dann lassen sich die passenden Fehlermeldungen finden.
-- Feedback unter Einstellungen › Feedback trägt dieselbe ID.
+- Feedback trägt dieselbe ID.
 
 ## Was nie gesendet wird
 
@@ -59,7 +61,7 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `app_focused` | ein Fenster der App bekommt den Fokus, höchstens alle 30 Minuten | `route` |
 | `$screen` | Ansicht gewechselt | `$screen_name`: `welcome`, `chat`, `teams`, `activity`, `mail`, `calendar`, `calls`, `settings`; bei `settings` zusätzlich `settings_page` (`accounts`, `appearance`, `notifications`, `devices`, `permissions`, `updates`, `mcp`, `privacy`, `feedback`, `diagnostics`); bei `activity` und `calls` mit mehreren Konten zusätzlich `grouped_by_account` (Liste nach Konto gruppiert) |
 | `keyboard_shortcut` | Tastenkürzel im Hauptfenster | `shortcut` |
-| `setting_changed` | Einstellung geändert (z. B. `language` mit `system`, `de`, `en`), auch der Schalter „Nach Konto gruppieren“ in Aktivität und Anrufen (`groupActivityByAccount`, `groupCallsByAccount`) und die Wischaktionen der Mailliste (`mailSwipeLeft`, `mailSwipeRight` mit `delete`, `archive`, `read`, `flag`, `none`), das Hauptkonto in Einstellungen › Konten (`primaryAccount` mit `changed`, ohne das Konto), die Terminerinnerung eines Kontos (`eventReminder` mit den Minuten vor Beginn oder `off`, ohne das Konto) | `setting`, `value` |
+| `setting_changed` | Einstellung geändert (z. B. `language` mit `system`, `de`, `en`), auch der Schalter „Nach Konto gruppieren“ in Aktivität und Anrufen (`groupActivityByAccount`, `groupCallsByAccount`) und die Wischaktionen der Mailliste (`mailSwipeLeft`, `mailSwipeRight` mit `delete`, `archive`, `read`, `flag`, `none`), das Hauptkonto in Einstellungen › Konten (`primaryAccount` mit `changed`, ohne das Konto), die Terminerinnerung eines Kontos (`eventReminder` mit den Minuten vor Beginn oder `off`, ohne das Konto), das Wiedereinschalten der Nutzungsdaten (`usageData` mit `true`) | `setting`, `value` |
 | `feedback_sent` | Feedback abgeschickt | `kind`, `message`, `message_length` |
 
 ### Konten und Verbindung
