@@ -1,5 +1,6 @@
 import { Button, Spinner } from '@fluentui/react-components'
 import { Video20Filled, Warning20Regular } from '@fluentui/react-icons'
+import appIcon from '../../../assets/icons/stable.svg'
 import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import { api } from './api'
@@ -105,7 +106,7 @@ function AccountBanner({ account, multi }: { account: AccountInfo; multi: boolea
         <Warning20Regular />
         <span style={{ flex: 1 }}>
           {multi && `${accountTitle(account).name}: `}
-          {account.statusDetail ?? t('Verbindung zu Teams unterbrochen.')}
+          {account.statusDetail ?? t('Verbindung zu Microsoft unterbrochen.')}
         </span>
         <Button size="small" onClick={() => void api.reloadAccount(account.id)}>
           {t('Neu verbinden')}
@@ -116,7 +117,7 @@ function AccountBanner({ account, multi }: { account: AccountInfo; multi: boolea
   return (
     <div className="banner warn">
       <Warning20Regular />
-      <span style={{ flex: 1 }}>{account.mri ? t('Die Anmeldung für {account} ist abgelaufen.', { account: account.label }) : t('Bitte melde dich im Microsoft-Fenster an, um Teams zu verbinden.')}</span>
+      <span style={{ flex: 1 }}>{account.mri ? t('Die Anmeldung für {account} ist abgelaufen.', { account: account.label }) : t('Bitte melde dich im Microsoft-Fenster an, um das Konto zu verbinden.')}</span>
       <Button size="small" appearance="primary" onClick={() => void api.showLogin(account.id)}>
         {t('Anmelden')}
       </Button>
@@ -149,8 +150,8 @@ function Welcome(): JSX.Element {
         <WelcomeUpdate />
       </div>
       <div style={{ textAlign: 'center', maxWidth: 440, display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center' }}>
-        <div style={{ width: 72, height: 72, borderRadius: 18, background: 'var(--brand)', color: 'white', fontSize: 38, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>T</div>
-        <h1 style={{ margin: 0, fontSize: 26 }}>{t('Willkommen bei Teams')}</h1>
+        <img src={appIcon} alt="" width={96} height={96} style={{ margin: -12 }} />
+        <h1 style={{ margin: 0, fontSize: 26 }}>{t('Willkommen bei Plenum')}</h1>
         <div style={{ color: 'var(--fg-3)', lineHeight: '20px' }}>
           {t('Melde dich mit deinem Geschäfts- oder Schulkonto an. Die Anmeldung läuft direkt bei Microsoft.')}
         </div>

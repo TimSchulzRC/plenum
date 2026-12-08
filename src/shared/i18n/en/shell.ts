@@ -2,13 +2,13 @@
 export default {
   // renderer/src/MainApp.tsx
   'Die Anmeldung für {account} ist abgelaufen.': 'Your sign-in for {account} has expired.',
-  'Bitte melde dich im Microsoft-Fenster an, um Teams zu verbinden.': 'Sign in through the Microsoft window to connect Teams.',
+  'Bitte melde dich im Microsoft-Fenster an, um das Konto zu verbinden.': 'Sign in through the Microsoft window to connect your account.',
   'Anmelden': 'Sign in',
-  'Verbindung zu Teams unterbrochen.': 'Lost connection to Teams.',
+  'Verbindung zu Microsoft unterbrochen.': 'Lost connection to Microsoft.',
   'Neu verbinden': 'Reconnect',
   'Daten werden synchronisiert …': 'Syncing data…',
   'Anmeldefenster öffnen': 'Open sign-in window',
-  'Willkommen bei Teams': 'Welcome to Teams',
+  'Willkommen bei Plenum': 'Welcome to Plenum',
   'Melde dich mit deinem Geschäfts- oder Schulkonto an. Die Anmeldung läuft direkt bei Microsoft.':
     'Sign in with your work or school account. You sign in directly with Microsoft.',
   'Anruf': 'Call',
@@ -80,7 +80,7 @@ export default {
   'Ton abspielen': 'Play sound',
   'Nachrichtenvorschau anzeigen': 'Show message preview',
   'Freigabe in macOS prüfen': 'Check macOS permission',
-  'Standard (wie in Teams)': 'Default (same as Teams)',
+  'Standard': 'Default',
   'Kamera': 'Camera',
   'Mikrofon##Gerät': 'Microphone',
   'Lautsprecher': 'Speaker',
@@ -134,7 +134,7 @@ export default {
   'Andere Clients und Konfigurationsdateien': 'Other clients and config files',
   'JSON-Konfiguration (.mcp.json, ~/.claude.json)': 'JSON config (.mcp.json, ~/.claude.json)',
   'Kopieren': 'Copy',
-  'Wer die Adresse kennt, kann auf diesem Gerät deine Teams-Daten lesen.': 'Anyone with this address can read your Teams data on this device.',
+  'Wer die Adresse kennt, kann auf diesem Gerät alles lesen, was Plenum aus deinen Konten lädt.': 'Anyone with this address can read everything Plenum loads from your accounts on this device.',
   'Neuer Schlüssel': 'New key',
 
   // renderer/src/components/PermissionSettings.tsx
