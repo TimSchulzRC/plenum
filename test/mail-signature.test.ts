@@ -540,6 +540,13 @@ test('Der Rest unter dem Kontaktblock endet vor P.S., Anrede, Gruß oder Kopf', 
   // Zitat, dessen Kopf keine Regel kennt (niederländisch): Anrede und Feld beenden die Signatur
   assert.equal(end('Van: Kim Fabrik', 'Hallo Robin,', 'wie besprochen die Liste.'), 'Unser Büro ist zwischen den Jahren geschlossen')
   assert.equal(end('Hallo Robin,', 'wie besprochen die Liste.'), 'Unser Büro ist zwischen den Jahren geschlossen')
+  // Anrede ohne Komma und Zitatzeile passen auch in einen Signaturblock, beenden ihn aber
+  const short = (...rest: string[]) => hidden(L('Hallo Kim,', 'anbei das Angebot.', ...sig.slice(0, 5), ...rest, 'Unser Büro ist zwischen den Jahren geschlossen'))[0].at(-1)
+  assert.equal(short('Hallo Robin', 'Contoso GmbH'), 'Tel. +49 123 456789 | robin@contoso.example')
+  assert.equal(short('> See Attached'), 'Tel. +49 123 456789 | robin@contoso.example')
+  // Hinter „-- “ gilt dieselbe Grenze, auch wenn die Zeile danach kein Satz ist
+  const dashes = L('Hallo Kim,', 'anbei das Angebot.', { text: '--', sep: true }, ...sig.slice(1, 5), 'Unser Büro ist zwischen den Jahren geschlossen', 'Hallo Robin', 'Contoso GmbH')
+  assert.equal(hidden(dashes)[0].at(-1), 'Unser Büro ist zwischen den Jahren geschlossen')
   // Ohne eindeutigen Block (nur eine Art von Angabe) bleibt alles sichtbar
   assert.deepEqual(hidden(L('Hallo Kim,', 'anbei das Angebot.', 'Viele Grüße', 'Robin Nord', 'Contoso GmbH', 'Unser Büro ist zwischen den Jahren geschlossen')), [])
 })

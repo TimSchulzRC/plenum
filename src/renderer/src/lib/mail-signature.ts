@@ -328,16 +328,16 @@ function contactKinds(l: SigLine): string[] {
   ]
   return kinds.filter(([hit]) => hit).map(([, kind]) => kind)
 }
+const nextMessage = (l: SigLine) => {
+  const t = l.text.trim()
+  return PS.test(t) || OPENER.test(t) || /^>/.test(t) || closingLine(t).closing || !!fieldKey(t) || FROM_ANY.test(t) || ORIGINAL.test(t) || WROTE.test(t)
+}
 function tailEnd(lines: SigLine[], start: number, to: number): number | undefined {
   let core = start
-  while (core < to && blockLine(lines[core])) core++
+  while (core < to && blockLine(lines[core]) && !nextMessage(lines[core])) core++
   if (new Set(lines.slice(start, core).flatMap(contactKinds)).size < 3) return undefined
   let end = core
-  while (end < to) {
-    const t = lines[end].text.trim()
-    if (PS.test(t) || OPENER.test(t) || /^>/.test(t) || closingLine(t).closing || fieldKey(t) || FROM_ANY.test(t) || ORIGINAL.test(t) || WROTE.test(t)) break
-    end++
-  }
+  while (end < to && !nextMessage(lines[end])) end++
   return end
 }
 
@@ -380,8 +380,9 @@ function inPart(lines: SigLine[], from: number, to: number, sender?: string): Si
     if (!isSep(lines[i])) continue
     let end = i + 1
     while (end < to && !prose(lines[end])) end++
-    // Ein Hinweistext in eigener Formulierung unter dem Kontaktblock ist kein Inhalt
-    if (end < to) end = Math.max(end, tailEnd(lines, i + 1, to) ?? end)
+    // Unter einem eindeutigen Kontaktblock gilt die Grenze von tailEnd(): Ein Hinweistext in eigener
+    // Formulierung ist dann kein Inhalt, eine neue Anrede schon
+    end = tailEnd(lines, i + 1, to) ?? end
     return { start: i, end, reason: 'dashes' }
   }
 
