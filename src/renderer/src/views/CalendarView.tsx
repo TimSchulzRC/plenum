@@ -128,6 +128,9 @@ export function CalendarView(): JSX.Element {
   const [sel, setSel] = useState<{ day: number; from: number; to: number } | null>(null)
   const drag = useRef<{ day: number; from: number; y: number; moved: boolean } | null>(null)
   const [reload, setReload] = useState(0)
+  // Eigene Antworten der letzten zwei Minuten je Konto|Termin. Graph nimmt sie mit 202 an und schreibt
+  // sie später, ein Abruf direkt danach kann noch die alte Antwort liefern.
+  const [replies, setReplies] = useState<Record<string, { myResponse: string; at: number }>>({})
   const [now, setNow] = useState(Date.now())
   const wrap = useRef<HTMLDivElement>(null)
   const days = workWeek ? 5 : 7
@@ -277,10 +280,15 @@ export function CalendarView(): JSX.Element {
           .filter((a) => wanted[a.id]?.length)
           .map((a) => {
             const on = new Set(wanted[a.id])
-            return { accountId: a.id, events: (results[a.id]?.events ?? []).filter((e) => on.has(e.calendarId ?? 'default')) }
+            const now = Date.now()
+            const own = (e: CalendarEvent) => {
+              const r = replies[`${a.id}|${e.id}`]
+              return r && now - r.at < 120_000 ? { ...e, myResponse: r.myResponse } : e
+            }
+            return { accountId: a.id, events: (results[a.id]?.events ?? []).filter((e) => on.has(e.calendarId ?? 'default')).map(own) }
           })
       ),
-    [results, accounts, wanted]
+    [results, accounts, wanted, replies]
   )
   // Der offene Termin folgt neuen Daten, etwa der eigenen Antwort. Fehlt er danach, ist er weg
   // (abgelehnt, Woche gewechselt, Kalender abgewählt), dann schließt das Fenster.
@@ -349,14 +357,10 @@ export function CalendarView(): JSX.Element {
     setOpen(null)
   }
 
-  // Nach einer Antwort gleich die neue zeigen, der Kalender lädt danach neu. Antwortet man für eine
+  // Nach einer Antwort gleich die neue zeigen (replies), der Kalender lädt danach neu. Antwortet man für eine
   // ganze Serie, kommen die übrigen Termine mit dem Neuladen.
   const replied = (accountId: string, eventId: string, reply: EventReply) => {
-    setResults((x) => {
-      const r = x[accountId]
-      if (!r?.events) return x
-      return { ...x, [accountId]: { ...r, events: r.events.map((e) => (e.id === eventId ? { ...e, myResponse: REPLY_RESPONSE[reply] } : e)) } }
-    })
+    setReplies((x) => ({ ...x, [`${accountId}|${eventId}`]: { myResponse: REPLY_RESPONSE[reply], at: Date.now() } }))
     setReload((n) => n + 1)
   }
   const replyable = (m: Merged) =>
