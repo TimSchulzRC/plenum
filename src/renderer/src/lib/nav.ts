@@ -73,12 +73,17 @@ export function keepCurrent(current: string | undefined, accounts: { id: string 
   return current && accounts.some((a) => a.id === current) ? current : primary
 }
 
-export type NavigateAction = { kind: 'settings' } | { kind: 'view'; view: View } | { kind: 'open'; accountId: string; sel: Selection; view: View }
+export type NavigateAction =
+  | { kind: 'settings' }
+  | { kind: 'view'; view: View }
+  | { kind: 'open'; accountId: string; sel: Selection; view: View }
+  | { kind: 'mail'; accountId: string; mailId: string }
 
 // Klick auf eine Mitteilung, „Chat öffnen“ im Anruf und Menüpunkte des Hauptprozesses. Mit einer
 // Unterhaltung öffnet sie im Konto, aus dem die Anfrage kommt, ganz gleich, welches gerade ausgewählt ist.
 export function navigateAction(n: NavigateRequest, accounts: { id: string }[], teams: Team[] | undefined): NavigateAction {
   if (n.view === 'settings') return { kind: 'settings' }
+  if (n.view === 'mail') return n.mailId && accounts.some((a) => a.id === n.accountId) ? { kind: 'mail', accountId: n.accountId, mailId: n.mailId } : { kind: 'view', view: 'mail' }
   if (!n.conversationId || !accounts.some((a) => a.id === n.accountId)) return { kind: 'view', view: n.view }
   const team = teams?.find((t) => t.channels.some((c) => c.id === n.conversationId))
   if (n.view === 'teams' || team) {

@@ -51,6 +51,7 @@ import { HOVER_DELAY } from '../lib/prefetch'
 import { mailDocument, type ChatFile, type ChatOptions } from '../lib/mail-html'
 import { modelRanges, modelRequest, type SigRange } from '../lib/mail-signature'
 import { setMailUnread } from '../lib/mail-unread'
+import { useMailOpenRequest } from '../lib/mail-open'
 import { useMailSwipe, type SwipeAction, type SwipeSide } from '../lib/mail-swipe'
 import { track } from '../analytics'
 import { usePrimaryAccount, useStore } from '../store'
@@ -371,7 +372,7 @@ export function MailView(): JSX.Element {
     return settle
   }
 
-  const openMail = (m: MailSummary) => {
+  const openMail = (m: Pick<MailSummary, 'accountId' | 'id' | 'isRead' | 'isDraft' | 'conversationId'>) => {
     setCompose(null)
     setOpen({ accountId: m.accountId, id: m.id, draft: m.isDraft || undefined, conversationId: m.conversationId })
     if (!m.isRead && !m.isDraft) {
@@ -390,6 +391,21 @@ export function MailView(): JSX.Element {
         })
     }
   }
+
+  // Klick auf die Mitteilung einer neuen Mail: Posteingang zeigen und die Mail öffnen. Steht sie noch nicht
+  // in der Liste (die lädt nur jede Minute neu), gilt sie als ungelesen, und die Liste lädt gleich neu.
+  const mailRequest = useMailOpenRequest((s) => s.request)
+  useEffect(() => {
+    if (!mailRequest || !byId(mailRequest.accountId)) return
+    useMailOpenRequest.setState({ request: null })
+    const { accountId, id } = mailRequest
+    if (multi) setSel((cur) => (cur.kind === 'all' ? cur : { kind: 'all' }))
+    else setSel({ kind: 'folder', accountId, folderId: 'inbox', name: t('Posteingang'), folderKind: 'inbox' })
+    const known = items.find((m) => m.accountId === accountId && m.id === id)
+    openMail(known ?? { accountId, id, isRead: false, isDraft: false })
+    if (!known) setReload((n) => n + 1)
+    // Nur auf neue Anfragen reagieren, Liste und Konten gelten so, wie sie gerade sind
+  }, [mailRequest])
 
   // Gelesen/ungelesen umschalten, auch per Wischen: sofort in Liste und Zahlen, bei Fehler zurück
   const toggleRead = (m: MailSummary) => {
