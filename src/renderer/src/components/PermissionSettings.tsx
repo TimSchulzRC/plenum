@@ -157,8 +157,8 @@ export function PermissionSettings({ perms, onChange }: { perms: PermissionsInfo
                 ? t('Testmitteilung wird gesendet …')
                 : notifyState.ok === false
                   ? notifyState.error
-                    ? t('macOS blockiert die Mitteilungen ({error}).', { error: notifyState.error })
-                    : t('macOS blockiert die Mitteilungen.')
+                    ? t('Mitteilungen kommen nicht an ({error}).', { error: notifyState.error })
+                    : t('Mitteilungen kommen nicht an.')
                   : notifyState.ok
                     ? t('Gesendet. Kein Banner? Dann sind Mitteilungen in den Systemeinstellungen aus oder ein Fokus ist aktiv.')
                     : t('Ob sie erlaubt sind, zeigt nur ein Test.')}

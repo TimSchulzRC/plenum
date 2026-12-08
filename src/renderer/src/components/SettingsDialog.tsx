@@ -64,7 +64,7 @@ const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
         id: 'mcp',
         label: msg('Claude Code und Codex'),
         icon: PlugConnected20Regular,
-        intro: msg('MCP-Clients auf diesem Gerät lesen darüber Chats, Mails und Kalender aller Konten. Senden oder ändern können sie nichts.')
+        intro: msg('MCP-Clients auf diesem Gerät lesen darüber Daten aller Konten, etwa Chats, Mails und Kalender. Senden oder ändern können sie nichts.')
       },
       { id: 'privacy', label: msg('Datenschutz'), icon: LockClosed20Regular },
       { id: 'feedback', label: msg('Feedback'), icon: PersonFeedback20Regular },
@@ -320,7 +320,7 @@ function MailPage(): JSX.Element | null {
           {t('Signaturen auch mit Apple Intelligence erkennen')}
           <div className="hint">
             {sigModel === false
-              ? t('Braucht macOS 26 oder neuer mit Apple Intelligence.')
+              ? t('Braucht macOS 26 oder neuer mit eingeschaltetem Apple Intelligence.')
               : t('Findet Signaturen, die die festen Regeln übersehen. Die Mail verlässt den Mac nicht.')}
           </div>
         </div>
@@ -470,7 +470,7 @@ function DevicesPage(): JSX.Element | null {
       {deviceSelect(t('Mikrofon##Gerät'), 'audioinput', 'preferredMic')}
       {deviceSelect(t('Lautsprecher'), 'audiooutput', 'preferredSpeaker')}
       <div className="row">
-        <div className="grow hint">{t('Fehlt ein Gerät?')}</div>
+        <div className="grow hint">{t('Fehlt ein Gerät? Ohne Freigabe für Mikrofon und Kamera bleibt die Liste leer.')}</div>
         <Button size="small" onClick={() => void loadDevices()}>
           {t('Geräte erkennen')}
         </Button>
