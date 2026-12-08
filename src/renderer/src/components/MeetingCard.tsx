@@ -18,6 +18,7 @@ export function MeetingCard({
   event,
   fallback,
   loading,
+  failed,
   cancelled,
   title
 }: {
@@ -26,6 +27,7 @@ export function MeetingCard({
   event?: CalendarEvent
   fallback?: { subject: string; start: number; end?: number }
   loading?: boolean
+  failed?: boolean
   cancelled?: boolean
   // Betreff als Überschrift zeigen (in der Mail steht er schon darüber)
   title?: boolean
@@ -78,7 +80,7 @@ export function MeetingCard({
       ) : loading ? (
         <Spinner size="tiny" style={{ justifyContent: 'flex-start' }} />
       ) : (
-        <div className="meeting-card-note">{t('Der Termin steht nicht (mehr) in deinem Kalender.')}</div>
+        <div className="meeting-card-note">{failed ? t('Der Termin zu dieser Einladung ließ sich nicht laden.') : t('Der Termin steht nicht (mehr) in deinem Kalender.')}</div>
       )}
       <div className="meeting-card-actions">
         {joinUrl && !isCancelled && account && (

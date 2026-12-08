@@ -257,11 +257,12 @@ export function deleteNote(copies: { organizer?: boolean; attendees?: number; ca
 }
 
 // Termin im Kalender zu einem Hinweis aus dem Aktivitäts-Feed, der nur Betreff und Zeitraum kennt:
-// gleicher Beginn (und Ende, falls bekannt) auf die Minute, bei mehreren der mit gleichem Betreff
+// gleicher Betreff und gleicher Beginn (und Ende, falls bekannt) auf die Minute, und nur ein solcher. Sonst
+// ginge eine Antwort womöglich an einen anderen Termin im selben Zeitraum.
 export function findMeetingEvent<E extends { subject: string; start: number; end: number }>(events: E[], m: { subject: string; start: number; end?: number }): E | undefined {
-  const near = events.filter((e) => Math.abs(e.start - m.start) < 60_000 && (m.end === undefined || Math.abs(e.end - m.end) < 60_000))
   const subject = meetingSubject(m.subject).toLowerCase()
-  return near.find((e) => meetingSubject(e.subject).toLowerCase() === subject) ?? (near.length === 1 ? near[0] : undefined)
+  const hits = events.filter((e) => Math.abs(e.start - m.start) < 60_000 && (m.end === undefined || Math.abs(e.end - m.end) < 60_000) && meetingSubject(e.subject).toLowerCase() === subject)
+  return hits.length === 1 ? hits[0] : undefined
 }
 
 // Electron setzt „Error invoking remote method 'api': Error: “ vor jede Meldung aus dem Hauptprozess

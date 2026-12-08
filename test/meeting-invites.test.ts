@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { meetingSubject } from '../src/shared/attendees.ts'
-import { mailEventUrl, mailMeetingKind } from '../src/main/engine/mail.ts'
+import { isMeetingRequest, mailEventUrl } from '../src/main/engine/mail.ts'
 import { mapActivity } from '../src/main/engine/parse.ts'
 import { findMeetingEvent } from '../src/renderer/src/lib/calendar.ts'
 
@@ -14,12 +14,13 @@ test('Betreff ohne Vorsilbe für Absagen und Änderungen', () => {
 })
 
 test('Einladungs-Mails erkennen', () => {
-  assert.equal(mailMeetingKind({ '@odata.type': '#microsoft.graph.eventMessageRequest' }), 'request')
-  assert.equal(mailMeetingKind({ '@odata.type': '#microsoft.graph.eventMessageResponse' }), 'response')
-  assert.equal(mailMeetingKind({ '@odata.type': '#microsoft.graph.eventMessage', meetingMessageType: 'meetingCancelled' }), 'cancelled')
-  assert.equal(mailMeetingKind({ '@odata.type': '#Microsoft.OutlookServices.EventMessage', meetingMessageType: 'MeetingRequest' }), 'request')
-  assert.equal(mailMeetingKind({ '@odata.type': '#microsoft.graph.message' }), undefined)
-  assert.equal(mailMeetingKind({ subject: 'Hallo' }), undefined)
+  assert.equal(isMeetingRequest({ '@odata.type': '#microsoft.graph.eventMessageRequest' }), true)
+  // Absagen kommen als eventMessage, Antworten zeigen keine Karte
+  assert.equal(isMeetingRequest({ '@odata.type': '#microsoft.graph.eventMessage' }), true)
+  assert.equal(isMeetingRequest({ '@odata.type': '#microsoft.graph.eventMessageResponse' }), false)
+  assert.equal(isMeetingRequest({ '@odata.type': '#Microsoft.OutlookServices.EventMessage' }), true)
+  assert.equal(isMeetingRequest({ '@odata.type': '#microsoft.graph.message' }), false)
+  assert.equal(isMeetingRequest({ subject: 'Hallo' }), false)
 })
 
 test('Termin zur Mail: über $expand auf das eventMessage', () => {
@@ -34,7 +35,7 @@ const feed = (sub: string, preview: string) => ({
       activityType: 'msGraph',
       activitySubtype: sub,
       activityTimestamp: '2026-12-08T16:35:29Z',
-      sourceUserImDisplayName: 'Krokowski, Philipp',
+      sourceUserImDisplayName: 'Example, Alex',
       messagePreview: preview,
       activityContext: { location: '<DateTimeRange><StartDateTime>2026-12-16T10:00:00Z</StartDateTime><EndDateTime>2026-12-16T11:00:00Z</EndDateTime></DateTimeRange>' }
     })
@@ -64,7 +65,9 @@ test('Hinweis aus dem Feed findet den Termin im Kalender', () => {
   assert.equal(findMeetingEvent(events, { subject: 'Jahresgespräch', start: at, end: at + 3_600_000 })?.id, 'b')
   // Abgesagt im Kalender: Exchange setzt die Vorsilbe in den Betreff
   assert.equal(findMeetingEvent([{ id: 'd', subject: 'Abgesagt: Kickoff', start: at, end: at + 1 }, events[0]], { subject: 'Kickoff', start: at })?.id, 'd')
-  // Nur ein Termin zur Zeit: der, auch wenn der Betreff abweicht (umbenannt)
-  assert.equal(findMeetingEvent([events[2]], { subject: 'Alt', start: at + 7_200_000 })?.id, 'c')
+  // Nur die Zeit reicht nicht: sonst ginge die Antwort an einen anderen Termin im selben Zeitraum
+  assert.equal(findMeetingEvent([events[0]], { subject: 'Jahresgespräch', start: at, end: at + 3_600_000 }), undefined)
+  // Zwei passende Termine: keiner, statt zu raten
+  assert.equal(findMeetingEvent([events[1], { ...events[1], id: 'e', start: at - 30_000 }], { subject: 'Jahresgespräch', start: at, end: at + 3_600_000 }), undefined)
   assert.equal(findMeetingEvent(events, { subject: 'Nichts', start: at + 60_000 * 30 }), undefined)
 })

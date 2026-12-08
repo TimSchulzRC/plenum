@@ -473,17 +473,16 @@ function parseRange(v: unknown): { start: number; end?: number } | undefined {
 // Kontext-Ort ist bei Besprechungs-Updates ein JSON mit <DateTimeRange>
 function formatLocation(v: unknown): string | undefined {
   if (!v) return undefined
-  const str = typeof v === 'string' ? v : JSON.stringify(v)
-  const start = str.match(/<StartDateTime>([^<]+)<\/StartDateTime>/)
-  const end = str.match(/<EndDateTime>([^<]+)<\/EndDateTime>/)
-  if (start) {
-    const s = new Date(start[1])
-    const e = end ? new Date(end[1]) : undefined
+  const range = parseRange(v)
+  if (range) {
+    const s = new Date(range.start)
+    const e = range.end !== undefined ? new Date(range.end) : undefined
     const day = s.toLocaleDateString(intlLocale(), { weekday: 'short', day: 'numeric', month: 'short' })
     const h12 = uses12Hours()
     const time = (d: Date) => d.toLocaleTimeString(intlLocale(), { hour: h12 ? 'numeric' : '2-digit', minute: '2-digit', hour12: h12 })
     return e ? `${day}, ${time(s)} – ${time(e)}` : `${day}, ${time(s)}`
   }
+  const str = typeof v === 'string' ? v : JSON.stringify(v)
   if (/^[{[]/.test(str.trim())) return undefined
   return str
 }

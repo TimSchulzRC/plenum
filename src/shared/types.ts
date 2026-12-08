@@ -326,9 +326,6 @@ export interface MailSummary {
   repliedForward?: boolean
 }
 
-// Besprechungsanfrage, -absage oder Antwort darauf (eventMessage). Den Termin dazu lädt getMailEvent.
-export type MailMeetingKind = 'request' | 'cancelled' | 'response'
-
 export interface MailAttachment {
   id: string
   name: string
@@ -352,7 +349,8 @@ export interface MailMessage extends MailSummary {
   bodyType: 'html' | 'text'
   body: string
   attachments: MailAttachment[]
-  meeting?: MailMeetingKind
+  // Besprechungsanfrage oder -absage (eventMessage). Den Termin dazu lädt getMailEvent.
+  meeting?: boolean
   // Eingebettete Bilder (cid:…) als data:-URL, Schlüssel ist die Content-ID ohne spitze Klammern.
   // getMail liefert sie leer, damit die Mail sofort steht, getMailImages lädt sie nach.
   inlineImages: Record<string, string>

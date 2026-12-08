@@ -162,14 +162,13 @@ function MeetingActivity({ entry, meeting }: { entry: Entry; meeting: ActivityMe
   const calId = calendarAccount?.id ?? entry.accountId
   const [event, setEvent] = useState<CalendarEvent>()
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
     let alive = true
-    const day = new Date(meeting.start)
-    day.setHours(0, 0, 0, 0)
     api
-      .getCalendar(calId, day.getTime(), day.getTime() + 86_400_000)
+      .getCalendar(calId, meeting.start - 60_000, (meeting.end ?? meeting.start) + 60_000)
       .then((events) => alive && setEvent(findMeetingEvent(events, meeting)))
-      .catch(() => undefined)
+      .catch(() => alive && setFailed(true))
       .finally(() => alive && setLoading(false))
     return () => {
       alive = false
@@ -187,7 +186,7 @@ function MeetingActivity({ entry, meeting }: { entry: Entry; meeting: ActivityMe
             {it.actorName} {it.title}
           </span>
         </div>
-        <MeetingCard account={calendarAccount} event={event} fallback={meeting} loading={loading} cancelled={meeting.cancelled} title />
+        <MeetingCard account={calendarAccount} event={event} fallback={meeting} loading={loading} failed={failed} cancelled={meeting.cancelled} title />
       </div>
     </div>
   )

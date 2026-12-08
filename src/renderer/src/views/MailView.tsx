@@ -1075,14 +1075,10 @@ function MailMeeting({ m, account }: { m: MailMessage; account?: AccountInfo }):
     }
   }, [m.accountId, m.id])
   if (state === 'loading') return <Spinner size="tiny" style={{ justifyContent: 'flex-start', margin: '8px 0' }} />
-  if (event) return <MeetingCard account={account} event={event} cancelled={m.meeting === 'cancelled'} />
+  if (event) return <MeetingCard account={account} event={event} />
   return (
     <div className="meeting-card meeting-card-note">
-      {state === 'failed'
-        ? t('Der Termin zu dieser Einladung ließ sich nicht laden.')
-        : m.meeting === 'cancelled'
-          ? t('Die Besprechung wurde abgesagt.')
-          : t('Der Termin steht nicht (mehr) in deinem Kalender.')}
+      {state === 'failed' ? t('Der Termin zu dieser Einladung ließ sich nicht laden.') : t('Der Termin steht nicht (mehr) in deinem Kalender.')}
     </div>
   )
 }
@@ -1446,7 +1442,7 @@ function MailReader({
           </div>
         </div>
         )}
-        {m.meeting && m.meeting !== 'response' && account?.kind !== 'icloud' && <MailMeeting key={`${m.accountId}|${m.id}`} m={m} account={account} />}
+        {m.meeting && account?.kind !== 'icloud' && <MailMeeting key={`${m.accountId}|${m.id}`} m={m} account={account} />}
         {m.attachments.length > 0 && <MailAttachments m={m} actions={actions} />}
         {actions.saved && <SavedNotice saved={actions.saved} />}
         {doc.blocked > 0 && !remote && (

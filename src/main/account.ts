@@ -1895,9 +1895,6 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return { items: items.map((m) => mapSummary(m, this.id)), next: res?.['@odata.nextLink'] || undefined }
   }
 
-  // Nachricht und Anhangsliste parallel, ohne die eingebetteten Bilder, damit der Text sofort steht.
-  // Die Bilder holt der Leser über tmimg://mailcid (mailImage), Inline-Anhänge stehen mit isInline in
-  // der Liste. background: nur vorgeladen, die geöffnete Mail geht vor.
   // Termin zu einer Einladungs-Mail. Fehlt er (schon abgelehnt oder gelöscht), undefined.
   async getMailEvent(mailId: string): Promise<CalendarEvent | undefined> {
     const m = await this.api.mailEvent(mailId)
@@ -1907,6 +1904,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return ev?.id && ev.start && ev.end ? ev : undefined
   }
 
+  // Nachricht und Anhangsliste parallel, ohne die eingebetteten Bilder, damit der Text sofort steht.
+  // Die Bilder holt der Leser über tmimg://mailcid (mailImage), Inline-Anhänge stehen mit isInline in
+  // der Liste. background: nur vorgeladen, die geöffnete Mail geht vor.
   async getMail(id: string, background = false): Promise<MailMessage> {
     const high = !background
     const [m, att] = await Promise.all([this.mailLimit.run(() => this.api.mailMessage(id), high), this.mailLimit.run(() => listAttachments(this.api, id), high)])
