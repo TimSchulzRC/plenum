@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { attendeeResponse, countResponses, eventAttendees, mapAttendees } from '../src/shared/attendees.ts'
+import { attendeeResponse, countResponses, eventAttendees, mapAttendees, ownResponse } from '../src/shared/attendees.ts'
 import type { EventAttendee } from '../src/shared/types.ts'
 
 test('Antworten aus Graph, Outlook und Exchange', () => {
@@ -123,4 +123,37 @@ test('mt: Adresse direkt am Eintrag, Organisator mit type "Organizer", Pflicht o
     { name: 'Lou', email: 'lou@contoso.de', type: 'optional', response: 'none' },
     { name: 'Raum', email: 'raum@contoso.de', type: 'resource', response: 'accepted' }
   ])
+})
+
+test('Eigene Antwort: zugesagt, mit Vorbehalt, abgelehnt, offen, organisiert', () => {
+  const me = { address: 'me@contoso.de', name: 'Ich' }
+  const other = { organizer: 'Org', organizerEmail: 'org@contoso.de' }
+  assert.equal(ownResponse({ ...other, myResponse: 'accepted' }, me), 'accepted')
+  assert.equal(ownResponse({ ...other, myResponse: 'Accepted' }, me), 'accepted')
+  assert.equal(ownResponse({ ...other, myResponse: 'tentativelyAccepted' }, me), 'tentative')
+  assert.equal(ownResponse({ ...other, myResponse: 'Tentative' }, me), 'tentative')
+  assert.equal(ownResponse({ ...other, myResponse: 'Declined' }, me), 'declined')
+  assert.equal(ownResponse({ ...other, myResponse: 'notResponded' }, me), 'pending')
+  assert.equal(ownResponse({ ...other, myResponse: 'NotResponded' }, me), 'pending')
+  assert.equal(ownResponse({ ...other, myResponse: 'NoResponseReceived' }, me), 'pending')
+  assert.equal(ownResponse({ ...other, myResponse: 'needs-action' }, me), 'pending')
+  assert.equal(ownResponse({ ...other, myResponse: 'organizer' }, me), 'organizer')
+  assert.equal(ownResponse({ ...other, myResponse: 'Organizer' }, me), 'organizer')
+})
+
+test('Eigene Antwort "none": offen nur, wenn ein anderer organisiert', () => {
+  const me = { address: 'me@contoso.de', name: 'Ich' }
+  // Einladung eines anderen ohne Antwort
+  assert.equal(ownResponse({ organizer: 'Org', organizerEmail: 'org@contoso.de', myResponse: 'none' }, me), 'pending')
+  assert.equal(ownResponse({ organizer: 'Org', myResponse: 'None' }, me), 'pending')
+  // Eigener Termin ohne Einladung
+  assert.equal(ownResponse({ organizer: 'Ich', organizerEmail: 'ME@contoso.de', myResponse: 'none' }, me), 'organizer')
+  assert.equal(ownResponse({ organizer: 'Ich', myResponse: 'None' }, me), 'organizer')
+  // Eigener CalDAV-Termin, du stehst ohne PARTSTAT unter den Eingeladenen
+  assert.equal(ownResponse({ organizer: 'Ich', organizerEmail: 'me@contoso.de', myResponse: 'needs-action' }, me), 'organizer')
+  // Ohne Organisator und ohne Antwort ist nichts zu zeigen
+  assert.equal(ownResponse({ myResponse: 'none' }, me), undefined)
+  assert.equal(ownResponse({ organizer: 'Org' }, me), undefined)
+  assert.equal(ownResponse({ organizer: 'Org', myResponse: 'unknown' }, me), undefined)
+  assert.equal(ownResponse({ organizer: 'Org', myResponse: 'delegated' }, me), undefined)
 })
