@@ -84,7 +84,8 @@ export interface ApiMethods {
   setChatMuted(accountId: string, conversationId: string, muted: boolean): void
   getReadHorizons(accountId: string, conversationId: string): Record<string, number>
   sendTyping(accountId: string, conversationId: string): void
-  searchPeople(accountId: string, query: string): Person[]
+  // contacts: auch Kontakte nur mit Mailadresse, für Empfänger von Mails und Termine
+  searchPeople(accountId: string, query: string, contacts?: boolean): Person[]
   // Wen man im Kanal erwähnen kann: Mitglieder des Kanals bzw. Teams
   getChannelMembers(accountId: string, teamId: string, channelId: string): Person[]
   // GIFs über die Giphy-Suche von Teams, leer für die beliebten

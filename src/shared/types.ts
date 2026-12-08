@@ -64,7 +64,8 @@ export interface Person {
   jobTitle?: string
   department?: string
   objectId?: string
-  type?: 'user' | 'bot' | 'phone' | 'guest'
+  // contact: nur eine Mailadresse, kein Teams-Konto (Externe, frühere Empfänger). mri ist dann mailto:<adresse>.
+  type?: 'user' | 'bot' | 'phone' | 'guest' | 'contact'
 }
 
 // GIF aus der Giphy-Suche von Teams

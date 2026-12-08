@@ -11,6 +11,7 @@ import { inlineToLoad, Limiter, MailImageStore, type ImageEntry } from './engine
 import { contentId, isTeamsItem, mapAttachment, mapFolder, mapMessage, mapReactions, mapReply, REACTION_GAP_MS, reactionSettled, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
 import { mailSignatures, parseSignatureBodies, parseSignatureList, signatureBodiesUrl, signatureListUrl } from './engine/outlook-signatures'
 import { MailDirectory, mailMatches } from './engine/mail-people'
+import { isContact, matchesPerson, mergePeople, parseSubstratePeople } from './engine/people-search'
 import { MAIL_WATCH_INTERVAL, MailWatch } from './mail-watch'
 import {
   conversationKind,
@@ -1229,46 +1230,32 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return parseGiphys(await this.api.searchGiphy(query.trim(), getLocale()))
   }
 
-  async searchPeople(query: string): Promise<Person[]> {
-    const q = query.trim().toLowerCase()
+  // contacts: auch Kontakte nur mit Mailadresse (Externe, frühere Empfänger). Die gehen nur in Mail
+  // und Termin, Chat, Anruf und Erwähnung brauchen eine Teams-Kennung.
+  async searchPeople(query: string, contacts = false): Promise<Person[]> {
+    const q = query.trim()
     if (!q) return []
-    const results = new Map<string, Person>()
-    const local = [...this.people.values()].filter(
-      (p) => p.mri !== this.record.mri && (p.displayName?.toLowerCase().includes(q) || p.email?.toLowerCase().includes(q))
-    )
-    for (const p of local.slice(0, 8)) results.set(p.mri, p)
+    // Personen aus Chats und Kanälen, auch wenn die Suche gerade nicht antwortet
+    const local = [...this.people.values()].filter((p) => p.mri !== this.record.mri && matchesPerson(p, q)).slice(0, 8)
+    let found: Person[]
     try {
-      const res = await this.api.searchSubstrate(query)
-      for (const g of res?.Groups ?? []) {
-        for (const s of g.Suggestions ?? []) {
-          const oid = s.ExternalDirectoryObjectId || s.ObjectId
-          const mri = s.MRI || (oid ? `8:orgid:${oid}` : undefined)
-          if (!mri || mri === this.record.mri) continue
-          const p: Person = {
-            mri,
-            displayName: s.DisplayName || s.Text,
-            email: s.EmailAddresses?.[0] || s.UserPrincipalName,
-            upn: s.UserPrincipalName,
-            jobTitle: s.JobTitle,
-            department: s.Department,
-            objectId: oid
-          }
-          results.set(mri, p)
-          if (!this.people.has(mri)) this.people.set(mri, p)
-        }
-      }
+      // Substrate sortiert nach Relevanz, wie das Feld „An“ in Teams: Wem man oft schreibt, der steht oben
+      const directory = parseSubstratePeople(await this.api.searchSubstrate(q), this.record.mri).filter((p) => contacts || !isContact(p))
+      for (const p of directory) if (!isContact(p) && !this.people.has(p.mri)) this.people.set(p.mri, p)
+      found = mergePeople([directory, local])
     } catch {
+      let mt: Person[] = []
       try {
-        const res = await this.api.searchUsersMt(query)
-        for (const u of res?.value ?? res ?? []) {
-          if (!u.mri || u.mri === this.record.mri) continue
-          results.set(u.mri, { mri: u.mri, displayName: u.displayName, email: u.email, upn: u.userPrincipalName, jobTitle: u.jobTitle, objectId: u.objectId })
-        }
+        const res = await this.api.searchUsersMt(q)
+        mt = (res?.value ?? res ?? [])
+          .filter((u: any) => u.mri && u.mri !== this.record.mri)
+          .map((u: any) => ({ mri: u.mri, displayName: u.displayName, email: u.email, upn: u.userPrincipalName, jobTitle: u.jobTitle, objectId: u.objectId }))
       } catch (e) {
         log.warn(`[${this.id}] people search failed`, (e as Error).message)
       }
+      found = mergePeople([mt, local])
     }
-    return [...results.values()].slice(0, 20)
+    return found
   }
 
   // ---------- Präsenz ----------
