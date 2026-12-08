@@ -64,14 +64,14 @@ function stateBadge(kind: MediaPermission, state: PermissionState): JSX.Element 
 }
 
 function stateHint(kind: MediaPermission, state: PermissionState, asked: boolean): string | undefined {
-  if (state === 'restricted') return t('Eine Geräteverwaltung oder die Bildschirmzeit sperrt den Zugriff. Nur deren Verwaltung kann ihn freigeben.')
+  if (state === 'restricted') return t('Gesperrt durch eine Geräteverwaltung oder die Bildschirmzeit.')
   if (kind === 'screen' && state === 'denied') {
-    // macOS meldet hier „nicht erlaubt“, auch wenn es noch nie gefragt hat
-    return asked
-      ? t('Kam keine Rückfrage, hat macOS schon einmal gefragt. Schalte Plenum in den Systemeinstellungen unter Bildschirmaufnahme ein. macOS bietet danach an, die App neu zu starten, erst dann greift die Freigabe.')
-      : t('„Anfragen“ trägt Plenum in die Systemeinstellungen ein und fragt beim ersten Mal nach.')
+    // macOS meldet hier „nicht erlaubt“, auch wenn es noch nie gefragt hat. Erst nach „Anfragen“
+    // ohne Rückfrage steht fest, dass nur noch die Systemeinstellungen helfen.
+    if (asked) return t('Schalte Plenum in den Systemeinstellungen unter Bildschirmaufnahme ein und starte die App neu.')
+    return undefined
   }
-  if (state === 'denied') return t('macOS fragt nicht noch einmal. Schalte Plenum in den Systemeinstellungen ein.')
+  if (state === 'denied') return t('Schalte Plenum in den Systemeinstellungen ein.')
 }
 
 export function PermissionSettings({ perms, onChange }: { perms: PermissionsInfo | null; onChange: (p: PermissionsInfo) => void }): JSX.Element {
@@ -157,11 +157,11 @@ export function PermissionSettings({ perms, onChange }: { perms: PermissionsInfo
                 ? t('Testmitteilung wird gesendet …')
                 : notifyState.ok === false
                   ? notifyState.error
-                    ? t('macOS zeigt keine Mitteilungen dieser App an ({error}). Erlaube sie in den Systemeinstellungen unter Mitteilungen.', { error: notifyState.error })
-                    : t('macOS zeigt keine Mitteilungen dieser App an. Erlaube sie in den Systemeinstellungen unter Mitteilungen.')
+                    ? t('macOS blockiert die Mitteilungen ({error}).', { error: notifyState.error })
+                    : t('macOS blockiert die Mitteilungen.')
                   : notifyState.ok
-                    ? t('Testmitteilung gesendet. Kam kein Banner, sind Mitteilungen für diese App in den Systemeinstellungen aus oder ein Fokus ist aktiv.')
-                    : t('macOS meldet nicht, ob Mitteilungen erlaubt sind. „Testen“ fragt beim ersten Mal nach und zeigt ein Banner.')}
+                    ? t('Gesendet. Kein Banner? Dann sind Mitteilungen in den Systemeinstellungen aus oder ein Fokus ist aktiv.')
+                    : t('Ob sie erlaubt sind, zeigt nur ein Test.')}
             </div>
           </div>
           <Button size="small" disabled={notifyState.testing} onClick={() => void testNotification()}>

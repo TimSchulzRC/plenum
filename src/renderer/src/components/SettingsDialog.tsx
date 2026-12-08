@@ -43,7 +43,7 @@ const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
   {
     label: msg('Allgemein'),
     pages: [
-      { id: 'accounts', label: msg('Konten'), icon: PersonCircle20Regular, intro: msg('Jedes Konto und jeder Gastmandant läuft in einer eigenen, getrennten Sitzung.') },
+      { id: 'accounts', label: msg('Konten'), icon: PersonCircle20Regular },
       { id: 'appearance', label: msg('Darstellung'), icon: PaintBrush20Regular },
       { id: 'mail', label: msg('E-Mail'), icon: Mail20Regular },
       { id: 'notifications', label: msg('Benachrichtigungen'), icon: Alert20Regular }
@@ -52,13 +52,8 @@ const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
   {
     label: msg('Anrufe'),
     pages: [
-      { id: 'devices', label: msg('Geräte'), icon: Headset20Regular, intro: msg('Diese Auswahl gilt für Anrufe und Besprechungen. „Standard“ übernimmt die Einstellung aus Teams.') },
-      {
-        id: 'permissions',
-        label: msg('Berechtigungen'),
-        icon: ShieldCheckmark20Regular,
-        intro: msg('Erteile die Freigaben hier vorab, dann fragt macOS nicht erst mitten im ersten Anruf nach.')
-      }
+      { id: 'devices', label: msg('Geräte'), icon: Headset20Regular },
+      { id: 'permissions', label: msg('Berechtigungen'), icon: ShieldCheckmark20Regular }
     ]
   },
   {
@@ -69,7 +64,7 @@ const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
         id: 'mcp',
         label: msg('Claude Code und Codex'),
         icon: PlugConnected20Regular,
-        intro: msg('Claude Code, Codex und andere MCP-Clients auf diesem Gerät lesen darüber Chats, Kanäle, geteilte Dateien, Anrufverlauf, Aktivität, Kalender und E-Mails aller Konten. Sie können nichts senden oder ändern.')
+        intro: msg('MCP-Clients auf diesem Gerät lesen darüber Chats, Mails und Kalender aller Konten. Senden oder ändern können sie nichts.')
       },
       { id: 'privacy', label: msg('Datenschutz'), icon: LockClosed20Regular },
       { id: 'feedback', label: msg('Feedback'), icon: PersonFeedback20Regular },
@@ -191,7 +186,7 @@ function AccountsPage(): JSX.Element {
         <div className="row">
           <div className="grow">
             {t('Hauptkonto')}
-            <div className="hint">{t('Das Profilbild oben zeigt das Hauptkonto. Neue Mails, Termine und Chats beginnen darin, du kannst das Konto dort aber jedes Mal wählen. Alles andere zeigt die App für alle Konten gleich.')}</div>
+            <div className="hint">{t('Vorausgewählt für neue Mails, Termine und Chats.')}</div>
           </div>
           <Dropdown
             className="primary-account"
@@ -260,7 +255,7 @@ function AppearancePage(): JSX.Element | null {
       <div className="row">
         <div className="grow">
           <div>{t('Emoji-Kürzel beim Tippen umwandeln')}</div>
-          <div className="hint">{t('Aus :D, <3 oder (like) wird beim Tippen das Emoji, wie in Teams.')}</div>
+          <div className="hint">{t('Etwa :D, <3 oder (like), wie in Teams.')}</div>
         </div>
         <Switch checked={settings.emojiShortcuts !== false} onChange={(_e, d) => set({ emojiShortcuts: d.checked })} />
       </div>
@@ -281,10 +276,7 @@ function LanguageRow({ value, onChange }: { value: LanguageSetting; onChange: (v
   ]
   return (
     <div className="row">
-      <div className="grow">
-        <div>{t('Sprache')}</div>
-        <div className="hint">{t('Die App folgt der Sprache von macOS. Spricht das System keine der Sprachen, läuft sie auf Englisch.')}</div>
-      </div>
+      <div className="grow">{t('Sprache')}</div>
       <Dropdown
         aria-label={t('Sprache')}
         value={options.find((o) => o.id === value)?.label ?? ''}
@@ -321,15 +313,15 @@ function MailPage(): JSX.Element | null {
         <SignatureRow key={a.id} account={a} multi={main.length > 1} />
       ))}
       <div className="hint">
-        {t('Die Signaturen kommen aus Outlook, mit Formatierung und Logo. Neue Mails und Antworten bekommen den Standard, den du dort eingestellt hast. Beim Schreiben wählst du eine andere, änderst sie für diese Mail oder lässt sie weg. Die Signaturen selbst bearbeitest du in Outlook unter Einstellungen › Konten › Signaturen.')}
+        {t('Die Signaturen kommen aus Outlook. Du bearbeitest sie dort unter Einstellungen › Konten › Signaturen.')}
       </div>
       <div className="row">
         <div className="grow">
           {t('Signaturen auch mit Apple Intelligence erkennen')}
           <div className="hint">
             {sigModel === false
-              ? t('Auf diesem Mac nicht verfügbar (macOS 26 oder neuer mit eingeschaltetem Apple Intelligence). Signaturen erkennt die App dann nur mit festen Regeln.')
-              : t('Findet Signaturen, die die festen Regeln nicht erkennen. Das Modell läuft auf dem Mac, die Mail verlässt das Gerät nicht. Ausblenden lassen sich Signaturen im Lesebereich.')}
+              ? t('Braucht macOS 26 oder neuer mit Apple Intelligence.')
+              : t('Findet Signaturen, die die festen Regeln übersehen. Die Mail verlässt den Mac nicht.')}
           </div>
         </div>
         <Switch
@@ -340,7 +332,6 @@ function MailPage(): JSX.Element | null {
       </div>
       <SwipeRow label={t('Nach links wischen')} value={settings.mailSwipeLeft ?? MAIL_SWIPE_DEFAULTS.left} onChange={(mailSwipeLeft) => set({ mailSwipeLeft })} />
       <SwipeRow label={t('Nach rechts wischen')} value={settings.mailSwipeRight ?? MAIL_SWIPE_DEFAULTS.right} onChange={(mailSwipeRight) => set({ mailSwipeRight })} />
-      <div className="hint">{t('Mit zwei Fingern auf dem Trackpad oder dem seitlichen Scrollrad der Maus über eine Mail in der Liste.')}</div>
     </section>
   )
 }
@@ -423,7 +414,7 @@ function NotificationsPage(): JSX.Element | null {
         <Switch checked={settings.showMessagePreview} onChange={(_e, d) => set({ showMessagePreview: d.checked })} />
       </div>
       <div className="row">
-        <div className="grow hint">{t('Ob macOS die Mitteilungen dieser App anzeigt, prüfst du unter Berechtigungen.')}</div>
+        <div className="grow hint">{t('Ob macOS sie anzeigt, siehst du unter Berechtigungen.')}</div>
         <Button size="small" onClick={() => useStore.getState().openSettings('permissions')}>
           {t('Berechtigungen')}
         </Button>
@@ -479,7 +470,7 @@ function DevicesPage(): JSX.Element | null {
       {deviceSelect(t('Mikrofon##Gerät'), 'audioinput', 'preferredMic')}
       {deviceSelect(t('Lautsprecher'), 'audiooutput', 'preferredSpeaker')}
       <div className="row">
-        <div className="grow hint">{t('Fehlen Geräte in der Liste, lies sie neu ein. Ohne Freigabe für Mikrofon und Kamera kennt die App ihre Namen nicht.')}</div>
+        <div className="grow hint">{t('Fehlt ein Gerät?')}</div>
         <Button size="small" onClick={() => void loadDevices()}>
           {t('Geräte erkennen')}
         </Button>
@@ -560,7 +551,7 @@ function PrivacyPage({ installId }: { installId?: string }): JSX.Element {
         <div className="row">
           <div className="grow">
             {t('Anonyme ID dieser Installation')}
-            <div className="hint">{t('Nenne sie bei einem Fehlerbericht, dann lassen sich die passenden Fehlermeldungen finden.')}</div>
+            <div className="hint">{t('Für Fehlerberichte.')}</div>
           </div>
           <code className="selectable" style={{ fontSize: 12 }}>
             {installId}
@@ -647,7 +638,7 @@ function FeedbackSection(): JSX.Element {
               ? t('Danke, dein Feedback ist angekommen.')
               : state.error
                 ? t('Senden fehlgeschlagen: {error}', { error: state.error })
-                : t('Mit dem Text gehen App-Version und macOS-Version mit. Schreib bitte keine vertraulichen Inhalte hinein.')}{' '}
+                : t('App- und macOS-Version gehen mit. Bitte nichts Vertrauliches.')}{' '}
             {!state.sent && (
               <a
                 href={ISSUES_URL}
@@ -742,9 +733,11 @@ function Tenants({ account }: { account: AccountInfo }): JSX.Element | null {
   if (rows.length === 0 && !error) return null
   return (
     <div className="tenant-list">
-      <div className="hint" style={{ marginBottom: 4 }}>
-        {error ? t('Mandanten konnten nicht geladen werden ({error}).', { error }) : t('Weitere Mandanten, in denen du Gast bist. Eingeschaltete erscheinen als eigener Block in der Chatliste.')}
-      </div>
+      {error && (
+        <div className="hint" style={{ marginBottom: 4 }}>
+          {t('Mandanten konnten nicht geladen werden ({error}).', { error })}
+        </div>
+      )}
       {rows.map((tenant) => {
         const child = children.find((c) => sameTenant(c.tenantId, tenant.tenantId) || c.id === tenant.tenantId)
         const name = tenant.tenantName || tenant.tenantId
