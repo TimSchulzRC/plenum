@@ -218,6 +218,8 @@ export interface EventMap {
   mcp: McpInfo
   // Klick auf einen Anhang in der Chat-Ansicht einer Mail (MAIL_FILE_LINK)
   'mail-file-link': string
+  // Entfernen oder Backspace, während der Fokus im Mailtext (iframe) steht
+  'mail-key': string
   // Nur an das Medienfenster eines Anrufs: Befehl mit Antwort über mediaSend
   'media-cmd': { id: number; cmd: MediaCommand }
   // Nur an das Medienfenster: Nachricht eines Empfängers der Medienbrücke

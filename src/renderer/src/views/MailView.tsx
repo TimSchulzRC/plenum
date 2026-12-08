@@ -53,6 +53,7 @@ import { modelRanges, modelRequest, type SigRange } from '../lib/mail-signature'
 import { setMailUnread } from '../lib/mail-unread'
 import { useMailOpenRequest } from '../lib/mail-open'
 import { useMailSwipe, type SwipeAction, type SwipeSide } from '../lib/mail-swipe'
+import { keyBelongsElsewhere, mailKeyAction, type MailKeyAction } from '@shared/mail-keys'
 import { track } from '../analytics'
 import { usePrimaryAccount, useStore } from '../store'
 import { useDarkMode } from '../theme'
@@ -436,9 +437,9 @@ export function MailView(): JSX.Element {
       .finally(done)
   }
 
-  // Löschen oder Archivieren: Die Zeile ist gleich weg, aus der Liste fällt sie erst, wenn der Server
-  // zugestimmt hat. Geht es schief, steht sie wieder da.
-  const removeBySwipe = (m: MailSummary, action: 'delete' | 'archive') => {
+  // Löschen (in den Papierkorb) oder Archivieren, per Wischen oder Taste: Die Zeile ist gleich weg, aus der
+  // Liste fällt sie erst, wenn der Server zugestimmt hat. Geht es schief, steht sie wieder da.
+  const removeMail = (m: Pick<MailSummary, 'accountId' | 'id' | 'isRead'>, action: MailKeyAction) => {
     const k = key(m)
     const show = (hide: boolean) =>
       setGone((g) => {
@@ -465,8 +466,41 @@ export function MailView(): JSX.Element {
     track('mail_swiped', { action, side })
     if (action === 'read') toggleRead(m)
     else if (action === 'flag') toggleFlag(m)
-    else removeBySwipe(m, action)
+    else removeMail(m, action)
   }
+  // Entfernen legt die offene Mail in den Papierkorb, Backspace archiviert sie (@shared/mail-keys). Steht
+  // sie nicht in der Liste (aus einer Mitteilung geöffnet), ist sie mit dem Öffnen schon gelesen.
+  // Nicht, solange eine Antwort offen ist, auch unten im Lesebereich: Sie ginge mit der Mail verloren.
+  const keyAction = (action: MailKeyAction) => {
+    if (!open || compose || document.querySelector('.mail-compose')) return false
+    const m = items.find((x) => key(x) === key(open)) ?? { ...open, isRead: true }
+    track('keyboard_shortcut', { shortcut: action === 'delete' ? 'delete' : 'backspace' })
+    removeMail(m, action)
+    return true
+  }
+  const keyActionRef = useRef(keyAction)
+  keyActionRef.current = keyAction
+  useEffect(() => {
+    const dialogOpen = () => !!document.querySelector('[role="dialog"], [role="alertdialog"]')
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.repeat) return
+      const action = mailKeyAction({ key: e.key, meta: e.metaKey, control: e.ctrlKey, alt: e.altKey, shift: e.shiftKey })
+      if (!action || keyBelongsElsewhere(e.target instanceof Element ? e.target : null) || dialogOpen()) return
+      if (keyActionRef.current(action)) e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    // Fokus im Mailtext: Der Hauptprozess reicht die Taste weiter
+    const off = onEvent('mail-key', (k) => {
+      const action = mailKeyAction({ key: k })
+      const el = document.activeElement
+      if (action && el instanceof HTMLIFrameElement && el.classList.contains('mail-body') && !dialogOpen()) keyActionRef.current(action)
+    })
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      off()
+    }
+  }, [])
+
   const scrollRef = useRef<HTMLDivElement>(null)
   const swipeLeft = useStore((s) => s.settings?.mailSwipeLeft ?? MAIL_SWIPE_DEFAULTS.left)
   const swipeRight = useStore((s) => s.settings?.mailSwipeRight ?? MAIL_SWIPE_DEFAULTS.right)
