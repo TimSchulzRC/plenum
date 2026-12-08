@@ -301,8 +301,9 @@ function CalendarPicker({
   onChange: (ids: string[]) => void
 }): JSX.Element {
   const rowId = useId()
-  // Beschriftung und Hinweis des umgebenden Field an den Knopf binden
-  const field = useFieldControlProps_unstable({}, { supportsLabelFor: true })
+  // Beschriftung und Hinweis des umgebenden Field an den Knopf binden. aria-labelledby statt nur
+  // label for, damit Konten und Rollen unten mit in den Namen kommen.
+  const field = useFieldControlProps_unstable<{ id?: string; 'aria-labelledby'?: string }>({})
   const role = (id: string) => (id === accountIds[0] ? 'organizer' : others === 'invite' ? 'invited' : 'blocker')
   const toggle = (id: string, on: boolean) => {
     const next = on ? [...accountIds, id] : accountIds.filter((x) => x !== id)
@@ -312,8 +313,15 @@ function CalendarPicker({
   return (
     <Popover positioning={{ position: 'below', align: 'start', matchTargetSize: 'width' }} trapFocus>
       <PopoverTrigger disableButtonEnhancement>
-        <button type="button" className="cal-picker" disabled={disabled} aria-haspopup="dialog" {...field}>
-          <span className="cal-picker-list">
+        <button
+          type="button"
+          className="cal-picker"
+          disabled={disabled}
+          aria-haspopup="dialog"
+          {...field}
+          aria-labelledby={[field['aria-labelledby'], `${rowId}-value`].filter(Boolean).join(' ')}
+        >
+          <span className="cal-picker-list" id={`${rowId}-value`}>
             {chosen.length === 1 ? (
               <AccountLabel a={chosen[0]} color={color} />
             ) : chosen.length ? (

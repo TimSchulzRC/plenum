@@ -51,6 +51,8 @@ export function AttendeesInput({
   // Treffer gelten nur für genau diese Suche, sonst stünde beim Tippen kurz die vorige Liste da
   const [result, setResult] = useState<{ key: string; people: Person[] } | null>(null)
   const [active, setActive] = useState(0)
+  // Mit den Pfeiltasten einen Vorschlag markiert: Enter nimmt ihn auch statt einer getippten Adresse
+  const [navigated, setNavigated] = useState(false)
   // Mit Escape oder Klick daneben geschlossen: erst die nächste Eingabe öffnet die Liste wieder
   const [dismissed, setDismissed] = useState<string>()
 
@@ -83,7 +85,10 @@ export function AttendeesInput({
   const open = focused && !disabled && found.length > 0 && dismissed !== key
   const current = Math.min(active, found.length - 1)
 
-  useEffect(() => setActive(0), [key])
+  useEffect(() => {
+    setActive(0)
+    setNavigated(false)
+  }, [key])
 
   // Doppelte fallen weg. Die eigene Adresse nicht: Getippt ist sie gewollt, etwa nach einem Wechsel des Organisators.
   const add = (list: Attendee[]) => {
@@ -111,13 +116,15 @@ export function AttendeesInput({
     inputRef.current?.focus()
   }
 
-  // Eine fertig getippte Adresse geht vor, außer der markierte Vorschlag ist genau diese Person
+  // Eine fertig getippte Adresse geht vor, außer der markierte Vorschlag ist genau diese Person oder
+  // mit den Pfeiltasten gewählt
   const typed = takeAddresses(text, true).addresses.length > 0 && text.trim()
-  const pickable = open && !(typed && address(found[current])!.toLowerCase() !== text.trim().toLowerCase())
+  const pickable = open && (navigated || !typed || address(found[current])!.toLowerCase() === text.trim().toLowerCase())
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault()
+      setNavigated(true)
       setActive((current + (e.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length)
     } else if (pickable && (e.key === 'Enter' || e.key === 'Tab')) {
       // Enter würde sonst den Termin speichern, Tab das Feld verlassen
