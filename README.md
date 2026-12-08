@@ -47,9 +47,9 @@ Closing the window keeps Plenum running. The tray icon brings it back, or start 
 | --- | --- |
 | **Chat** | Favorites and your own sections, teams and channels, quotes, reactions, mentions, GIFs, read receipts, activity feed, people search, status |
 | **Mail** | Shared inbox, folders, search, reply and forward, attachments, flag, archive, swipe gestures, notifications |
-| **Calendar** | Week and work week, every calendar selectable, new events with attendees, join with one click, reminders |
+| **Calendar** | Week and work week, every calendar selectable, new events with attendees in the calendar you pick, join with one click, reminders |
 | **Calls** | Meetings and 1:1 calls with camera, screen sharing, background images, reactions, raise hand, pop-out videos, incoming calls |
-| **iCloud** | Read mail and see calendars next to your Microsoft accounts, with an [app-specific password](https://support.apple.com/102654) |
+| **iCloud** | Read mail, see calendars and add events next to your Microsoft accounts, with an [app-specific password](https://support.apple.com/102654) |
 
 The interface is in English and German.
 

@@ -32,12 +32,15 @@ export function mapCalendars(list: any[], opts: { defaultId?: string; upn?: stri
       const ownerAddress: string = (owner?.address ?? owner?.Address ?? '').toLowerCase()
       // Geteilt von jemand anderem: darf nicht weiter geteilt werden und gehört einer anderen Adresse
       const foreign = (c.canShare ?? c.CanShare) === false && !!ownerAddress && ownerAddress !== me
+      // Feiertage und geteilte Kalender ohne Schreibrecht; ohne Angabe gilt der Kalender als beschreibbar
+      const readOnly = (c.canEdit ?? c.CanEdit) === false
       return {
         id: isDefault ? 'default' : id,
         name: c.name ?? c.Name ?? '',
         color: calendarColor(c.hexColor ?? c.HexColor, c.color ?? c.Color),
         isDefault: isDefault || undefined,
-        owner: foreign ? owner?.name || owner?.Name || ownerAddress : undefined
+        owner: foreign ? owner?.name || owner?.Name || ownerAddress : undefined,
+        ...(readOnly ? { readOnly } : {})
       }
     })
   // Ohne erkannten Hauptkalender steht er trotzdem in der Liste, geladen wird er über Teams

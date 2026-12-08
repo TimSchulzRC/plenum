@@ -42,3 +42,24 @@ test('Kalenderfarbe: nur gültige Hex-Werte, unbekannte Namen ohne Farbe', () =>
   assert.equal(calendarColor('red', 'auto'), undefined)
   assert.equal(calendarColor(undefined, undefined), undefined)
 })
+
+test('Nur lesbare Kalender (canEdit false) sind readOnly, ohne Angabe beschreibbar', () => {
+  const list = mapCalendars(
+    [
+      { id: 'A', name: 'Feiertage', canEdit: false },
+      { id: 'B', name: 'Projekte', canEdit: true },
+      { Id: 'C', Name: 'Kim', CanEdit: false },
+      { id: 'D', name: 'Alt' }
+    ],
+    { defaultId: 'B' }
+  )
+  assert.deepEqual(
+    list.map((c) => [c.id, !!c.readOnly]),
+    [
+      ['default', false],
+      ['A', true],
+      ['C', true],
+      ['D', false]
+    ]
+  )
+})

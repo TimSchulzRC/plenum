@@ -2452,6 +2452,24 @@ button {
 .cal-picker-row .fui-Checkbox {
   min-width: 0;
 }
+/* Konto mit mehreren Kalendern: Kopfzeile mit dem Konto, darunter eingerückt seine Kalender */
+.cal-picker-head {
+  min-height: 32px;
+  padding-left: 10px;
+  font-size: var(--fontSizeBase300);
+}
+.cal-picker-cal {
+  padding-left: 18px;
+  min-height: 32px;
+}
+.cal-picker-sub {
+  color: var(--fg-3);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
 
 /* Vorschläge unter dem Teilnehmerfeld, so breit wie das Feld */
 .attendee-suggest.attendee-suggest {
@@ -4279,4 +4297,25 @@ button {
 }
 .msg-recording .rec-open:hover {
   background: var(--hover);
+}
+
+/* Kalender eines iCloud-Termins im Popover wechseln */
+.ev-move-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.ev-move-button.ev-move-button {
+  min-width: 0;
+  max-width: 220px;
+  margin-left: -6px;
+  gap: 6px;
+  font-weight: normal;
+}
+.ev-move-account {
+  color: var(--fg-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

@@ -236,6 +236,8 @@ export interface CalendarInfo {
   isDefault?: boolean
   // Name der Person, der ein geteilter Kalender gehört
   owner?: string
+  // Nur lesen: neue Termine können nicht hinein (Feiertage, Abos, geteilt ohne Schreibrecht)
+  readOnly?: boolean
 }
 
 // Was ein Termin beim Öffnen nachlädt: Teilnehmer und den Einladungstext (Klartext, Links als URL)
@@ -267,6 +269,8 @@ export interface NewCalendarEvent {
   teamsMeeting: boolean
   // Klartext
   body?: string
+  // Kalender des Kontos (CalendarInfo.id), ohne Angabe der Hauptkalender
+  calendarId?: string
 }
 
 // ---------- E-Mail ----------

@@ -213,9 +213,9 @@ function source(id: string): MailCalendarSource {
   return icloud.get(id) ?? get(id)
 }
 
-// Senden, Signaturen und neue Termine gibt es nur in Microsoft-Konten
+// Senden und Signaturen gibt es nur in Microsoft-Konten
 function microsoft(id: string): AccountService {
-  if (icloud.has(id)) throw new Error(t('Mit iCloud-Konten kann die App bisher nur Mails lesen und den Kalender zeigen.'))
+  if (icloud.has(id)) throw new Error(t('Mit iCloud-Konten kann die App bisher keine Mails senden.'))
   return get(id)
 }
 
@@ -668,7 +668,13 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     getCalendars: (id) => source(id).getCalendars(),
     getCalendar: (id, s, e, calendarIds) => source(id).getCalendar(s, e, calendarIds),
     getEventAttendees: (id, eventId) => source(id).getEventAttendees(eventId),
-    createEvent: (id, ev) => microsoft(id).createEvent(ev),
+    createEvent: (id, ev) => (icloud.get(id) ?? get(id)).createEvent(ev),
+    moveEvent: async (id, eventId, calendarId) => {
+      const ic = icloud.get(id)
+      // Graph und Outlook REST können Termine nicht zwischen Kalendern verschieben
+      if (!ic) throw new Error(t('Termine in Microsoft-Konten lassen sich nicht in einen anderen Kalender verschieben.'))
+      await ic.moveEvent(eventId, calendarId)
+    },
     getMailFolders: (id, background) => source(id).getMailFolders(background),
     getMailUnread: (id) => source(id).getMailUnread(),
     listMail: (id, folderId, next, background) => source(id).listMail(folderId, next, background),

@@ -263,7 +263,7 @@ export default {
   'Mail nicht geändert': 'Email not changed',
   'Mail nicht gelöscht': 'Email not deleted',
   'Das Postfach hat keinen Papierkorb': 'The mailbox has no trash folder',
-  'Mit iCloud-Konten kann die App bisher nur Mails lesen und den Kalender zeigen.': 'With iCloud accounts, the app can only read email and show the calendar so far.',
+  'Mit iCloud-Konten kann die App bisher keine Mails senden.': "The app can't send email from iCloud accounts yet.",
   'Apple-ID und Passwort fehlen': 'Apple ID and password are missing',
   'Die App kann das Passwort auf diesem Gerät nicht verschlüsselt speichern.': 'The app can’t store the password encrypted on this device.',
   'iCloud hat die Anmeldung abgelehnt. Prüfe die Apple-ID und nimm ein app-spezifisches Passwort, nicht das Passwort der Apple-ID.':
@@ -289,5 +289,21 @@ export default {
   'Wird geprüft …': 'Checking…',
   'Hinzufügen': 'Add',
   'Mail lesen und Kalender. Senden, Chats und Anrufe gehen mit iCloud nicht.': 'Reads email and calendar. Sending, chats and calls don’t work with iCloud.',
-  'iCloud-Konto {account} entfernen? Das gespeicherte Passwort wird gelöscht.': 'Remove iCloud account {account}? The saved password will be deleted.'
+  'iCloud-Konto {account} entfernen? Das gespeicherte Passwort wird gelöscht.': 'Remove iCloud account {account}? The saved password will be deleted.',
+  'iCloud-Termine verschickt die App ohne Einladungen und ohne Teams-Besprechung.': 'The app creates iCloud events without invitations or a Teams meeting.',
+  'Termin nicht gefunden. Lade den Kalender neu und versuche es noch einmal.': 'Event not found. Reload the calendar and try again.',
+  'Der Termin wurde inzwischen geändert. Lade den Kalender neu und versuche es noch einmal.': 'The event has changed in the meantime. Reload the calendar and try again.',
+  'Termin nicht verschoben': 'Event not moved',
+  'Kalender nicht gefunden': 'Calendar not found',
+  'In diesen Kalender kann die App keine Termine schreiben': 'The app can’t add events to this calendar',
+  'Termine in Microsoft-Konten lassen sich nicht in einen anderen Kalender verschieben.': 'Events in Microsoft accounts can’t be moved to another calendar.',
+  'Die Kalender von {names} sind noch nicht geladen': 'The calendars of {names} haven’t loaded yet',
+  'Aus iCloud verschickt die App keine Einladungen. Wähle ein Microsoft-Konto als Organisator oder entferne die Teilnehmer.': 'The app doesn’t send invitations from iCloud. Choose a Microsoft account as organizer or remove the attendees.',
+  'Mehrere Konten möglich.': 'You can pick several accounts.',
+  'Aus iCloud geht nur ein Blocker.': 'From iCloud, only blocking time works.',
+  'iCloud-Termine verschickt die App ohne Einladungen.': 'The app creates iCloud events without invitations.',
+  'Kalender in {name}: {calendar}': 'Calendar in {name}: {calendar}',
+  'Kalender: {calendar}': 'Calendar: {calendar}',
+  'In einen anderen Kalender verschieben. Bei einer Serie wandern alle Termine mit.': 'Move to another calendar. For a series, all its events move.',
+  'Wird verschoben …': 'Moving…'
 } satisfies Record<string, string>

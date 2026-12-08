@@ -1,4 +1,4 @@
-import { Button, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Popover, PopoverSurface, Spinner, SplitButton, ToggleButton, Tooltip, type MenuButtonProps } from '@fluentui/react-components'
+import { Button, Menu, MenuButton, MenuItem, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Popover, PopoverSurface, Spinner, SplitButton, ToggleButton, Tooltip, type MenuButtonProps } from '@fluentui/react-components'
 import {
   Add20Regular,
   ChevronLeft20Regular,
@@ -45,6 +45,7 @@ import {
   mergeCalendars,
   splitLinks,
   wallHours,
+  writableCalendars,
   type CalendarChoice,
   type MergedEvent
 } from '../lib/calendar'
@@ -91,13 +92,12 @@ function store(key: string, value: unknown): void {
 
 // Ein Kalender für alle Konten. Die Seitenleiste wählt je Konto die Kalender, jeder hat seine Farbe
 // (ohne eigene die des Kontos). Termine, zu denen mehrere Konten eingeladen sind, stehen nur einmal da.
-// Neue Termine landen im Hauptkalender des gewählten Kontos.
+// Neue Termine landen im Standardkalender des gewählten Kontos oder in dem, den man im Dialog wählt.
 export function CalendarView(): JSX.Element {
   // Gastmandanten haben im fremden Mandanten kein Postfach und damit keinen Kalender. Besprechungen
   // dort landen im Kalender des Kontos, zu dem der Gastzugang gehört.
-  // iCloud-Konten zeigen ihren Kalender mit, neue Termine gehen nur in Microsoft-Konten
+  // iCloud-Konten zeigen ihren Kalender mit und nehmen neue Termine auf, nur ohne Einladungen
   const accounts = useMailAccounts()
-  const writable = useMemo(() => accounts.filter((a) => a.kind !== 'icloud'), [accounts])
   // Ist gerade ein Gastmandant aktiv, zählt sein Konto
   // Hauptkonto: Standard für neue Termine und bevorzugt beim Beitreten
   const primaryId = usePrimaryAccount()?.id
@@ -233,6 +233,31 @@ export function CalendarView(): JSX.Element {
     store(CHOICE_KEY, next)
   }
   const toggle = (a: AccountInfo, c: CalendarInfo) => setShown([{ accountId: a.id, calendarId: c.id, on: !shown(a, c) }])
+  const showCalendars = (targets: { accountId: string; calendarId?: string }[]) => {
+    const show: { accountId: string; calendarId: string; on: boolean }[] = []
+    for (const target of targets) {
+      const a = byId(target.accountId)
+      const list = lists[target.accountId]?.list
+      const cal = (target.calendarId ? list?.find((c) => c.id === target.calendarId) : list?.find((c) => c.isDefault)) ?? (a?.kind === 'icloud' ? undefined : { id: 'default', isDefault: true, name: '' })
+      if (a && cal && !shown(a, cal)) show.push({ accountId: a.id, calendarId: cal.id, on: true })
+    }
+    if (show.length) setShown(show)
+  }
+
+  // Termin in einen anderen Kalender seines Kontos. Graph und Outlook können das nicht, nur iCloud (CalDAV MOVE).
+  const moveTargets = (s: Merged['sources'][number]): CalendarInfo[] | undefined => {
+    const a = byId(s.accountId)
+    if (a?.kind !== 'icloud' || a.status !== 'ready' || s.event.isCancelled) return undefined
+    const current = calendarOf(s.accountId, s.event.calendarId)
+    const cals = writableCalendars(a, lists[s.accountId]?.list)
+    return current && !current.readOnly && cals.length > 1 ? cals : undefined
+  }
+  const moveEvent = async (s: Merged['sources'][number], calendarId: string) => {
+    await api.moveEvent(s.accountId, s.event.id, calendarId)
+    showCalendars([{ accountId: s.accountId, calendarId }])
+    setOpen(null)
+    setReload((n) => n + 1)
+  }
 
   const toggleSidebar = () => {
     setSidebar(!sidebar)
@@ -314,8 +339,8 @@ export function CalendarView(): JSX.Element {
   }
 
   const defaultAccount = () => {
-    const ready = writable.filter((a) => a.status === 'ready')
-    return (ready.find((a) => a.id === primaryId) ?? ready[0] ?? writable.find((a) => a.id === primaryId) ?? writable[0])?.id
+    const ready = accounts.filter((a) => a.status === 'ready')
+    return (ready.find((a) => a.id === primaryId) ?? ready[0] ?? accounts.find((a) => a.id === primaryId) ?? accounts[0])?.id
   }
 
   const newEvent = (start?: number, end?: number) => {
@@ -329,7 +354,7 @@ export function CalendarView(): JSX.Element {
   // Ein Klick ohne Ziehen tut nichts, damit der Doppelklick weiter funktioniert.
   const hoursAt = (el: HTMLElement, clientY: number) => (clientY - el.getBoundingClientRect().top) / HOUR
   const dragStart = (day: Date, e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || !writable.length) return
+    if (e.button !== 0 || !accounts.length) return
     if (e.target !== e.currentTarget && !(e.target as HTMLElement).classList.contains('cal-slot')) return
     drag.current = { day: day.getTime(), from: hoursAt(e.currentTarget, e.clientY), y: e.clientY, moved: false }
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -355,7 +380,7 @@ export function CalendarView(): JSX.Element {
 
   // Doppelklick in eine freie Stelle: Termin ab der angeklickten halben Stunde
   const slotDoubleClick = (day: Date, e: MouseEvent<HTMLDivElement>) => {
-    if (!writable.length) return
+    if (!accounts.length) return
     if (e.target !== e.currentTarget && !(e.target as HTMLElement).classList.contains('cal-slot')) return
     const rect = e.currentTarget.getBoundingClientRect()
     const half = Math.max(0, Math.min(47, Math.floor(((e.clientY - rect.top) / HOUR) * 2)))
@@ -432,7 +457,7 @@ export function CalendarView(): JSX.Element {
         <ToggleButton size="small" checked={workWeek} onClick={() => setWorkWeek(!workWeek)}>
           {t('Arbeitswoche')}
         </ToggleButton>
-        <Button size="small" appearance="primary" icon={<Add20Regular />} disabled={!writable.length} onClick={() => newEvent()}>
+        <Button size="small" appearance="primary" icon={<Add20Regular />} disabled={!accounts.length} onClick={() => newEvent()}>
           {t('Neuer Termin')}
         </Button>
       </div>
@@ -568,6 +593,10 @@ export function CalendarView(): JSX.Element {
               multi={colored}
               where={(s) => [calendarOf(s.accountId, s.event.calendarId)?.name, multi && name(byId(s.accountId))].filter(Boolean).join(' · ') || name(byId(s.accountId))}
               color={(s) => eventColor(s.accountId, s.event)}
+              moveTargets={moveTargets}
+              onMove={moveEvent}
+              calColor={(s, c) => calColor(s.accountId, c)}
+              accountName={(s) => (multi ? name(byId(s.accountId)) : undefined)}
               addressOf={(id) => byId(id)?.upn}
               accountId={preferred(open.m).accountId}
               // Aus dem aktuellen Stand, damit eine neue Antwort nach dem Neuladen auch hier steht
@@ -583,8 +612,9 @@ export function CalendarView(): JSX.Element {
       {draft && (
         <NewEventDialog
           draft={draft}
-          accounts={writable}
-          color={color}
+          accounts={accounts}
+          calendars={Object.fromEntries(accounts.map((a) => [a.id, lists[a.id]?.list]))}
+          color={calColor}
           onClose={() => {
             setDraft(null)
             setSel(null)
@@ -592,9 +622,9 @@ export function CalendarView(): JSX.Element {
           onCreated={(created) => {
             setDraft(null)
             setSel(null)
-            // Neue Termine landen im Hauptkalender: einblenden, falls er abgewählt war
-            const show = accounts.filter((a) => created.includes(a.id) && !shown(a, { id: 'default', isDefault: true, name: '' }))
-            if (show.length) setShown(show.map((a) => ({ accountId: a.id, calendarId: 'default', on: true })))
+            // Den Kalender des neuen Termins einblenden, falls er abgewählt war. Eine Einladung landet im
+            // Standardkalender des eingeladenen Kontos.
+            showCalendars(created)
             setReload((n) => n + 1)
           }}
         />
@@ -606,11 +636,17 @@ export function CalendarView(): JSX.Element {
 
 const sameList = (a: CalendarInfo[] | undefined, b: CalendarInfo[]) => !!a && JSON.stringify(a) === JSON.stringify(b)
 
+type Source = Merged['sources'][number]
+
 function EventDetails({
   m,
   multi,
   where,
   color,
+  moveTargets,
+  onMove,
+  calColor,
+  accountName,
   addressOf,
   accountId,
   own
@@ -618,8 +654,13 @@ function EventDetails({
   m: Merged
   multi: boolean
   // Kalender und Konto einer Kopie, mit ihrer Farbe
-  where: (s: Merged['sources'][number]) => string
-  color: (s: Merged['sources'][number]) => string
+  where: (s: Source) => string
+  color: (s: Source) => string
+  // Kalender, in die die Kopie wandern kann, undefined: nicht verschiebbar
+  moveTargets: (s: Source) => CalendarInfo[] | undefined
+  onMove: (s: Source, calendarId: string) => Promise<void>
+  calColor: (s: Source, c?: CalendarInfo) => string
+  accountName: (s: Source) => string | undefined
   addressOf: (id: string) => string | undefined
   accountId: string
   own?: OwnResponse
@@ -647,22 +688,90 @@ function EventDetails({
         </div>
       )}
       <Attendees m={m} details={details} accountId={accountId} addressOf={addressOf} />
-      {multi && (
+      {(multi || m.sources.some((s) => moveTargets(s))) && (
         <div style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'flex-start', marginBottom: 4 }}>
           <CalendarLtr16Regular style={{ flexShrink: 0, marginTop: 2 }} />
-          <div>
-            {m.sources.map((s) => (
-              <div key={s.accountId} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <span className="acct-dot" style={{ background: color(s) }} />
-                {where(s)}
-              </div>
-            ))}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {m.sources.map((s) => {
+              const targets = moveTargets(s)
+              return targets ? (
+                <MoveCalendar key={s.accountId} s={s} targets={targets} color={(c) => calColor(s, c)} account={accountName(s)} onMove={onMove} />
+              ) : (
+                <div key={s.accountId} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <span className="acct-dot" style={{ background: color(s) }} />
+                  {where(s)}
+                </div>
+              )
+            })}
           </div>
         </div>
       )}
       {body && <LinkedText className="ev-body" text={body} />}
       <div style={{ height: 6 }} />
     </>
+  )
+}
+
+// Kalender eines iCloud-Termins wechseln. Die Datei wandert auf dem Server, bei einer Serie alle Termine.
+function MoveCalendar({
+  s,
+  targets,
+  color,
+  account,
+  onMove
+}: {
+  s: Source
+  targets: CalendarInfo[]
+  color: (c?: CalendarInfo) => string
+  account?: string
+  onMove: (s: Source, calendarId: string) => Promise<void>
+}): JSX.Element {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const current = targets.find((c) => c.id === s.event.calendarId)
+  const move = (calendarId: string) => {
+    if (calendarId === s.event.calendarId) return
+    setBusy(true)
+    setError(undefined)
+    onMove(s, calendarId).catch((e) => {
+      setError(ipcErrorText(e))
+      setBusy(false)
+    })
+  }
+  // Ein Menü statt einer Auswahlliste: Das Popover fokussiert das erste Element, Pfeiltasten in einer
+  // Auswahlliste verschöben den Termin sofort. Im Menü zählt erst Klick oder Eingabetaste.
+  return (
+    <div className="ev-move">
+      <div className="ev-move-row">
+        <Menu positioning="below-start" checkedValues={{ calendar: s.event.calendarId ? [s.event.calendarId] : [] }} onCheckedValueChange={(_e, d) => d.checkedItems[0] && move(d.checkedItems[0])}>
+          <MenuTrigger disableButtonEnhancement>
+            <MenuButton
+              size="small"
+              appearance="subtle"
+              className="ev-move-button"
+              disabled={busy}
+              aria-label={account ? t('Kalender in {name}: {calendar}', { name: account, calendar: current?.name ?? '' }) : t('Kalender: {calendar}', { calendar: current?.name ?? '' })}
+              title={t('In einen anderen Kalender verschieben. Bei einer Serie wandern alle Termine mit.')}
+            >
+              <span className="acct-dot" style={{ background: color(current) }} />
+              {current?.name}
+            </MenuButton>
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList>
+              {targets.map((c) => (
+                <MenuItemRadio key={c.id} name="calendar" value={c.id} icon={<span className="acct-dot" style={{ background: color(c) }} />}>
+                  {c.name}
+                </MenuItemRadio>
+              ))}
+            </MenuList>
+          </MenuPopover>
+        </Menu>
+        {account && <span className="ev-move-account">{account}</span>}
+        {busy && <Spinner size="extra-tiny" aria-label={t('Wird verschoben …')} />}
+      </div>
+      {error && <div className="new-event-error">{error}</div>}
+    </div>
   )
 }
 

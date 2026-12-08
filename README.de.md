@@ -42,9 +42,9 @@ Schließt du das Fenster, läuft Plenum weiter. Das Symbol in der Statusleiste h
 | --- | --- |
 | **Chat** | Favoriten und eigene Abschnitte, Teams und Kanäle, Zitate, Reaktionen, Erwähnungen, GIFs, Lesebestätigung, Aktivität, Personensuche, Status |
 | **Mail** | Gemeinsamer Posteingang, Ordner, Suche, Antworten und Weiterleiten, Anhänge, Kennzeichnen, Archivieren, Wischgesten, Mitteilungen |
-| **Kalender** | Woche und Arbeitswoche, jeder Kalender einzeln wählbar, neue Termine mit Teilnehmern, Teilnehmen mit einem Klick, Erinnerungen |
+| **Kalender** | Woche und Arbeitswoche, jeder Kalender einzeln wählbar, neue Termine mit Teilnehmern im gewählten Kalender, Teilnehmen mit einem Klick, Erinnerungen |
 | **Anrufe** | Besprechungen und Einzelanrufe mit Kamera, Bildschirm teilen, Hintergrundbildern, Reaktionen, Hand heben, Videos in eigenen Fenstern, eingehenden Anrufen |
-| **iCloud** | Mails lesen und Kalender sehen neben den Microsoft-Konten, mit [app-spezifischem Passwort](https://support.apple.com/de-de/102654) |
+| **iCloud** | Mails lesen, Kalender sehen und Termine eintragen neben den Microsoft-Konten, mit [app-spezifischem Passwort](https://support.apple.com/de-de/102654) |
 
 Die Oberfläche gibt es auf Deutsch und Englisch, die Bilder zeigen die englische.
 
