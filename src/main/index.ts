@@ -4,6 +4,8 @@ import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { AccountService, type AccountRecord, type MeetingStarted, type NotifyPayload } from './account'
 import { EventReminders, fetchRange, joinLink, reminderBody, REMINDER_FETCH_INTERVAL, REMINDER_TICK, startedBody } from './event-reminders'
+import { ICLOUD_IMAP, ICloudAccount, type ICloudRecord, type ICloudServers } from './icloud/account'
+import { canStorePasswords, loadICloud, saveICloud } from './icloud/store'
 import { CallManager } from './calls'
 import { TeamsSounds } from './teams-sounds'
 import { handleMediaProtocol, registerMediaScheme } from './media-protocol'
@@ -103,6 +105,8 @@ const mainWindow = new MainWindow({
 })
 let settings: AppSettings
 const accounts = new Map<string, AccountService>()
+// iCloud-Konten: nur Mail (lesen) und Kalender, getrennt von den Microsoft-Konten
+const icloud = new Map<string, ICloudAccount>()
 let calls: CallManager
 // Klassische Teams-Töne für Klingeln und Freiton
 let sounds: TeamsSounds
@@ -137,6 +141,70 @@ function emitAccounts(): void {
 
 function saveRecords(): void {
   store.saveAccounts([...accounts.values()].map((a) => a.record))
+}
+
+// ---------- iCloud ----------
+
+// Ungepackt (Entwicklung, Tests) lassen sich IMAP und CalDAV auf eigene Server umlenken:
+// PLENUM_ICLOUD_IMAP=host:port[:plain|:insecure], PLENUM_ICLOUD_CALDAV=http://…
+function icloudServers(): ICloudServers {
+  const fetchFn: ICloudServers['fetch'] = (url, init) => fetch(url, init)
+  const imapEnv = app.isPackaged ? undefined : process.env.PLENUM_ICLOUD_IMAP
+  const caldav = app.isPackaged ? undefined : process.env.PLENUM_ICLOUD_CALDAV
+  if (!imapEnv) return { imap: ICLOUD_IMAP, caldav, fetch: fetchFn }
+  const [host, port, mode] = imapEnv.split(':')
+  return { imap: { host, port: Number(port), secure: mode !== 'plain', rejectUnauthorized: mode === 'insecure' ? false : undefined }, caldav, fetch: fetchFn }
+}
+
+function icloudList() {
+  return [...icloud.values()].map((a) => a.info())
+}
+
+let icloudTimer: NodeJS.Timeout | undefined
+function emitICloud(): void {
+  clearTimeout(icloudTimer)
+  icloudTimer = setTimeout(() => broadcast('icloud-accounts', icloudList()), 100)
+}
+
+function saveICloudRecords(): void {
+  saveICloud([...icloud.values()].map((a) => ({ record: a.record, password: a.password })))
+}
+
+function addICloudService(acct: ICloudAccount): void {
+  icloud.set(acct.id, acct)
+  acct.on('changed', emitICloud)
+  acct.on('record-updated', () => {
+    saveICloudRecords()
+    emitICloud()
+  })
+}
+
+// Mail und Kalender eines Kontos, Microsoft oder iCloud
+interface MailCalendarSource {
+  getMailFolders: AccountService['getMailFolders']
+  getMailUnread: AccountService['getMailUnread']
+  listMail: AccountService['listMail']
+  getMail: AccountService['getMail']
+  getMailImageIndex: AccountService['getMailImageIndex']
+  getMailThreadFiles: AccountService['getMailThreadFiles']
+  prefetchMailImages: AccountService['prefetchMailImages']
+  getMailAttachment: AccountService['getMailAttachment']
+  setMailRead: AccountService['setMailRead']
+  deleteMail: AccountService['deleteMail']
+  archiveMail: AccountService['archiveMail']
+  setMailFlag: AccountService['setMailFlag']
+  getCalendar: AccountService['getCalendar']
+  getEventAttendees: AccountService['getEventAttendees']
+}
+
+function source(id: string): MailCalendarSource {
+  return icloud.get(id) ?? get(id)
+}
+
+// Senden, Signaturen und neue Termine gibt es nur in Microsoft-Konten
+function microsoft(id: string): AccountService {
+  if (icloud.has(id)) throw new Error(t('Mit iCloud-Konten kann die App bisher nur Mails lesen und den Kalender zeigen.'))
+  return get(id)
 }
 
 // Gastmandanten mit dem Mandanten ihres Hauptkontos: Sie entstanden, solange das Hauptkonto fälschlich
@@ -435,6 +503,14 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       return rec.id
     },
     removeAccount: async (id) => {
+      const ic = icloud.get(id)
+      if (ic) {
+        icloud.delete(id)
+        await ic.stop()
+        saveICloudRecords()
+        emitICloud()
+        return
+      }
       const a = accounts.get(id)
       if (!a) return
       // Gastmandanten melden sich über das Konto an und gehen mit ihm. Erst aus der Liste nehmen,
@@ -480,7 +556,36 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       return rec.id
     },
     showLogin: (id) => get(id).showLogin(),
-    reloadAccount: (id) => get(id).reconnect(),
+    listICloudAccounts: () => icloudList(),
+    addICloudAccount: async (appleIdRaw, passwordRaw) => {
+      const appleId = appleIdRaw.trim()
+      // App-spezifische Passwörter zeigt Apple als xxxx-xxxx-xxxx-xxxx, Leerzeichen beim Kopieren fallen weg
+      const password = passwordRaw.replace(/\s+/g, '')
+      if (!appleId || !password) throw new Error(t('Apple-ID und Passwort fehlen'))
+      if (!canStorePasswords()) throw new Error(t('Die App kann das Passwort auf diesem Gerät nicht verschlüsselt speichern.'))
+      const existing = [...icloud.values()].find((a) => a.record.appleId.toLowerCase() === appleId.toLowerCase())
+      const rec: ICloudRecord = existing ? { ...existing.record } : { id: randomUUID().slice(0, 8), appleId, createdAt: Date.now() }
+      const acct = new ICloudAccount(rec, password, icloudServers())
+      try {
+        await acct.verify()
+      } catch (e) {
+        await acct.stop()
+        log.warn('iCloud-Anmeldung abgelehnt', (e as Error).name)
+        const auth = e instanceof Error && (e.name === 'AuthError' || (e as { authenticationFailed?: boolean }).authenticationFailed)
+        throw new Error(auth ? t('iCloud hat die Anmeldung abgelehnt. Prüfe die Apple-ID und nimm ein app-spezifisches Passwort, nicht das Passwort der Apple-ID.') : t('iCloud nicht erreichbar.'))
+      }
+      if (existing) {
+        icloud.delete(existing.id)
+        await existing.stop()
+      }
+      addICloudService(acct)
+      acct.start()
+      saveICloudRecords()
+      emitICloud()
+      analytics.track('icloud_account_added', { replaced: !!existing }, { active: true })
+      return rec.id
+    },
+    reloadAccount: (id) => (icloud.has(id) ? icloud.get(id)?.reconnect() : get(id).reconnect()),
     getDebugInfo: (id): DebugInfo => {
       const a = get(id)
       return {
@@ -529,18 +634,18 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     reorderFolder: (id, folderId, order) => get(id).folderActions([{ action: 'ReorderItems', folderId, newItemsOrder: order }]),
     addToFolder: (id, folderId, itemId, index) => get(id).folderActions([{ action: 'AddItem', folderId, itemId, itemIndex: index ?? 0 }]),
     removeFromFolder: (id, folderId, itemId) => get(id).folderActions([{ action: 'RemoveItem', folderId, itemId }]),
-    getCalendar: (id, s, e) => get(id).getCalendar(s, e),
-    getEventAttendees: (id, eventId) => get(id).getEventAttendees(eventId),
-    createEvent: (id, ev) => get(id).createEvent(ev),
-    getMailFolders: (id, background) => get(id).getMailFolders(background),
-    getMailUnread: (id) => get(id).getMailUnread(),
-    listMail: (id, folderId, next, background) => get(id).listMail(folderId, next, background),
-    promoteMailList: (id, folderId) => get(id).promoteMailList(folderId),
-    getMail: (id, mid, background) => get(id).getMail(mid, background),
-    getMailImageIndex: (id, mid) => get(id).getMailImageIndex(mid),
-    getMailThreadFiles: (id, cid, background) => get(id).getMailThreadFiles(cid, background),
-    prefetchMailImages: (id, mid) => get(id).prefetchMailImages(mid),
-    openMailAttachment: async (id, mid, aid, mode) => deliverAttachment(sender(), await get(id).getMailAttachment(mid, aid), mode),
+    getCalendar: (id, s, e) => source(id).getCalendar(s, e),
+    getEventAttendees: (id, eventId) => source(id).getEventAttendees(eventId),
+    createEvent: (id, ev) => microsoft(id).createEvent(ev),
+    getMailFolders: (id, background) => source(id).getMailFolders(background),
+    getMailUnread: (id) => source(id).getMailUnread(),
+    listMail: (id, folderId, next, background) => source(id).listMail(folderId, next, background),
+    promoteMailList: (id, folderId) => accounts.get(id)?.promoteMailList(folderId),
+    getMail: (id, mid, background) => source(id).getMail(mid, background),
+    getMailImageIndex: (id, mid) => source(id).getMailImageIndex(mid),
+    getMailThreadFiles: (id, cid, background) => source(id).getMailThreadFiles(cid, background),
+    prefetchMailImages: (id, mid) => source(id).prefetchMailImages(mid),
+    openMailAttachment: async (id, mid, aid, mode) => deliverAttachment(sender(), await source(id).getMailAttachment(mid, aid), mode),
     saveMailAttachments: async (id, mid, aids, target) => {
       const folder = target === 'choose' ? await chooseFolder(sender()) : downloadsDir()
       if (!folder) return null
@@ -550,7 +655,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       let firstError: unknown
       for (const aid of aids) {
         try {
-          files.push(await get(id).getMailAttachment(mid, aid))
+          files.push(await source(id).getMailAttachment(mid, aid))
         } catch (e) {
           skipped++
           firstError ??= e
@@ -563,24 +668,30 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     showSavedFile: (path) => showSavedFile(path),
     // Signaturen aus Outlook laden und als zuletzt geladene Fassung des Kontos speichern
     loadMailSignatures: async (id) => {
-      const sigs = await get(id).getMailSignatures()
+      const sigs = await microsoft(id).getMailSignatures()
       settings = { ...settings, mailSignatures: { ...settings.mailSignatures, [id]: sigs } }
       store.saveSettings(settings)
       broadcast('settings', settings)
       return sigs
     },
-    setMailRead: (id, mid, isRead) => get(id).setMailRead(mid, isRead),
-    deleteMail: (id, mid) => get(id).deleteMail(mid),
-    archiveMail: (id, mid) => get(id).archiveMail(mid),
-    setMailFlag: (id, mid, flagged) => get(id).setMailFlag(mid, flagged),
-    sendMail: (id, draft, reply) => get(id).sendMail(draft, reply),
+    setMailRead: (id, mid, isRead) => source(id).setMailRead(mid, isRead),
+    deleteMail: (id, mid) => source(id).deleteMail(mid),
+    archiveMail: (id, mid) => source(id).archiveMail(mid),
+    setMailFlag: (id, mid, flagged) => source(id).setMailFlag(mid, flagged),
+    sendMail: (id, draft, reply) => microsoft(id).sendMail(draft, reply),
     findSignaturesWithModel: (parts) => (settings.mailSignatureModel === false ? null : signatureModel.find(parts)),
     signatureModelAvailable: () => signatureModel.available(),
     getActivity: (id) => get(id).getActivity(),
     markActivityRead: (id) => get(id).markActivityRead(),
     markActivityItemRead: (id, activityId) => get(id).markActivityItemRead(activityId),
     getCallHistory: (id) => get(id).getCallHistory(),
-    joinMeeting: (id, url) => calls.joinMeeting(get(id), url),
+    // Termine aus iCloud: Teams-Besprechungen über das Hauptkonto, andere Links öffnet calls im Browser
+    joinMeeting: (id, url) => {
+      if (!icloud.has(id)) return calls.joinMeeting(get(id), url)
+      const main = accounts.get(primaryAccountId([...accounts.values()].map((a) => a.record), settings.primaryAccountId) ?? '')
+      if (main) return calls.joinMeeting(main, url)
+      if (/^https:/.test(url)) void shell.openExternal(url)
+    },
     startCall: (id, target, video) => calls.startCall(get(id), target, video),
     callAction: (action, arg) => calls.action(action, arg),
     getCallState: () => calls.state,
@@ -853,7 +964,7 @@ app.on('before-quit', () => {
   for (const a of accounts.values()) void a.engine.ses.cookies.flushStore().catch(() => undefined)
   // Laufenden Anruf beenden und die Endpunkte abmelden, damit Teams nicht weiter hierher klingelt und zustellt.
   // will-quit wartet kurz darauf.
-  shutdownWork = Promise.all([calls?.stopAll(), ...[...accounts.values()].map((a) => a.stop())]).then(() => undefined)
+  shutdownWork = Promise.all([calls?.stopAll(), ...[...accounts.values()].map((a) => a.stop()), ...[...icloud.values()].map((a) => a.stop())]).then(() => undefined)
   void mcp?.stop()
   signatureModel.stop()
 })
@@ -921,7 +1032,7 @@ void app.whenReady().then(() => {
   sounds = new TeamsSounds({ dir: join(app.getPath('userData'), 'sounds'), fetch: (url) => net.fetch(url), log: (text) => log.info(text) })
   setTimeout(() => void sounds.warm(), 20_000)
   pushPrefs()
-  handleMediaProtocol((id) => accounts.get(id))
+  handleMediaProtocol((id) => accounts.get(id), (id) => icloud.get(id))
 
   const records = store.loadAccounts()
   // Das Anmeldefenster öffnet beim Start nur für das Hauptkonto von selbst
@@ -930,6 +1041,11 @@ void app.whenReady().then(() => {
   // Doppelte Gastmandanten erkennen, bevor sie Tokens holen
   markDuplicates()
   for (const a of accounts.values()) a.start()
+  for (const { record, password } of loadICloud()) {
+    const acct = new ICloudAccount(record, password, icloudServers())
+    addICloudService(acct)
+    acct.start()
+  }
   startMcp()
   showMain()
   setInterval(fetchAllReminders, REMINDER_FETCH_INTERVAL)

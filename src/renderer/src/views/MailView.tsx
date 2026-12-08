@@ -55,7 +55,7 @@ import { useMailOpenRequest } from '../lib/mail-open'
 import { useMailSwipe, type SwipeAction, type SwipeSide } from '../lib/mail-swipe'
 import { keyBelongsElsewhere, mailKeyAction, type MailKeyAction } from '@shared/mail-keys'
 import { track } from '../analytics'
-import { usePrimaryAccount, useStore } from '../store'
+import { useMailAccounts, usePrimaryAccount, useStore } from '../store'
 import { useDarkMode } from '../theme'
 import { MailCompose, type ComposeState, type SentMail } from '../components/MailCompose'
 import { loadReplyShare, ReplySplit } from '../components/ReplySplit'
@@ -84,9 +84,9 @@ const folderKey = (f: MailFolder) => (f.kind === 'inbox' ? 'inbox' : f.id)
 // E-Mail aller Konten. Links Ordner je Konto (bei mehreren Konten oben „Alle Posteingänge“),
 // in der Mitte die Liste, rechts Lesebereich oder Verfassen.
 export function MailView(): JSX.Element {
-  const all = useStore((s) => s.accounts)
-  // Gastmandanten haben im fremden Mandanten kein Postfach
-  const accounts = useMemo(() => all.filter((a) => !a.parentId), [all])
+  // Gastmandanten haben im fremden Mandanten kein Postfach. iCloud-Konten lesen nur, senden geht über Microsoft.
+  const accounts = useMailAccounts()
+  const senders = useMemo(() => accounts.filter((a) => a.kind !== 'icloud'), [accounts])
   const ids = useMemo(() => accounts.map((a) => a.id), [accounts])
   const multi = accounts.length > 1
   // Hauptkonto: Absender einer neuen Mail
@@ -513,7 +513,7 @@ export function MailView(): JSX.Element {
   }
 
   const defaultAccount = () =>
-    (accounts.find((a) => a.id === primaryId && a.status === 'ready') ?? accounts.find((a) => a.status === 'ready') ?? accounts[0])?.id ?? ''
+    (senders.find((a) => a.id === primaryId && a.status === 'ready') ?? senders.find((a) => a.status === 'ready') ?? senders[0])?.id ?? ''
 
   const listTitle = sel.kind === 'all' ? t('Alle Posteingänge') : sel.name
   const showTo = sel.kind === 'folder' && (sel.folderKind === 'sentitems' || sel.folderKind === 'drafts')
@@ -534,11 +534,13 @@ export function MailView(): JSX.Element {
       <div className="list-pane mail-folders">
         <div className="list-header">
           <h1>{t('E-Mail')}</h1>
-          <Tooltip content={t('Neue E-Mail')} relationship="label">
-            <button className="icon-btn" onClick={() => (setOpen(null), setCompose({ kind: 'new', accountId: defaultAccount() }))}>
-              <Compose20Regular />
-            </button>
-          </Tooltip>
+          {senders.length > 0 && (
+            <Tooltip content={t('Neue E-Mail')} relationship="label">
+              <button className="icon-btn" onClick={() => (setOpen(null), setCompose({ kind: 'new', accountId: defaultAccount() }))}>
+                <Compose20Regular />
+              </button>
+            </Tooltip>
+          )}
           <Tooltip content={t('Neu laden')} relationship="label">
             <button className="icon-btn" onClick={() => (loadFolders(true), setReload((n) => n + 1))}>
               <ArrowSync20Regular />
@@ -680,7 +682,7 @@ export function MailView(): JSX.Element {
         {compose ? (
           <MailCompose
             state={compose}
-            accounts={accounts}
+            accounts={senders}
             color={color}
             onClose={() => setCompose(null)}
             onSent={(x) => {
@@ -696,6 +698,7 @@ export function MailView(): JSX.Element {
             multi={multi}
             color={color}
             accounts={accounts}
+            senders={senders}
             onSent={() => refreshFolder(open.accountId, 'sentitems')}
             onUnread={async (m) => {
               await api.setMailRead(m.accountId, m.id, false)
@@ -930,6 +933,7 @@ function MailReader({
   target,
   account,
   accounts,
+  senders,
   multi,
   color,
   onSent,
@@ -939,6 +943,8 @@ function MailReader({
   target: Open
   account?: AccountInfo
   accounts: AccountInfo[]
+  // Konten, die senden können (nicht iCloud)
+  senders: AccountInfo[]
   multi: boolean
   color: (id: string) => string
   onSent: () => void
@@ -1115,6 +1121,8 @@ function MailReader({
     saveHidden(CHAT_KEY, !chat)
   }
   const startReply = (kind: MailReplyKind) => setReply(kind)
+  // iCloud-Konten senden (noch) nicht, Antworten und Weiterleiten fehlen dort
+  const canSend = senders.some((a) => a.id === target.accountId)
 
   if (error && !m) {
     return (
@@ -1149,15 +1157,19 @@ function MailReader({
       style={reply && replyShare ? ({ '--reply-share': `${(replyShare * 100).toFixed(2)}%` } as CSSProperties) : undefined}
     >
       <div className="mail-actions">
-        <Button size="small" icon={<ArrowReply20Regular />} disabled={busy || !!reply} onClick={() => startReply('reply')}>
-          {t('Antworten')}
-        </Button>
-        <Button size="small" icon={<ArrowReplyAll20Regular />} disabled={busy || !!reply} onClick={() => startReply('replyAll')}>
-          {t('Allen antworten')}
-        </Button>
-        <Button size="small" icon={<ArrowForward20Regular />} disabled={busy || !!reply} onClick={() => startReply('forward')}>
-          {t('Weiterleiten')}
-        </Button>
+        {canSend && (
+          <>
+            <Button size="small" icon={<ArrowReply20Regular />} disabled={busy || !!reply} onClick={() => startReply('reply')}>
+              {t('Antworten')}
+            </Button>
+            <Button size="small" icon={<ArrowReplyAll20Regular />} disabled={busy || !!reply} onClick={() => startReply('replyAll')}>
+              {t('Allen antworten')}
+            </Button>
+            <Button size="small" icon={<ArrowForward20Regular />} disabled={busy || !!reply} onClick={() => startReply('forward')}>
+              {t('Weiterleiten')}
+            </Button>
+          </>
+        )}
         <div style={{ flex: 1 }} />
         <Tooltip content={chat ? t('Als Mail anzeigen') : t('Als Chat anzeigen')} relationship="label">
           <Button size="small" appearance="subtle" icon={chat ? <DocumentText20Regular /> : <Chat20Regular />} onClick={toggleChat} />
@@ -1252,13 +1264,13 @@ function MailReader({
         sandbox="allow-popups allow-popups-to-escape-sandbox"
         srcDoc={doc.html}
       />
-      {reply && <ReplySplit onChange={setReplyShare} onDrag={setResizing} />}
-      {reply ? (
+      {canSend && reply && <ReplySplit onChange={setReplyShare} onDrag={setResizing} />}
+      {!canSend ? null : reply ? (
         <MailCompose
           key={reply}
           docked
           state={{ kind: reply, accountId: m.accountId, source: m }}
-          accounts={accounts}
+          accounts={senders}
           color={color}
           onClose={() => setReply(null)}
           onSent={(x) => {

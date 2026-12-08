@@ -18,7 +18,7 @@ import { chatBadge } from '@shared/badge'
 import { msg, t, type Msg } from '@shared/i18n'
 import { useStore, type View } from '../store'
 import { UpdateButton } from './UpdateButton'
-import { useMailUnread, useMailUnreadPolling } from '../lib/mail-unread'
+import { readyMailAccounts, useMailUnread, useMailUnreadPolling } from '../lib/mail-unread'
 import { warmMail } from '../lib/mail-lists'
 import { hoverIntent } from '../lib/cache'
 import { HOVER_DELAY } from '../lib/prefetch'
@@ -53,7 +53,7 @@ export function Rail(): JSX.Element {
   }
   // Beim Überfahren von „E-Mail“ Ordner und Posteingänge auffrischen, falls sie älter sind
   const warmOnHover = useMemo(
-    () => hoverIntent(() => warmMail(useStore.getState().accounts.filter((a) => !a.parentId && a.status === 'ready').map((a) => a.id)), HOVER_DELAY),
+    () => hoverIntent(() => warmMail(readyMailAccounts()), HOVER_DELAY),
     []
   )
   useEffect(() => warmOnHover.cancel, [warmOnHover])

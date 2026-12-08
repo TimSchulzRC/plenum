@@ -45,6 +45,7 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | --- | --- | --- |
 | `account_add_started`, `account_removed` | Konto hinzugefügt, entfernt (`account_switched` gab es bis zum Wegfall des Kontowechslers) | |
 | `tenant_added` | Gastmandant als eigener Block in der Chatliste angelegt | (bis Dezember 2026 `cookies`) |
+| `icloud_account_added` | iCloud-Konto hinzugefügt oder sein Passwort ersetzt (nach erfolgreicher Anmeldung) | `replaced` |
 | `sign_in_required` | neues Konto muss sich anmelden | |
 | `sign_in_expired` | Anmeldung eines bekannten Kontos ist abgelaufen | |
 | `account_connected` | Konto ist verbunden | `seconds`, `after` (`start`, `sign_in`, `reconnect`), `first_sign_in`, `complete` (Teams und Kanäle verfügbar) |

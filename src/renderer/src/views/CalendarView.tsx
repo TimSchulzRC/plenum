@@ -24,7 +24,7 @@ import { api } from '../api'
 import { clock, fmt } from '../lib/format'
 import { accountTitle } from '@shared/accounts'
 import { accountColor, allDayOn, dragRange, eventBox, shownSpan, findMeetingChat, ipcErrorText, joinSources, meetingLink, mergeCalendars, splitLinks, wallHours, type MergedEvent } from '../lib/calendar'
-import { usePrimaryAccount, useStore } from '../store'
+import { mailAccounts, useMailAccounts, usePrimaryAccount, useStore } from '../store'
 import { NewEventDialog, type EventDraft } from '../components/NewEventDialog'
 import { MailAvatar } from '../components/Avatars'
 
@@ -48,8 +48,9 @@ function loadHidden(): string[] {
 export function CalendarView(): JSX.Element {
   // Gastmandanten haben im fremden Mandanten kein Postfach und damit keinen Kalender. Besprechungen
   // dort landen im Kalender des Kontos, zu dem der Gastzugang gehört.
-  const all = useStore((s) => s.accounts)
-  const accounts = useMemo(() => all.filter((a) => !a.parentId), [all])
+  // iCloud-Konten zeigen ihren Kalender mit, neue Termine gehen nur in Microsoft-Konten
+  const accounts = useMailAccounts()
+  const writable = useMemo(() => accounts.filter((a) => a.kind !== 'icloud'), [accounts])
   // Ist gerade ein Gastmandant aktiv, zählt sein Konto
   // Hauptkonto: Standard für neue Termine und bevorzugt beim Beitreten
   const primaryId = usePrimaryAccount()?.id
@@ -81,7 +82,7 @@ export function CalendarView(): JSX.Element {
   useEffect(() => {
     let alive = true
     const load = () => {
-      for (const a of useStore.getState().accounts.filter((x) => !x.parentId)) {
+      for (const a of mailAccounts()) {
         api
           .getCalendar(a.id, anchor.getTime(), addDays(anchor, 7).getTime())
           .then((events) => alive && setResults((r) => ({ ...r, [a.id]: { events } })))
@@ -178,8 +179,8 @@ export function CalendarView(): JSX.Element {
   }
 
   const defaultAccount = () => {
-    const ready = accounts.filter((a) => a.status === 'ready')
-    return (ready.find((a) => a.id === primaryId) ?? ready[0] ?? accounts.find((a) => a.id === primaryId) ?? accounts[0])?.id
+    const ready = writable.filter((a) => a.status === 'ready')
+    return (ready.find((a) => a.id === primaryId) ?? ready[0] ?? writable.find((a) => a.id === primaryId) ?? writable[0])?.id
   }
 
   const newEvent = (start?: number, end?: number) => {
@@ -193,7 +194,7 @@ export function CalendarView(): JSX.Element {
   // Ein Klick ohne Ziehen tut nichts, damit der Doppelklick weiter funktioniert.
   const hoursAt = (el: HTMLElement, clientY: number) => (clientY - el.getBoundingClientRect().top) / HOUR
   const dragStart = (day: Date, e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || !accounts.length) return
+    if (e.button !== 0 || !writable.length) return
     if (e.target !== e.currentTarget && !(e.target as HTMLElement).classList.contains('cal-slot')) return
     drag.current = { day: day.getTime(), from: hoursAt(e.currentTarget, e.clientY), y: e.clientY, moved: false }
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -219,6 +220,7 @@ export function CalendarView(): JSX.Element {
 
   // Doppelklick in eine freie Stelle: Termin ab der angeklickten halben Stunde
   const slotDoubleClick = (day: Date, e: MouseEvent<HTMLDivElement>) => {
+    if (!writable.length) return
     if (e.target !== e.currentTarget && !(e.target as HTMLElement).classList.contains('cal-slot')) return
     const rect = e.currentTarget.getBoundingClientRect()
     const half = Math.max(0, Math.min(47, Math.floor(((e.clientY - rect.top) / HOUR) * 2)))
@@ -258,7 +260,7 @@ export function CalendarView(): JSX.Element {
         <ToggleButton size="small" checked={workWeek} onClick={() => setWorkWeek(!workWeek)}>
           {t('Arbeitswoche')}
         </ToggleButton>
-        <Button size="small" appearance="primary" icon={<Add20Regular />} disabled={!accounts.length} onClick={() => newEvent()}>
+        <Button size="small" appearance="primary" icon={<Add20Regular />} disabled={!writable.length} onClick={() => newEvent()}>
           {t('Neuer Termin')}
         </Button>
       </div>
@@ -410,7 +412,7 @@ export function CalendarView(): JSX.Element {
       {draft && (
         <NewEventDialog
           draft={draft}
-          accounts={accounts}
+          accounts={writable}
           color={color}
           onClose={() => {
             setDraft(null)
@@ -633,7 +635,10 @@ function JoinButton({
   byId: (id: string) => AccountInfo | undefined
   onJoin: (accountId: string) => void
 }): JSX.Element {
-  const sources = joinSources(m.sources)
+  // Ein iCloud-Kalender nimmt über das Hauptkonto teil, zur Wahl stehen nur Microsoft-Konten
+  const all = joinSources(m.sources)
+  const own = all.filter((s) => byId(s.accountId)?.kind !== 'icloud')
+  const sources = own.length ? own : all.slice(0, 1)
   const main = sources.find((s) => s.accountId === active) ?? sources[0]
   if (sources.length < 2) {
     return (
