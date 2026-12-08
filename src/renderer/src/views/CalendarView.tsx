@@ -670,8 +670,8 @@ export function CalendarView(): JSX.Element {
                     onDeleted={removeEvents}
                     join={joinUrlFor(open.m, preferred(open.m).accountId) && <JoinButton m={open.m} active={primaryId} byId={byId} onJoin={(id) => join(open.m, id)} />}
                     chat={<ChatButton m={open.m} preferred={preferred(open.m).accountId} onOpen={openChat} />}
+                    reply={replyable(open.m).length > 0 && <EventReplyBox key={open.m.key} sources={replyable(open.m)} name={(id) => name(byId(id))} onReplied={replied} />}
                   />
-                  {replyable(open.m).length > 0 && <EventReplyBox key={open.m.key} sources={replyable(open.m)} name={(id) => name(byId(id))} onReplied={replied} />}
                 </>
               )}
             </EventPopover>
@@ -1004,7 +1004,8 @@ function EventActions({
   byId,
   onDeleted,
   join,
-  chat
+  chat,
+  reply
 }: {
   m: Merged
   details: EventDetailsState
@@ -1013,6 +1014,8 @@ function EventActions({
   onDeleted: (done: { accountId: string; id: string }[], closePopover: boolean) => void
   join: ReactNode
   chat: ReactNode
+  // Antwortbereich unter den Knöpfen, ausgeblendet, solange die Rückfrage zum Löschen offen ist
+  reply: ReactNode
 }): JSX.Element {
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -1025,15 +1028,18 @@ function EventActions({
   const chosen = deletable.length > 1 ? deletable.filter((s) => picked.includes(s.accountId)) : deletable
   if (!confirm || !deletable.length) {
     return (
-      <div className="ev-actions">
-        {join}
-        {chat}
-        {deletable.length > 0 && (
-          <Tooltip content={t('Termin löschen')} relationship="label">
-            <Button className="ev-delete" appearance="subtle" icon={<Delete20Regular />} onClick={() => setConfirm(true)} />
-          </Tooltip>
-        )}
-      </div>
+      <>
+        <div className="ev-actions">
+          {join}
+          {chat}
+          {deletable.length > 0 && (
+            <Tooltip content={t('Termin löschen')} relationship="label">
+              <Button className="ev-delete" appearance="subtle" icon={<Delete20Regular />} onClick={() => setConfirm(true)} />
+            </Tooltip>
+          )}
+        </div>
+        {reply}
+      </>
     )
   }
   const note = deleteNote(
