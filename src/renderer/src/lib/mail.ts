@@ -24,9 +24,11 @@ export function replyDraft(m: Pick<MailMessage, 'from' | 'to' | 'cc' | 'subject'
   // Gibt die Mail eine Antwortadresse an, geht die Antwort dorthin statt an den Absender
   const sender = m.replyTo?.length ? m.replyTo : [m.from]
   if (kind === 'reply') {
-    // Eigene gesendete Mail beantworten: an die ursprünglichen Empfänger
+    // Eigene gesendete Mail beantworten: an die ursprünglichen Empfänger. Wer in Cc stand, bleibt in Cc
+    // und lässt sich vor dem Senden entfernen.
     const fromMe = !m.replyTo?.length && !!m.from && mine.has(m.from.address.toLowerCase())
-    return { to: pick(fromMe ? m.to : sender), cc: [], subject: re }
+    const to = pick(fromMe ? m.to : sender)
+    return { to, cc: pick(m.cc), subject: re }
   }
   const to = pick([...sender, ...m.to])
   return { to, cc: pick(m.cc), subject: re }

@@ -211,5 +211,11 @@ export default {
   'Signatur dieser Mail': 'Signature of this email',
   'Für diese Mail ändern': 'Change for this email',
   'Signatur wird noch geladen': 'Signature is still loading',
-  'Vorschau der Signatur': 'Signature preview'
+  'Vorschau der Signatur': 'Signature preview',
+  'Signatur zeigen': 'Show signature',
+  'Signatur einklappen. Sie wird trotzdem mitgesendet.': 'Collapse the signature. It is still sent.',
+
+  // Höhe der Antwort unten im Lesebereich (components/ReplySplit.tsx)
+  'Höhe der Antwort': 'Reply height',
+  'Ziehen ändert die Höhe, Doppelklick setzt sie zurück': 'Drag to change the height, double-click to reset it'
 } satisfies Record<string, string>

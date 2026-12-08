@@ -2634,6 +2634,64 @@ button {
   height: clamp(64px, 17vh, 140px);
   resize: vertical;
 }
+/* Griff zwischen Verlauf und Antwort: Ziehen ändert die Höhe der Antwort (ReplySplit). Er liegt über der
+   Trennlinie, der Strich in der Mitte zeigt, dass man ihn greifen kann. */
+.reply-split {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 1;
+  height: 11px;
+  margin: -5px 0 -6px;
+  cursor: row-resize;
+  touch-action: none;
+  outline: none;
+}
+.reply-split::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 40px;
+  height: 4px;
+  margin-left: -20px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  transition: background 0.15s;
+}
+.reply-split:hover::after,
+.reply-split:focus-visible::after,
+.mail-read.resizing .reply-split::after {
+  background: var(--brand);
+}
+/* Beim Ziehen schluckt die Mail im iframe keine Mausbewegungen, und nichts wird markiert */
+.mail-read.resizing {
+  cursor: row-resize;
+  user-select: none;
+}
+.mail-read.resizing .mail-body {
+  pointer-events: none;
+}
+/* Selbst gezogene Höhe: Das Textfeld nimmt den Platz, die Signatur behält ihre Höhe */
+.mail-read.reply-sized .mail-compose.docked {
+  flex: 0 1 auto;
+  height: var(--reply-share);
+  /* Wie MIN_REPLY in ReplySplit, auch wenn das Fenster später niedriger wird. Nur in sehr niedrigen
+     Fenstern weniger, damit vom Verlauf etwas bleibt. */
+  min-height: min(250px, 50%);
+  max-height: none;
+}
+.mail-read.reply-sized .mail-body {
+  min-height: 60px;
+}
+.mail-read.reply-sized .mail-compose.docked .compose-body {
+  flex: 1 1 0;
+  min-height: 72px;
+}
+.mail-read.reply-sized .mail-compose.docked .compose-text textarea {
+  height: 100%;
+  min-height: 0;
+  resize: none;
+}
 /* Signatur unter dem Text: Leiste mit Auswahl, darunter die Signatur, wie sie rausgeht (bearbeitbar) */
 /* Wird es eng, schrumpft die Signatur und scrollt, Textfeld und Leiste bleiben */
 .compose-signature {
@@ -2646,7 +2704,10 @@ button {
   font-size: 12.5px;
   color: var(--fg-3);
 }
-/* Leiste und mindestens 40px der Signatur bleiben sichtbar */
+/* Die Leiste bleibt immer ganz, mit Signatur darunter auch mindestens 40px davon */
+.compose-signature {
+  min-height: 32px;
+}
 .compose-signature:has(.sig-edit) {
   min-height: 72px;
 }
@@ -2663,6 +2724,16 @@ button {
   gap: 4px;
   min-height: 30px;
   min-width: 0;
+}
+.sig-bar .sig-toggle {
+  min-width: 0;
+  padding: 0 4px 0 0;
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
+}
+.sig-bar .sig-toggle .fui-Button__icon {
+  margin-right: 2px;
 }
 .sig-bar .fui-MenuButton {
   min-width: 0;

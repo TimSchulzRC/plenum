@@ -1,5 +1,5 @@
 import { Button, Menu, MenuButton, MenuDivider, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Spinner, Tooltip } from '@fluentui/react-components'
-import { Dismiss16Regular } from '@fluentui/react-icons'
+import { ChevronDown16Regular, ChevronRight16Regular, Dismiss16Regular } from '@fluentui/react-icons'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { MailSignatures } from '@shared/types'
@@ -18,6 +18,23 @@ export interface SignatureChoice {
 }
 
 const NONE = ''
+
+// Signatur eingeklappt: Sie geht weiter mit, nur der Kasten darunter ist zu. Gilt für alle Mails.
+const COLLAPSED_KEY = 'mail.signatureCollapsed'
+function loadCollapsed(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+function saveCollapsed(v: boolean): void {
+  try {
+    localStorage.setItem(COLLAPSED_KEY, v ? '1' : '0')
+  } catch {
+    /* ignore */
+  }
+}
 
 // Wofür Outlook die Signatur als Standard nimmt
 function defaultLabel(sigs: MailSignatures, name: string): string | undefined {
@@ -41,6 +58,7 @@ export function ComposeSignature({
   onChange: (v: SignatureChoice) => void
   onRetry: () => void
 }): JSX.Element {
+  const [collapsed, setCollapsed] = useState(loadCollapsed)
   if (!sigs) {
     return (
       <div className="compose-signature">
@@ -83,7 +101,25 @@ export function ComposeSignature({
   return (
     <div className="compose-signature">
       <div className="sig-bar">
-        <span>{t('Signatur')}</span>
+        {current ? (
+          <Tooltip content={collapsed ? t('Signatur zeigen') : t('Signatur einklappen. Sie wird trotzdem mitgesendet.')} relationship="description">
+            <Button
+              size="small"
+              appearance="transparent"
+              className="sig-toggle"
+              icon={collapsed ? <ChevronRight16Regular /> : <ChevronDown16Regular />}
+              aria-expanded={!collapsed}
+              onClick={() => {
+                setCollapsed(!collapsed)
+                saveCollapsed(!collapsed)
+              }}
+            >
+              {t('Signatur')}
+            </Button>
+          </Tooltip>
+        ) : (
+          <span>{t('Signatur')}</span>
+        )}
         <Menu checkedValues={{ sig: [current ?? NONE] }} onCheckedValueChange={(_e, d) => pick(d.checkedItems[0] || null)}>
           <MenuTrigger disableButtonEnhancement>
             <MenuButton size="small" appearance="subtle" disabled={!value}>
@@ -118,7 +154,7 @@ export function ComposeSignature({
           </Tooltip>
         )}
       </div>
-      {value && current && <SignatureEditor key={`${value.accountId}:${current}`} html={value.html} onInput={(html) => onChange({ ...value, html, edited: true })} />}
+      {value && current && !collapsed && <SignatureEditor key={`${value.accountId}:${current}`} html={value.html} onInput={(html) => onChange({ ...value, html, edited: true })} />}
     </div>
   )
 }

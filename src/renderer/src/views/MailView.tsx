@@ -57,6 +57,7 @@ import { track } from '../analytics'
 import { usePrimaryAccount, useStore } from '../store'
 import { useDarkMode } from '../theme'
 import { MailCompose, type ComposeState, type SentMail } from '../components/MailCompose'
+import { loadReplyShare, ReplySplit } from '../components/ReplySplit'
 import { MailAvatar } from '../components/Avatars'
 
 type Sel = { kind: 'all' } | { kind: 'folder'; accountId: string; folderId: string; name: string; folderKind?: MailFolderKind }
@@ -922,6 +923,9 @@ function MailReader({
   const [chat, setChat] = useState(() => loadHidden(CHAT_KEY))
   // Antwort unten im Lesebereich, der Verlauf bleibt darüber sichtbar
   const [reply, setReply] = useState<MailReplyKind | null>(null)
+  // Selbst gezogene Höhe der Antwort, sonst null
+  const [replyShare, setReplyShare] = useState(loadReplyShare)
+  const [resizing, setResizing] = useState(false)
   const [sent, setSent] = useState<SentMail[]>(() => sentCache.get(key(target)) ?? [])
   const [busy, setBusy] = useState(false)
   // Im dunklen Theme dunkel, einzeln auf hell umschaltbar, falls eine Mail umgekehrt schlecht aussieht
@@ -1106,7 +1110,10 @@ function MailReader({
   }
 
   return (
-    <div className="mail-read">
+    <div
+      className={`mail-read${reply && replyShare ? ' reply-sized' : ''}${resizing ? ' resizing' : ''}`}
+      style={reply && replyShare ? ({ '--reply-share': `${(replyShare * 100).toFixed(2)}%` } as CSSProperties) : undefined}
+    >
       <div className="mail-actions">
         <Button size="small" icon={<ArrowReply20Regular />} disabled={busy || !!reply} onClick={() => startReply('reply')}>
           {t('Antworten')}
@@ -1211,6 +1218,7 @@ function MailReader({
         sandbox="allow-popups allow-popups-to-escape-sandbox"
         srcDoc={doc.html}
       />
+      {reply && <ReplySplit onChange={setReplyShare} onDrag={setResizing} />}
       {reply ? (
         <MailCompose
           key={reply}
