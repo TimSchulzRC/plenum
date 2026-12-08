@@ -374,8 +374,8 @@ export type MailReactionType = (typeof MAIL_REACTIONS)[number]
 export interface MailReactionGroup {
   type: MailReactionType
   count: number
-  // Wer reagiert hat (Adresse, Zeit), soweit Exchange es liefert
-  reactors: { address: string; at?: number }[]
+  // Wer reagiert hat, soweit Exchange es liefert
+  reactors: { address: string; name?: string; at?: number }[]
 }
 
 export interface MailReactions {
