@@ -39,6 +39,14 @@ test('Gruppenanruf ohne Ziel, nur mit mir und dem Echo-Bot, fehlt im Verlauf', (
   assert.equal(mapCallLog(raw(log), ME), null)
 })
 
+test('Ausgehender Anruf ohne Ziel und ohne Teilnehmer fehlt im Verlauf', () => {
+  assert.equal(mapCallLog(raw({ callType: 'multiParty', target: null, targetParticipant: null, participantList: [] }), ME), null)
+})
+
+test('Gruppenanruf ohne Ziel mit mir und einer Dienstnummer fehlt im Verlauf', () => {
+  assert.equal(mapCallLog(raw({ callType: 'multiParty', target: null, targetParticipant: null, participantList: [participant(ME), participant('4:*11')] }), ME), null)
+})
+
 test('Gruppenanruf ohne Ziel mit einer weiteren Person nimmt sie als Gegenüber', () => {
   const log = { callType: 'multiParty', target: null, targetParticipant: null, participantList: [participant(ME), participant(ECHO), participant('8:orgid:anna')] }
   assert.equal(mapCallLog(raw(log), ME)?.peerMri, '8:orgid:anna')
