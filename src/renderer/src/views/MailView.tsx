@@ -569,6 +569,12 @@ export function MailView(): JSX.Element {
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  // Suchseiten können kurz sein (Teams-Einträge fallen weg). Füllen sie die Liste nicht, gibt es nichts zu
+  // scrollen, also gleich die nächste Seite holen. Nicht nach einem Fehler, sonst ginge es endlos weiter.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (sel.kind === 'search' && el && hasMore && !loadingMore && !errors.length && el.scrollHeight <= el.clientHeight) void loadMore()
+  })
   const swipeLeft = useStore((s) => s.settings?.mailSwipeLeft ?? MAIL_SWIPE_DEFAULTS.left)
   const swipeRight = useStore((s) => s.settings?.mailSwipeRight ?? MAIL_SWIPE_DEFAULTS.right)
   const swipeActions = useMemo(() => ({ left: swipeLeft, right: swipeRight }), [swipeLeft, swipeRight])
