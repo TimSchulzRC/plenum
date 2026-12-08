@@ -4605,3 +4605,57 @@ button {
   border-color: var(--brand-fg);
   background: linear-gradient(var(--brand-soft), var(--brand-soft)), var(--content);
 }
+
+/* Besprechung zu einer Aktivität oder Einladungs-Mail (components/MeetingCard.tsx) */
+.meeting-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 13px;
+  max-width: 560px;
+}
+.meeting-card-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--fg);
+}
+.meeting-card-row {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.meeting-card-row > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--fg-3);
+}
+.meeting-card-cancelled,
+.meeting-card-cancelled > svg {
+  color: var(--danger-fg);
+}
+.meeting-card-note {
+  color: var(--fg-3);
+}
+.meeting-card-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.meeting-activity {
+  padding: 24px 28px;
+  overflow-y: auto;
+}
+.meeting-activity-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 14px;
+  color: var(--fg-2);
+}

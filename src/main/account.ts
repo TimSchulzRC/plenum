@@ -1898,6 +1898,15 @@ export class AccountService extends EventEmitter<AccountEvents> {
   // Nachricht und Anhangsliste parallel, ohne die eingebetteten Bilder, damit der Text sofort steht.
   // Die Bilder holt der Leser über tmimg://mailcid (mailImage), Inline-Anhänge stehen mit isInline in
   // der Liste. background: nur vorgeladen, die geöffnete Mail geht vor.
+  // Termin zu einer Einladungs-Mail. Fehlt er (schon abgelehnt oder gelöscht), undefined.
+  async getMailEvent(mailId: string): Promise<CalendarEvent | undefined> {
+    const m = await this.api.mailEvent(mailId)
+    const e = m?.event
+    if (!e || typeof e !== 'object') return undefined
+    const [ev] = mapCalendarItems('graph', [e])
+    return ev?.id && ev.start && ev.end ? ev : undefined
+  }
+
   async getMail(id: string, background = false): Promise<MailMessage> {
     const high = !background
     const [m, att] = await Promise.all([this.mailLimit.run(() => this.api.mailMessage(id), high), this.mailLimit.run(() => listAttachments(this.api, id), high)])

@@ -110,6 +110,8 @@ export interface ApiMethods {
   moveEvent(accountId: string, eventId: string, calendarId: string): void
   // Auf eine Einladung antworten. eventId ist der einzelne Termin oder die Serie (getEventSeriesId).
   respondToEvent(accountId: string, eventId: string, response: EventResponse): void
+  // Termin zu einer Besprechungsanfrage (MailMessage.meeting), undefined, wenn er nicht mehr im Kalender steht
+  getMailEvent(accountId: string, mailId: string): CalendarEvent | undefined
   // Serie, zu der ein Termin gehört, null für einzelne Termine
   getEventSeriesId(accountId: string, eventId: string): string | null
   // Termin (bei einer Serie nur dieses Vorkommen) aus dem Kalender des Kontos löschen

@@ -42,7 +42,7 @@ import {
   Dismiss16Regular
 } from '@fluentui/react-icons'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { MAIL_FILE_LINK, MAIL_SWIPE_DEFAULTS, type AccountInfo, type MailAddress, type MailAttachment, type MailFolder, type MailFolderKind, type MailImages, type MailMessage, type MailReplyKind, type MailSummary } from '@shared/types'
+import { MAIL_FILE_LINK, MAIL_SWIPE_DEFAULTS, type AccountInfo, type CalendarEvent, type MailAddress, type MailAttachment, type MailFolder, type MailFolderKind, type MailImages, type MailMessage, type MailReplyKind, type MailSummary } from '@shared/types'
 import { t, tn } from '@shared/i18n'
 import { api, onEvent } from '../api'
 import { fmt, listTime, mailGroup, messageTime } from '../lib/format'
@@ -67,6 +67,7 @@ import { loadReplyShare, ReplySplit } from '../components/ReplySplit'
 import { PaneResizer } from '../components/PaneResizer'
 import { COLUMNS } from '../lib/pane-width'
 import { MailAvatar } from '../components/Avatars'
+import { MeetingCard } from '../components/MeetingCard'
 import { MailReactionBar } from '../components/MailReactions'
 
 type Place = { kind: 'all' } | { kind: 'folder'; accountId: string; folderId: string; name: string; folderKind?: MailFolderKind }
@@ -1055,6 +1056,37 @@ function SavedNotice({ saved }: { saved: Saved }): JSX.Element {
   )
 }
 
+// Besprechungsanfrage oder -absage: der Termin dazu, mit Antwort wie im Kalender
+function MailMeeting({ m, account }: { m: MailMessage; account?: AccountInfo }): JSX.Element | null {
+  const [event, setEvent] = useState<CalendarEvent>()
+  const [state, setState] = useState<'loading' | 'done' | 'failed'>('loading')
+  useEffect(() => {
+    let alive = true
+    api.getMailEvent(m.accountId, m.id).then(
+      (e) => {
+        if (!alive) return
+        setEvent(e)
+        setState('done')
+      },
+      () => alive && setState('failed')
+    )
+    return () => {
+      alive = false
+    }
+  }, [m.accountId, m.id])
+  if (state === 'loading') return <Spinner size="tiny" style={{ justifyContent: 'flex-start', margin: '8px 0' }} />
+  if (event) return <MeetingCard account={account} event={event} cancelled={m.meeting === 'cancelled'} />
+  return (
+    <div className="meeting-card meeting-card-note">
+      {state === 'failed'
+        ? t('Der Termin zu dieser Einladung ließ sich nicht laden.')
+        : m.meeting === 'cancelled'
+          ? t('Die Besprechung wurde abgesagt.')
+          : t('Der Termin steht nicht (mehr) in deinem Kalender.')}
+    </div>
+  )
+}
+
 function MailReader({
   target,
   account,
@@ -1414,6 +1446,7 @@ function MailReader({
           </div>
         </div>
         )}
+        {m.meeting && m.meeting !== 'response' && account?.kind !== 'icloud' && <MailMeeting key={`${m.accountId}|${m.id}`} m={m} account={account} />}
         {m.attachments.length > 0 && <MailAttachments m={m} actions={actions} />}
         {actions.saved && <SavedNotice saved={actions.saved} />}
         {doc.blocked > 0 && !remote && (

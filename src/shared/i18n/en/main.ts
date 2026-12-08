@@ -139,6 +139,8 @@ export default {
   'hat in einer gefolgten Unterhaltung geschrieben': 'wrote in a conversation you follow',
   'hat mit {emoji} reagiert': 'reacted with {emoji}',
   'hat eine Besprechung aktualisiert': 'updated a meeting',
+  'hat eine Besprechung abgesagt': 'canceled a meeting',
+  'hat dich zu einer Besprechung eingeladen': 'invited you to a meeting',
   'über {app}': 'via {app}',
   'Benachrichtigung': 'Notification',
   'hat dich zu einem Team hinzugefügt': 'added you to a team',

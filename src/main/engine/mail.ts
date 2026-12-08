@@ -3,7 +3,7 @@
 // (Mail.ReadWrite), zweiter Outlook REST v2.0 (Mail.ReadWrite und Mail.Send): Ein Graph-Token kann fehlen,
 // und senden darf nur der Outlook-Token. Beide verwenden dieselben IDs.
 // Ohne Electron-Abhängigkeit, damit die Tests die Datei direkt laden.
-import { MAIL_REACTIONS, type MailAddress, type MailAttachment, type MailDraft, type MailFile, type MailFolder, type MailFolderKind, type MailMessage, type MailReactionGroup, type MailReactions, type MailReactionType, type MailReply, type MailSummary } from '@shared/types'
+import { MAIL_REACTIONS, type MailAddress, type MailAttachment, type MailDraft, type MailFile, type MailFolder, type MailFolderKind, type MailMeetingKind, type MailMessage, type MailReactionGroup, type MailReactions, type MailReactionType, type MailReply, type MailSummary } from '@shared/types'
 import type { WriteTexts } from './events'
 import { compareText, msg, t } from '@shared/i18n'
 
@@ -286,8 +286,28 @@ export function mapMessage(m: any, accountId: string, attachments: MailAttachmen
     bodyType: type,
     body: String(m.body?.content ?? ''),
     attachments,
+    ...(mailMeetingKind(m) ? { meeting: mailMeetingKind(m) } : {}),
     inlineImages
   }
+}
+
+// Die Mail mit ihrem Termin, falls sie eine Besprechungsnachricht ist (eventMessage). Die Zeiten kommen
+// in UTC, wenn die Anfrage Prefer: outlook.timezone="UTC" mitschickt.
+export function mailEventUrl(api: MailApi, id: string): string {
+  const expand = api === 'graph' ? 'microsoft.graph.eventMessage/event' : 'Microsoft.OutlookServices.EventMessage/Event'
+  return `${MAIL_BASE[api]}/messages/${encodeURIComponent(id)}?$select=${api === 'graph' ? 'id' : 'Id'}&$expand=${expand}`
+}
+
+// Art der Besprechungsnachricht. Graph und Outlook nennen den abgeleiteten Typ in @odata.type, wenn die
+// Mail keine gewöhnliche ist: eventMessageRequest, eventMessageResponse, bei Outlook nur EventMessage
+// mit MeetingMessageType (falls mitgeliefert). Ob abgesagt, sagt sonst der Termin selbst (isCancelled).
+export function mailMeetingKind(m: any): MailMeetingKind | undefined {
+  const type = String(m?.['@odata.type'] ?? '').toLowerCase()
+  if (!type.includes('eventmessage')) return undefined
+  const mt = String(m.meetingMessageType ?? '').toLowerCase()
+  if (type.endsWith('response') || /accepted|declined|tentative|response/.test(mt)) return 'response'
+  if (/cancel/.test(mt)) return 'cancelled'
+  return 'request'
 }
 
 export function mapAttachment(a: any): MailAttachment {

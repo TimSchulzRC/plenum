@@ -22,11 +22,15 @@ interface MainState extends NavState {
   settingsPage: SettingsPage | null
   update: UpdateState | null
   typing: Record<string, { name: string; until: number }>
+  // Zeitpunkt, den der Kalender beim nächsten Öffnen zeigt (showInCalendar), danach wieder leer
+  calendarAt?: number
   setView(v: View): void
   // Auswahl im Konto der aktuellen Auswahl ändern
   select(sel: Selection, view?: View): void
   // Etwas in einem bestimmten Konto öffnen: Konto und Auswahl in einem Schritt
   open(accountId: string, sel: Selection, view?: View): void
+  // Kalender in der Woche dieses Zeitpunkts öffnen
+  showInCalendar(at: number): void
   goBack(): void
   goForward(): void
   // Ohne Bereich öffnet der zuletzt gezeigte
@@ -63,6 +67,10 @@ export const useStore = create<MainState>((set, get) => ({
     const s = get()
     set(openIn(s, accountId, sel, view))
     if (!s.snapshots[accountId]) loadSnapshot(accountId)
+  },
+  showInCalendar: (at) => {
+    set({ calendarAt: at })
+    get().setView('calendar')
   },
   goBack: () => {
     const next = goBack(get())
