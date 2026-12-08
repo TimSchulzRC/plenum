@@ -1251,7 +1251,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
       } catch (e) {
         log.warn(`[${this.id}] people search failed`, (e as Error).message)
       }
-      found = mergePeople([local, mt])
+      // Middle Tier zuerst: Personen aus Chats haben oft keine Adresse und würden den Treffer sonst verdecken
+      found = mergePeople([mt, local])
     }
     return found
   }
