@@ -457,19 +457,31 @@ function formatLocation(v: unknown): string | undefined {
   return str
 }
 
+// Ziele, die Teams nie im Anrufverlauf zeigt (callLogsBlacklistedMRIs aus config-prod): Dienstnummern
+// *11 bis *13 und zwei Bots, darunter der Echo-Bot für Testanrufe
+const HIDDEN_CALL_PEERS = new Set(['4:*11', '4:*12', '4:*13', '28:72679538-1a2c-4dde-9484-3c2dc6b4d88e', '28:cf28171e-fcfd-47e4-a1d6-79460b0b3ca0'])
+
 export function mapCallLog(raw: any, myMri: string): CallLogEntry | null {
   const props = raw.properties || {}
   const cl = parseJsonProp(props['call-log'] || props.callLog)
   if (!cl) return null
   const dir = cl.callDirection === 'incoming' ? 'incoming' : 'outgoing'
-  const peer = dir === 'incoming' ? cl.originatorParticipant || { id: cl.originator } : cl.targetParticipant || { id: cl.target }
+  let peer = dir === 'incoming' ? cl.originatorParticipant || { id: cl.originator } : cl.targetParticipant || { id: cl.target }
+  // Ausgehender Gruppenanruf ohne Ziel: Gegenüber aus der Teilnehmerliste ohne mich und ohne Bots wie Teams.
+  // Bleibt niemand übrig (nur ich und der Echo-Bot), zeigt Teams den Anruf nicht.
+  if (!peer?.id && dir === 'outgoing' && Array.isArray(cl.participantList)) {
+    const others = cl.participantList.filter((p: any) => p?.id && p.id !== myMri && !String(p.id).startsWith('28:'))
+    if (!others.length) return null
+    if (others.length === 1) peer = others[0]
+  }
+  if (HIDDEN_CALL_PEERS.has(peer?.id)) return null
   const start = toMs(cl.startTime)
   const connect = toMs(cl.connectTime)
   const end = toMs(cl.endTime)
   const state = /accepted/i.test(cl.callState) ? 'accepted' : /missed/i.test(cl.callState) ? 'missed' : /declined/i.test(cl.callState) ? 'declined' : 'unknown'
   return {
     id: String(raw.id),
-    time: start || toMs(raw.originalarrivaltime),
+    time: start || toMs(raw.originalarrivaltime ?? raw.originalArrivalTime),
     direction: dir,
     state,
     durationSec: connect && end ? Math.round((end - connect) / 1000) : undefined,

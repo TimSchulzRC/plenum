@@ -99,6 +99,13 @@ export class TeamsApi {
     )
   }
 
+  // Anrufverlauf wie die neuere Teams-Web-App über CSA. Liest denselben Speicher wie 48:calllogs, antwortet
+  // aber auch in Mandanten ohne einen einzigen Anruf (leer statt 404, dort gibt es 48:calllogs noch nicht).
+  // Ältere Seiten über das Fortsetzungs-Token aus _metadata im Kopf x-ms-continuation.
+  callHistory(pageSize: number, continuation?: string): Promise<any> {
+    return this.json('csa', `${this.base('csa')}/api/v1/calling/users/me/callhistory?pageSize=${pageSize}`, continuation ? { headers: { 'x-ms-continuation': continuation } } : {})
+  }
+
   conversationsByUrl(url: string): Promise<any> {
     return this.json('chatsvc', url)
   }

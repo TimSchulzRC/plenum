@@ -2078,7 +2078,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
   }
 
   async getCallHistory(): Promise<CallLogEntry[]> {
-    const res = await this.api.messages('48:calllogs', 60)
+    const res = await this.api.callHistory(60)
     const myMri = this.record.mri ?? ''
     const entries = (res?.messages ?? []).map((m: any) => mapCallLog(m, myMri)).filter(Boolean) as CallLogEntry[]
     const unknown = entries.map((e) => e.peerMri).filter((m): m is string => !!m && !this.people.has(m))

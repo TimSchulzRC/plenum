@@ -103,13 +103,19 @@ export function mcpAccount(acct: AccountService): McpAccount {
         .map((m) => mapChatsvcMessage(m, myMri, names))
       return { items, older: res.older }
     },
+    // Ältere Seiten über das CSA-Fortsetzungs-Token. Nach der letzten Seite liefert CSA weiter ein Token
+    // und den ältesten Eintrag erneut, deshalb merkt sich der Cursor die Einträge der vorigen Seite.
+    // Der Cursor bleibt im Werkzeug, der Agent sieht ihn nicht.
     async callLog(pageSize, older): Promise<Page<CallLogEntry>> {
       const myMri = acct.record.mri ?? ''
-      const res = await page(acct, '48:calllogs', pageSize, older)
-      const items = res.raw.map((m) => mapCallLog(m, myMri)).filter(Boolean) as CallLogEntry[]
+      const prev = older ? (JSON.parse(older) as { token: string; ids: string[] }) : undefined
+      const res = await acct.api.callHistory(pageSize, prev?.token)
+      const raw: any[] = (res?.messages ?? []).filter((m: any) => !prev?.ids.includes(String(m.id)))
+      const items = raw.map((m) => mapCallLog(m, myMri)).filter(Boolean) as CallLogEntry[]
       const unknown = [...new Set(items.map((e) => e.peerMri).filter((m): m is string => !!m && !acct.people.has(m)))]
       if (unknown.length) await acct.getPeople(unknown).catch(() => [])
-      return { items, older: res.older }
+      const token = res?._metadata?.backwardSyncContinuationToken
+      return { items, older: raw.length && token ? JSON.stringify({ token, ids: raw.map((m) => String(m.id)) }) : undefined }
     },
     activity: () => acct.getActivity(),
     calendar: (start, end) => acct.getCalendar(start, end),

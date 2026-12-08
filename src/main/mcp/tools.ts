@@ -885,7 +885,8 @@ export function createTools(deps: ToolDeps): ToolDef[] {
                 else if (!args.missed_only || e.state === 'missed') out.push(e)
               }
               older = res.older
-              if (reached || !older || res.items.length === 0) break
+              // Seiten ganz ohne Einträge (z. B. nur Testanrufe) beenden die Suche nicht, solange es ältere gibt
+              if (reached || !older) break
             }
           } catch (e) {
             errors.push(`${label(a)}: ${(e as Error).message}`)
