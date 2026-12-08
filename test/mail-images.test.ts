@@ -10,6 +10,16 @@ test('Eingebettete Bilder: höchstens 20 und 8 MB, in Reihenfolge der Anhänge',
   assert.equal(inlineToLoad(Array.from({ length: 30 }, (_, i) => att(String(i), 10))).length, 20)
 })
 
+test('Eingebettete Bilder: auch Bilder ohne isInline, wenn das HTML cid: nutzt (Teams-Benachrichtigung)', () => {
+  const att = (id: string, contentType: string, isInline = false) => ({ id, size: 4096, isInline, contentType })
+  const list = [att('avatar', 'image/png'), att('logo', 'image/png'), att('pdf', 'application/pdf'), att('sig', 'image/png', true)]
+  assert.deepEqual(inlineToLoad(list, '<img src="cid:2237b302@teams">').map((r) => r.id), ['avatar', 'logo', 'sig'])
+  // Ohne cid: im HTML sind Bilder echte Anhänge
+  assert.deepEqual(inlineToLoad(list, '<p>Fotos im Anhang</p>').map((r) => r.id), ['sig'])
+  // Text unbekannt (Anhangsliste ohne getMail): jedes Bild
+  assert.deepEqual(inlineToLoad(list).map((r) => r.id), ['avatar', 'logo', 'sig'])
+})
+
 test('Limiter: höchstens vier gleichzeitig, Geöffnetes vor Vorgeladenem', async () => {
   const lim = new Limiter(4)
   let running = 0

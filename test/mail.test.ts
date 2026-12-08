@@ -292,6 +292,26 @@ test('Mail mit nachgeladenen Bildern: eingebettete Anhänge fallen aus der Liste
   assert.equal(after.inlineImages['logo@x'], 'data:image/png;base64,AAA')
 })
 
+test('Teams-Benachrichtigung: per cid: eingebundene Bilder ohne isInline fallen aus der Liste', () => {
+  const m = {
+    id: 'm1', accountId: 'a', subject: 's', to: [], cc: [], replyTo: [], preview: '', received: 0, isRead: true, isDraft: false, hasAttachments: true,
+    importance: 'normal' as const, flagged: false, bodyType: 'html' as const, body: '<img src="cid:avatar@teams"><img src="cid:logo@teams">', inlineImages: {},
+    attachments: [
+      { id: 'avatar', name: '2237b302-6e06-48b1.png', contentType: 'image/png', size: 4096, isInline: false },
+      { id: 'logo', name: '82f75ffd-c9f8-4e05.png', contentType: 'image/png', size: 4096, isInline: false },
+      { id: 'foto', name: 'foto.jpg', contentType: 'image/jpeg', size: 4096, isInline: false },
+      { id: 'pdf', name: 'plan.pdf', contentType: 'application/pdf', size: 10, isInline: false }
+    ]
+  }
+  // Solange die Bilder laden, stehen nur sichere Anhänge in der Liste, sonst spränge sie
+  assert.deepEqual(withImages(m).attachments.map((a) => a.id), ['pdf'])
+  // Danach: Ein Bild, das das HTML nicht nutzt, ist ein echter Anhang
+  const after = withImages(m, { images: {}, cids: { avatar: 'avatar@teams', logo: 'logo@teams', foto: 'foto@x' } })
+  assert.deepEqual(after.attachments.map((a) => a.id), ['foto', 'pdf'])
+  // Ohne cid: im HTML bleiben Bilder Anhänge, auch bevor etwas geladen ist
+  assert.deepEqual(withImages({ ...m, body: '<p>Hallo</p>' }).attachments.map((a) => a.id), ['avatar', 'logo', 'foto', 'pdf'])
+})
+
 test('Mail-Dienste: gültiger Token zuerst, abgelaufener zuletzt', () => {
   const now = 1_000_000
   assert.equal(tokenValid(undefined, now), true)

@@ -1,6 +1,8 @@
 // Eingebettete Bilder (cid:) von Mails: laden, zwischenspeichern und an das Protokoll tmimg://mailcid
 // ausliefern. Ohne Electron, damit die Tests die Datei direkt laden.
 
+import { maybeEmbedded } from '@shared/mail-inline'
+
 export interface InlineRef {
   id: string
   size: number
@@ -58,14 +60,15 @@ export class Limiter {
   }
 }
 
-// Eingebettete Bilder, die die App lädt: Inline-Anhänge in ihrer Reihenfolge, höchstens 20 und
-// zusammen höchstens 8 MB
+// Eingebettete Bilder, die die App lädt: Inline-Anhänge und Bilder, die das HTML per cid: einbinden
+// kann (maybeEmbedded), in ihrer Reihenfolge, höchstens 20 und zusammen höchstens 8 MB. body undefined:
+// Text unbekannt, dann jedes Bild.
 export const INLINE_BUDGET = 8 * 1024 * 1024
-export function inlineToLoad(attachments: { id: string; size: number; isInline: boolean }[]): InlineRef[] {
+export function inlineToLoad(attachments: { id: string; size: number; isInline: boolean; contentType?: string }[], body?: string): InlineRef[] {
   const out: InlineRef[] = []
   let budget = INLINE_BUDGET
   for (const a of attachments) {
-    if (!a.isInline || a.size > budget || out.length >= 20) continue
+    if (!maybeEmbedded(a, body) || a.size > budget || out.length >= 20) continue
     out.push({ id: a.id, size: a.size })
     budget -= a.size
   }
