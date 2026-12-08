@@ -59,6 +59,8 @@ import { useMailAccounts, usePrimaryAccount, useStore } from '../store'
 import { useDarkMode } from '../theme'
 import { MailCompose, type ComposeState, type SentMail } from '../components/MailCompose'
 import { loadReplyShare, ReplySplit } from '../components/ReplySplit'
+import { PaneResizer } from '../components/PaneResizer'
+import { COLUMNS } from '../lib/pane-width'
 import { MailAvatar } from '../components/Avatars'
 
 type Sel = { kind: 'all' } | { kind: 'folder'; accountId: string; folderId: string; name: string; folderKind?: MailFolderKind }
@@ -602,6 +604,7 @@ export function MailView(): JSX.Element {
             )
           })}
         </div>
+        <PaneResizer column={COLUMNS.mailFolders} />
       </div>
       <div className="mail-list">
         <div className="pane-header">
@@ -677,6 +680,7 @@ export function MailView(): JSX.Element {
             </div>
           )}
         </div>
+        <PaneResizer column={COLUMNS.mailList} />
       </div>
       <div className="mail-reader">
         {compose ? (

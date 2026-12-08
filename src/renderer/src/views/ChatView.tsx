@@ -19,6 +19,8 @@ import { AccountHead, HEAD_HEIGHT, HEAD_STEP, useAccounts } from '../components/
 import { ChatAvatar, PersonAvatar, TeamAvatar } from '../components/Avatars'
 import { Composer } from '../components/Composer'
 import { ConversationView } from '../components/ConversationView'
+import { PaneResizer } from '../components/PaneResizer'
+import { COLUMNS } from '../lib/pane-width'
 import { draftConversations, draftFor, useDrafts } from '../lib/drafts'
 import { listTime } from '../lib/format'
 import { prefetchChannel, prefetchChat, useHoverPrefetch } from '../lib/prefetch'
@@ -132,6 +134,7 @@ function ChatList(): JSX.Element {
       >
         {multi ? <AccountBlocks accounts={ordered} activeId={activeId} q={q} filter={filter} limit={limit} /> : activeId && <AccountChats accountId={activeId} q={q} filter={filter} limit={limit} mode="full" />}
       </div>
+      <PaneResizer column={COLUMNS.list} />
     </div>
   )
 }
