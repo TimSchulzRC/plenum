@@ -59,7 +59,7 @@ export function withImages(m: MailMessage, imgs?: MailImages): MailMessage {
   if (!imgs) return { ...m, attachments: m.attachments.filter((a) => !a.isInline), inlineImages: {} }
   const embedded = (a: MailAttachment) => {
     const cid = imgs.cids[a.id]
-    return !!cid && (m.body.includes(`cid:${cid}`) || /^image\//i.test(a.contentType ?? ''))
+    return !!cid && (m.body.includes(`cid:${cid}`) || (a.isInline && /^image\//i.test(a.contentType ?? '')))
   }
   return { ...m, attachments: m.attachments.filter((a) => !embedded(a)), inlineImages: imgs.images }
 }

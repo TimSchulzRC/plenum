@@ -306,7 +306,8 @@ test('Teams-Benachrichtigung: Inline-Bilder, die das HTML nicht nutzt, fallen au
       { id: 'foto', name: 'foto.jpg', contentType: 'image/jpeg', size: 10, isInline: false }
     ]
   }
-  const after = withImages(m, { images: {}, cids: { avatar: 'avatar@teams', extra: 'extra@teams', pdf: 'plan@x' } })
+  // iCloud führt auch normale Bildanhänge mit Content-ID im Index (foto)
+  const after = withImages(m, { images: {}, cids: { avatar: 'avatar@teams', extra: 'extra@teams', pdf: 'plan@x', foto: 'foto@x' } })
   // Nicht geladen (big) und Inline-Dateien, die kein Bild sind (pdf), bleiben; echte Anhänge sowieso
   assert.deepEqual(after.attachments.map((a) => a.id), ['big', 'pdf', 'foto'])
 })
