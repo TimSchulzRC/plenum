@@ -6,10 +6,12 @@ import {
   ChevronRight12Regular,
   Dismiss16Regular,
   Document20Regular,
+  DocumentCopy20Regular,
   DocumentPdf20Regular,
   DocumentText20Regular,
   Folder20Regular,
   FolderAdd20Regular,
+  FolderOpen20Regular,
   FolderZip20Regular,
   Image20Regular,
   Link20Regular,
@@ -17,6 +19,7 @@ import {
   MusicNote220Regular,
   Notebook20Regular,
   Open20Regular,
+  SaveArrowRight20Regular,
   Video20Regular
 } from '@fluentui/react-icons'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -150,7 +153,7 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
     try {
       const files = await Promise.all(ok.map(async (f) => ({ name: f.name || t('Datei'), contentType: f.type || 'application/octet-stream', data: new Uint8Array(await f.arrayBuffer()) })))
       const n = await api.uploadDriveFiles(accountId, { driveId: folder.driveId, itemId: folder.itemId }, files)
-      if (!tooBig.length) setNotice({ kind: 'info', text: tn(n, '{count} Datei hochgeladen', '{count} Dateien hochgeladen') })
+      if (!tooBig.length) setNotice({ kind: 'info', text: tn(n, '{n} Datei hochgeladen', '{n} Dateien hochgeladen') })
       setReload((r) => r + 1)
     } catch (err) {
       setNotice({ kind: 'error', text: t('Hochladen fehlgeschlagen: {error}', { error: ipcErrorText(err) }) })
@@ -235,7 +238,7 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
       {(notice || uploading > 0) && (
         <div className={`banner drive-notice ${notice?.kind === 'error' ? 'warn' : ''}`}>
           {uploading > 0 && <Spinner size="extra-tiny" />}
-          <span className="grow">{uploading > 0 ? tn(uploading, '{count} Datei wird hochgeladen …', '{count} Dateien werden hochgeladen …') : notice?.text}</span>
+          <span className="grow">{uploading > 0 ? tn(uploading, '{n} Datei wird hochgeladen …', '{n} Dateien werden hochgeladen …') : notice?.text}</span>
           {uploading === 0 && notice?.path && (
             <Button size="small" appearance="subtle" onClick={() => void api.showSavedFile(notice.path!)}>
               {t('Im Ordner zeigen')}
@@ -309,7 +312,7 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
               </span>
               <span className="drive-meta">{e.modified ? listTime(e.modified) : ''}</span>
               <span className="drive-meta">{(here.loc.kind === 'shared' ? e.sharedBy : e.modifiedBy) ?? ''}</span>
-              <span className="drive-meta size">{e.folder ? (e.childCount !== undefined ? tn(e.childCount, '{count} Element', '{count} Elemente') : '') : e.size !== undefined ? fileSize(e.size) : ''}</span>
+              <span className="drive-meta size">{e.folder ? (e.childCount !== undefined ? tn(e.childCount, '{n} Element', '{n} Elemente') : '') : e.size !== undefined ? fileSize(e.size) : ''}</span>
               <span className="drive-actions" onClick={(ev) => ev.stopPropagation()} onDoubleClick={(ev) => ev.stopPropagation()}>
                 {!e.folder && !e.package && (
                   <Tooltip content={t('Herunterladen')} relationship="label">
@@ -328,19 +331,31 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
                   </MenuTrigger>
                   <MenuPopover>
                     <MenuList>
-                      {e.folder && <MenuItem onClick={() => openEntry(e)}>{t('Öffnen')}</MenuItem>}
+                      {e.folder && (
+                        <MenuItem icon={<FolderOpen20Regular />} onClick={() => openEntry(e)}>
+                          {t('Öffnen')}
+                        </MenuItem>
+                      )}
                       {e.webUrl && (
                         <MenuItem icon={<Open20Regular />} onClick={() => void api.openExternal(e.webUrl!)}>
                           {t('Im Browser öffnen')}
                         </MenuItem>
                       )}
-                      {!e.folder && !e.package && <MenuItem onClick={() => void save(e, 'open')}>{t('Kopie mit Standard-App öffnen')}</MenuItem>}
+                      {!e.folder && !e.package && (
+                        <MenuItem icon={<DocumentCopy20Regular />} onClick={() => void save(e, 'open')}>
+                          {t('Kopie mit Standard-App öffnen')}
+                        </MenuItem>
+                      )}
                       {!e.folder && !e.package && (
                         <MenuItem icon={<ArrowDownload20Regular />} onClick={() => void save(e, 'download')}>
                           {t('Herunterladen')}
                         </MenuItem>
                       )}
-                      {!e.folder && !e.package && <MenuItem onClick={() => void save(e, 'saveAs')}>{t('Speichern unter …')}</MenuItem>}
+                      {!e.folder && !e.package && (
+                        <MenuItem icon={<SaveArrowRight20Regular />} onClick={() => void save(e, 'saveAs')}>
+                          {t('Speichern unter …')}
+                        </MenuItem>
+                      )}
                       {e.webUrl && (
                         <MenuItem icon={<Link20Regular />} onClick={() => copyLink(e)}>
                           {t('Link kopieren')}
