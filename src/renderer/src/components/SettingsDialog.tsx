@@ -414,7 +414,7 @@ function NotificationsPage(): JSX.Element | null {
         <Switch checked={settings.showMessagePreview} onChange={(_e, d) => set({ showMessagePreview: d.checked })} />
       </div>
       <div className="row">
-        <div className="grow hint">{t('Ob macOS sie anzeigt, siehst du unter Berechtigungen.')}</div>
+        <div className="grow hint">{t('Freigabe in macOS prüfen')}</div>
         <Button size="small" onClick={() => useStore.getState().openSettings('permissions')}>
           {t('Berechtigungen')}
         </Button>

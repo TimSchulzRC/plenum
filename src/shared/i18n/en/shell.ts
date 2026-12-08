@@ -79,7 +79,7 @@ export default {
   'Benachrichtigungen anzeigen': 'Show notifications',
   'Ton abspielen': 'Play sound',
   'Nachrichtenvorschau anzeigen': 'Show message preview',
-  'Ob macOS sie anzeigt, siehst du unter Berechtigungen.': 'Permissions shows whether macOS displays them.',
+  'Freigabe in macOS prüfen': 'Check macOS permission',
   'Standard (wie in Teams)': 'Default (same as Teams)',
   'Kamera': 'Camera',
   'Mikrofon##Gerät': 'Microphone',
