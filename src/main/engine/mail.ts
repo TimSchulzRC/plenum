@@ -286,8 +286,24 @@ export function mapMessage(m: any, accountId: string, attachments: MailAttachmen
     bodyType: type,
     body: String(m.body?.content ?? ''),
     attachments,
+    ...(isMeetingRequest(m) ? { meeting: true } : {}),
     inlineImages
   }
+}
+
+// Die Mail mit ihrem Termin, falls sie eine Besprechungsnachricht ist (eventMessage). Die Zeiten kommen
+// in UTC, wenn die Anfrage Prefer: outlook.timezone="UTC" mitschickt.
+export function mailEventUrl(api: MailApi, id: string): string {
+  const expand = api === 'graph' ? 'microsoft.graph.eventMessage/event' : 'Microsoft.OutlookServices.EventMessage/Event'
+  return `${MAIL_BASE[api]}/messages/${encodeURIComponent(id)}?$select=${api === 'graph' ? 'id' : 'Id'}&$expand=${expand}`
+}
+
+// Besprechungsanfrage oder -absage: Graph und Outlook nennen den abgeleiteten Typ in @odata.type
+// (eventMessageRequest, eventMessage, Outlook nur EventMessage). Antworten (eventMessageResponse) nicht,
+// ihr Termin ist der des Organisators. Ob abgesagt, sagt der Termin selbst (isCancelled).
+export function isMeetingRequest(m: any): boolean {
+  const type = String(m?.['@odata.type'] ?? '').toLowerCase()
+  return type.includes('eventmessage') && !type.endsWith('response')
 }
 
 export function mapAttachment(a: any): MailAttachment {

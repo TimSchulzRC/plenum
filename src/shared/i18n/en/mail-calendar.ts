@@ -341,5 +341,12 @@ export default {
 
   // components/MailReactions.tsx
   'Feiern': 'Celebrate',
-  'Reagieren': 'React'
+  'Reagieren': 'React',
+
+  // components/MeetingCard.tsx
+  'Organisiert von {name}': 'Organized by {name}',
+  'Die Besprechung wurde abgesagt.': 'The meeting was canceled.',
+  'Der Termin steht nicht (mehr) in deinem Kalender.': 'The event is not (or no longer) in your calendar.',
+  'Im Kalender anzeigen': 'Show in calendar',
+  'Der Termin zu dieser Einladung ließ sich nicht laden.': 'The event for this invitation could not be loaded.',
 } satisfies Record<string, string>

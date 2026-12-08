@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type {
+  ActivityMeeting,
   ActivityItem,
   CallRecording,
   ActivityType,
@@ -13,6 +14,7 @@ import type {
   Reaction
 } from '@shared/types'
 import { intlLocale, t, uses12Hours } from '@shared/i18n'
+import { meetingSubject } from '@shared/attendees'
 
 export function mriFromLink(from: string | undefined): string {
   if (!from) return ''
@@ -378,7 +380,10 @@ export function mapActivity(raw: any, names: NameLookup): ActivityItem | null {
     memberAdded: 'membership',
     addedToTeam: 'membership'
   }
-  const type = typeMap[rawType] || 'other'
+  const ctx = act.activityContext || {}
+  const preview = htmlToText(act.messagePreview || ctx.parentMessagePreview || '')
+  const meeting = meetingActivity(rawType, sub, preview, ctx.location)
+  const type = meeting ? 'meeting' : typeMap[rawType] || 'other'
   const actorName = act.sourceUserImDisplayName || names(act.sourceUserId) || act.sourceAppDisplayName || ''
   const reactionEmoji: Record<string, string> = { like: '👍', heart: '❤️', laugh: '😆', surprised: '😮', sad: '🙁', angry: '😠' }
   let title = ''
@@ -407,8 +412,8 @@ export function mapActivity(raw: any, names: NameLookup): ActivityItem | null {
       title = sub === 'missedCall' || rawType === 'missedCall' ? t('Verpasster Anruf') : t('Anruf')
       break
     case 'msGraph':
-      title = /meeting/i.test(sub)
-        ? t('hat eine Besprechung aktualisiert')
+      title = meeting
+        ? meetingTitle(sub, meeting)
         : act.sourceAppDisplayName
           ? t('über {app}', { app: act.sourceAppDisplayName })
           : t('Benachrichtigung')
@@ -421,7 +426,6 @@ export function mapActivity(raw: any, names: NameLookup): ActivityItem | null {
     default:
       title = t('Neue Aktivität')
   }
-  const ctx = act.activityContext || {}
   return {
     id: String(raw.id),
     type,
@@ -430,29 +434,55 @@ export function mapActivity(raw: any, names: NameLookup): ActivityItem | null {
     actor: act.sourceUserId,
     actorName,
     title,
-    preview: htmlToText(act.messagePreview || ctx.parentMessagePreview || ''),
+    preview,
     location: act.sourceThreadTopic || formatLocation(ctx.location),
     conversationId: act.sourceThreadId,
     messageId: act.sourceReplyChainId ? String(act.sourceReplyChainId) : act.sourceMessageId ? String(act.sourceMessageId) : undefined,
     teamId: ctx.teamId,
+    ...(meeting ? { meeting } : {}),
     read: false
   }
+}
+
+// Hinweis des Kalenders auf eine Einladung, Änderung oder Absage (msGraph mit Untertyp …meeting…). Der
+// Feed nennt nur den Betreff (als Vorschau) und den Zeitraum (im Ort), keine Termin-ID.
+export function meetingActivity(rawType: string, sub: string, preview: string, location: unknown): ActivityMeeting | undefined {
+  if (rawType !== 'msGraph' || !/meeting/i.test(sub)) return undefined
+  const range = parseRange(location)
+  if (!range) return undefined
+  const cancelled = /cancel/i.test(sub) || /^\s*(abgesagt|canceled|cancelled)\s*:/i.test(preview)
+  return { subject: meetingSubject(preview), start: range.start, ...(range.end ? { end: range.end } : {}), cancelled }
+}
+
+function meetingTitle(sub: string, m: ActivityMeeting): string {
+  if (m.cancelled) return t('hat eine Besprechung abgesagt')
+  if (/invite|new|creat/i.test(sub)) return t('hat dich zu einer Besprechung eingeladen')
+  return t('hat eine Besprechung aktualisiert')
+}
+
+// <StartDateTime> und <EndDateTime> aus dem Kontext-Ort von Besprechungs-Updates
+function parseRange(v: unknown): { start: number; end?: number } | undefined {
+  if (!v) return undefined
+  const str = typeof v === 'string' ? v : JSON.stringify(v)
+  const start = Date.parse(str.match(/<StartDateTime>([^<]+)<\/StartDateTime>/)?.[1] ?? '')
+  if (!Number.isFinite(start)) return undefined
+  const end = Date.parse(str.match(/<EndDateTime>([^<]+)<\/EndDateTime>/)?.[1] ?? '')
+  return { start, ...(Number.isFinite(end) ? { end } : {}) }
 }
 
 // Kontext-Ort ist bei Besprechungs-Updates ein JSON mit <DateTimeRange>
 function formatLocation(v: unknown): string | undefined {
   if (!v) return undefined
-  const str = typeof v === 'string' ? v : JSON.stringify(v)
-  const start = str.match(/<StartDateTime>([^<]+)<\/StartDateTime>/)
-  const end = str.match(/<EndDateTime>([^<]+)<\/EndDateTime>/)
-  if (start) {
-    const s = new Date(start[1])
-    const e = end ? new Date(end[1]) : undefined
+  const range = parseRange(v)
+  if (range) {
+    const s = new Date(range.start)
+    const e = range.end !== undefined ? new Date(range.end) : undefined
     const day = s.toLocaleDateString(intlLocale(), { weekday: 'short', day: 'numeric', month: 'short' })
     const h12 = uses12Hours()
     const time = (d: Date) => d.toLocaleTimeString(intlLocale(), { hour: h12 ? 'numeric' : '2-digit', minute: '2-digit', hour12: h12 })
     return e ? `${day}, ${time(s)} – ${time(e)}` : `${day}, ${time(s)}`
   }
+  const str = typeof v === 'string' ? v : JSON.stringify(v)
   if (/^[{[]/.test(str.trim())) return undefined
   return str
 }

@@ -349,6 +349,8 @@ export interface MailMessage extends MailSummary {
   bodyType: 'html' | 'text'
   body: string
   attachments: MailAttachment[]
+  // Besprechungsanfrage oder -absage (eventMessage). Den Termin dazu lädt getMailEvent.
+  meeting?: boolean
   // Eingebettete Bilder (cid:…) als data:-URL, Schlüssel ist die Content-ID ohne spitze Klammern.
   // getMail liefert sie leer, damit die Mail sofort steht, getMailImages lädt sie nach.
   inlineImages: Record<string, string>
@@ -471,7 +473,16 @@ export interface ActivityItem {
   conversationId?: string
   messageId?: string
   teamId?: string
+  // Einladung, Änderung oder Absage einer Besprechung: Betreff und Zeitraum, mehr liefert der Feed nicht
+  meeting?: ActivityMeeting
   read: boolean
+}
+
+export interface ActivityMeeting {
+  subject: string
+  start: number
+  end?: number
+  cancelled: boolean
 }
 
 export interface CallLogEntry {

@@ -112,3 +112,8 @@ export function countResponses(list: EventAttendee[]): Record<AttendeeResponse, 
   for (const a of list) n[a.response]++
   return n
 }
+
+// Betreff ohne die Vorsilbe, die Exchange bei Absagen und Änderungen davorsetzt („Abgesagt: Jahresgespräch“)
+export function meetingSubject(subject: string): string {
+  return subject.replace(/^\s*(abgesagt|canceled|cancelled|aktualisiert|updated)\s*:\s*/i, '').trim()
+}

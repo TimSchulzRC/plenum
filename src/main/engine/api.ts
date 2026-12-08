@@ -21,6 +21,7 @@ import {
   mailQueryUrl,
   messageActionUrl,
   messageUrl,
+  mailEventUrl,
   messagesUrl,
   newDraftBody,
   NO_MAIL_TOKEN,
@@ -539,7 +540,7 @@ export class TeamsApi {
   // Nur mit dem geprüften Token des eigenen Mandanten (Graph: Adresse oder App-ID als Audience). Vor
   // jedem Versuch prüfen, ob die Sitzung inzwischen als Gast läuft: dann kein fremdes Postfach. Bei 401
   // noch einmal mit dem Token, den SilentAuth inzwischen erneuert hat.
-  private async mailRequest<T = any>(api: MailApi, url: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  private async mailRequest<T = any>(api: MailApi, url: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
     const tokens = this.engine.tokens
     const current = () => {
       if (guestSession(tokens.me)) throw new ApiError(0, t(FOREIGN_MAIL))
@@ -548,8 +549,8 @@ export class TeamsApi {
     const body = api === 'outlook' && init.body !== undefined ? pascalize(init.body) : init.body
     const send = (token: string): Promise<T> =>
       api === 'graph'
-        ? this.json<T>('graph', url, { ...init, headers: { authorization: `Bearer ${token}` } })
-        : this.json('outlook', url, { ...init, body, headers: { authorization: `Bearer ${token}` } }).then(camelize)
+        ? this.json<T>('graph', url, { ...init, headers: { ...init.headers, authorization: `Bearer ${token}` } })
+        : this.json('outlook', url, { ...init, body, headers: { ...init.headers, authorization: `Bearer ${token}` } }).then(camelize)
     const token = current()
     if (!token) throw new ApiError(0, t(NO_MAIL_TOKEN))
     try {
@@ -590,7 +591,7 @@ export class TeamsApi {
 
   // Erster Weg, der klappt. Zum nächsten nur, wenn der vorige sicher nichts getan hat (mayTryNextWriter),
   // auch beim Schreiben: sonst entstünde ein Entwurf doppelt.
-  private async mail<T = any>(build: (api: MailApi) => [string, { method?: string; body?: unknown }?]): Promise<T> {
+  private async mail<T = any>(build: (api: MailApi) => [string, { method?: string; body?: unknown; headers?: Record<string, string> }?]): Promise<T> {
     const apis = this.mailApis(['graph', 'outlook'])
     if (!apis.length) throw new ApiError(0, t(NO_MAIL_TOKEN))
     let last: unknown
@@ -633,6 +634,11 @@ export class TeamsApi {
 
   mailMessage(id: string): Promise<any> {
     return this.mail((api) => [messageUrl(api, id)])
+  }
+
+  // Termin zu einer Einladungs-Mail, Zeiten in UTC
+  mailEvent(id: string): Promise<any> {
+    return this.mail((api) => [mailEventUrl(api, id), { headers: { prefer: 'outlook.timezone="UTC"' } }])
   }
 
   mailConversation(conversationId: string): Promise<any> {

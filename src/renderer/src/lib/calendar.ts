@@ -1,6 +1,7 @@
 import { t } from '@shared/i18n'
 import type { CalendarInfo } from '@shared/types'
 import { normalizeJoinUrl } from '@shared/meeting-links'
+import { meetingSubject } from '@shared/attendees'
 
 export { meetingLink, normalizeJoinUrl, splitLinks } from '@shared/meeting-links'
 
@@ -253,6 +254,15 @@ export function deleteNote(copies: { organizer?: boolean; attendees?: number; ca
   if (live.some((c) => c.organizer !== false && (c.attendees === undefined || (c.organizer === undefined && c.attendees > 0)))) return 'maybe-cancel'
   if (live.some((c) => c.organizer === false)) return 'silent'
   return undefined
+}
+
+// Termin im Kalender zu einem Hinweis aus dem Aktivitäts-Feed, der nur Betreff und Zeitraum kennt:
+// gleicher Betreff und gleicher Beginn (und Ende, falls bekannt) auf die Minute, und nur ein solcher. Sonst
+// ginge eine Antwort womöglich an einen anderen Termin im selben Zeitraum.
+export function findMeetingEvent<E extends { subject: string; start: number; end: number }>(events: E[], m: { subject: string; start: number; end?: number }): E | undefined {
+  const subject = meetingSubject(m.subject).toLowerCase()
+  const hits = events.filter((e) => Math.abs(e.start - m.start) < 60_000 && (m.end === undefined || Math.abs(e.end - m.end) < 60_000) && meetingSubject(e.subject).toLowerCase() === subject)
+  return hits.length === 1 ? hits[0] : undefined
 }
 
 // Electron setzt „Error invoking remote method 'api': Error: “ vor jede Meldung aus dem Hauptprozess

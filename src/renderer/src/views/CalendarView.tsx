@@ -233,6 +233,18 @@ export function CalendarView(): JSX.Element {
     if (wrap.current) wrap.current.scrollTop = HOUR * 7.5
   }, [])
 
+  // Aus Aktivität oder Mail: Woche des Termins zeigen, am Wochenende die ganze Woche
+  const calendarAt = useStore((s) => s.calendarAt)
+  useEffect(() => {
+    if (calendarAt === undefined) return
+    useStore.setState({ calendarAt: undefined })
+    const d = new Date(calendarAt)
+    showWeek(d)
+    if (d.getDay() === 0 || d.getDay() === 6) setWorkWeek(false)
+    if (wrap.current) wrap.current.scrollTop = HOUR * Math.max(0, wallHours(calendarAt) - 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calendarAt])
+
   const setShown = (changes: { accountId: string; calendarId: string; on: boolean }[]) => {
     const next = { ...choice }
     for (const c of changes) next[calendarKey(c.accountId, c.calendarId)] = c.on

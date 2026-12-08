@@ -685,6 +685,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       await ic.moveEvent(eventId, calendarId)
     },
     respondToEvent: (id, eventId, r) => microsoft(id).respondToEvent(eventId, r),
+    getMailEvent: (id, mailId) => microsoft(id).getMailEvent(mailId),
     getEventSeriesId: async (id, eventId) => (await microsoft(id).getEventSeriesId(eventId)) ?? null,
     deleteEvent: async (id, eventId) => {
       const acct = microsoft(id)

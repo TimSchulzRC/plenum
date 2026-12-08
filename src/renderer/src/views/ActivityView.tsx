@@ -3,14 +3,15 @@ import { CheckmarkCircle20Regular } from '@fluentui/react-icons'
 import { useEffect, useMemo, useState } from 'react'
 import { mergeByTime, type FromAccount } from '@shared/accounts'
 import { t } from '@shared/i18n'
-import type { ActivityItem } from '@shared/types'
+import type { ActivityItem, ActivityMeeting, CalendarEvent } from '@shared/types'
 import { api, onEvent } from '../api'
 import { AccountGroups, AccountTag, GroupToggle, NotLoaded, useAccounts, useGrouped } from '../components/AccountGroups'
 import { PersonAvatar } from '../components/Avatars'
 import { ConversationView } from '../components/ConversationView'
 import { PaneResizer } from '../components/PaneResizer'
 import { COLUMNS } from '../lib/pane-width'
-import { ipcErrorText } from '../lib/calendar'
+import { MeetingCard } from '../components/MeetingCard'
+import { findMeetingEvent, ipcErrorText } from '../lib/calendar'
 import { listTime } from '../lib/format'
 import { prefetchChannel, prefetchChat, useHoverPrefetch } from '../lib/prefetch'
 import { useStore } from '../store'
@@ -139,6 +140,8 @@ export function ActivityView(): JSX.Element {
       </div>
       {chat && selected ? (
         <ConversationView key={`${selected.accountId}|${chat.id}`} chat={chat} />
+      ) : selected?.item.meeting ? (
+        <MeetingActivity key={`${selected.accountId}|${selected.item.id}`} entry={selected} meeting={selected.item.meeting} />
       ) : (
         <div className="main-pane">
           <div className="empty-state">
@@ -147,6 +150,45 @@ export function ActivityView(): JSX.Element {
         </div>
       )}
     </>
+  )
+}
+
+// Hinweis auf eine Einladung, Änderung oder Absage: den Termin dazu im Kalender suchen, damit sich
+// darauf antworten lässt. Gastmandanten haben keinen Kalender, dann der des Kontos dazu.
+function MeetingActivity({ entry, meeting }: { entry: Entry; meeting: ActivityMeeting }): JSX.Element {
+  const account = useStore((s) => s.accounts.find((a) => a.id === entry.accountId))
+  const parent = useStore((s) => (account?.parentId ? s.accounts.find((a) => a.id === account.parentId) : undefined))
+  const calendarAccount = parent ?? account
+  const calId = calendarAccount?.id ?? entry.accountId
+  const [event, setEvent] = useState<CalendarEvent>()
+  const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let alive = true
+    api
+      .getCalendar(calId, meeting.start - 60_000, (meeting.end ?? meeting.start) + 60_000)
+      .then((events) => alive && setEvent(findMeetingEvent(events, meeting)))
+      .catch(() => alive && setFailed(true))
+      .finally(() => alive && setLoading(false))
+    return () => {
+      alive = false
+    }
+    // Neu suchen nur für einen anderen Termin, nicht bei jeder neuen Liste aus dem Feed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calId, meeting.start, meeting.end, meeting.subject])
+  const it = entry.item
+  return (
+    <div className="main-pane">
+      <div className="meeting-activity">
+        <div className="meeting-activity-head">
+          <PersonAvatar mri={it.actor} name={it.actorName || '?'} size={32} showPresence={false} accountId={entry.accountId} />
+          <span>
+            {it.actorName} {it.title}
+          </span>
+        </div>
+        <MeetingCard account={calendarAccount} event={event} fallback={meeting} loading={loading} failed={failed} cancelled={meeting.cancelled} title />
+      </div>
+    </div>
   )
 }
 
