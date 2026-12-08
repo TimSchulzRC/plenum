@@ -1,4 +1,4 @@
-import { Popover, PopoverSurface, Tag, TagGroup } from '@fluentui/react-components'
+import { Popover, PopoverSurface, Tag, TagGroup, useFieldControlProps_unstable } from '@fluentui/react-components'
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import type { Person } from '@shared/types'
 import { t } from '@shared/i18n'
@@ -42,6 +42,8 @@ export function AttendeesInput({
   disabled?: boolean
   placeholder?: string
 }): JSX.Element {
+  // Beschriftung und Hinweis des umgebenden Field ans Textfeld binden
+  const field = useFieldControlProps_unstable({}, { supportsLabelFor: true })
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const [box, setBox] = useState<HTMLElement | null>(null)
@@ -83,8 +85,10 @@ export function AttendeesInput({
 
   useEffect(() => setActive(0), [key])
 
+  // Doppelte fallen weg. Die eigene Adresse nicht: Getippt ist sie gewollt, etwa nach einem Wechsel des Organisators.
   const add = (list: Attendee[]) => {
-    const fresh = list.filter((a, i) => !taken.has(a.address.toLowerCase()) && list.findIndex((b) => b.address.toLowerCase() === a.address.toLowerCase()) === i)
+    const have = new Set(value.map((a) => a.address.toLowerCase()))
+    const fresh = list.filter((a, i) => !have.has(a.address.toLowerCase()) && list.findIndex((b) => b.address.toLowerCase() === a.address.toLowerCase()) === i)
     if (fresh.length) onChange([...value, ...fresh])
   }
 
@@ -93,7 +97,6 @@ export function AttendeesInput({
     const { addresses, rest } = takeAddresses(next, final)
     if (addresses.length) add(addresses.map((a) => ({ address: a })))
     onTextChange(rest)
-    return addresses.length > 0
   }
 
   const pick = (p: Person) => {
@@ -108,11 +111,15 @@ export function AttendeesInput({
     inputRef.current?.focus()
   }
 
+  // Eine fertig getippte Adresse geht vor, außer der markierte Vorschlag ist genau diese Person
+  const typed = takeAddresses(text, true).addresses.length > 0 && text.trim()
+  const pickable = open && !(typed && address(found[current])!.toLowerCase() !== text.trim().toLowerCase())
+
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault()
       setActive((current + (e.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length)
-    } else if (open && (e.key === 'Enter' || e.key === 'Tab')) {
+    } else if (pickable && (e.key === 'Enter' || e.key === 'Tab')) {
       // Enter würde sonst den Termin speichern, Tab das Feld verlassen
       e.preventDefault()
       pick(found[current])
@@ -170,7 +177,7 @@ export function AttendeesInput({
           value={text}
           placeholder={value.length ? undefined : placeholder}
           role="combobox"
-          aria-label={t('Teilnehmer##Termin')}
+          {...field}
           aria-autocomplete="list"
           aria-expanded={open}
           aria-controls={open ? listId : undefined}

@@ -14,6 +14,7 @@ import {
   PopoverSurface,
   PopoverTrigger,
   Radio,
+  useFieldControlProps_unstable,
   RadioGroup,
   Switch,
   Textarea
@@ -300,6 +301,8 @@ function CalendarPicker({
   onChange: (ids: string[]) => void
 }): JSX.Element {
   const rowId = useId()
+  // Beschriftung und Hinweis des umgebenden Field an den Knopf binden
+  const field = useFieldControlProps_unstable({}, { supportsLabelFor: true })
   const role = (id: string) => (id === accountIds[0] ? 'organizer' : others === 'invite' ? 'invited' : 'blocker')
   const toggle = (id: string, on: boolean) => {
     const next = on ? [...accountIds, id] : accountIds.filter((x) => x !== id)
@@ -309,7 +312,7 @@ function CalendarPicker({
   return (
     <Popover positioning={{ position: 'below', align: 'start', matchTargetSize: 'width' }} trapFocus>
       <PopoverTrigger disableButtonEnhancement>
-        <button type="button" className="cal-picker" disabled={disabled} aria-haspopup="dialog">
+        <button type="button" className="cal-picker" disabled={disabled} aria-haspopup="dialog" {...field}>
           <span className="cal-picker-list">
             {chosen.length === 1 ? (
               <AccountLabel a={chosen[0]} color={color} />
