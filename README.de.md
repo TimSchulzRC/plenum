@@ -2,7 +2,7 @@
 
 [English](README.md) · Deutsch
 
-Plenum ist ein quelloffener Desktop-Client für Microsoft Teams mit Mail und Kalender im selben Fenster. Die App spricht Teams, Outlook und Microsoft Graph direkt an, ohne dass eine Teams-Web-App mitläuft. Aktuell läuft sie auf macOS. Windows und Linux sind geplant.
+Plenum ist ein quelloffener Desktop-Client für Microsoft Teams mit Mail und Kalender im selben Fenster. Die App spricht Teams, Outlook und Microsoft Graph direkt an, ohne dass eine Teams-Web-App mitläuft. Sie läuft auf macOS und Linux. Windows ist geplant.
 
 - **Alle Konten gleichzeitig.** Mehrere Microsoft-Konten und Gastmandanten in einem Fenster, mit Mitteilungen aus allen und ohne Mandantenwechsel.
 - **Teams-Daten für KI-Agenten.** Über einen lokalen MCP-Server lesen Claude Code und Codex deine Chats, Termine und Mails. Er braucht keine App-Registrierung und keine Zustimmung eines Admins.
@@ -18,6 +18,8 @@ Plenum ist ein quelloffener Desktop-Client für Microsoft Teams mit Mail und Kal
 
 ## Installation
 
+### macOS
+
 1. Die DMG unter [Releases](https://github.com/TimSchulzRC/plenum/releases) laden: `arm64` für Apple Silicon, `x64` für Intel. Im Moment gibt es nur Nightly-Builds.
 2. Plenum in den Ordner Programme ziehen.
 3. Apple hat die App noch nicht notarisiert, deshalb einmal im Terminal ausführen:
@@ -27,6 +29,12 @@ Plenum ist ein quelloffener Desktop-Client für Microsoft Teams mit Mail und Kal
    ```
 
 Danach aktualisiert sich die App selbst.
+
+### Linux
+
+Die AppImage (`x86_64` oder `arm64`) unter [Releases](https://github.com/TimSchulzRC/plenum/releases) laden, mit `chmod +x` ausführbar machen und starten. Sie aktualisiert sich selbst und braucht `fusermount` aus `fuse3`, ohne das startet sie mit `--appimage-extract-and-run`. Unter Debian und Ubuntu geht auch das `.deb` mit `sudo apt install ./Plenum-…deb`, das sich nicht selbst aktualisiert.
+
+Schließt du das Fenster, läuft Plenum weiter. Das Symbol in der Statusleiste holt es zurück, oder du startest die App noch einmal. Apple Intelligence für Mail-Signaturen gibt es nur auf dem Mac.
 
 ## Funktionen
 
@@ -62,7 +70,7 @@ Werkzeuge und Einzelheiten stehen in [docs/mcp.md](docs/mcp.md) (englisch).
 
 ## Datenschutz
 
-- Du meldest dich auf der Seite von Microsoft an. Plenum sieht dein Passwort nie, und die Anmeldung bleibt auf deinem Mac.
+- Du meldest dich auf der Seite von Microsoft an. Plenum sieht dein Passwort nie, und die Anmeldung bleibt auf deinem Rechner.
 - Die App spricht nur mit Microsoft und bei iCloud mit Apple. Einen Plenum-Server gibt es nicht.
 - Release-Builds senden anonyme Nutzungsdaten und Fehlerberichte an PostHog in der EU, nie Nachrichten, Namen oder Adressen. Unter Einstellungen → Datenschutz lässt sich das ausschalten. Einzelheiten stehen in [docs/analytics.md](docs/analytics.md).
 

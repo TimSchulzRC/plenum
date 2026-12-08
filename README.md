@@ -7,7 +7,7 @@
 
 English · [Deutsch](README.de.md)
 
-Plenum is an open-source desktop client for Microsoft Teams with mail and calendar in the same window. It talks to Teams, Outlook and Microsoft Graph directly, without a Teams web app running inside. It runs on macOS today. Windows and Linux are planned.
+Plenum is an open-source desktop client for Microsoft Teams with mail and calendar in the same window. It talks to Teams, Outlook and Microsoft Graph directly, without a Teams web app running inside. It runs on macOS and Linux. Windows is planned.
 
 - **All accounts at once.** Several Microsoft accounts and guest tenants in one window, with notifications from all of them and no tenant switching.
 - **Teams data for AI agents.** A local MCP server lets Claude Code and Codex read your chats, calendar and mail. It needs no app registration and no admin consent.
@@ -23,6 +23,8 @@ Plenum is an open-source desktop client for Microsoft Teams with mail and calend
 
 ## Install
 
+### macOS
+
 1. Download the DMG from the [releases page](https://github.com/TimSchulzRC/plenum/releases): `arm64` for Apple Silicon, `x64` for Intel. For now there are only nightly builds.
 2. Drag Plenum into Applications.
 3. Apple has not notarized the app yet, so run this once in Terminal:
@@ -32,6 +34,12 @@ Plenum is an open-source desktop client for Microsoft Teams with mail and calend
    ```
 
 The app then updates itself.
+
+### Linux
+
+Download the AppImage (`x86_64` or `arm64`) from the [releases page](https://github.com/TimSchulzRC/plenum/releases), make it executable with `chmod +x` and start it. It updates itself and needs `fusermount` from `fuse3`, without it start it with `--appimage-extract-and-run`. On Debian and Ubuntu you can also install the `.deb` with `sudo apt install ./Plenum-…deb`, which does not update itself.
+
+Closing the window keeps Plenum running. The tray icon brings it back, or start the app again. Apple Intelligence for mail signatures is Mac only.
 
 ## Features
 
@@ -67,7 +75,7 @@ Tools and details are in [docs/mcp.md](docs/mcp.md).
 
 ## Privacy
 
-- You sign in on Microsoft's own page. Plenum never sees your password, and the sign-in stays on your Mac.
+- You sign in on Microsoft's own page. Plenum never sees your password, and the sign-in stays on your computer.
 - The app talks only to Microsoft and, for iCloud, to Apple. There is no Plenum server.
 - Release builds send anonymous usage data and error reports to PostHog in the EU, never messages, names or addresses. Turn it off under Settings → Privacy. Details are in [docs/analytics.md](docs/analytics.md) (German).
 

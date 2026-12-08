@@ -1,7 +1,7 @@
 name: PR-Build
 
-# Baut zu jedem Pull Request „Plenum (dev)“ für Apple Silicon und schreibt den
-# Download-Link als Kommentar in den Pull Request. Der Build ist die Dev-Ausgabe: eigene
+# Baut zu jedem Pull Request „Plenum (dev)“ für Apple Silicon und als AppImage für Linux (x64)
+# und schreibt die Download-Links als Kommentar in den Pull Request. Der Build ist die Dev-Ausgabe: eigene
 # Bundle-ID, Dev-Icon, Datenordner von `pnpm run dev`, keine Updates. Er stört Stable und
 # Nightly also nicht, und Anmeldungen aus Dev bleiben über neue Builds hinweg erhalten.
 # Details: docs/releasing.md
@@ -85,9 +85,57 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  build-linux:
+    name: Dev-Build für Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      file: ${{ steps.meta.outputs.file }}
+      artifact-url: ${{ steps.upload.outputs.artifact-url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Gleiche Version und gleicher Name wie der Mac-Build. Die Paket-Icons erzeugt electron-builder
+      # aus mac.icon, das Fenster- und Tray-Icon ist icon.png.
+      - id: meta
+        name: Version und Name setzen
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')-dev.pr$PR.$GITHUB_RUN_NUMBER"
+          pnpm pkg set version="$version" \
+            build.productName="Plenum (dev)" \
+            build.mac.icon="build/icon-dev.icns" \
+            "build.linux.extraResources[0].from=build/icon-dev.png"
+          echo "file=Plenum-$version-linux-x86_64.AppImage" >> "$GITHUB_OUTPUT"
+
+      - name: AppImage bauen (x64)
+        run: pnpm run dist:linux
+
+      - name: AppImage starten
+        run: scripts/linux-smoke.sh "release/${{ steps.meta.outputs.file }}"
+
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: release/${{ steps.meta.outputs.file }}
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
   comment:
-    name: Download-Link in den Pull Request
-    needs: build
+    name: Download-Links in den Pull Request
+    needs: [build, build-linux]
     # Pull Requests aus Forks und von Dependabot bekommen kein Token mit Schreibrecht.
     if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
@@ -101,6 +149,8 @@ jobs:
       VERSION: ${{ needs.build.outputs.version }}
       FILE: ${{ needs.build.outputs.file }}
       URL: ${{ needs.build.outputs.artifact-url }}
+      LINUX_FILE: ${{ needs.build-linux.outputs.file }}
+      LINUX_URL: ${{ needs.build-linux.outputs.artifact-url }}
     steps:
       # Ein Kommentar pro Pull Request, den jeder neue Build aktualisiert.
       - run: |
@@ -111,7 +161,7 @@ jobs:
             echo "$marker"
             echo "### Dev-Build zum Testen"
             echo
-            echo "**[$FILE herunterladen]($URL)** (Apple Silicon, Stand \`${SHA:0:12}\`, Version \`$VERSION\`)"
+            echo "**Mac:** [$FILE herunterladen]($URL) (Apple Silicon, Stand \`${SHA:0:12}\`, Version \`$VERSION\`)"
             echo
             echo "Der Build läuft als „Plenum (dev)“ mit Dev-Icon, eigener Bundle-ID und den Daten aus \`~/Library/Application Support/Plenum (dev)\`. Stable und Nightly bleiben unberührt, Anmeldungen aus Dev bleiben erhalten. Er sucht keine Updates, jeder neue Push an diesem Pull Request ersetzt den Link hier."
             echo
@@ -123,7 +173,10 @@ jobs:
             echo "   xattr -dr com.apple.quarantine \"$app\""
             echo '   ```'
             echo
-            echo "Der Link braucht eine Anmeldung bei GitHub und gilt 14 Tage."
+            echo
+            echo "**Linux:** [$LINUX_FILE herunterladen]($LINUX_URL) (x64). Mit \`chmod +x\` ausführbar machen und starten. Daten liegen in \`~/.config/Plenum (dev)\`, Updates sucht auch dieser Build nicht."
+            echo
+            echo "Die Links brauchen eine Anmeldung bei GitHub und gelten 14 Tage."
           } > body.md
           id="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n 1)"

@@ -11,17 +11,20 @@ pnpm run typecheck
 pnpm test
 pnpm run dist         # builds release/mac-arm64/Plenum.app (ad hoc signed)
 pnpm run dist:release # builds DMG and ZIP for arm64 and x64 like the release pipeline
+pnpm run dist:linux   # on Linux: builds the AppImage for this machine's architecture
+pnpm run dist:linux:release # AppImage and .deb for x64 and arm64 like the release pipeline
+scripts/linux-smoke.sh release/Plenum-<version>-linux-x86_64.AppImage # starts it under Xvfb, waits for the main window
 ```
 
 ## The dev variant
 
-`pnpm run dev` and `pnpm start` run as "Plenum (dev)" with their own data folder `~/Library/Application Support/Plenum (dev)`. Accounts, sign-ins, settings and logs of the installed app stay untouched, and both can run at the same time. The dev folder does not depend on the checkout, so sign-ins survive new worktrees and updates.
+`pnpm run dev` and `pnpm start` run as "Plenum (dev)" with their own data folder `~/Library/Application Support/Plenum (dev)` (Linux: `~/.config/Plenum (dev)`). Accounts, sign-ins, settings and logs of the installed app stay untouched, and both can run at the same time. The dev folder does not depend on the checkout, so sign-ins survive new worktrees and updates.
 
 Before every start, `scripts/dev-app.mjs` writes the name, a separate bundle ID (`io.github.timschulzrc.teamseverywhere.dev`) and the dev icon into the Electron.app under `node_modules` and signs it ad hoc again. That way the Dock and notifications show the dev icon, and macOS asks for notification permission separately for dev.
 
 Every pull request gets a ready-made dev build to download. It also runs as "Plenum (dev)" with the same data folder (see [releasing.md](releasing.md#pr-builds), German).
 
-Stable and nightly share the folder `~/Library/Application Support/Plenum`.
+Stable and nightly share the folder `~/Library/Application Support/Plenum` (Linux: `~/.config/Plenum`).
 
 | Variable | Effect |
 | --- | --- |
@@ -30,7 +33,7 @@ Stable and nightly share the folder `~/Library/Application Support/Plenum`.
 
 ## Icons
 
-Every variant has its own icon with the same mark: stable dark with an amber dot, nightly under a night sky, dev on a blueprint. `pnpm run icons` regenerates all icons from `scripts/icons.mjs`: the SVGs under `assets/icons` (dark and light), `build/icon.icns`, `build/icon-nightly.icns` and `build/icon-dev.png`.
+Every variant has its own icon with the same mark: stable dark with an amber dot, nightly under a night sky, dev on a blueprint. `pnpm run icons` regenerates all icons from `scripts/icons.mjs`: the SVGs under `assets/icons` (dark and light), `build/icon.icns`, `build/icon-nightly.icns`, `build/icon-dev.icns` and the PNGs for Linux windows and the tray (`build/icon.png`, `build/icon-nightly.png`, `build/icon-dev.png`).
 
 ## README screenshots
 
