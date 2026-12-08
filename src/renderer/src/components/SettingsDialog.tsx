@@ -257,6 +257,13 @@ function AppearancePage(): JSX.Element | null {
       </div>
       <div className="row">
         <div className="grow">
+          <div>{t('Meeting-Chats in eigenem Abschnitt')}</div>
+          <div className="hint">{t('Aus: Sie stehen zwischen den anderen Chats.')}</div>
+        </div>
+        <Switch checked={settings.groupMeetingChats !== false} onChange={(_e, d) => set({ groupMeetingChats: d.checked })} />
+      </div>
+      <div className="row">
+        <div className="grow">
           <div>{t('Emoji-Kürzel beim Tippen umwandeln')}</div>
           <div className="hint">{t('Etwa :D, <3 oder (like), wie in Teams.')}</div>
         </div>

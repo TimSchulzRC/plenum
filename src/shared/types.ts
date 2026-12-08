@@ -534,6 +534,8 @@ export interface AppSettings {
   runAllAccounts: boolean
   compactChatList: boolean
   chatPreviews?: boolean
+  // Chats zu Terminen in einem eigenen Abschnitt der Chatliste statt zwischen den anderen Chats. Fehlt: an.
+  groupMeetingChats?: boolean
   // Kürzel wie :D beim Tippen in das Emoji verwandeln, wie Teams. Fehlt: an.
   emojiShortcuts?: boolean
   preferredCamera?: string

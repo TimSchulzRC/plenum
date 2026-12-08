@@ -218,6 +218,7 @@ function AccountChats({
   const active = useStore((s) => s.currentAccountId === accountId)
   const multi = useStore((s) => s.accounts.length > 1)
   const compact = useStore((s) => !s.settings?.chatPreviews)
+  const groupMeetings = useStore((s) => s.settings?.groupMeetingChats !== false)
   const drafted = useDrafts((s) => draftConversations(s.drafts, accountId))
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [openTeams, setOpenTeams] = useState<Record<string, boolean>>({})
@@ -268,13 +269,16 @@ function AccountChats({
       pinned.forEach((c) => used.add(c.id))
       if (pinned.length) out.push({ key: 'pinned', title: t('Angeheftet'), rows: pinned.map((c) => ({ type: 'chat', chat: c })) })
     }
-    const recent = snapshot.chats
-      .filter((c) => !used.has(c.id) && c.kind !== 'channel' && c.kind !== 'system' && (!c.hidden || c.id === selection.chatId))
-      .map((c): Row => ({ type: 'chat', chat: c }))
-    out.push({ key: 'recent', title: t('Chats'), rows: recent })
+    const rest = snapshot.chats.filter((c) => !used.has(c.id) && c.kind !== 'channel' && c.kind !== 'system' && (!c.hidden || c.id === selection.chatId))
+    // Chats zu Terminen bekommen einen eigenen Abschnitt, damit sie die Chats mit Personen nicht verdrängen
+    // (abschaltbar in Einstellungen › Darstellung)
+    const row = (c: ChatSummary): Row => ({ type: 'chat', chat: c })
+    const inMeetings = (c: ChatSummary) => groupMeetings && c.kind === 'meeting'
+    out.push({ key: 'recent', title: t('Chats'), rows: rest.filter((c) => !inMeetings(c)).map(row) })
+    out.push({ key: 'meetings', title: t('Meeting-Chats'), rows: rest.filter(inMeetings).map(row) })
     out.push({ key: 'teams', title: t('Teams und Kanäle'), rows: [], teams: true })
     return out
-  }, [snapshot, channelIndex, selection.chatId])
+  }, [snapshot, channelIndex, selection.chatId, groupMeetings])
 
   // Auswahl auf den ersten Eintrag setzen, wenn noch keiner gewählt ist
   useEffect(() => {
@@ -471,7 +475,7 @@ function AccountChats({
                 {isCollapsed ? <ChevronRight16Regular /> : <ChevronDown16Regular />}
                 {sec.title}
               </button>
-              {!isCollapsed && (sec.teams ? teamsSection() : rows.slice(0, sec.key === 'recent' ? limit : undefined).map((r) => renderRow(r, sec)))}
+              {!isCollapsed && (sec.teams ? teamsSection() : rows.slice(0, sec.key === 'recent' || sec.key === 'meetings' ? limit : undefined).map((r) => renderRow(r, sec)))}
               {!isCollapsed && sec.folder && /UserDefined/i.test(sec.folder.sort) && drag && !sec.folder.items.includes(drag.id) && (
                 <div
                   className="drop-zone"
