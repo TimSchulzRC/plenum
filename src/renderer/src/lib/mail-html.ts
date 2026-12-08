@@ -33,7 +33,8 @@ export interface ChatOptions {
   replies?: ChatReply[]
   // In dieser Sitzung gesendete Antworten, die der Verlauf vom Server noch nicht kennt, älteste zuerst.
   // Sie kommen nach replies.
-  sent?: { name: string; text: string; time: string; header: string[]; files: number; signature?: string }[]
+  // forward: Weiterleitung an diese Empfänger (zur Anzeige)
+  sent?: { name: string; text: string; time: string; header: string[]; files: number; signature?: string; forward?: string }[]
   // Anhänge je Nachricht: top kam mit dieser Mail, thread mit den übrigen Mails des Verlaufs. Die
   // zitierten Nachrichten bekommen sie über Absender und Sendezeit (matchThreadFiles).
   files?: { top: ChatFile[]; thread: { mail: MailThreadFiles; files: ChatFile[] }[] }
@@ -45,6 +46,8 @@ export interface ChatReply {
   time: string
   header: string[]
   files: ChatFile[]
+  // Weiterleitung an diese Empfänger (zur Anzeige)
+  forward?: string
 }
 
 // Anhang an einer Blase. href öffnet ihn über die Oberfläche (MAIL_FILE_LINK), size ist schon lesbar.
@@ -315,6 +318,12 @@ function popTrigger(cls: string, label: string, card: string): string {
   return `<div class="${cls} has-pop" tabindex="0" style="anchor-name:${id}">${label}<div class="pop" style="position-anchor:${id}"><div class="card">${card}</div></div></div>`
 }
 
+// Eigene Mail ohne eigenen Text (meist eine Weiterleitung ohne Notiz): statt einer leeren Blase eine
+// schmale Zeile in der Mitte, Kopf im Pop-up, Anhänge darunter
+function noteLine(label: string, header: string[], files: string): string {
+  return `<div class="msg note"><div class="meta">${popTrigger('when', esc(label), headLines(header).join(''))}</div>${files}</div>`
+}
+
 // Zerlegte Mail für den Chat: Zeilen und Nachrichten (threadParts)
 interface ChatSource {
   root: Element
@@ -331,8 +340,14 @@ interface ChatTop {
 
 // Mail in Nachrichten zerschneiden und als Blasen aufbauen, neueste zuerst. Jede Grenze bekommt eine
 // Markierung, dann wird zwischen je zwei Markierungen herausgelöst. Kopf und Signatur landen in Pop-ups.
-// only: nur die obersten Nachrichten (eigene Antwort: der Rest wäre ein Zitat). mine: immer rechts.
-function bubbles({ root, lines, parts }: ChatSource, chat: ChatOptions, top: ChatTop, opts: { only?: number; mine?: boolean; thread?: { mail: MailThreadFiles; files: ChatFile[] }[] } = {}): string[] {
+// only: nur die obersten Nachrichten (eigene Antwort: der Rest wäre ein Zitat). mine: immer rechts, ohne
+// eigenen Text als schmale Zeile. forward: Weiterleitung an diese Empfänger.
+function bubbles(
+  { root, lines, parts }: ChatSource,
+  chat: ChatOptions,
+  top: ChatTop,
+  opts: { only?: number; mine?: boolean; forward?: string; thread?: { mail: MailThreadFiles; files: ChatFile[] }[] } = {}
+): string[] {
   const doc = root.ownerDocument
   // Der Signaturtrenner „--“ über dem Namen bleibt in der Blase sonst allein stehen
   for (const p of parts) {
@@ -381,7 +396,16 @@ function bubbles({ root, lines, parts }: ChatSource, chat: ChatOptions, top: Cha
   const filesOf = (k: number) => (k === 0 ? top.files : opts.thread?.find((x) => x.mail === matched[k])?.files) ?? []
 
   const out: string[] = []
+  // Eigene Mail ohne eigenen Text als schmale Zeile, Weiterleitung mit Empfängern
+  const note = (time: string, header: string[], files: string) =>
+    noteLine(opts.forward ? t('Weitergeleitet an {to}, {time}', { to: opts.forward, time }) : t('Du hast geantwortet, {time}', { time }), header, files)
   parts.slice(0, opts.only ?? parts.length).forEach((p, k) => {
+    // Eigene Mail, die gleich mit einem zitierten Kopf beginnt: Weiterleitung ohne Notiz. Die Nachricht
+    // darunter ist die weitergeleitete, nicht meine.
+    if (opts.mine && k === 0 && p.body > p.start) {
+      out.push(note(top.time, top.header, filesHtml(top.files)))
+      return
+    }
     // Alles vor der ersten Zeile gehört zur obersten Nachricht
     const from = k === 0 ? 0 : p.start
     const to = k === parts.length - 1 ? lines.length : p.end
@@ -403,12 +427,18 @@ function bubbles({ root, lines, parts }: ChatSource, chat: ChatOptions, top: Cha
     const ms = p.date ? parseMailDate(p.date) : undefined
     const time = k === 0 && p.body === p.start ? top.time : ms !== undefined ? chat.formatTime(ms) : p.date ? shortDate(p.date) : ''
     const header = k === 0 && p.body === p.start ? top.header : head
+    const files = filesHtml(filesOf(k))
+    const forward = k === 0 ? opts.forward : undefined
+    if (opts.mine && !body && (forward || !files)) {
+      out.push(note(time, header, files))
+      return
+    }
     const who = [p.sender?.name && p.sender.address ? `<div class="addr">${esc(p.sender.address)}</div>` : '', signature ? `<div class="sig">${signature}</div>` : ''].join('')
-    const meta = [
-      name ? popTrigger('who', esc(name), who) : '',
-      time || header.length ? popTrigger('when', esc(time || t('Details')), headLines(header).join('')) : ''
-    ].join('')
-    out.push(`<div class="msg ${mine ? 'mine' : 'other'}">${meta ? `<div class="meta">${meta}</div>` : ''}<div class="bubble">${body || `<span class="empty">${esc(t('(ohne Text)'))}</span>`}</div>${filesHtml(filesOf(k))}</div>`)
+    const when = forward ? t('{time} · weitergeleitet an {to}', { time, to: forward }) : time || t('Details')
+    const meta = [name ? popTrigger('who', esc(name), who) : '', time || header.length ? popTrigger('when', esc(when), headLines(header).join('')) : ''].join('')
+    // Ohne Text, aber mit Anhang: nur der Anhang, keine leere Blase
+    const bubble = body ? `<div class="bubble">${body}</div>` : files ? '' : `<div class="bubble"><span class="empty">${esc(t('(ohne Text)'))}</span></div>`
+    out.push(`<div class="msg ${mine ? 'mine' : 'other'}">${meta ? `<div class="meta">${meta}</div>` : ''}${bubble}${files}</div>`)
   })
   return out
 }
@@ -422,13 +452,17 @@ function chatBody(mail: ChatSource, replies: ChatSource[], chat: ChatOptions): s
   const out = bubbles(mail, chat, { time: chat.topTime, header: chat.topHeader, files: chat.files?.top ?? [] }, { thread: chat.files?.thread })
   const later = replies.flatMap((x, i) => {
     const r = chat.replies![i]
-    return bubbles(x, chat, { time: r.time, header: r.header, files: r.files }, { only: 1, mine: true })
+    return bubbles(x, chat, { time: r.time, header: r.header, files: r.files }, { only: 1, mine: true, forward: r.forward })
   })
   // Gesendete Antworten: Klartext, Zeilenumbrüche bleiben
   const sent = (chat.sent ?? []).map((x) => {
     const text = esc(x.text.trim()).replace(/\r?\n/g, '<br>')
     const files = x.files ? `<div class="files">${esc(tn(x.files, '{n} Anhang', '{n} Anhänge'))}</div>` : ''
-    return `<div class="msg mine sent"><div class="meta">${popTrigger('who', esc(x.name), x.signature ? `<div class="sig">${x.signature}</div>` : '')}${popTrigger('when', esc(t('{time} · gesendet', { time: x.time })), headLines(x.header).join(''))}</div><div class="bubble">${text || `<span class="empty">${esc(t('(ohne Text)'))}</span>`}${files}</div></div>`
+    if (!text && (x.forward || !files)) {
+      return noteLine(x.forward ? t('Weitergeleitet an {to}, {time}', { to: x.forward, time: x.time }) : t('Du hast geantwortet, {time}', { time: x.time }), x.header, files)
+    }
+    const when = x.forward ? t('{time} · weitergeleitet an {to}', { time: x.time, to: x.forward }) : t('{time} · gesendet', { time: x.time })
+    return `<div class="msg mine sent"><div class="meta">${popTrigger('who', esc(x.name), x.signature ? `<div class="sig">${x.signature}</div>` : '')}${popTrigger('when', esc(when), headLines(x.header).join(''))}</div><div class="bubble">${text}${files}</div></div>`
   })
   // Älteste oben, neueste unten
   return `<div class="thread">${[...out.reverse(), ...later, ...sent].join('')}</div>`
@@ -468,7 +502,7 @@ const chatCss = (dark: boolean) => {
     : { bg: '#f5f5f5', other: '#ffffff', mine: '#e8ebfa', fg: '#242424', name: '#424242', meta: '#707070', card: '#ffffff', line: '#e0e0e0', shadow: 'rgba(0,0,0,.16)', hover: 'rgba(0,0,0,.05)' }
   // html ohne overflow gäbe das overflow von body ans Fenster weiter. Dann wüchse der Verlauf nach
   // oben aus dem Bild (umgekehrte Spalte), und dorthin scrollt kein Fenster.
-  return `html{height:100%;overflow:hidden;background:${c.bg}}body.chat{height:100%;margin:0;display:flex;flex-direction:column-reverse;overflow-y:auto;overflow-x:hidden}.thread{margin-bottom:auto;padding:18px 24px 22px;display:flex;flex-direction:column;gap:18px}.msg{display:flex;flex-direction:column;align-items:flex-start;max-width:min(86%,780px);min-width:0}.msg.mine{align-self:flex-end;align-items:flex-end}.meta{position:relative;display:flex;gap:8px;align-items:baseline;margin:0 4px 4px;font-size:11.5px;color:${c.meta};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif}.who{font-weight:600;font-size:12.5px;color:${c.name}}.has-pop{cursor:default;outline:none}.has-pop:hover,.has-pop:focus{text-decoration:underline dotted;text-underline-offset:3px}.pop{display:none;position:fixed;z-index:10;position-area:block-end span-inline-end;position-try:most-height flip-block,flip-inline,flip-block flip-inline;max-height:100%;max-width:100%;padding:6px 0;box-sizing:border-box;flex-direction:column;font-weight:400;cursor:auto}.mine .pop{position-area:block-end span-inline-start}.has-pop:hover>.pop,.has-pop:focus-within>.pop{display:flex}.card{box-sizing:border-box;max-width:440px;max-height:380px;min-height:0;flex:0 1 auto;overflow:auto;overflow-wrap:anywhere;padding:10px 12px;border-radius:10px;background:${c.card};color:${c.fg};border:1px solid ${c.line};box-shadow:0 8px 24px ${c.shadow};font-size:12.5px;line-height:1.45;text-decoration:none}.card .addr{color:${c.meta};margin-bottom:6px}.card .addr:last-child{margin-bottom:0}.card .sig{border-top:1px solid ${c.line};padding-top:8px}.card .addr+.sig{margin-top:2px}.card .sig:first-child{border-top:0;padding-top:0}.card .hl{margin:1px 0}.bubble{min-width:0;max-width:100%;overflow-x:auto;padding:8px 13px 9px;border-radius:16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif;font-size:14px;line-height:20px;background:${c.other};color:${c.fg}}.mine .bubble{background:${c.mine}}.card{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif}.bubble :not(pre,code,pre *,code *,tt,kbd,samp),.card :not(pre,code,pre *,code *,tt,kbd,samp){font-family:inherit!important}.bubble>:first-child,.bubble>:first-child>:first-child{margin-top:0}.bubble>:last-child,.bubble>:last-child>:last-child{margin-bottom:0}.bubble .files{margin-top:6px;font-size:12px;color:${c.meta}}.bubble .empty{color:${c.meta};font-style:italic}.att{margin:3px 2px 0;max-width:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif;font-size:12px;line-height:16px}.att>summary{display:inline-flex;align-items:center;gap:4px;list-style:none;cursor:pointer;color:${c.meta};padding:2px 7px;border-radius:10px;user-select:none}.att>summary::-webkit-details-marker{display:none}.att>summary:hover,.att[open]>summary{background:${c.hover};color:${c.fg}}.att .list{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin-top:4px}.mine .att .list{align-items:flex-end}.att .file{display:flex;align-items:center;max-width:min(380px,100%);box-sizing:border-box;padding-right:2px;border-radius:8px;background:${c.other};border:1px solid ${c.line}}.att .file:has(.open:hover){background:${c.card};border-color:${c.meta}}.att .open{display:flex;align-items:center;gap:7px;min-width:0;padding:5px 4px 5px 10px;color:${c.fg};text-decoration:none}.att .act{position:relative;flex-shrink:0;width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;color:${c.meta};text-decoration:none}.att .act:hover{background:${c.hover};color:${c.fg}}.att .act:hover svg{color:${c.fg}}.att .act::after{content:attr(data-tip);position:absolute;z-index:5;bottom:calc(100% + 6px);right:-2px;white-space:nowrap;padding:4px 10px 5px;border-radius:4px;background:${c.card};color:${c.fg};border:1px solid ${c.line};box-shadow:0 4px 12px ${c.shadow};font-size:12px;line-height:16px;opacity:0;pointer-events:none;transition:opacity .1s}.att .act:hover::after{opacity:1;transition-delay:.25s}.att svg{flex-shrink:0;color:${c.meta}}.att .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.att .size{flex-shrink:0;color:${c.meta}}.bubble blockquote[type=cite],.bubble .gmail_quote,.bubble blockquote.gmail_quote{margin:0!important;padding:0!important;border:0!important}`
+  return `html{height:100%;overflow:hidden;background:${c.bg}}body.chat{height:100%;margin:0;display:flex;flex-direction:column-reverse;overflow-y:auto;overflow-x:hidden}.thread{margin-bottom:auto;padding:18px 24px 22px;display:flex;flex-direction:column;gap:18px}.msg{display:flex;flex-direction:column;align-items:flex-start;max-width:min(86%,780px);min-width:0}.msg.mine{align-self:flex-end;align-items:flex-end}.meta{position:relative;display:flex;gap:8px;align-items:baseline;margin:0 4px 4px;font-size:11.5px;color:${c.meta};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif}.who{font-weight:600;font-size:12.5px;color:${c.name}}.has-pop{cursor:default;outline:none}.has-pop:hover,.has-pop:focus{text-decoration:underline dotted;text-underline-offset:3px}.pop{display:none;position:fixed;z-index:10;position-area:block-end span-inline-end;position-try:most-height flip-block,flip-inline,flip-block flip-inline;max-height:100%;max-width:100%;padding:6px 0;box-sizing:border-box;flex-direction:column;font-weight:400;cursor:auto}.mine .pop{position-area:block-end span-inline-start}.has-pop:hover>.pop,.has-pop:focus-within>.pop{display:flex}.card{box-sizing:border-box;max-width:440px;max-height:380px;min-height:0;flex:0 1 auto;overflow:auto;overflow-wrap:anywhere;padding:10px 12px;border-radius:10px;background:${c.card};color:${c.fg};border:1px solid ${c.line};box-shadow:0 8px 24px ${c.shadow};font-size:12.5px;line-height:1.45;text-decoration:none}.card .addr{color:${c.meta};margin-bottom:6px}.card .addr:last-child{margin-bottom:0}.card .sig{border-top:1px solid ${c.line};padding-top:8px}.card .addr+.sig{margin-top:2px}.card .sig:first-child{border-top:0;padding-top:0}.card .hl{margin:1px 0}.bubble{min-width:0;max-width:100%;overflow-x:auto;padding:8px 13px 9px;border-radius:16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif;font-size:14px;line-height:20px;background:${c.other};color:${c.fg}}.mine .bubble{background:${c.mine}}.card{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif}.bubble :not(pre,code,pre *,code *,tt,kbd,samp),.card :not(pre,code,pre *,code *,tt,kbd,samp){font-family:inherit!important}.bubble>:first-child,.bubble>:first-child>:first-child{margin-top:0}.bubble>:last-child,.bubble>:last-child>:last-child{margin-bottom:0}.bubble .files{margin-top:6px;font-size:12px;color:${c.meta}}.bubble .empty{color:${c.meta};font-style:italic}.msg.note{align-self:center;align-items:center;max-width:90%}.note .meta{margin:0}.note .when{text-align:center}.note .files{font-size:12px;color:${c.meta}}.att{margin:3px 2px 0;max-width:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif;font-size:12px;line-height:16px}.att>summary{display:inline-flex;align-items:center;gap:4px;list-style:none;cursor:pointer;color:${c.meta};padding:2px 7px;border-radius:10px;user-select:none}.att>summary::-webkit-details-marker{display:none}.att>summary:hover,.att[open]>summary{background:${c.hover};color:${c.fg}}.att .list{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin-top:4px}.mine .att .list{align-items:flex-end}.att .file{display:flex;align-items:center;max-width:min(380px,100%);box-sizing:border-box;padding-right:2px;border-radius:8px;background:${c.other};border:1px solid ${c.line}}.att .file:has(.open:hover){background:${c.card};border-color:${c.meta}}.att .open{display:flex;align-items:center;gap:7px;min-width:0;padding:5px 4px 5px 10px;color:${c.fg};text-decoration:none}.att .act{position:relative;flex-shrink:0;width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;color:${c.meta};text-decoration:none}.att .act:hover{background:${c.hover};color:${c.fg}}.att .act:hover svg{color:${c.fg}}.att .act::after{content:attr(data-tip);position:absolute;z-index:5;bottom:calc(100% + 6px);right:-2px;white-space:nowrap;padding:4px 10px 5px;border-radius:4px;background:${c.card};color:${c.fg};border:1px solid ${c.line};box-shadow:0 4px 12px ${c.shadow};font-size:12px;line-height:16px;opacity:0;pointer-events:none;transition:opacity .1s}.att .act:hover::after{opacity:1;transition-delay:.25s}.att svg{flex-shrink:0;color:${c.meta}}.att .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.att .size{flex-shrink:0;color:${c.meta}}.bubble blockquote[type=cite],.bubble .gmail_quote,.bubble blockquote.gmail_quote{margin:0!important;padding:0!important;border:0!important}`
 }
 
 // „Signatur anzeigen“ und die Kurzform der Kopfzeilen im Dokument, hell oder dunkel

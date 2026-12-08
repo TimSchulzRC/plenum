@@ -306,6 +306,8 @@ export interface MailSummary {
   // Nur im Posteingang: Zeit der neuesten eigenen gesendeten Mail im selben Verlauf, wenn sie nach
   // dieser Mail kam. Ob sie die letzte Nachricht im Verlauf ist, entscheidet die Liste (repliedLast).
   repliedAt?: number
+  // Diese neueste eigene Mail war eine Weiterleitung, keine Antwort
+  repliedForward?: boolean
 }
 
 export interface MailAttachment {
@@ -346,6 +348,8 @@ export interface MailReply {
   sent: number
   bodyType: 'html' | 'text'
   body: string
+  // Weiterleitung statt Antwort (am Betreff erkannt, isForwardSubject)
+  forward?: boolean
 }
 
 // Verlauf einer Mail für die Chat-Ansicht: Anhänge je Mail, eigene Antworten und wann die übrigen

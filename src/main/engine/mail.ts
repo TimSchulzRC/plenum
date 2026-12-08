@@ -102,14 +102,15 @@ export function conversationUrl(api: MailApi, conversationId: string): string {
 // Eigene Antwort für die Chat-Ansicht: der neue Teil (uniqueBody), ohne das Zitat darunter. Den lässt
 // Exchange bei manchen Mails leer, dann gilt body (die Ansicht zeigt davon nur den obersten Teil).
 export function replyUrl(api: MailApi, id: string): string {
-  return `${MAIL_BASE[api]}/messages/${encodeURIComponent(id)}?$select=${select(api, ['id', 'from', 'toRecipients', 'ccRecipients', 'sentDateTime', 'receivedDateTime', 'uniqueBody', 'body'])}`
+  return `${MAIL_BASE[api]}/messages/${encodeURIComponent(id)}?$select=${select(api, ['id', 'from', 'toRecipients', 'ccRecipients', 'sentDateTime', 'receivedDateTime', 'subject', 'uniqueBody', 'body'])}`
 }
 
-// Gesendete Mails ab since, neueste zuerst, nur Verlauf und Zeit: für den Hinweis „beantwortet“ im Posteingang
+// Gesendete Mails ab since, neueste zuerst, nur Verlauf, Zeit und Betreff: für den Hinweis „beantwortet“
+// oder „weitergeleitet“ im Posteingang
 export function sentSinceUrl(api: MailApi, since: number, top = 100): string {
   const p = (k: string) => (api === 'graph' ? k : pascal(k))
   const filter = `${p('receivedDateTime')} ge ${isoUtc(since)}`
-  return `${MAIL_BASE[api]}/${folders(api)}/${folderRef(api, 'sentitems')}/messages?$top=${top}&$select=${select(api, ['id', 'conversationId', 'receivedDateTime'])}&$filter=${encodeURIComponent(filter)}&$orderby=${p('receivedDateTime')} desc`
+  return `${MAIL_BASE[api]}/${folders(api)}/${folderRef(api, 'sentitems')}/messages?$top=${top}&$select=${select(api, ['id', 'conversationId', 'receivedDateTime', 'subject'])}&$filter=${encodeURIComponent(filter)}&$orderby=${p('receivedDateTime')} desc`
 }
 
 const sentTime = (m: any) => Date.parse(m?.sentDateTime) || Date.parse(m?.receivedDateTime) || 0
@@ -137,6 +138,11 @@ const hasContent = (b: any) => {
   return /<img\b/i.test(s) || (String(b?.contentType ?? '').toLowerCase() === 'text' ? s : mailHtmlToText(s)).trim() !== ''
 }
 
+// Weiterleitung am Betreff erkennen: Exchange kennzeichnet sie sonst nur an der Originalmail. Das erste
+// Präfix zählt („WG: AW: …“ ist eine Weiterleitung, „AW: WG: …“ eine Antwort darauf). Deutsch, Englisch,
+// Französisch, Spanisch, Portugiesisch, Skandinavisch, Niederländisch.
+export const isForwardSubject = (subject: unknown): boolean => /^\s*(fwd?|wg|tr|rv|enc|vb|vs|doorst)\s*:/i.test(String(subject ?? ''))
+
 export function mapReply(m: any): MailReply {
   const body = hasContent(m.uniqueBody) ? m.uniqueBody : (m.body ?? m.uniqueBody)
   return {
@@ -146,22 +152,23 @@ export function mapReply(m: any): MailReply {
     cc: addresses(m.ccRecipients),
     sent: sentTime(m),
     bodyType: String(body?.contentType ?? 'html').toLowerCase() === 'text' ? 'text' : 'html',
-    body: String(body?.content ?? '')
+    body: String(body?.content ?? ''),
+    ...(isForwardSubject(m.subject) ? { forward: true } : {})
   }
 }
 
 // Posteingang: Jede Mail bekommt die Zeit der neuesten eigenen gesendeten Mail im selben Verlauf,
-// wenn die nach ihr kam. sent: Antwort von sentSinceUrl.
+// wenn die nach ihr kam, und ob die eine Weiterleitung war. sent: Antwort von sentSinceUrl.
 export function markReplied(items: MailSummary[], sent: any[]): MailSummary[] {
-  const last = new Map<string, number>()
+  const last = new Map<string, { at: number; forward: boolean }>()
   for (const m of sent) {
     const c = m?.conversationId
     const at = Date.parse(m?.receivedDateTime) || 0
-    if (c && at > (last.get(c) ?? 0)) last.set(c, at)
+    if (c && at > (last.get(c)?.at ?? 0)) last.set(c, { at, forward: isForwardSubject(m.subject) })
   }
   return items.map((m) => {
-    const at = m.conversationId ? last.get(m.conversationId) : undefined
-    return at && at > m.received ? { ...m, repliedAt: at } : m
+    const x = m.conversationId ? last.get(m.conversationId) : undefined
+    return x && x.at > m.received ? { ...m, repliedAt: x.at, ...(x.forward ? { repliedForward: true } : {}) } : m
   })
 }
 

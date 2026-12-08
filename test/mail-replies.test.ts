@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mapReply, markReplied, replyUrl, sentSinceUrl, splitThread } from '../src/main/engine/mail.ts'
+import { isForwardSubject, mapReply, markReplied, replyUrl, sentSinceUrl, splitThread } from '../src/main/engine/mail.ts'
 import { laterReplies, repliedLast, unsyncedSent } from '../src/renderer/src/lib/mail-replies.ts'
 import type { MailReply, MailSummary, MailThread } from '../src/shared/types.ts'
 
@@ -52,7 +52,7 @@ test('Eigene Antwort: nur der neue Teil (uniqueBody), Graph und Outlook', () => 
   const full = '<p>Ja, gern.</p><div id="appendonsend"></div><p>Von: Kim</p>'
   assert.equal(mapReply({ id: 'r2', uniqueBody: { contentType: 'html', content: '<html><body></body></html>' }, body: { contentType: 'html', content: full } }).body, full)
   assert.equal(mapReply({ id: 'r3', uniqueBody: { contentType: 'html', content: '<img src="cid:x">' }, body: { contentType: 'html', content: full } }).body, '<img src="cid:x">')
-  assert.match(replyUrl('graph', 'r1'), /\/me\/messages\/r1\?\$select=.*uniqueBody,body/)
+  assert.match(replyUrl('graph', 'r1'), /\/me\/messages\/r1\?\$select=.*subject,uniqueBody,body/)
   assert.match(replyUrl('outlook', 'r1'), /\/api\/v2\.0\/me\/messages\/r1\?\$select=.*UniqueBody/)
 })
 
@@ -61,6 +61,7 @@ test('Gesendete seit der ältesten Mail der Seite, Filterspalte gleich der Sorti
   assert.match(g, /\/mailFolders\/sentitems\/messages\?/)
   assert.match(g, /\$filter=receivedDateTime ge 2026-12-08T08:00:00Z/)
   assert.match(g, /\$orderby=receivedDateTime desc/)
+  assert.match(g, /\$select=id,conversationId,receivedDateTime,subject/)
   const o = decodeURIComponent(sentSinceUrl('outlook', at('08:00')))
   assert.match(o, /\/MailFolders\/SentItems\/messages\?/)
   assert.match(o, /\$filter=ReceivedDateTime ge/)
@@ -140,4 +141,28 @@ test('Chat: gerade gesendete Antwort verschwindet, sobald der Server sie kennt',
   // Ältere Antwort vom Server deckt keine neue ab, auch keine aus Outlook kurz davor
   assert.equal(unsyncedSent(sent, [reply('r0', '09:00')]).length, 2)
   assert.equal(unsyncedSent([{ at: at('10:01') }], [reply('outlook', '10:00')]).length, 1)
+})
+
+test('Weiterleitung am ersten Betreff-Präfix', () => {
+  for (const s of ['WG: Angebot', 'FW: Offer', 'Fwd: Offer', 'fw:Offer', ' TR : Offre', 'RV: Oferta', 'WG: AW: Angebot']) assert.equal(isForwardSubject(s), true, s)
+  for (const s of ['AW: Angebot', 'RE: FW: Offer', 'AW: WG: Angebot', 'Angebot WG: 3', 'Wgesamt: 3', '', undefined]) assert.equal(isForwardSubject(s), false, String(s))
+  assert.equal(mapReply({ id: 'f', subject: 'WG: Angebot', body: { contentType: 'html', content: '' } }).forward, true)
+  assert.equal(mapReply({ id: 'r', subject: 'AW: Angebot', body: { contentType: 'html', content: '' } }).forward, undefined)
+})
+
+test('Posteingang: neueste eigene Mail im Verlauf war eine Weiterleitung', () => {
+  const items = [summary('a', '09:00', 'c1'), summary('b', '09:00', 'c2')]
+  const out = markReplied(items, [
+    { conversationId: 'c1', receivedDateTime: iso('11:00'), subject: 'WG: Angebot' },
+    { conversationId: 'c1', receivedDateTime: iso('10:00'), subject: 'AW: Angebot' },
+    { conversationId: 'c2', receivedDateTime: iso('10:00'), subject: 'WG: Angebot' },
+    { conversationId: 'c2', receivedDateTime: iso('11:00'), subject: 'AW: Angebot' }
+  ])
+  assert.deepEqual(
+    out.map((m) => [m.repliedAt, m.repliedForward]),
+    [
+      [at('11:00'), true],
+      [at('11:00'), undefined]
+    ]
+  )
 })

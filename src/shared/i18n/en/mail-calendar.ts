@@ -201,6 +201,9 @@ export default {
 
   // Verlauf endet mit eigener Antwort (views/MailView.tsx, Liste)
   'Du hast geantwortet, {time}': 'You replied, {time}',
+  'Du hast weitergeleitet, {time}': 'You forwarded this, {time}',
+  'Weitergeleitet an {to}, {time}': 'Forwarded to {to}, {time}',
+  '{time} · weitergeleitet an {to}': '{time} · forwarded to {to}',
   'Deine Antwort. Der bisherige Verlauf kommt automatisch darunter.': 'Your reply. The conversation so far is added below it automatically.',
 
   // Eigene Signatur aus Outlook (components/ComposeSignature.tsx, MailCompose.tsx)

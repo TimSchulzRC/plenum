@@ -1,6 +1,7 @@
 import { Button, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner, SplitButton, ToggleButton, Tooltip, type MenuButtonProps } from '@fluentui/react-components'
 import {
   Archive20Regular,
+  ArrowForward16Regular,
   ArrowForward20Regular,
   ArrowReply16Regular,
   ArrowReply20Regular,
@@ -668,10 +669,11 @@ export function MailView(): JSX.Element {
                       <div className="row2">
                         <span className="subject">{m.subject}</span>
                         {replied.has(key(m)) && (
-                          <Tooltip content={t('Du hast geantwortet, {time}', { time: fmt(m.repliedAt!, 'mailDate') })} relationship="label">
-                            <span className="replied">
-                              <ArrowReply16Regular />
-                            </span>
+                          <Tooltip
+                            content={t(m.repliedForward ? 'Du hast weitergeleitet, {time}' : 'Du hast geantwortet, {time}', { time: fmt(m.repliedAt!, 'mailDate') })}
+                            relationship="label"
+                          >
+                            <span className="replied">{m.repliedForward ? <ArrowForward16Regular /> : <ArrowReply16Regular />}</span>
                           </Tooltip>
                         )}
                         {m.importance === 'high' && <Important16Filled className="imp" />}
@@ -714,10 +716,10 @@ export function MailView(): JSX.Element {
             color={color}
             accounts={accounts}
             senders={senders}
-            onSent={(at) => {
-              // Hinweis „beantwortet“ im Posteingang gleich, der nächste Abruf bestätigt ihn
+            onSent={(at, forward) => {
+              // Hinweis „beantwortet“ oder „weitergeleitet“ im Posteingang gleich, der nächste Abruf bestätigt ihn
               const cur = selRef.current
-              if (!open.draft && (cur.kind === 'all' || cur.folderKind === 'inbox')) patchItem(open, { repliedAt: at })
+              if (!open.draft && (cur.kind === 'all' || cur.folderKind === 'inbox')) patchItem(open, { repliedAt: at, repliedForward: forward })
               refreshFolder(open.accountId, 'sentitems')
             }}
             onUnread={async (m) => {
@@ -967,8 +969,8 @@ function MailReader({
   senders: AccountInfo[]
   multi: boolean
   color: (id: string) => string
-  // at: wann die Antwort gesendet wurde
-  onSent: (at: number) => void
+  // at: wann die Antwort gesendet wurde, forward: war eine Weiterleitung
+  onSent: (at: number, forward: boolean) => void
   onUnread: (m: MailMessage) => Promise<void>
   onDelete: (m: MailMessage) => Promise<void>
 }): JSX.Element {
@@ -1101,6 +1103,7 @@ function MailReader({
         message: { ...r, accountId: base.accountId, inlineImages: {} },
         time: messageTime(r.sent),
         files: bubbleFiles?.replies.find((x) => x.mail.id === r.id)?.files ?? [],
+        forward: r.forward ? [...r.to, ...r.cc].map((a) => a.name || a.address).join(', ') : undefined,
         header: [
           `${t('Von:')} ${who(r.from)}`,
           ...(r.to.length ? [`${t('An:')} ${r.to.map(who).join('; ')}`] : []),
@@ -1116,6 +1119,7 @@ function MailReader({
           time: messageTime(x.at),
           files: x.files,
           signature: x.signature,
+          forward: x.forward?.join(', '),
           header: [
             `${t('Von:')} ${from?.upn ?? ''}`,
             `${t('An:')} ${x.to.join('; ')}`,
@@ -1324,7 +1328,7 @@ function MailReader({
             sentCache.set(key(target), list)
             setSent(list)
             reloadThreadSoon()
-            onSent(x.at)
+            onSent(x.at, !!x.forward)
           }}
         />
       ) : (
