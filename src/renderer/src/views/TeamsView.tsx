@@ -8,6 +8,7 @@ import { AccountChip, PersonAvatar, TeamAvatar } from '../components/Avatars'
 import { Composer, type ComposerHandle } from '../components/Composer'
 import { MessageItem } from '../components/MessageItem'
 import { draftKey } from '../lib/drafts'
+import { matchMentions } from '../lib/mentions'
 import { dayLabel, listTime, sameDay } from '../lib/format'
 import { cacheKey, channelCache, fetchChannel, fetchReplies, prefetchChannel, replyCache, prefetchReplies, useHoverPrefetch } from '../lib/prefetch'
 import { AccountGroups, useAccounts } from '../components/AccountGroups'
@@ -178,6 +179,12 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
     }
   }, [accountId, team.id, channel.id])
 
+  // Mitglieder schon beim Öffnen laden, damit das erste @ sie sofort zeigt
+  useEffect(() => {
+    void api.getChannelMembers(accountId, team.id, channel.id).catch(() => undefined)
+  }, [accountId, team.id, channel.id])
+  const mentionSearch = useCallback((q: string) => searchMentions(accountId, team.id, channel.id, q), [accountId, team.id, channel.id])
+
   useEffect(() => {
     setLoading(!channelCache.peek(cacheKey(accountId, channel.id)))
     stick.current = true
@@ -252,7 +259,7 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
           withSubject
           placeholder={t('Nachricht in {channel}', { channel: channel.displayName })}
           draftKey={draftKey(accountId, channel.id)}
-          mentionSearch={(q) => searchMentions(accountId, q)}
+          mentionSearch={mentionSearch}
           gifSearch={(q) => api.searchGifs(accountId, q)}
           onSend={async (p) => {
             await api.sendMessage(accountId, channel.id, p.html, { subject: p.subject, importance: p.importance, files: p.files })
@@ -271,6 +278,7 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
           myName={me?.displayName}
           names={names}
           composer={threadComposer}
+          mentionSearch={mentionSearch}
           onClose={() => setOpenId(undefined)}
           onChanged={() => void load()}
         />
@@ -319,7 +327,18 @@ function ChannelPost({ thread, accountId, channelId, myMri, myName, names, open,
   )
 }
 
-function ThreadPane({ thread, accountId, channelId, myMri, myName, names, composer, onClose, onChanged }: ThreadProps & { composer: RefObject<ComposerHandle | null>; onClose: () => void }): JSX.Element {
+function ThreadPane({
+  thread,
+  accountId,
+  channelId,
+  myMri,
+  myName,
+  names,
+  composer,
+  mentionSearch,
+  onClose,
+  onChanged
+}: ThreadProps & { composer: RefObject<ComposerHandle | null>; mentionSearch: (q: string) => Promise<Person[]>; onClose: () => void }): JSX.Element {
   const key = cacheKey(accountId, `${channelId};${thread.id}`)
   // Alle Antworten vom Server. Die Vorschau im Beitrag enthält nur die letzten.
   const [fetched, setFetched] = useState<Message[] | undefined>(() => replyCache.peek(key))
@@ -390,7 +409,7 @@ function ThreadPane({ thread, accountId, channelId, myMri, myName, names, compos
         ref={composer}
         placeholder={t('Im Thread antworten')}
         draftKey={draftKey(accountId, `${channelId};${thread.id}`)}
-        mentionSearch={(q) => searchMentions(accountId, q)}
+        mentionSearch={mentionSearch}
         gifSearch={(q) => api.searchGifs(accountId, q)}
         onSend={async (p) => {
           const msg = await api.sendMessage(accountId, channelId, p.html, { replyToId: thread.id, importance: p.importance, files: p.files })
@@ -403,9 +422,18 @@ function ThreadPane({ thread, accountId, channelId, myMri, myName, names, compos
   )
 }
 
-// Im Kanal kann jede Person erwähnt werden, die das Verzeichnis findet
-function searchMentions(accountId: string, q: string): Promise<Person[]> | Person[] {
-  return q.trim().length < 2 ? [] : api.searchPeople(accountId, q.trim())
+// Erwähnen im Kanal: zuerst die Mitglieder des Kanals bzw. Teams, wie im Gruppenchat schon beim
+// bloßen @. Ab zwei Buchstaben kommt dazu, wen das Verzeichnis findet, falls die Mitglieder nicht
+// schon die acht Zeilen füllen. Der Hauptprozess merkt sich die Mitglieder, darum hier keine eigene Ablage.
+async function searchMentions(accountId: string, teamId: string, channelId: string, q: string): Promise<Person[]> {
+  const query = q.trim()
+  // Beides gleichzeitig, damit eine langsame Mitgliederliste die Suche nicht aufhält
+  const all = api.getChannelMembers(accountId, teamId, channelId).catch(() => [] as Person[])
+  const directory = query.length < 2 ? Promise.resolve([] as Person[]) : api.searchPeople(accountId, query).catch(() => [] as Person[])
+  const members = matchMentions(await all, query)
+  if (members.length >= 8) return members
+  const seen = new Set(members.map((p) => p.mri))
+  return [...members, ...(await directory).filter((p) => !seen.has(p.mri))]
 }
 
 // Hält eine Liste unten, solange niemand hochgescrollt hat. Auch wenn sie schmaler wird

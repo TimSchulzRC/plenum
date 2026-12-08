@@ -28,7 +28,7 @@ import {
   sortChats,
   toMs
 } from './engine/parse'
-import { editProperties, outgoingMentions } from './engine/mentions'
+import { editProperties, mentionMembersThread, outgoingMentions, threadMemberMris } from './engine/mentions'
 import { parseGiphys } from './engine/giphy'
 import type {
   AccountInfo,
@@ -1178,6 +1178,43 @@ export class AccountService extends EventEmitter<AccountEvents> {
       await this.flushPeople()
     }
     return mris.map((m) => this.people.get(m) ?? { mri: m, displayName: m })
+  }
+
+  // Wen man im Kanal mit @ erwähnen kann. Die Mitgliederliste bleibt zehn Minuten gemerkt, damit
+  // nicht jedes Öffnen des Kanals sie neu lädt.
+  private channelMembers = new Map<string, { at: number; mris: Promise<string[]> }>()
+
+  async getChannelMembers(teamId: string, channelId: string): Promise<Person[]> {
+    const source = mentionMembersThread(teamId, channelId, this.channelIndex.get(channelId))
+    let hit = this.channelMembers.get(source)
+    if (!hit || Date.now() - hit.at >= 10 * 60_000) {
+      const entry = { at: Date.now(), mris: this.loadThreadMembers(source) }
+      this.channelMembers.set(source, entry)
+      // Fehler nicht merken, der nächste Versuch fragt neu
+      entry.mris.catch(() => this.channelMembers.get(source) === entry && this.channelMembers.delete(source))
+      hit = entry
+    }
+    // Namen jedes Mal aus dem Personenspeicher: Fehlte beim ersten Mal das Token, kommen sie beim
+    // nächsten @. Nicht auflösbare nicht bei jedem Tastendruck neu anfragen. Ohne Namen ließe sich
+    // niemand finden.
+    const mris = await hit.mris
+    await this.getPeople(mris.filter((m) => !this.unresolvable.has(m)))
+    return mris
+      .map((m) => this.people.get(m))
+      .filter((p): p is Person => !!p?.displayName && p.displayName !== p.mri)
+      .sort((a, b) => compareText(a.displayName, b.displayName))
+  }
+
+  // Große Teams: nur die ersten 1000 Mitglieder, weitere findet die Verzeichnissuche
+  private async loadThreadMembers(threadId: string): Promise<string[]> {
+    const mris = new Set<string>()
+    let next: string | undefined
+    do {
+      const page = await this.api.threadMembers(threadId, next)
+      for (const m of threadMemberMris(page, this.record.mri)) mris.add(m)
+      next = typeof page?.nextLink === 'string' && page.nextLink !== next ? page.nextLink : undefined
+    } while (next && mris.size < 1000)
+    return [...mris].slice(0, 1000)
   }
 
   // GIFs für den GIF-Knopf im Eingabefeld. Ein leerer Suchbegriff liefert, was Giphy gerade beliebt findet.

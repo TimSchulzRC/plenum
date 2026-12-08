@@ -81,6 +81,8 @@ export interface ApiMethods {
   getReadHorizons(accountId: string, conversationId: string): Record<string, number>
   sendTyping(accountId: string, conversationId: string): void
   searchPeople(accountId: string, query: string): Person[]
+  // Wen man im Kanal erwähnen kann: Mitglieder des Kanals bzw. Teams
+  getChannelMembers(accountId: string, teamId: string, channelId: string): Person[]
   // GIFs über die Giphy-Suche von Teams, leer für die beliebten
   searchGifs(accountId: string, query: string): Gif[]
   getPeople(accountId: string, mris: string[]): Person[]

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mapChatsvcMessage } from '../src/main/engine/parse.ts'
-import { editProperties, outgoingMentions } from '../src/main/engine/mentions.ts'
-import { editableMentions } from '../src/renderer/src/lib/mentions.ts'
+import { editProperties, mentionMembersThread, outgoingMentions, threadMemberMris } from '../src/main/engine/mentions.ts'
+import { editableMentions, matchMentions } from '../src/renderer/src/lib/mentions.ts'
 
 const raw = (props: Record<string, unknown>) => ({
   id: '1700000000000',
@@ -86,4 +86,30 @@ test('Bearbeiten schickt Wichtigkeit, Betreff und Dateien wieder mit, nicht aber
   const props = { importance: 'high', subject: 'Betreff', files: '[{"id":"f"}]', links: '[]', emotions: '[]', edittime: '1700000000000', mentions: '[]' }
   assert.deepEqual(editProperties(props), { importance: 'high', subject: 'Betreff', files: '[{"id":"f"}]', links: '[]' })
   assert.deepEqual(editProperties(undefined), {})
+})
+
+test('Kanal: Erwähnbare kommen aus dem Team, bei privaten und geteilten Kanälen aus dem Kanal', () => {
+  const ch = (membershipType?: 'standard' | 'private' | 'shared') => ({ id: '19:ch@thread.tacv2', teamId: '19:team@thread.tacv2', displayName: 'X', isGeneral: false, unread: false, membershipType })
+  assert.equal(mentionMembersThread('19:team@thread.tacv2', '19:ch@thread.tacv2', ch('standard')), '19:team@thread.tacv2')
+  assert.equal(mentionMembersThread('19:team@thread.tacv2', '19:ch@thread.tacv2', undefined), '19:team@thread.tacv2')
+  assert.equal(mentionMembersThread('19:team@thread.tacv2', '19:ch@thread.tacv2', ch('private')), '19:ch@thread.tacv2')
+  assert.equal(mentionMembersThread('19:team@thread.tacv2', '19:ch@thread.tacv2', ch('shared')), '19:ch@thread.tacv2')
+})
+
+test('Mitglieder einer Seite ohne mich und ohne Bots', () => {
+  const page = { members: [{ id: '8:orgid:me' }, { id: '8:orgid:a' }, { id: '28:bot' }, { id: '8:orgid:b' }, {}], nextLink: 'x' }
+  assert.deepEqual(threadMemberMris(page, '8:orgid:me'), ['8:orgid:a', '8:orgid:b'])
+  assert.deepEqual(threadMemberMris(undefined, '8:orgid:me'), [])
+})
+
+test('Erwähnen: ohne Suchtext alle, sonst Anfang des Namens oder eines Worts', () => {
+  const people = [
+    { mri: 'a', displayName: 'Anna Beispiel' },
+    { mri: 'b', displayName: 'Probe, Ben' },
+    { mri: 'c', displayName: '' }
+  ]
+  assert.deepEqual(matchMentions(people, '').map((p) => p.mri), ['a', 'b'])
+  assert.deepEqual(matchMentions(people, 'bei').map((p) => p.mri), ['a'])
+  assert.deepEqual(matchMentions(people, ' ben').map((p) => p.mri), ['b'])
+  assert.deepEqual(matchMentions(people, 'nna').map((p) => p.mri), [])
 })

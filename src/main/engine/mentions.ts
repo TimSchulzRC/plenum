@@ -1,4 +1,4 @@
-import type { MessageMention } from '@shared/types'
+import type { Channel, MessageMention } from '@shared/types'
 import { htmlToText } from './parse'
 
 const MENTION_TYPE = 'http://schema.skype.com/Mention'
@@ -34,4 +34,15 @@ export function outgoingMentions(html: string): OutgoingMentions {
     return `<span itemtype="${MENTION_TYPE}" itemscope="" itemid="${itemid}">${inner}</span>`
   })
   return { html: out, entries, mentions: entries.map((e) => ({ id: e.itemid, mri: e.mri })) }
+}
+
+// Wessen Mitglieder man im Kanal erwähnen kann: Private und geteilte Kanäle haben eigene,
+// Standardkanäle die des Teams. Dessen Thread trägt die ID des Teams.
+export function mentionMembersThread(teamId: string, channelId: string, channel: Channel | undefined): string {
+  return channel?.membershipType === 'private' || channel?.membershipType === 'shared' ? channelId : teamId
+}
+
+// Personen aus einer Seite von GET /v1/threads/{id}/members, ohne mich selbst und ohne Bots
+export function threadMemberMris(page: { members?: { id?: unknown }[] } | undefined, myMri: string | undefined): string[] {
+  return (page?.members ?? []).map((m) => String(m?.id ?? '')).filter((m) => m.startsWith('8:') && m !== myMri)
 }
