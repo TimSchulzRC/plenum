@@ -3,7 +3,7 @@
 // (Mail.ReadWrite), zweiter Outlook REST v2.0 (Mail.ReadWrite und Mail.Send): Ein Graph-Token kann fehlen,
 // und senden darf nur der Outlook-Token. Beide verwenden dieselben IDs.
 // Ohne Electron-Abhängigkeit, damit die Tests die Datei direkt laden.
-import type { MailAddress, MailAttachment, MailDraft, MailFile, MailFolder, MailFolderKind, MailMessage, MailSummary } from '@shared/types'
+import type { MailAddress, MailAttachment, MailDraft, MailFile, MailFolder, MailFolderKind, MailMessage, MailReply, MailSummary } from '@shared/types'
 import type { WriteTexts } from './events'
 import { compareText, msg, t } from '@shared/i18n'
 
@@ -96,7 +96,66 @@ export function messageUrl(api: MailApi, id: string): string {
 export function conversationUrl(api: MailApi, conversationId: string): string {
   const p = (k: string) => (api === 'graph' ? k : pascal(k))
   const filter = `${p('conversationId')} eq '${conversationId.replace(/'/g, "''")}'`
-  return `${MAIL_BASE[api]}/messages?$top=50&$select=${select(api, ['id', 'from', 'sentDateTime', 'receivedDateTime', 'hasAttachments'])}&$filter=${encodeURIComponent(filter)}`
+  return `${MAIL_BASE[api]}/messages?$top=50&$select=${select(api, ['id', 'from', 'sentDateTime', 'receivedDateTime', 'hasAttachments', 'isDraft', 'parentFolderId'])}&$filter=${encodeURIComponent(filter)}`
+}
+
+// Eigene Antwort für die Chat-Ansicht: nur der neue Teil (uniqueBody), ohne das Zitat darunter
+export function replyUrl(api: MailApi, id: string): string {
+  return `${MAIL_BASE[api]}/messages/${encodeURIComponent(id)}?$select=${select(api, ['id', 'from', 'toRecipients', 'ccRecipients', 'sentDateTime', 'receivedDateTime', 'uniqueBody'])}`
+}
+
+// Gesendete Mails ab since, neueste zuerst, nur Verlauf und Zeit: für den Hinweis „beantwortet“ im Posteingang
+export function sentSinceUrl(api: MailApi, since: number, top = 100): string {
+  const p = (k: string) => (api === 'graph' ? k : pascal(k))
+  const filter = `${p('receivedDateTime')} ge ${isoUtc(since)}`
+  return `${MAIL_BASE[api]}/${folders(api)}/${folderRef(api, 'sentitems')}/messages?$top=${top}&$select=${select(api, ['id', 'conversationId', 'receivedDateTime'])}&$filter=${encodeURIComponent(filter)}&$orderby=${p('receivedDateTime')} desc`
+}
+
+const sentTime = (m: any) => Date.parse(m?.sentDateTime) || Date.parse(m?.receivedDateTime) || 0
+
+// Mails eines Verlaufs (conversationUrl) teilen: eigene gesendete (im Ordner „Gesendete Elemente“ oder
+// mit der eigenen Adresse als Absender) und die Sendezeiten der übrigen. Entwürfe zählen nicht.
+// mine: neueste zuerst, höchstens max.
+export function splitThread(items: any[], own: { sentFolderId?: string; address?: string }, max = 5): { mine: any[]; others: number[] } {
+  const address = own.address?.toLowerCase()
+  const isMine = (m: any) =>
+    (!!own.sentFolderId && m.parentFolderId === own.sentFolderId) || (!!address && String(m.from?.emailAddress?.address ?? '').toLowerCase() === address)
+  const list = items.filter((m) => m?.id && !m.isDraft)
+  return {
+    mine: list
+      .filter(isMine)
+      .sort((a, b) => sentTime(b) - sentTime(a))
+      .slice(0, max),
+    others: list.filter((m) => !isMine(m)).map(sentTime)
+  }
+}
+
+export function mapReply(m: any): MailReply {
+  const body = m.uniqueBody ?? m.body
+  return {
+    id: String(m.id),
+    from: address(m.from),
+    to: addresses(m.toRecipients),
+    cc: addresses(m.ccRecipients),
+    sent: sentTime(m),
+    bodyType: String(body?.contentType ?? 'html').toLowerCase() === 'text' ? 'text' : 'html',
+    body: String(body?.content ?? '')
+  }
+}
+
+// Posteingang: Jede Mail bekommt die Zeit der neuesten eigenen gesendeten Mail im selben Verlauf,
+// wenn die nach ihr kam. sent: Antwort von sentSinceUrl.
+export function markReplied(items: MailSummary[], sent: any[]): MailSummary[] {
+  const last = new Map<string, number>()
+  for (const m of sent) {
+    const c = m?.conversationId
+    const at = Date.parse(m?.receivedDateTime) || 0
+    if (c && at > (last.get(c) ?? 0)) last.set(c, at)
+  }
+  return items.map((m) => {
+    const at = m.conversationId ? last.get(m.conversationId) : undefined
+    return at && at > m.received ? { ...m, repliedAt: at } : m
+  })
 }
 
 export function attachmentsUrl(api: MailApi, id: string): string {

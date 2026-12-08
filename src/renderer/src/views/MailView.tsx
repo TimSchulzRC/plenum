@@ -2,6 +2,7 @@ import { Button, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner, Sp
 import {
   Archive20Regular,
   ArrowForward20Regular,
+  ArrowReply16Regular,
   ArrowReply20Regular,
   ArrowReplyAll20Regular,
   Attach16Regular,
@@ -45,7 +46,8 @@ import { fmt, listTime, mailGroup, messageTime } from '../lib/format'
 import { accountTitle } from '@shared/accounts'
 import { accountColor, ipcErrorText } from '../lib/calendar'
 import { addressLabel, fileSize, mergeMail, withImages } from '../lib/mail'
-import { cachedMail, cachedThreadFiles, loadImageIndex, loadMail, loadThreadFiles, prefetchMail, prefetchTop } from '../lib/mail-load'
+import { cachedMail, cachedThread, loadImageIndex, loadMail, loadThread, prefetchMail, prefetchTop } from '../lib/mail-load'
+import { laterReplies, repliedLast, unsyncedSent } from '../lib/mail-replies'
 import { cachedFolders, cachedList, foldersAfterWrite, loadFolders as loadFolderList, loadList, noteMailChange, noteUnreadBump, prefetchList, staleFolder } from '../lib/mail-lists'
 import { HOVER_DELAY } from '../lib/prefetch'
 import { mailDocument, type ChatFile, type ChatOptions } from '../lib/mail-html'
@@ -258,6 +260,8 @@ export function MailView(): JSX.Element {
   // gone: weggewischte Mails, ausgeblendet, bis der Server das Löschen oder Archivieren bestätigt
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
   const items = useMemo(() => mergeMail((sources ?? []).map((s) => s.items)).filter((m) => !gone.has(key(m))), [sources, gone])
+  // Verläufe, die mit meiner Antwort enden: kleines Symbol in der Zeile
+  const replied = useMemo(() => repliedLast(items), [items])
   // Die obersten Mails vorladen (ohne Bilder), dann öffnen sie sofort
   const topKey = items.slice(0, 3).map(key).join(',')
   useEffect(() => {
@@ -663,6 +667,13 @@ export function MailView(): JSX.Element {
                       </div>
                       <div className="row2">
                         <span className="subject">{m.subject}</span>
+                        {replied.has(key(m)) && (
+                          <Tooltip content={t('Du hast geantwortet, {time}', { time: fmt(m.repliedAt!, 'mailDate') })} relationship="label">
+                            <span className="replied">
+                              <ArrowReply16Regular />
+                            </span>
+                          </Tooltip>
+                        )}
                         {m.importance === 'high' && <Important16Filled className="imp" />}
                         {m.flagged && <Flag16Filled className="flag" />}
                         {m.hasAttachments && <Attach16Regular />}
@@ -703,7 +714,11 @@ export function MailView(): JSX.Element {
             color={color}
             accounts={accounts}
             senders={senders}
-            onSent={() => refreshFolder(open.accountId, 'sentitems')}
+            onSent={(at) => {
+              // Hinweis „beantwortet“ in der Liste gleich, der nächste Abruf bestätigt ihn
+              if (!open.draft) patchItem(open, { repliedAt: at })
+              refreshFolder(open.accountId, 'sentitems')
+            }}
             onUnread={async (m) => {
               await api.setMailRead(m.accountId, m.id, false)
               patchItem(m, { isRead: false })
@@ -951,7 +966,8 @@ function MailReader({
   senders: AccountInfo[]
   multi: boolean
   color: (id: string) => string
-  onSent: () => void
+  // at: wann die Antwort gesendet wurde
+  onSent: (at: number) => void
   onUnread: (m: MailMessage) => Promise<void>
   onDelete: (m: MailMessage) => Promise<void>
 }): JSX.Element {
@@ -1003,21 +1019,31 @@ function MailReader({
   const modelKey = `${target.accountId}|${target.id}|${remote ? 'remote' : 'local'}`
   const [, setModelTick] = useState(0)
   const modelSig = modelOn ? modelCache.get(modelKey) : undefined
-  // Anhänge der übrigen Mails im Verlauf, für die Blasen der zitierten Nachrichten (nur Chat-Ansicht)
-  // Schon geladen: gleich im ersten Dokument, sonst lüde das iframe kurz nach dem Öffnen noch einmal
+  // Verlauf (nur Chat-Ansicht): Anhänge der übrigen Mails für die Blasen der zitierten Nachrichten und
+  // eigene Antworten, die nicht in dieser Mail stehen. Schon geladen: gleich im ersten Dokument, sonst
+  // lüde das iframe kurz nach dem Öffnen noch einmal. threadTick > 0: nach dem Senden neu vom Server.
   const conversationId = target.conversationId ?? base?.conversationId
-  const [threadFiles, setThreadFiles] = useState(() => (conversationId ? cachedThreadFiles(target.accountId, conversationId) : undefined))
+  const [thread, setThread] = useState(() => (conversationId ? cachedThread(target.accountId, conversationId) : undefined))
+  const [threadTick, setThreadTick] = useState(0)
   useEffect(() => {
     if (!chat || !conversationId) return
     let alive = true
-    loadThreadFiles(target.accountId, conversationId).then(
-      (f) => alive && setThreadFiles(f),
+    loadThread(target.accountId, conversationId, { fresh: threadTick > 0 }).then(
+      (f) => alive && setThread(f),
       () => undefined
     )
     return () => {
       alive = false
     }
-  }, [chat, conversationId, target.accountId])
+  }, [chat, conversationId, target.accountId, threadTick])
+  // Gerade gesendete Antwort: Gesendete Elemente kennen sie erst nach ein paar Sekunden. Bis dahin steht
+  // sie aus dem Speicher da (sent), danach aus dem Verlauf.
+  const threadTimers = useRef<ReturnType<typeof setTimeout>[]>([])
+  useEffect(() => () => threadTimers.current.forEach(clearTimeout), [])
+  const reloadThreadSoon = () => {
+    for (const ms of [5_000, 30_000]) threadTimers.current.push(setTimeout(() => setThreadTick((n) => n + 1), ms))
+  }
+  const replies = useMemo(() => (base ? laterReplies(thread, base) : []), [thread, base])
 
   // Anhänge an den Blasen. Ihre Links tragen ein Geheimnis je Mail und eine Nummer: Nur so geöffnete
   // Links öffnen einen Anhang, keine, die in einer Mail selbst stehen. Die oberste Blase bekommt die
@@ -1032,9 +1058,11 @@ function MailReader({
       return { name: a.name, size: fileSize(a.size), image: /^image\//.test(a.contentType ?? ''), href: `${MAIL_FILE_LINK}${secret}/${links.length - 1}` }
     }
     const top = base.attachments.filter((a) => !a.isInline).map((a) => file(base.id, a))
-    const thread = (threadFiles ?? []).filter((x) => x.id !== base.id).map((mail) => ({ mail, files: mail.attachments.map((a) => file(mail.id, a)) }))
-    return { top, thread, links }
-  }, [base, chat, threadFiles, secret])
+    const all = (thread?.files ?? []).filter((x) => x.id !== base.id).map((mail) => ({ mail, files: mail.attachments.map((a) => file(mail.id, a)) }))
+    // Anhänge eigener Antworten hängen an deren Blase, nicht an einem Zitat
+    const own = new Set(replies.map((r) => r.id))
+    return { top, thread: all.filter((x) => !own.has(x.mail.id)), replies: all.filter((x) => own.has(x.mail.id)), links }
+  }, [base, chat, thread, replies, secret])
   const fileLinks = useRef(bubbleFiles?.links)
   fileLinks.current = bubbleFiles?.links
   const actions = useAttachmentActions(target.accountId, setError)
@@ -1067,7 +1095,18 @@ function MailReader({
         `${t('Gesendet:')} ${fmt(base.received, 'longDateTime')}`,
         `${t('Betreff:')} ${base.subject}`
       ],
-      sent: sent.map((x) => {
+      replies: replies.map((r) => ({
+        message: { ...r, accountId: base.accountId, inlineImages: {} },
+        time: messageTime(r.sent),
+        files: bubbleFiles?.replies.find((x) => x.mail.id === r.id)?.files ?? [],
+        header: [
+          `${t('Von:')} ${who(r.from)}`,
+          ...(r.to.length ? [`${t('An:')} ${r.to.map(who).join('; ')}`] : []),
+          ...(r.cc.length ? [`${t('Cc:')} ${r.cc.map(who).join('; ')}`] : []),
+          `${t('Gesendet:')} ${fmt(r.sent, 'longDateTime')}`
+        ]
+      })),
+      sent: unsyncedSent(sent, replies).map((x) => {
         const from = accounts.find((a) => a.id === x.accountId)
         return {
           name: from?.displayName || from?.upn || t('Du'),
@@ -1085,7 +1124,7 @@ function MailReader({
       }),
       files: bubbleFiles && { top: bubbleFiles.top, thread: bubbleFiles.thread }
     }
-  }, [m, chat, accounts, sent, bubbleFiles])
+  }, [m, chat, accounts, sent, replies, bubbleFiles])
   const doc = useMemo(
     // Mit der Mail ohne Bilder: Sie stehen als tmimg-Adressen im Dokument, die Anhangsliste ändert es nicht
     () => (base ? mailDocument(base, remote, dark, { hide: hideSig, hideHeaders: hideHead, extra: modelSig, chat: chatOptions }) : null),
@@ -1282,7 +1321,8 @@ function MailReader({
             const list = [...sent, x]
             sentCache.set(key(target), list)
             setSent(list)
-            onSent()
+            reloadThreadSoon()
+            onSent(x.at)
           }}
         />
       ) : (

@@ -303,6 +303,9 @@ export interface MailSummary {
   flagged: boolean
   // Nur gesetzt, wenn die Abfrage parentFolderId mitliefert (MCP-Suche über das ganze Postfach)
   folderId?: string
+  // Nur im Posteingang: Zeit der neuesten eigenen gesendeten Mail im selben Verlauf, wenn sie nach
+  // dieser Mail kam. Ob sie die letzte Nachricht im Verlauf ist, entscheidet die Liste (repliedLast).
+  repliedAt?: number
 }
 
 export interface MailAttachment {
@@ -334,6 +337,25 @@ export interface MailMessage extends MailSummary {
 }
 
 // Anhänge einer Mail im selben Verlauf, damit die Chat-Ansicht sie an die Blase hängt, mit der sie kamen
+// Eigene gesendete Mail im Verlauf. body ist nur der Teil, der in ihr neu ist (uniqueBody), ohne Zitat.
+export interface MailReply {
+  id: string
+  from?: MailAddress
+  to: MailAddress[]
+  cc: MailAddress[]
+  sent: number
+  bodyType: 'html' | 'text'
+  body: string
+}
+
+// Verlauf einer Mail für die Chat-Ansicht: Anhänge je Mail, eigene Antworten und wann die übrigen
+// Mails gesendet wurden (die Ansicht zeigt eigene Antworten nur bis zur nächsten fremden Nachricht)
+export interface MailThread {
+  files: MailThreadFiles[]
+  replies: MailReply[]
+  others: number[]
+}
+
 export interface MailThreadFiles {
   id: string
   from?: MailAddress

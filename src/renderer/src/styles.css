@@ -2627,6 +2627,14 @@ button {
   flex-shrink: 0;
   color: var(--fg-3);
 }
+/* Verlauf endet mit meiner Antwort: dezent, heller als die übrigen Symbole */
+.mail-item .replied {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.mail-item .row2 .replied svg {
+  color: var(--fg-4);
+}
 .mail-item .imp {
   color: var(--danger-fg) !important;
 }

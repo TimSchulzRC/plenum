@@ -28,12 +28,23 @@ export interface ChatOptions {
   topHeader: string[]
   // Zeitpunkt aus einem zitierten Kopf wie topTime beschriften
   formatTime: (ms: number) => string
-  // In dieser Sitzung gesendete Antworten, älteste zuerst. Sie stehen noch nicht in der Mail und
-  // kommen als eigene Blasen unter den Verlauf.
+  // Eigene Antworten aus dem Verlauf, die nach dieser Mail kamen, älteste zuerst (laterReplies). Sie
+  // stehen nicht in der Mail und kommen als eigene Blasen unter den Verlauf, Signatur im Pop-up.
+  replies?: ChatReply[]
+  // In dieser Sitzung gesendete Antworten, die der Verlauf vom Server noch nicht kennt, älteste zuerst.
+  // Sie kommen nach replies.
   sent?: { name: string; text: string; time: string; header: string[]; files: number; signature?: string }[]
   // Anhänge je Nachricht: top kam mit dieser Mail, thread mit den übrigen Mails des Verlaufs. Die
   // zitierten Nachrichten bekommen sie über Absender und Sendezeit (matchThreadFiles).
   files?: { top: ChatFile[]; thread: { mail: MailThreadFiles; files: ChatFile[] }[] }
+}
+
+// Eigene Antwort aus dem Verlauf: ihr neuer Teil als Mail, Uhrzeit und Kopf fürs Pop-up, Anhänge
+export interface ChatReply {
+  message: MailInput
+  time: string
+  header: string[]
+  files: ChatFile[]
 }
 
 // Anhang an einer Blase. href öffnet ihn über die Oberfläche (MAIL_FILE_LINK), size ist schon lesbar.
@@ -304,12 +315,24 @@ function popTrigger(cls: string, label: string, card: string): string {
   return `<div class="${cls} has-pop" tabindex="0" style="anchor-name:${id}">${label}<div class="pop" style="position-anchor:${id}"><div class="card">${card}</div></div></div>`
 }
 
-// Mail in Nachrichten zerschneiden und als Chat aufbauen. Jede Grenze bekommt eine Markierung, dann
-// wird zwischen je zwei Markierungen herausgelöst. Kopf und Signatur landen in Pop-ups.
-function chatBody(root: Element, lines: DomLine[], parts: ThreadPart[], chat: ChatOptions): string {
-  // Ankernamen je Dokument ab 1: Dieselbe Mail ergibt dasselbe HTML, sonst lüde das iframe bei jeder
-  // Neuberechnung neu und spränge an den Anfang
-  popSeq = 0
+// Zerlegte Mail für den Chat: Zeilen und Nachrichten (threadParts)
+interface ChatSource {
+  root: Element
+  lines: DomLine[]
+  parts: ThreadPart[]
+}
+
+// Oberste Nachricht einer Mail: Uhrzeit und Kopf aus den Angaben der Mail, Anhänge
+interface ChatTop {
+  time: string
+  header: string[]
+  files: ChatFile[]
+}
+
+// Mail in Nachrichten zerschneiden und als Blasen aufbauen, neueste zuerst. Jede Grenze bekommt eine
+// Markierung, dann wird zwischen je zwei Markierungen herausgelöst. Kopf und Signatur landen in Pop-ups.
+// only: nur die obersten Nachrichten (eigene Antwort: der Rest wäre ein Zitat). mine: immer rechts.
+function bubbles({ root, lines, parts }: ChatSource, chat: ChatOptions, top: ChatTop, opts: { only?: number; mine?: boolean; thread?: { mail: MailThreadFiles; files: ChatFile[] }[] } = {}): string[] {
   const doc = root.ownerDocument
   // Der Signaturtrenner „--“ über dem Namen bleibt in der Blase sonst allein stehen
   for (const p of parts) {
@@ -354,11 +377,11 @@ function chatBody(root: Element, lines: DomLine[], parts: ThreadPart[], chat: Ch
 
   // Anhänge der zitierten Nachrichten aus den übrigen Mails des Verlaufs
   const quoted = parts.map((p, k): QuotedPart | undefined => (k === 0 ? undefined : { sender: p.sender, at: p.date ? parseMailDate(p.date) : undefined }))
-  const matched = chat.files ? matchThreadFiles(quoted, chat.files.thread.map((x) => x.mail)) : []
-  const filesOf = (k: number) => (k === 0 ? chat.files?.top : chat.files?.thread.find((x) => x.mail === matched[k])?.files) ?? []
+  const matched = opts.thread ? matchThreadFiles(quoted, opts.thread.map((x) => x.mail)) : []
+  const filesOf = (k: number) => (k === 0 ? top.files : opts.thread?.find((x) => x.mail === matched[k])?.files) ?? []
 
   const out: string[] = []
-  parts.forEach((p, k) => {
+  parts.slice(0, opts.only ?? parts.length).forEach((p, k) => {
     // Alles vor der ersten Zeile gehört zur obersten Nachricht
     const from = k === 0 ? 0 : p.start
     const to = k === parts.length - 1 ? lines.length : p.end
@@ -375,17 +398,31 @@ function chatBody(root: Element, lines: DomLine[], parts: ThreadPart[], chat: Ch
       if (after) body += after
     } else body = html(cut(p.body, to))
 
-    const mine = isMe(p.sender, chat.me)
+    const mine = opts.mine || isMe(p.sender, chat.me)
     const name = p.sender?.name || p.sender?.address || (k === 0 ? '' : t('Zitat'))
     const ms = p.date ? parseMailDate(p.date) : undefined
-    const time = k === 0 && p.body === p.start ? chat.topTime : ms !== undefined ? chat.formatTime(ms) : p.date ? shortDate(p.date) : ''
-    const header = k === 0 && p.body === p.start ? chat.topHeader : head
+    const time = k === 0 && p.body === p.start ? top.time : ms !== undefined ? chat.formatTime(ms) : p.date ? shortDate(p.date) : ''
+    const header = k === 0 && p.body === p.start ? top.header : head
     const who = [p.sender?.name && p.sender.address ? `<div class="addr">${esc(p.sender.address)}</div>` : '', signature ? `<div class="sig">${signature}</div>` : ''].join('')
     const meta = [
       name ? popTrigger('who', esc(name), who) : '',
       time || header.length ? popTrigger('when', esc(time || t('Details')), headLines(header).join('')) : ''
     ].join('')
     out.push(`<div class="msg ${mine ? 'mine' : 'other'}">${meta ? `<div class="meta">${meta}</div>` : ''}<div class="bubble">${body || `<span class="empty">${esc(t('(ohne Text)'))}</span>`}</div>${filesHtml(filesOf(k))}</div>`)
+  })
+  return out
+}
+
+// Verlauf als Chat: die Nachrichten der Mail, darunter eigene Antworten aus dem Verlauf und in dieser
+// Sitzung gesendete
+function chatBody(mail: ChatSource, replies: ChatSource[], chat: ChatOptions): string {
+  // Ankernamen je Dokument ab 1: Dieselbe Mail ergibt dasselbe HTML, sonst lüde das iframe bei jeder
+  // Neuberechnung neu und spränge an den Anfang
+  popSeq = 0
+  const out = bubbles(mail, chat, { time: chat.topTime, header: chat.topHeader, files: chat.files?.top ?? [] }, { thread: chat.files?.thread })
+  const later = replies.flatMap((x, i) => {
+    const r = chat.replies![i]
+    return bubbles(x, chat, { time: r.time, header: r.header, files: r.files }, { only: 1, mine: true })
   })
   // Gesendete Antworten: Klartext, Zeilenumbrüche bleiben
   const sent = (chat.sent ?? []).map((x) => {
@@ -394,7 +431,7 @@ function chatBody(root: Element, lines: DomLine[], parts: ThreadPart[], chat: Ch
     return `<div class="msg mine sent"><div class="meta">${popTrigger('who', esc(x.name), x.signature ? `<div class="sig">${x.signature}</div>` : '')}${popTrigger('when', esc(t('{time} · gesendet', { time: x.time })), headLines(x.header).join(''))}</div><div class="bubble">${text || `<span class="empty">${esc(t('(ohne Text)'))}</span>`}${files}</div></div>`
   })
   // Älteste oben, neueste unten
-  return `<div class="thread">${[...out.reverse(), ...sent].join('')}</div>`
+  return `<div class="thread">${[...out.reverse(), ...later, ...sent].join('')}</div>`
 }
 
 // Symbole für die Anhänge, inline: Das Dokument lädt nichts von außen
@@ -443,7 +480,7 @@ const foldCss = (dark: boolean) => {
 
 // Bereinigtes DOM der Mail: Bilder aufgelöst oder blockiert, Links in neuem Fenster, Farben fürs dunkle
 // Theme umgerechnet. head: <style>-Blöcke der Mail.
-type MailInput = Pick<MailMessage, 'body' | 'bodyType' | 'inlineImages'> & Partial<Pick<MailMessage, 'from' | 'accountId' | 'id'>>
+export type MailInput = Pick<MailMessage, 'body' | 'bodyType' | 'inlineImages'> & Partial<Pick<MailMessage, 'from' | 'accountId' | 'id'>>
 function mailRoot(m: MailInput, remote: boolean, dark: boolean): { root: HTMLElement; head: string; blocked: number } {
   let head = ''
   let root: HTMLElement
@@ -555,10 +592,20 @@ export function mailDocument(
   const top: Person | undefined = m.from ? { name: m.from.name, address: m.from.address } : undefined
   const parts = threadParts(lines, all, top)
   let body: string
+  let blockedAll = blocked
   if (sig.chat) {
     // Eigene Signatur gesendeter Antworten: im dunklen Theme umgerechnet wie die Mail selbst
     const sent = dark ? sig.chat.sent?.map((x) => (x.signature ? { ...x, signature: darkSignature(x.signature) } : x)) : sig.chat.sent
-    body = chatBody(root, lines, parts, { ...sig.chat, sent })
+    // Antworten aus dem Verlauf wie die Mail selbst bereinigen und zerlegen. Ihre Stylesheets bleiben
+    // draußen, sie gälten sonst für das ganze Dokument.
+    const replies = (sig.chat.replies ?? []).map((r): ChatSource => {
+      const x = mailRoot(r.message, remote, dark)
+      blockedAll += x.blocked
+      const rl = collectLines(x.root)
+      const from: Person | undefined = r.message.from ? { name: r.message.from.name, address: r.message.from.address } : undefined
+      return { root: x.root, lines: rl, parts: threadParts(rl, findSignatures(rl, senderText(r.message)), from) }
+    })
+    body = chatBody({ root, lines, parts }, replies, { ...sig.chat, sent })
   } else {
     const folds: Fold[] = [
       ...(sig.hide ? all.map((r): Fold => ({ start: r.start, end: r.end, label: t('Signatur anzeigen'), openLabel: t('Signatur ausblenden'), cls: 'te-sig' })) : []),
@@ -572,7 +619,8 @@ export function mailDocument(
   const img = remote ? 'data: tmimg://mailcid https: http:' : 'data: tmimg://mailcid'
   const csp = `default-src 'none'; img-src ${img}; style-src 'unsafe-inline'${remote ? ' https:' : ''}; font-src data:${remote ? ' https:' : ''}`
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>html{${dark ? 'background:#292929;color:#dbdbdb;color-scheme:dark' : 'background:#fff;color:#242424'}}${dark ? 'a{color:#8ab4f8}' : ''}body{margin:20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif;font-size:14px;line-height:1.45;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}blockquote{margin:0 0 0 8px;padding-left:12px;border-left:2px solid ${dark ? '#4a4a4a' : '#d1d1d1'}}${sig.chat ? chatCss(dark) : foldCss(dark)}</style>${head}</head><body${sig.chat ? ' class="chat"' : ''}>${body}</body></html>`
-  return { html, blocked, signatures: all.length, headers: headers.length, unresolved, messages: parts.length + (sig.chat?.sent?.length ?? 0) }
+  const later = (sig.chat?.replies?.length ?? 0) + (sig.chat?.sent?.length ?? 0)
+  return { html, blocked: blockedAll, signatures: all.length, headers: headers.length, unresolved, messages: parts.length + later }
 }
 
 // Signatur aus Outlook für den Entwurf und zum Senden: ohne Skripte, Formulare, Stylesheets und

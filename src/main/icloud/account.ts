@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events'
 import { ImapFlow, type FetchMessageObject } from 'imapflow'
 import PostalMime from 'postal-mime'
 import type { Email } from 'postal-mime'
-import type { AccountInfo, AccountStatus, CalendarEvent, CalendarInfo, EventAttendees, MailFolder, MailMessage, MailPage, MailThreadFiles } from '@shared/types'
+import type { AccountInfo, AccountStatus, CalendarEvent, CalendarInfo, EventAttendees, MailFolder, MailMessage, MailPage, MailThread } from '@shared/types'
 import { msg, t } from '@shared/i18n'
 import { AuthError, CalDav, type Fetch } from './caldav'
 import { contentIdOf, folderPath, mapFolder, mapMessage, mapSummary, parseMessageId, previewPart, previewText, specialPaths } from './imap-map'
@@ -361,9 +361,9 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
     void this.load(id, false).catch(() => undefined)
   }
 
-  // Die Chat-Ansicht hängt hier nur die Anhänge der geöffneten Mail an
-  async getMailThreadFiles(): Promise<MailThreadFiles[]> {
-    return []
+  // Die Chat-Ansicht hängt hier nur die Anhänge der geöffneten Mail an, ohne eigene Antworten aus dem Verlauf
+  async getMailThread(): Promise<MailThread> {
+    return { files: [], replies: [], others: [] }
   }
 
   async setMailRead(id: string, isRead: boolean): Promise<void> {

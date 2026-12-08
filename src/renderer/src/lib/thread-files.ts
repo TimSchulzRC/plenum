@@ -3,7 +3,7 @@ import type { Person } from './mail-signature'
 
 // Anhänge zitierter Nachrichten. Ein Verlauf ist eine einzige Mail, ältere Nachrichten stehen darin nur
 // als Zitat, ohne ihre Anhänge. Die liegen an den Mails, mit denen sie kamen. Die sucht die App im selben
-// Verlauf (getMailThreadFiles) und ordnet sie über Absender und Sendezeit den zitierten Köpfen zu.
+// Verlauf (getMailThread) und ordnet sie über Absender und Sendezeit den zitierten Köpfen zu.
 
 // Zitierte Nachricht: Absender und Sendezeit aus ihrem Kopf
 export interface QuotedPart {

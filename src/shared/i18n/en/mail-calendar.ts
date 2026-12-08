@@ -198,6 +198,9 @@ export default {
   '{n} Anhänge': '{n} attachments',
   '{time} · gesendet': '{time} · sent',
   '(ohne Text)': '(no text)',
+
+  // Verlauf endet mit eigener Antwort (views/MailView.tsx, Liste)
+  'Du hast geantwortet, {time}': 'You replied, {time}',
   'Deine Antwort. Der bisherige Verlauf kommt automatisch darunter.': 'Your reply. The conversation so far is added below it automatically.',
 
   // Eigene Signatur aus Outlook (components/ComposeSignature.tsx, MailCompose.tsx)

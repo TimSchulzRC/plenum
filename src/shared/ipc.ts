@@ -17,7 +17,7 @@ import type {
   MailPage,
   MailReplyKind,
   MailSignaturePart,
-  MailThreadFiles,
+  MailThread,
   CallAction,
   CallLogEntry,
   CallState,
@@ -111,8 +111,8 @@ export interface ApiMethods {
   promoteMailList(accountId: string, folderId: string): void
   // background: nur vorgeladen, geöffnete Mails gehen vor
   getMail(accountId: string, messageId: string, background?: boolean): MailMessage
-  // Anhänge der übrigen Mails im Verlauf (eingebettete Bilder nicht), für die Chat-Ansicht
-  getMailThreadFiles(accountId: string, conversationId: string, background?: boolean): MailThreadFiles[]
+  // Für die Chat-Ansicht: Anhänge der Mails im Verlauf (eingebettete Bilder nicht) und eigene Antworten
+  getMailThread(accountId: string, conversationId: string, background?: boolean): MailThread
   // Anhang-ID → Content-ID der eingebetteten Bilder, nach dem Laden
   getMailImageIndex(accountId: string, messageId: string): Record<string, string>
   // Eingebettete Bilder schon laden, hinter geöffneten Mails
