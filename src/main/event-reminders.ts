@@ -8,6 +8,7 @@
 // Blocker-Kopie) erinnert nur einmal, über das Konto, dessen Vorlaufzeit zuerst erreicht ist.
 import { intlLocale, t, tn, uses12Hours } from '@shared/i18n'
 import { meetingLink, normalizeJoinUrl } from '@shared/meeting-links'
+import { parseMeetingLink } from './calling/ngc'
 import type { CalendarEvent } from '@shared/types'
 
 export const REMINDER_FETCH_INTERVAL = 2 * 60_000
@@ -100,8 +101,8 @@ export class EventReminders {
         if (now >= event.end) continue
         const at = event.start - m * 60_000
         const started = now >= event.start && now < event.start + LATE
-        // Mit Vorlaufzeit 0 ist die erste Erinnerung schon die zum Beginn
-        if (m === 0 ? started : now >= at && now < event.start) found.push({ accountId, event, stage: 'before', at })
+        // Mit Vorlaufzeit 0 gibt es nur die Erinnerung zum Beginn
+        if (m > 0 && now >= at && now < event.start) found.push({ accountId, event, stage: 'before', at })
         else if (started) found.push({ accountId, event, stage: 'start', at: event.start })
       }
     }
@@ -112,7 +113,7 @@ export class EventReminders {
       if (k.some((x) => this.done.has(x)) || this.sent.some((s) => s.stage === f.stage && sameCopy(s, f))) continue
       // Ist die Blocker-Kopie zuerst fällig, kommt der Teilnahmelink aus dem Original im anderen Konto
       const source = joinLink(f.event) ? f : this.copyWithLink(f)
-      const due = { accountId: source.accountId, event: { ...f.event, joinUrl: joinLink(source.event) }, stage: f.stage }
+      const due = { accountId: source.accountId, event: { ...f.event, id: this.earlierId(f), joinUrl: joinLink(source.event) }, stage: f.stage }
       this.remember(f, due)
       out.push(due)
     }
@@ -128,7 +129,8 @@ export class EventReminders {
       for (const event of events) {
         if (now >= event.end || event.start - now > EARLY_START) continue
         const join = joinLink(event)
-        if (event.threadId === ref.threadId || (link && join && normalizeJoinUrl(join) === link)) matches.push({ accountId, event })
+        const thread = event.threadId ?? (join ? parseMeetingLink(join)?.threadId : undefined)
+        if (thread === ref.threadId || (link && join && normalizeJoinUrl(join) === link)) matches.push({ accountId, event })
       }
     }
     if (matches.length === 0) return undefined
@@ -140,7 +142,15 @@ export class EventReminders {
     for (const [accountId, events] of this.events) {
       for (const event of events) if (sameCopy(first, { accountId, event })) this.remember({ accountId, event, stage: 'start' }, first)
     }
-    return first
+    return { ...first, event: { ...first.event, id: this.earlierId(first) } }
+  }
+
+  // ID, unter der dieser Termin schon erinnert hat (die Kopie in einem anderen Konto hat eine andere). Damit
+  // ersetzt die Mitteilung zum Beginn die von vorher.
+  private earlierId(f: DueReminder): string {
+    const k = new Set(keys(f.event, 'before'))
+    const prev = this.sent.find((s) => s.stage === 'before' && (keys(s.event, 'before').some((x) => k.has(x)) || sameCopy(s, f)))
+    return prev?.event.id ?? f.event.id
   }
 
   private remember(f: DueReminder, due: DueReminder): void {

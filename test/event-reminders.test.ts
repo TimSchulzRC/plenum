@@ -232,3 +232,38 @@ test('Text bei gestarteter Besprechung', () => {
   assert.equal(startedBody(undefined, undefined), 'The meeting has started')
   setTimeFormat(undefined)
 })
+
+test('mit Vorlaufzeit 0 entfällt die Erinnerung, wenn die Besprechung schon gestartet ist', () => {
+  const r = new EventReminders()
+  r.setEvents('a', [ev('x', 10, { threadId: '19:meeting_1@thread.v2' })])
+  assert.equal(r.started({ threadId: '19:meeting_1@thread.v2' }, T0 + 8 * MIN)?.event.id, 'x')
+  assert.deepEqual(r.due(T0 + 10 * MIN, () => 0), [])
+})
+
+test('Termin ohne Chat-ID findet die gestartete Besprechung über den Chat im Teilnahmelink', () => {
+  const r = new EventReminders()
+  r.setEvents('a', [ev('x', 10, { joinUrl: 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_9%40thread.v2/0?context=%7b%7d' })])
+  assert.equal(r.started({ threadId: '19:meeting_9@thread.v2' }, T0)?.event.id, 'x')
+})
+
+test('kam die Erinnerung vorher über die Blocker-Kopie, tragen die späteren deren ID', () => {
+  const link = 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_1%40thread.v2/0'
+  const lead = (id: string) => (id === 'b' ? 30 : 15)
+  const setup = () => {
+    const r = new EventReminders()
+    r.setEvents('a', [ev('a1', 20, { subject: 'Planung', joinUrl: link })])
+    r.setEvents('b', [ev('b1', 20, { subject: 'Planung' })])
+    assert.deepEqual(
+      r.due(T0, lead).map((d) => d.event.id),
+      ['b1']
+    )
+    return r
+  }
+  assert.deepEqual(
+    setup()
+      .due(T0 + 20 * MIN, lead)
+      .map((d) => d.event.id),
+    ['b1']
+  )
+  assert.equal(setup().started({ threadId: '19:meeting_1@thread.v2' }, T0 + 15 * MIN)?.event.id, 'b1')
+})

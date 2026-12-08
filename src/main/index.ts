@@ -233,7 +233,7 @@ function remindEvents(): void {
     return a && !a.record.parentId && !a.isDuplicate ? eventReminderFor(settings, id) : false
   })
   for (const { accountId, event } of due) {
-    if (calls.inMeeting(event.threadId)) continue
+    if (calls.inMeeting(event.threadId, joinLink(event))) continue
     showNotification({
       accountId,
       conversationId: event.id,
