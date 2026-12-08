@@ -481,7 +481,7 @@ export function mapCallLog(raw: any, myMri: string): CallLogEntry | null {
   const state = /accepted/i.test(cl.callState) ? 'accepted' : /missed/i.test(cl.callState) ? 'missed' : /declined/i.test(cl.callState) ? 'declined' : 'unknown'
   return {
     id: String(raw.id),
-    time: start || toMs(raw.originalarrivaltime),
+    time: start || toMs(raw.originalarrivaltime ?? raw.originalArrivalTime),
     direction: dir,
     state,
     durationSec: connect && end ? Math.round((end - connect) / 1000) : undefined,

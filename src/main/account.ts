@@ -2036,12 +2036,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
   }
 
   async getCallHistory(): Promise<CallLogEntry[]> {
-    // Ohne einen einzigen Anruf im Mandanten gibt es den Verlauf noch nicht: 404 LocationLookupFailed
-    // (z. B. in Gastmandanten). Das ist ein leerer Verlauf, kein Fehler.
-    const res = await this.api.messages('48:calllogs', 60).catch((e: unknown) => {
-      if (e instanceof ApiError && e.status === 404 && e.body?.includes('LocationLookupFailed')) return undefined
-      throw e
-    })
+    const res = await this.api.callHistory(60)
     const myMri = this.record.mri ?? ''
     const entries = (res?.messages ?? []).map((m: any) => mapCallLog(m, myMri)).filter(Boolean) as CallLogEntry[]
     const unknown = entries.map((e) => e.peerMri).filter((m): m is string => !!m && !this.people.has(m))

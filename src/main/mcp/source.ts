@@ -105,11 +105,12 @@ export function mcpAccount(acct: AccountService): McpAccount {
     },
     async callLog(pageSize, older): Promise<Page<CallLogEntry>> {
       const myMri = acct.record.mri ?? ''
-      const res = await page(acct, '48:calllogs', pageSize, older)
-      const items = res.raw.map((m) => mapCallLog(m, myMri)).filter(Boolean) as CallLogEntry[]
+      const res = await acct.api.callHistory(pageSize, older)
+      const raw: any[] = res?.messages ?? []
+      const items = raw.map((m) => mapCallLog(m, myMri)).filter(Boolean) as CallLogEntry[]
       const unknown = [...new Set(items.map((e) => e.peerMri).filter((m): m is string => !!m && !acct.people.has(m)))]
       if (unknown.length) await acct.getPeople(unknown).catch(() => [])
-      return { items, older: res.older }
+      return { items, older: (raw.length && res?._metadata?.backwardSyncContinuationToken) || undefined }
     },
     activity: () => acct.getActivity(),
     calendar: (start, end) => acct.getCalendar(start, end),
