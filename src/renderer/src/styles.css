@@ -636,30 +636,78 @@ button {
   font-size: 11.5px;
   color: var(--fg-3);
 }
-.settings .tenant-list {
-  margin: -4px 0 8px 48px;
-  padding: 8px 12px 4px;
-  border-left: 2px solid var(--border-strong);
+/* Konten: eine Karte je Konto, Knöpfe rechts, Gastmandanten als Liste darunter */
+.settings .acct-card {
+  margin-bottom: 12px;
+  padding-bottom: 6px;
 }
-.settings .tenant-list .row {
-  padding: 8px 0;
-}
-.settings .row.acct-row {
-  align-items: flex-start;
-}
-.settings .row.acct-row > .grow {
+.settings .row.acct-row > .grow,
+.settings .row.tenant-row > .grow {
   min-width: 0;
+}
+.settings .acct-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
+}
+.settings .acct-label,
+.settings .acct-upn {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.settings .acct-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 3px;
+}
+.settings .acct-meta .acct-upn {
+  flex: 0 1 auto;
 }
 .settings .acct-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-shrink: 0;
   gap: 6px;
-  margin-top: 8px;
 }
-.settings .acct-actions .fui-Button,
+.settings .acct-actions .fui-Button {
+  white-space: nowrap;
+}
+.settings .tenant-list {
+  margin-left: 48px;
+  padding-top: 4px;
+}
+.settings .tenant-head {
+  display: flex;
+  align-items: center;
+  padding: 8px 0 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--fg-3);
+}
+.settings .tenant-head > :first-child {
+  flex: 1;
+}
+.settings .tenant-list .row {
+  padding: 8px 0;
+  border-bottom: 0;
+}
 .settings .tenant-list .fui-Switch {
   flex-shrink: 0;
+}
+/* Badges mit etwas Luft, sonst wirkt der Text gequetscht */
+.settings .fui-Badge:not(.fui-PresenceBadge) {
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .acct-chip {
   flex-shrink: 0;

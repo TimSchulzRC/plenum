@@ -119,6 +119,8 @@ export default {
   'Mitglied': 'Member',
   'in Teams ausgeblendet': 'hidden in Teams',
   'In der Chatliste': 'In chat list',
+  'Gastmandanten': 'Guest organizations',
+  '{tenant} in der Chatliste': '{tenant} in chat list',
 
   // renderer/src/components/McpSettings.tsx
   'Kopiert': 'Copied',

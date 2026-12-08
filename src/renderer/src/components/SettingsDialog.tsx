@@ -181,55 +181,57 @@ function AccountsPage(): JSX.Element {
   const own = top.filter((a) => !a.parentId)
   const primary = primaryAccountId(accounts, settings?.primaryAccountId)
   return (
-    <section>
+    <>
       {own.length > 1 && (
-        <div className="row">
-          <div className="grow">
-            {t('Hauptkonto')}
-            <div className="hint">{t('Vorausgewählt für neue Mails, Termine und Chats.')}</div>
+        <section className="acct-card">
+          <div className="row">
+            <div className="grow">
+              {t('Hauptkonto')}
+              <div className="hint">{t('Vorausgewählt für neue Mails, Termine und Chats.')}</div>
+            </div>
+            <Dropdown
+              className="primary-account"
+              value={own.find((a) => a.id === primary)?.upn ?? own.find((a) => a.id === primary)?.label ?? ''}
+              selectedOptions={primary ? [primary] : []}
+              onOptionSelect={(_e, d) => d.optionValue && d.optionValue !== primary && set({ primaryAccountId: d.optionValue })}
+            >
+              {own.map((a) => (
+                <Option key={a.id} value={a.id} text={a.upn ?? a.label}>
+                  {a.upn ?? a.label}
+                </Option>
+              ))}
+            </Dropdown>
           </div>
-          <Dropdown
-            className="primary-account"
-            value={own.find((a) => a.id === primary)?.upn ?? own.find((a) => a.id === primary)?.label ?? ''}
-            selectedOptions={primary ? [primary] : []}
-            onOptionSelect={(_e, d) => d.optionValue && d.optionValue !== primary && set({ primaryAccountId: d.optionValue })}
-          >
-            {own.map((a) => (
-              <Option key={a.id} value={a.id} text={a.upn ?? a.label}>
-                {a.upn ?? a.label}
-              </Option>
-            ))}
-          </Dropdown>
-        </div>
+        </section>
       )}
+      {/* Eine Karte je Konto, die Gastmandanten darunter in derselben Karte */}
       {top.map((a) => (
-        <Fragment key={a.id}>
+        <section key={a.id} className="acct-card">
           <div className="row acct-row">
             <PersonAvatar mri={a.mri} name={a.label} size={36} accountId={a.id} />
             <div className="grow">
-              <div style={{ fontWeight: 600 }}>
-                {a.label}
+              <div className="acct-title">
+                <span className="acct-label">{a.label}</span>
                 {own.length > 1 && a.id === primary && (
-                  <Badge appearance="tint" color="brand" size="small" style={{ marginLeft: 8, verticalAlign: 'middle' }}>
+                  <Badge appearance="tint" color="brand" size="small">
                     {t('Hauptkonto')}
                   </Badge>
                 )}
               </div>
-              <div className="hint">
-                {a.upn} · <AccountStatusBadge account={a} />
+              <div className="hint acct-meta">
+                <span className="acct-upn">{a.upn}</span>
+                <AccountStatusBadge account={a} />
               </div>
-              <AccountButtons account={a} />
             </div>
+            <AccountButtons account={a} />
           </div>
           {!a.parentId && <Tenants account={a} />}
-        </Fragment>
+        </section>
       ))}
-      <div className="row">
-        <Button appearance="primary" onClick={() => void api.addAccount()}>
-          {t('Konto hinzufügen')}
-        </Button>
-      </div>
-    </section>
+      <Button appearance="primary" onClick={() => void api.addAccount()}>
+        {t('Konto hinzufügen')}
+      </Button>
+    </>
   )
 }
 
@@ -663,16 +665,16 @@ function FeedbackSection(): JSX.Element {
 function AccountStatusBadge({ account: a }: { account: AccountInfo }): JSX.Element {
   return (
     <>
-      <Badge appearance="tint" color={a.status === 'ready' ? 'success' : a.status === 'error' ? 'danger' : 'warning'} size="small" style={{ whiteSpace: 'nowrap' }}>
+      <Badge appearance="tint" color={a.status === 'ready' ? 'success' : a.status === 'error' ? 'danger' : 'warning'} size="small">
         {statusText(a.status)}
       </Badge>
       {/* Nur Fehler erklären, „Anmeldung erforderlich“ steht schon im Badge */}
-      {a.status === 'error' && a.statusDetail ? ` ${a.statusDetail}` : ''}
+      {a.status === 'error' && a.statusDetail && <span>{a.statusDetail}</span>}
     </>
   )
 }
 
-// Steht unter Name und Status statt daneben, sonst bleibt für den Namen kaum Breite
+// Rechts neben Name und Status. Gastmandanten haben nur „Neu verbinden“ und „Anmelden“.
 function AccountButtons({ account: a }: { account: AccountInfo }): JSX.Element {
   return (
     <div className="acct-actions">
@@ -733,33 +735,27 @@ function Tenants({ account }: { account: AccountInfo }): JSX.Element | null {
   if (rows.length === 0 && !error) return null
   return (
     <div className="tenant-list">
-      {error && (
-        <div className="hint" style={{ marginBottom: 4 }}>
-          {t('Mandanten konnten nicht geladen werden ({error}).', { error })}
-        </div>
-      )}
+      <div className="tenant-head">
+        <span>{t('Gastmandanten')}</span>
+        {rows.length > 0 && <span>{t('In der Chatliste')}</span>}
+      </div>
+      {error && <div className="hint">{t('Mandanten konnten nicht geladen werden ({error}).', { error })}</div>}
       {rows.map((tenant) => {
         const child = children.find((c) => sameTenant(c.tenantId, tenant.tenantId) || c.id === tenant.tenantId)
         const name = tenant.tenantName || tenant.tenantId
         return (
-          <div className="row acct-row" key={tenant.tenantId}>
-            <Avatar shape="square" size={24} name={name} color="colorful" />
+          <div className="row tenant-row" key={tenant.tenantId}>
+            <Avatar shape="square" size={28} name={name} color="colorful" />
             <div className="grow">
-              <div>{name}</div>
-              <div className="hint">
-                {[tenant.guest ? t('Gast') : t('Mitglied'), tenant.hidden && t('in Teams ausgeblendet')].filter(Boolean).join(' · ')}
-                {child && (
-                  <>
-                    {' · '}
-                    <AccountStatusBadge account={child} />
-                  </>
-                )}
+              <div className="acct-label">{name}</div>
+              <div className="hint acct-meta">
+                <span>{[tenant.guest ? t('Gast') : t('Mitglied'), tenant.hidden && t('in Teams ausgeblendet')].filter(Boolean).join(' · ')}</span>
+                {child && <AccountStatusBadge account={child} />}
               </div>
-              {child && <AccountButtons account={child} />}
             </div>
+            {child && <AccountButtons account={child} />}
             <Switch
-              label={t('In der Chatliste')}
-              labelPosition="before"
+              aria-label={t('{tenant} in der Chatliste', { tenant: name })}
               checked={!!child}
               disabled={busy === tenant.tenantId}
               onChange={(_e, d) => {
