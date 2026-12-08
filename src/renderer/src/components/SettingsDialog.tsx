@@ -234,7 +234,7 @@ function AccountsPage(): JSX.Element {
       {icloud.map((a) => (
         <section key={a.id} className="acct-card">
           <div className="row acct-row">
-            <Avatar name={a.label} size={36} color="neutral" />
+            <Avatar name={a.label} size={36} color="colorful" />
             <div className="grow">
               <div className="acct-title">
                 <span className="acct-label">{a.label}</span>
@@ -246,7 +246,6 @@ function AccountsPage(): JSX.Element {
                 <span className="acct-upn">{a.upn}</span>
                 <AccountStatusBadge account={a} />
               </div>
-              <div className="hint">{t('Mail lesen und Kalender. Senden, Chats und Anrufe gehen mit iCloud nicht.')}</div>
             </div>
             <div className="acct-actions">
               {a.status === 'login-required' && (
@@ -267,6 +266,8 @@ function AccountsPage(): JSX.Element {
               </Button>
             </div>
           </div>
+          {/* Unter der Zeile über die volle Breite, sonst bricht der Satz neben den Knöpfen um */}
+          <div className="hint acct-note">{t('Mail lesen und Kalender. Senden, Chats und Anrufe gehen mit iCloud nicht.')}</div>
         </section>
       ))}
       <div className="row" style={{ gap: 8 }}>
