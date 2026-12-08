@@ -4319,3 +4319,111 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Antwort auf eine Einladung im Terminfenster (components/EventReply.tsx), aufgebaut wie in Outlook */
+.ev-reply {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+.ev-reply-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 6px;
+}
+.ev-reply-title {
+  color: var(--fg-2);
+}
+.ev-reply-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--fg-2);
+  font: inherit;
+  cursor: pointer;
+}
+.ev-reply-pick:hover {
+  background: var(--hover);
+}
+.ev-reply-as {
+  margin-bottom: 6px;
+}
+.ev-reply-notify {
+  margin-left: auto;
+}
+.ev-reply-notify label {
+  color: var(--fg-2);
+  font-size: 12px;
+  padding: 0 6px 0 0;
+}
+.ev-reply-notify .fui-Switch__indicator {
+  margin: 0;
+}
+.ev-reply-box {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface);
+}
+.ev-reply-box:focus-within {
+  border-color: var(--brand-fg);
+}
+.ev-reply-box textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  border: 0;
+  outline: none;
+  padding: 8px 10px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+}
+.ev-reply-box.off textarea {
+  color: var(--fg-3);
+}
+.ev-reply-actions {
+  display: flex;
+  gap: 10px;
+  padding: 6px 8px;
+  background: var(--hover-soft);
+}
+.ev-reply-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  cursor: pointer;
+}
+.ev-reply-btn:hover:not(:disabled) {
+  background: var(--hover);
+}
+.ev-reply-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.ev-reply-btn.on {
+  border-color: var(--brand-fg);
+  box-shadow: 0 0 0 1px var(--brand-fg);
+  background: var(--selected);
+}
+.ev-reply-error {
+  margin-top: 6px;
+  color: var(--danger-fg);
+  font-size: 12px;
+}

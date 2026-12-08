@@ -1,5 +1,5 @@
 // Anfragen zum Anlegen eines Termins. Ohne Electron-Abhängigkeit, damit die Tests sie direkt laden.
-import type { NewCalendarEvent } from '@shared/types'
+import type { EventReply, EventResponse, NewCalendarEvent } from '@shared/types'
 import { msg, t, type Msg } from '@shared/i18n'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -48,6 +48,21 @@ export function outlookEventBody(ev: NewCalendarEvent): Record<string, unknown> 
   }
 }
 
+// Antwort auf eine Einladung: Graph POST /v1.0/me/events/{id}/accept|tentativelyAccept|decline,
+// Outlook REST v2.0 dieselben Aktionen mit Feldern in PascalCase. Ohne sendResponse fällt der Text weg,
+// er ginge sonst nirgends hin.
+export const REPLY_ACTION: Record<EventReply, string> = { accept: 'accept', tentative: 'tentativelyAccept', decline: 'decline' }
+
+export function graphReplyBody(r: EventResponse): Record<string, unknown> {
+  const comment = r.sendResponse ? r.comment?.trim() : ''
+  return { sendResponse: r.sendResponse, ...(comment ? { comment } : {}) }
+}
+
+export function outlookReplyBody(r: EventResponse): Record<string, unknown> {
+  const comment = r.sendResponse ? r.comment?.trim() : ''
+  return { SendResponse: r.sendResponse, ...(comment ? { Comment: comment } : {}) }
+}
+
 // Ein Weg zum Anlegen darf nur dann zum nächsten weiterreichen, wenn sicher nichts angelegt wurde:
 // kein Token oder Endpunkt (0), keine Berechtigung (401, 403), unbekannter Pfad (404, 405).
 // Bei Zeitüberschreitung oder Serverfehler könnte der Termin trotzdem entstanden sein.
@@ -92,4 +107,10 @@ export async function firstWriter<T>(tries: [string, () => Promise<T>][], texts:
   const list = errors.join('; ')
   const message = !errors.length ? t(texts.noToken) : unclear ? t(texts.unclear, { errors: list }) : `${t(texts.failed)} (${list})`
   throw Object.assign(new Error(message), { status })
+}
+
+export const REPLY_TEXTS: WriteTexts = {
+  noToken: msg('Antwort nicht gespeichert: Für dieses Konto gibt es noch keinen Kalenderzugriff. Versuche es in ein paar Minuten erneut.'),
+  failed: msg('Antwort nicht gespeichert'),
+  unclear: msg('Unklar, ob die Antwort gespeichert wurde ({errors}). Sieh im Kalender nach, bevor du es noch einmal versuchst.')
 }

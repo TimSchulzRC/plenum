@@ -5,7 +5,7 @@ import { guestSession } from '../tenants'
 import { log } from '../log'
 import { uploadAmsImage } from './ams'
 import { GIPHY_PATH, giphyRequest } from './giphy'
-import { firstWriter, graphEventBody, mayTryNextWriter, outlookEventBody } from './events'
+import { REPLY_ACTION, REPLY_TEXTS, firstWriter, graphEventBody, graphReplyBody, mayTryNextWriter, outlookEventBody, outlookReplyBody } from './events'
 import {
   attachmentBody,
   attachmentUrl,
@@ -35,7 +35,7 @@ import {
   type MailApi,
   type MailQuery
 } from './mail'
-import type { MailDraft, MailFile, MailFolderKind, MailReplyKind, NewCalendarEvent } from '@shared/types'
+import type { EventResponse, MailDraft, MailFile, MailFolderKind, MailReplyKind, NewCalendarEvent } from '@shared/types'
 import { msg, t } from '@shared/i18n'
 
 export class ApiError extends Error {
@@ -442,6 +442,54 @@ export class TeamsApi {
     } catch (e) {
       throw new ApiError((e as { status?: number }).status ?? 0, (e as Error).message)
     }
+  }
+
+  // Auf eine Einladung antworten, über Graph, sonst Outlook (beide Tokens dürfen Calendars.ReadWrite).
+  // Die ID aus mt gilt auch dort. Die ID eines einzelnen Termins einer Serie antwortet nur für diesen,
+  // die der Serie (eventSeriesId) für alle.
+  async respondToEvent(eventId: string, r: EventResponse): Promise<{ source: string; data: any }> {
+    const id = encodeURIComponent(eventId)
+    const action = REPLY_ACTION[r.reply]
+    const tokens = this.engine.tokens
+    const tries: [string, () => Promise<any>][] = []
+    if (tokens.has('graph') || tokens.findBearer('graph.microsoft.com')) {
+      tries.push(['graph', () => this.json('graph', `https://graph.microsoft.com/v1.0/me/events/${id}/${action}`, { method: 'POST', body: graphReplyBody(r) })])
+    }
+    const outlook = tokens.bearerFor(OUTLOOK_AUDIENCES)
+    if (outlook) {
+      const headers = { authorization: `Bearer ${outlook}` }
+      tries.push(['outlook', () => this.json('outlook', `https://outlook.office.com/api/v2.0/me/events/${id}/${action}`, { method: 'POST', body: outlookReplyBody(r), headers })])
+    }
+    try {
+      return await firstWriter(tries, REPLY_TEXTS)
+    } catch (e) {
+      throw new ApiError((e as { status?: number }).status ?? 0, (e as Error).message)
+    }
+  }
+
+  // Serie, zu der ein Termin gehört. mt nennt sie in der Terminliste nicht, deshalb über Graph oder Outlook.
+  async eventSeriesId(eventId: string): Promise<string | undefined> {
+    const id = encodeURIComponent(eventId)
+    const tokens = this.engine.tokens
+    const tries: [string, () => Promise<any>][] = []
+    if (tokens.has('graph') || tokens.findBearer('graph.microsoft.com')) {
+      tries.push(['graph', () => this.json('graph', `https://graph.microsoft.com/v1.0/me/events/${id}?$select=type,seriesMasterId`)])
+    }
+    const outlook = tokens.bearerFor(OUTLOOK_AUDIENCES)
+    if (outlook) {
+      const headers = { authorization: `Bearer ${outlook}` }
+      tries.push(['outlook', () => this.json('outlook', `https://outlook.office.com/api/v2.0/me/events/${id}?$select=Type,SeriesMasterId`, { headers })])
+    }
+    const errors: string[] = []
+    for (const [name, fn] of tries) {
+      try {
+        const e = await fn()
+        return (e?.seriesMasterId ?? e?.SeriesMasterId) || undefined
+      } catch (e) {
+        errors.push(`${name}: ${(e as Error).message}`)
+      }
+    }
+    throw new ApiError(0, t('Termin nicht abrufbar ({errors})', { errors: errors.join('; ') || t('kein Token') }))
   }
 
   // ---------- E-Mail: Graph, sonst Outlook (siehe mail.ts) ----------
