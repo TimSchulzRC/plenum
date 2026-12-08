@@ -162,6 +162,9 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
   const [openId, setOpenId] = useState<string>()
   // Reiter „Beiträge“ oder „Dateien“. Die Beiträge bleiben beim Wechsel geladen.
   const [tab, setTab] = useState<'posts' | 'files'>('posts')
+  // Gelesen markieren und Mitteilungen zurückhalten nur, solange die Beiträge zu sehen sind
+  const postsShown = useRef(true)
+  postsShown.current = tab === 'posts'
   const guest = useStore((s) => !!s.accounts.find((a) => a.id === accountId)?.parentId)
   const threadComposer = useRef<ComposerHandle>(null)
   const names = useCallback((m: string) => personName(snapshot, m), [snapshot])
@@ -178,7 +181,7 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
       setError(undefined)
       const last = t[t.length - 1]
       const lastMsg = last ? (last.replies[last.replies.length - 1] ?? last.root) : undefined
-      if (lastMsg && conversationVisible()) void api.markRead(accountId, channel.id, lastMsg.id).catch(() => undefined)
+      if (lastMsg && conversationVisible() && postsShown.current) void api.markRead(accountId, channel.id, lastMsg.id).catch(() => undefined)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -196,7 +199,6 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
     setLoading(!channelCache.peek(cacheKey(accountId, channel.id)))
     stick.current = true
     void load()
-    setConversationFocus({ accountId, conversationId: channel.id })
     const off = onEvent('conversation-updated', (e) => {
       if (e.accountId === accountId && e.conversationIds.includes(channel.id)) void load()
     })
@@ -204,9 +206,14 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
     return () => {
       off()
       clearInterval(t)
-      setConversationFocus({})
     }
   }, [accountId, channel.id, load])
+
+  useEffect(() => {
+    if (tab !== 'posts') return
+    setConversationFocus({ accountId, conversationId: channel.id })
+    return () => setConversationFocus({})
+  }, [tab, accountId, channel.id])
 
   const openThread = (id: string) => {
     setOpenId(id)
@@ -251,7 +258,10 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
                 className={`tab ${tab === 'posts' ? 'active' : ''}`}
                 onClick={() => {
                   stick.current = true
+                  postsShown.current = true
                   setTab('posts')
+                  // Was im Reiter „Dateien“ ankam, jetzt als gelesen markieren
+                  void load()
                 }}
               >
                 {t('Beiträge')}

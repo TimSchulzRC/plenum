@@ -125,6 +125,35 @@ async function folderPage(graph: GraphRequest, base: string, meta?: any): Promis
   return { items: entries(list?.value), next: graphNext(list?.['@odata.nextLink']), folder: toFolder(m) }
 }
 
+// Batch-Anfragen fassen höchstens 20 Aufrufe
+const BATCH = 20
+
+// Suchtreffer tragen nicht immer die ID des driveItem (die Beispiele von Microsoft haben keine). Dann holt
+// ein $batch das Element über Website, Liste und Listeneintrag. Treffer ohne diese Angaben fallen weg.
+export async function searchEntries(graph: GraphRequest, resources: any[]): Promise<DriveEntry[]> {
+  const out = resources.map((r) => toEntry(r, true))
+  const missing: { i: number; url: string }[] = []
+  resources.forEach((r, i) => {
+    if (out[i]) return
+    const site = r?.parentReference?.siteId
+    const ids = r?.parentReference?.sharepointIds
+    if (typeof site !== 'string' || !/^[\w.,-]+$/.test(site)) return
+    if (typeof ids?.listId !== 'string' || !/^[0-9a-f-]{36}$/i.test(ids.listId) || !/^\d+$/.test(String(ids?.listItemId ?? ''))) return
+    missing.push({ i, url: `/sites/${site}/lists/${ids.listId}/items/${ids.listItemId}/driveItem?$select=${ITEM_SELECT}` })
+  })
+  for (let k = 0; k < missing.length; k += BATCH) {
+    const chunk = missing.slice(k, k + BATCH)
+    const res = await graph(`${GRAPH}/$batch`, { method: 'POST', body: { requests: chunk.map((m) => ({ id: String(m.i), method: 'GET', url: m.url })) } })
+    for (const r of Array.isArray(res?.responses) ? res.responses : []) {
+      const i = Number(r?.id)
+      if (r?.status !== 200 || !Number.isInteger(i) || out[i]) continue
+      const e = toEntry(r.body)
+      if (e) out[i] = { ...e, location: entryLocation(resources[i]) ?? entryLocation(r.body) }
+    }
+  }
+  return out.filter((x): x is DriveEntry => !!x)
+}
+
 async function search(graph: GraphRequest, query: string, from: number): Promise<DrivePage> {
   try {
     const res = await graph(`${GRAPH}/search/query`, {
@@ -132,9 +161,9 @@ async function search(graph: GraphRequest, query: string, from: number): Promise
       body: { requests: [{ entityTypes: ['driveItem'], query: { queryString: query }, from, size: SEARCH_SIZE }] }
     })
     const box = res?.value?.[0]?.hitsContainers?.[0]
-    const items = entries(
-      (Array.isArray(box?.hits) ? box.hits : []).map((h: any) => h?.resource),
-      true
+    const items = await searchEntries(
+      graph,
+      (Array.isArray(box?.hits) ? box.hits : []).map((h: any) => h?.resource)
     )
     return { items, next: box?.moreResultsAvailable ? `${SEARCH_NEXT}${from + SEARCH_SIZE}` : undefined }
   } catch (e) {
@@ -167,7 +196,7 @@ export async function listDrive(graph: GraphRequest, loc: DriveLocation, next?: 
       // Der Dateiordner des Kanals liegt in der Bibliothek des Teams bzw. des privaten Kanals
       const groupId = groupOf?.(loc.channelId)
       if (!groupId) throw new Error(t('Für diesen Kanal kennt Teams keinen Dateiordner.'))
-      const f = await graph(`${GRAPH}/teams/${enc(groupId)}/channels/${enc(loc.channelId)}/filesFolder?$select=${FOLDER_SELECT}`)
+      const f = await graph(`${GRAPH}/teams/${enc(groupId)}/channels/${enc(loc.channelId)}/filesFolder`)
       const folder = toFolder(f)
       if (!folder) throw new Error(t('Teams hat für diesen Kanal keinen Dateiordner geliefert'))
       return folderPage(graph, itemUrl(folder.driveId, folder.itemId), f)
@@ -199,7 +228,7 @@ export async function listDrive(graph: GraphRequest, loc: DriveLocation, next?: 
 
 // Teams, in denen man Mitglied ist, und gefolgte SharePoint-Websites
 export async function driveSources(graph: GraphRequest): Promise<DriveSources> {
-  const [teams, sites] = await Promise.allSettled([graph(`${GRAPH}/me/joinedTeams?$select=id,displayName`), graph(`${GRAPH}/me/followedSites?$select=id,displayName,name,webUrl`)])
+  const [teams, sites] = await Promise.allSettled([graph(`${GRAPH}/me/joinedTeams`), graph(`${GRAPH}/me/followedSites?$select=id,displayName,name,webUrl`)])
   const byName = (a: DriveSource, b: DriveSource) => a.name.localeCompare(b.name)
   const list = (r: PromiseSettledResult<any>, kind: DriveSource['kind']): DriveSource[] =>
     r.status === 'fulfilled'
@@ -232,14 +261,33 @@ export async function downloadDriveItem(
   return { name: typeof item?.name === 'string' ? item.name : t('Datei'), contentType: item?.file?.mimeType, data }
 }
 
+// Scheitert eine Datei, sind die davor schon oben. Der Fehler sagt, wie viele.
+export class PartialUpload extends Error {
+  readonly done: number
+  readonly reason: unknown
+  constructor(done: number, reason: unknown) {
+    super(reason instanceof Error ? reason.message : String(reason))
+    this.done = done
+    this.reason = reason
+  }
+}
+
 export async function uploadToFolder(
   graph: GraphRequest,
   session: SessionRequest,
   folder: { driveId: string; itemId: string },
   files: { name: string; data: Uint8Array }[]
 ): Promise<number> {
-  for (const f of files) await uploadDriveFile(graph, session, { driveId: folder.driveId, folderId: folder.itemId }, f.name, f.data)
-  return files.length
+  let done = 0
+  for (const f of files) {
+    try {
+      await uploadDriveFile(graph, session, { driveId: folder.driveId, folderId: folder.itemId }, f.name, f.data)
+    } catch (e) {
+      throw done ? new PartialUpload(done, e) : e
+    }
+    done++
+  }
+  return done
 }
 
 // Neuer Ordner. Gibt es den Namen schon, hängt OneDrive eine Nummer an.

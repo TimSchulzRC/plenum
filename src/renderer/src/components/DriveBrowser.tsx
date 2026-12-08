@@ -75,6 +75,9 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
   const [newFolder, setNewFolder] = useState(false)
   const [reload, setReload] = useState(0)
   const fileInput = useRef<HTMLInputElement>(null)
+  // Ort, den die Liste gerade zeigt. Späte Antworten für einen anderen Ort fallen weg.
+  const shown = useRef(key)
+  shown.current = key
 
   useEffect(() => {
     let alive = true
@@ -105,15 +108,17 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
 
   const loadMore = () => {
     if (!page?.next || loadingMore) return
+    const from = key
     setLoadingMore(true)
     api
       .listDrive(accountId, here.loc, page.next)
       .then((more) => {
+        if (shown.current !== from) return
         const merged = { ...page, items: [...page.items, ...more.items], next: more.next }
-        pages.set(key, merged)
+        pages.set(from, merged)
         setPage(merged)
       })
-      .catch((e) => setNotice({ kind: 'error', text: ipcErrorText(e) }))
+      .catch((e) => shown.current === from && setNotice({ kind: 'error', text: ipcErrorText(e) }))
       .finally(() => setLoadingMore(false))
   }
 

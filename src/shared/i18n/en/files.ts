@@ -20,6 +20,7 @@ export default {
   'Microsoft bremst gerade die Anfragen. Versuch es gleich noch einmal.': 'Microsoft is throttling requests right now. Try again in a moment.',
   'OneDrive antwortet mit Fehler {status}.': 'OneDrive responded with error {status}.',
   'Die Datei ließ sich nicht laden (HTTP {status}).': 'Couldn’t load the file (HTTP {status}).',
+  '{done} von {total} Dateien hochgeladen, der Rest nicht: {error}': 'Uploaded {done} of {total} files, the rest failed: {error}',
 
   // renderer: FilesView, DriveBrowser, TeamsView
   'Dateien': 'Files',

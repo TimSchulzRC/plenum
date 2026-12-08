@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createFolder, downloadDriveItem, driveSources, entryLocation, graphNext, listDrive, MAX_DOWNLOAD, toEntry, uploadToFolder } from '../src/main/engine/drive.ts'
+import { createFolder, downloadDriveItem, driveSources, entryLocation, graphNext, listDrive, MAX_DOWNLOAD, PartialUpload, toEntry, uploadToFolder } from '../src/main/engine/drive.ts'
 import { GRAPH } from '../src/main/engine/chat-files.ts'
 import { driveKey, sortEntries, sortedLocation } from '../src/renderer/src/lib/drive.ts'
 import { usageFor } from '../src/main/usage-events.ts'
@@ -193,6 +193,51 @@ test('Suche: Microsoft Search mit Versatz, sonst nur das eigene OneDrive', async
   assert.equal(empty.calls.length, 0)
 })
 
+test('Suche: Treffer ohne ID (wie in der Doku von Microsoft) holt ein $batch über Website und Liste', async () => {
+  // Form wie im Beispiel „Search files“: kein id im resource
+  const hit = (n: number) => ({
+    hitId: `FlULeN/ui/${n}`,
+    resource: {
+      '@odata.type': '#microsoft.graph.driveItem',
+      name: `Entwurf ${n}.docx`,
+      webUrl: `https://contoso.sharepoint.com/sites/contoso-team/Shared%20Documents/Entwurf%20${n}.docx`,
+      parentReference: {
+        siteId: 'contoso.sharepoint.com,5724d91f-1111-2222-3333-444455556666,c3ba25dc-1111-2222-3333-444455556666',
+        driveId: 'b!site',
+        sharepointIds: { listId: 'c61d1892-1111-2222-3333-444455556666', listItemId: String(1000 + n) }
+      }
+    }
+  })
+  const { graph, calls } = fakeGraph([
+    [`${GRAPH}/search/query`, () => ({ value: [{ hitsContainers: [{ hits: [hit(1), { resource: FILE }, hit(2), { resource: { name: 'ohne alles' } }] }] }] })],
+    [
+      `${GRAPH}/$batch`,
+      (c) => ({
+        responses: (c.init?.body as any).requests.map((r: any) => ({
+          id: r.id,
+          status: r.url.includes('/items/1002/') ? 404 : 200,
+          body: { id: `ITEM-${r.url.match(/items\/(\d+)/)![1]}`, name: 'x', parentReference: { driveId: 'b!site' } }
+        }))
+      })
+    ]
+  ])
+  const p = await listDrive(graph, { kind: 'search', query: 'Entwurf' })
+  // Treffer 1 nachgeholt, FILE direkt, Treffer 2 nicht gefunden, der letzte ohne Angaben
+  assert.deepEqual(
+    p.items.map((e) => e.id),
+    ['ITEM-1001', 'F1']
+  )
+  assert.equal(p.items[0].location, 'contoso-team › Shared Documents')
+  const batch = calls.find((c) => c.url === `${GRAPH}/$batch`)!
+  assert.deepEqual(
+    (batch.init?.body as any).requests.map((r: any) => [r.id, r.method, r.url.split('?')[0]]),
+    [
+      ['0', 'GET', '/sites/contoso.sharepoint.com,5724d91f-1111-2222-3333-444455556666,c3ba25dc-1111-2222-3333-444455556666/lists/c61d1892-1111-2222-3333-444455556666/items/1001/driveItem'],
+      ['2', 'GET', '/sites/contoso.sharepoint.com,5724d91f-1111-2222-3333-444455556666,c3ba25dc-1111-2222-3333-444455556666/lists/c61d1892-1111-2222-3333-444455556666/items/1002/driveItem']
+    ]
+  )
+})
+
 test('Teams und Websites: was fehlt, steht als Fehler daneben', async () => {
   const ok = fakeGraph([
     [`${GRAPH}/me/joinedTeams`, () => ({ value: [{ id: 'g2', displayName: 'Vertrieb' }, { id: 'g1', displayName: 'Einkauf' }] })],
@@ -237,6 +282,22 @@ test('Hochladen in den gezeigten Ordner, neuer Ordner mit Nummer bei gleichem Na
   ])
   assert.equal(await uploadToFolder(graph, async () => ({}), { driveId: 'b!d', itemId: 'P' }, [{ name: 'a.txt', data: new Uint8Array([1]) }]), 1)
   assert.ok(calls[0].url.startsWith(`${GRAPH}/drives/b!d/items/P:/a.txt:/content`))
+  // Scheitert die zweite Datei, sagt der Fehler, dass eine schon oben ist
+  let n = 0
+  const flaky = async (url: string, init?: Call['init']) => {
+    if (url.includes('/content?') && ++n === 2) throw Object.assign(new Error('graph 507'), { status: 507 })
+    return graph(url, init)
+  }
+  const err = await uploadToFolder(flaky, async () => ({}), { driveId: 'b!d', itemId: 'P' }, [
+    { name: 'a.txt', data: new Uint8Array([1]) },
+    { name: 'b.txt', data: new Uint8Array([2]) }
+  ]).catch((e) => e)
+  assert.ok(err instanceof PartialUpload)
+  assert.equal(err.done, 1)
+  n = 1
+  // Scheitert schon die erste, bleibt es der Fehler von Graph
+  const first = await uploadToFolder(flaky, async () => ({}), { driveId: 'b!d', itemId: 'P' }, [{ name: 'c.txt', data: new Uint8Array([3]) }]).catch((e) => e)
+  assert.equal(first.status, 507)
   const made = await createFolder(graph, { driveId: 'b!d', itemId: 'P' }, 'Neu: 2026?')
   assert.equal(made.name, 'Neu_ 2026_')
   const post = calls.find((c) => c.init?.method === 'POST')!
