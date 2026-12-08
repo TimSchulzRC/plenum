@@ -2029,12 +2029,16 @@ export class AccountService extends EventEmitter<AccountEvents> {
         } finally {
           this.reactedAt.set(id, Date.now())
         }
-        // Die neue Reaktion steht nicht immer sofort in allen Eigenschaften
+        // Die neue Reaktion steht nicht immer sofort in allen Eigenschaften. Ließ sich nichts lesen: null
         let r: MailReactions | null = null
         for (const delay of [0, 1_000, 2_000]) {
           if (delay) await new Promise((x) => setTimeout(x, delay))
-          r = await this.getMailReactions(id).catch((e) => (log.warn(`[${this.id}] Reaktionen nicht neu geladen: ${errorSummary(e)}`), null))
-          if (reactionSettled(r, reaction)) break
+          try {
+            r = await this.getMailReactions(id)
+            if (reactionSettled(r, reaction)) break
+          } catch (e) {
+            log.warn(`[${this.id}] Reaktionen nicht neu geladen: ${errorSummary(e)}`)
+          }
         }
         return r
       })

@@ -401,9 +401,10 @@ export function parseReactionsBlob(base64: string): Reactor[] | undefined {
   return [...latest.values()].flatMap((r) => (isReaction(r.type) ? [{ type: r.type, address: r.address, name: r.name, at: r.at || undefined }] : []))
 }
 
-// ReactionsSummary: "v" und Version, dann
-// Zeichen=Anzahl (UInt16) bis 0x00, dann je Person ein Byte Flags, Int32 Minuten seit 1601 (UTC),
-// "Zeichen,Name,Adresse," und Füllbytes bis 0x00.
+// ReactionsSummary: "v" und Version, dann Zeichen=Anzahl (UInt16) bis 0x00, dann je Person ein Byte
+// Flags, Int32 Minuten seit 1601 (UTC), "Zeichen,Name,Adresse," und Füllbytes bis 0x00. Namen können
+// Kommas enthalten („Muster, Anna“), Adressen nicht: Der Name steht zwischen dem ersten und dem letzten
+// Komma. Ein unvollständiger Eintrag macht das Ganze unlesbar, dann gilt der Blob.
 export function parseReactionsSummary(base64: string): Reactor[] | undefined {
   const b = Buffer.from(base64, 'base64')
   if (b.length < 2 || b[0] !== 0x76) return undefined
@@ -411,25 +412,22 @@ export function parseReactionsSummary(base64: string): Reactor[] | undefined {
   while (i < b.length && b[i] !== 0) i += b[i] === 0x3d ? 3 : 1
   i++
   const out: Reactor[] = []
-  const field = () => {
-    const end = b.indexOf(0x2c, i)
-    if (end < 0) return undefined
-    const s = b.subarray(i, end).toString('utf8')
-    i = end + 1
-    return s
-  }
-  while (i + 5 < b.length) {
+  while (i < b.length) {
+    if (i + 5 > b.length) return undefined
     const minutes = b.readInt32LE(i + 1)
     i += 5
-    const emoji = field()
-    const name = field()
-    const address = field()
-    if (emoji === undefined || name === undefined || address === undefined) break
-    const type = emojiType(emoji)
-    if (type && address) out.push({ type, address, name: name || undefined, at: Date.UTC(1601, 0, 1) + minutes * 60_000 })
     const end = b.indexOf(0, i)
-    if (end < 0) break
+    if (end < 0) return undefined
+    const text = b.subarray(i, end).toString('utf8')
     i = end + 1
+    const body = text.slice(0, text.lastIndexOf(','))
+    const first = body.indexOf(',')
+    const last = body.lastIndexOf(',')
+    if (first < 0 || last <= first) return undefined
+    const type = emojiType(body.slice(0, first))
+    const name = body.slice(first + 1, last)
+    const address = body.slice(last + 1)
+    if (type && address) out.push({ type, address, name: name || undefined, at: Date.UTC(1601, 0, 1) + minutes * 60_000 })
   }
   return out
 }

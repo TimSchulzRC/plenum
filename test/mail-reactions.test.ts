@@ -62,6 +62,13 @@ test('parseReactionsSummary liest das Binärformat, auch mehrere Personen', () =
     { type: 'laugh', address: 'ben@example.com', name: 'Ben', at: at + 60_000 },
     { type: 'heart', address: 'cleo@example.com', name: 'Cleo', at }
   ])
+  // Name mit Komma, wie in vielen Adressbüchern
+  assert.deepEqual(parseReactionsSummary(summary([{ emoji: '🎉', name: 'Muster, Anna', email: 'anna@example.com', at }])), [
+    { type: 'celebrate', address: 'anna@example.com', name: 'Muster, Anna', at }
+  ])
+  // Abgeschnitten: nicht lesbar, damit der Blob gilt
+  const full = Buffer.from(summary([{ emoji: '👍', name: 'Anna', email: 'anna@example.com', at }]), 'base64')
+  assert.equal(parseReactionsSummary(full.subarray(0, full.length - 6).toString('base64')), undefined)
   // Nach dem Entfernen der letzten Reaktion
   assert.deepEqual(parseReactionsSummary(Buffer.from([0x76, 0x01, 0x00]).toString('base64')), [])
   assert.equal(parseReactionsSummary(Buffer.from('xyz').toString('base64')), undefined)
