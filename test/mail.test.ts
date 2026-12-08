@@ -115,8 +115,9 @@ const src = {
   subject: 'Angebot'
 }
 
-test('Antworten an den Absender, Allen antworten ohne mich selbst', () => {
-  assert.deepEqual(replyDraft(src, 'reply', ['alex@contoso.com']), { to: ['kim@fabrikam.de'], cc: [], subject: 'AW: Angebot' })
+test('Antworten an den Absender mit Cc wie zuvor, Allen antworten ohne mich selbst', () => {
+  assert.deepEqual(replyDraft(src, 'reply', ['alex@contoso.com']), { to: ['kim@fabrikam.de'], cc: ['robin@fabrikam.de'], subject: 'AW: Angebot' })
+  assert.deepEqual(replyDraft({ ...src, cc: [] }, 'reply', ['alex@contoso.com']).cc, [])
   assert.deepEqual(replyDraft(src, 'replyAll', ['alex@contoso.com']), { to: ['kim@fabrikam.de', 'sam@contoso.com'], cc: ['robin@fabrikam.de'], subject: 'AW: Angebot' })
   assert.deepEqual(replyDraft(src, 'forward', ['alex@contoso.com']), { to: [], cc: [], subject: 'WG: Angebot' })
 })
@@ -125,7 +126,7 @@ test('Kein doppeltes AW: oder WG:, eigene gesendete Mail geht an die Empfänger'
   assert.equal(replyDraft({ ...src, subject: 'RE: Angebot' }, 'reply', []).subject, 'RE: Angebot')
   assert.equal(replyDraft({ ...src, subject: 'Fwd: Angebot' }, 'forward', []).subject, 'Fwd: Angebot')
   const sent = { ...src, from: { address: 'alex@contoso.com' } }
-  assert.deepEqual(replyDraft(sent, 'reply', ['alex@contoso.com']).to, ['sam@contoso.com'])
+  assert.deepEqual(replyDraft(sent, 'reply', ['alex@contoso.com']), { to: ['sam@contoso.com'], cc: ['robin@fabrikam.de'], subject: 'AW: Angebot' })
 })
 
 test('Gemeinsamer Posteingang: neueste zuerst über alle Konten', () => {
