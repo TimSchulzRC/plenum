@@ -875,24 +875,18 @@ export function createTools(deps: ToolDeps): ToolDef[] {
         const errors: string[] = []
         const all = await pool(ready, 2, async (a) => {
           const out: CallLogEntry[] = []
-          const seen = new Set<string>()
           let older: string | undefined
           try {
             for (let page = 0; page < 10 && out.length < limit; page++) {
               const res = await a.callLog(Math.min(100, limit), older)
               let reached = false
-              let fresh = 0
               for (const e of res.items) {
-                if (seen.has(e.id)) continue
-                seen.add(e.id)
-                fresh++
                 if (since && e.time < since) reached = true
                 else if (!args.missed_only || e.state === 'missed') out.push(e)
               }
               older = res.older
-              // Seiten ganz ohne Einträge (z. B. nur Testanrufe) beenden die Suche nicht, solange es ältere gibt.
-              // Nach der letzten Seite liefert CSA weiter ein Token und den ältesten Eintrag erneut: dann ist Schluss.
-              if (reached || !older || (res.items.length && !fresh)) break
+              // Seiten ganz ohne Einträge (z. B. nur Testanrufe) beenden die Suche nicht, solange es ältere gibt
+              if (reached || !older) break
             }
           } catch (e) {
             errors.push(`${label(a)}: ${(e as Error).message}`)

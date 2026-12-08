@@ -92,12 +92,8 @@ function fakeAccount(o: FakeOpts, log: string[] = [], queries: MailQuery[] = [])
       const list = [...(o.messages[conv] ?? [])].sort((a, b) => b.time - a.time)
       return pageOf(list, size, older)
     },
-    // Wie der CSA-Anrufverlauf: nach der letzten Seite kommt weiter ein Token und der älteste Eintrag erneut
     async callLog(size, older) {
-      const list = o.calls ?? []
-      if (older === 'csa-end') return { items: list.slice(-1), older }
-      const page = pageOf(list, size, older)
-      return list.length ? { items: page.items, older: page.older ?? 'csa-end' } : page
+      return pageOf(o.calls ?? [], size, older)
     },
     activity: async () => [],
     calendar: async () => [],

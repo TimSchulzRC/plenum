@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mapCallLog } from '../src/main/engine/parse.ts'
+import { mcpAccount } from '../src/main/mcp/source.ts'
 
 const ME = '8:orgid:me'
 const ECHO = '28:cf28171e-fcfd-47e4-a1d6-79460b0b3ca0'
@@ -64,4 +65,42 @@ test('Eingehender Anruf nimmt den Namen des Anrufers aus dem Eintrag', () => {
   const e = mapCallLog(raw(log), ME)
   assert.equal(e?.peerName, 'Anna')
   assert.equal(e?.state, 'missed')
+})
+
+// Wie der echte CSA-Anrufverlauf: nach der letzten Seite kommt weiter ein Token und der älteste Eintrag erneut
+function fakeCsa(entries: ReturnType<typeof raw>[], pageSize: number) {
+  const requests: (string | undefined)[] = []
+  const acct = {
+    record: { mri: ME },
+    people: new Map(),
+    getPeople: async () => [],
+    api: {
+      async callHistory(_size: number, token?: string) {
+        requests.push(token)
+        const start = token ? Number(token) : 0
+        const page = start >= entries.length ? entries.slice(-1) : entries.slice(start, start + pageSize)
+        return { messages: page, _metadata: { backwardSyncContinuationToken: String(Math.min(start + pageSize, entries.length)) } }
+      }
+    }
+  }
+  return { account: mcpAccount(acct as never), requests }
+}
+
+test('MCP-Anrufverlauf endet, wenn CSA nach der letzten Seite den ältesten Eintrag wiederholt', async () => {
+  const at = (i: number, log: Record<string, unknown>) => ({ ...raw(log), id: String(1765100000000 - i) })
+  const anna = { target: '8:orgid:anna', targetParticipant: participant('8:orgid:anna') }
+  for (const last of [anna, { target: ECHO, targetParticipant: participant(ECHO) }]) {
+    const { account, requests } = fakeCsa([at(0, anna), at(1, anna), at(2, anna), at(3, last)], 2)
+    const ids: string[] = []
+    let older: string | undefined
+    for (let n = 0; n < 10; n++) {
+      const page = await account.callLog(2, older)
+      ids.push(...page.items.map((e) => e.id))
+      older = page.older
+      if (!older) break
+    }
+    assert.equal(new Set(ids).size, ids.length)
+    assert.equal(ids.length, last === anna ? 4 : 3)
+    assert.equal(requests.length, 3)
+  }
 })
