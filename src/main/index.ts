@@ -204,7 +204,8 @@ async function fetchReminders(acct: AccountService): Promise<void> {
   try {
     const { start, end } = fetchRange(Date.now())
     const events = await acct.getCalendar(start, end)
-    if (!accounts.has(acct.id)) return
+    // Während des Abrufs entfernt oder ausgeschaltet
+    if (!accounts.has(acct.id) || eventReminderFor(settings, acct.id) === false) return
     reminders.setEvents(acct.id, events)
     if (reminderErrors.delete(acct.id)) log.info(`[${acct.id}] Kalender für Erinnerungen wieder erreichbar`)
     remindEvents()

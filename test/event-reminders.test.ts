@@ -108,6 +108,19 @@ test('bei Beginn: ein kurzer Termin erinnert nach seinem Ende nicht noch einmal'
   assert.deepEqual(r.due(T0 + 90_000, () => 0), [])
 })
 
+test('Termine ohne Titel sind keine Blocker-Kopien voneinander', () => {
+  const r = new EventReminders()
+  r.setEvents('a', [ev('a1', 5, { subject: '' })])
+  r.setEvents('b', [ev('b1', 10, { subject: '' })])
+  assert.equal(r.due(T0, fifteen).length, 2)
+})
+
+test('bei Beginn: nach dem Ende eines kurzen Termins kommt nichts mehr', () => {
+  const r = new EventReminders()
+  r.setEvents('a', [ev('x', 0, { end: T0 + 30_000 })])
+  assert.deepEqual(r.due(T0 + 60_000, () => 0), [])
+})
+
 test('ein verschobener Termin erinnert neu', () => {
   const r = new EventReminders()
   r.setEvents('a', [ev('x', 10)])

@@ -50,7 +50,8 @@ function copyKey(e: CalendarEvent): string | undefined {
 // Blocker-Kopie wie in mergeCalendars: gleicher Titel und gleiche Zeit in einem anderen Konto, und keine zwei
 // verschiedenen Teilnahmelinks (das wären zwei Besprechungen)
 function sameCopy(a: DueReminder, b: DueReminder): boolean {
-  if (a.accountId === b.accountId || copyKey(a.event) !== copyKey(b.event)) return false
+  const key = copyKey(a.event)
+  if (!key || a.accountId === b.accountId || key !== copyKey(b.event)) return false
   const ja = joinLink(a.event)
   const jb = joinLink(b.event)
   return !ja || !jb || normalizeJoinUrl(ja) === normalizeJoinUrl(jb)
@@ -83,7 +84,8 @@ export class EventReminders {
       if (m === false) continue
       for (const event of events) {
         const at = event.start - m * 60_000
-        if (now >= at && now < Math.max(event.start, at + LATE)) found.push({ accountId, event, at })
+        // Nie nach dem Ende: Die Mitteilung schließt mit dem Termin
+        if (now >= at && now < Math.max(event.start, at + LATE) && now < event.end) found.push({ accountId, event, at })
       }
     }
     found.sort((a, b) => a.at - b.at || a.event.start - b.event.start)
