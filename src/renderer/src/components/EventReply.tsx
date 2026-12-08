@@ -2,7 +2,7 @@ import { Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner, Switch, To
 import { CheckmarkCircle20Filled, ChevronDown16Regular, DismissCircle20Filled, QuestionCircle20Filled } from '@fluentui/react-icons'
 import { useEffect, useState } from 'react'
 import type { CalendarEvent, EventReply } from '@shared/types'
-import { replyState } from '@shared/rsvp'
+import type { ReplyState } from '@shared/rsvp'
 import { t, type Msg } from '@shared/i18n'
 import { api } from '../api'
 import { ipcErrorText } from '../lib/calendar'
@@ -13,7 +13,7 @@ const BUTTONS: { reply: EventReply; label: Msg; icon: JSX.Element }[] = [
   { reply: 'decline', label: 'Ablehnen', icon: <DismissCircle20Filled className="resp-declined" /> }
 ]
 
-type Source = { accountId: string; event: CalendarEvent }
+type Source = { accountId: string; event: CalendarEvent; state: ReplyState }
 
 // Antwort auf eine Einladung wie in Outlook: Nachricht an den Organisator, Schalter, ob er überhaupt eine
 // Mail bekommt, und drei Knöpfe, die sofort antworten. Die bisherige Antwort ist gedrückt und lässt sich
@@ -49,7 +49,7 @@ export function EventReplyBox({
   }, [source.accountId, source.event.id])
 
   const seriesId = seriesIds[source.accountId] ?? undefined
-  const current = replyState(source.event.myResponse)
+  const current = source.state
 
   const send = async (reply: EventReply) => {
     setBusy(reply)

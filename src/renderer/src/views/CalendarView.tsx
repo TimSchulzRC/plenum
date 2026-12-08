@@ -367,7 +367,7 @@ export function CalendarView(): JSX.Element {
     replySources(
       m.sources,
       (id) => !!byId(id) && byId(id)?.kind !== 'icloud',
-      (id) => byId(id)?.upn,
+      (id) => ({ address: byId(id)?.upn, name: byId(id)?.displayName }),
       preferred(m).accountId
     )
 

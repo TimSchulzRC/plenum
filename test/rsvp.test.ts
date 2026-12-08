@@ -1,39 +1,42 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { REPLY_ACTION, REPLY_TEXTS, firstWriter, graphReplyBody, outlookReplyBody } from '../src/main/engine/events.ts'
-import { REPLY_RESPONSE, replySources, replyState } from '../src/shared/rsvp.ts'
+import { REPLY_RESPONSE, replySources } from '../src/shared/rsvp.ts'
 import { attendeeResponse } from '../src/shared/attendees.ts'
 import { t } from '../src/shared/i18n/index.ts'
 
-test('Eigene Antwort aus Graph, Outlook REST und mt', () => {
-  assert.equal(replyState('accepted'), 'accept')
-  assert.equal(replyState('Accepted'), 'accept')
-  assert.equal(replyState('tentativelyAccepted'), 'tentative')
-  assert.equal(replyState('TentativelyAccepted'), 'tentative')
-  assert.equal(replyState('Tentative'), 'tentative')
-  assert.equal(replyState('declined'), 'decline')
-  assert.equal(replyState('notResponded'), 'none')
-  assert.equal(replyState('NotResponded'), 'none')
+const all = () => true
+const upn: Record<string, string> = { a: 'me@example.com', b: 'other@example.org', c: 'me@icloud.example' }
+const me = (id: string) => ({ address: upn[id], name: 'Robin Muster' })
+const state = (event: Record<string, unknown>) => replySources([{ accountId: 'a', event }], all, me)[0]?.state
+
+test('Gedrückter Knopf aus Graph, Outlook REST und mt', () => {
+  const other = { organizer: 'Chris Example' }
+  assert.equal(state({ myResponse: 'accepted', ...other }), 'accept')
+  assert.equal(state({ myResponse: 'Accepted', ...other }), 'accept')
+  assert.equal(state({ myResponse: 'tentativelyAccepted', ...other }), 'tentative')
+  assert.equal(state({ myResponse: 'Tentative', ...other }), 'tentative')
+  assert.equal(state({ myResponse: 'declined', ...other }), 'decline')
+  assert.equal(state({ myResponse: 'notResponded', ...other }), 'none')
+  // mt-v2.1 liefert weder organizerEmail noch Teilnehmer
+  assert.equal(state({ myResponse: 'NotResponded', organizer: 'Chris Example' }), 'none')
 })
 
 test('Als Organisator, ohne Einladung oder ohne Angabe gibt es nichts zu antworten', () => {
-  assert.equal(replyState('organizer'), undefined)
-  assert.equal(replyState('Organizer'), undefined)
-  assert.equal(replyState('none'), undefined)
-  assert.equal(replyState(undefined), undefined)
-  // iCloud (PARTSTAT) antwortet nicht über diesen Weg
-  assert.equal(replyState('NEEDS-ACTION'), undefined)
+  assert.equal(state({ myResponse: 'Organizer', organizer: 'Robin Muster' }), undefined)
+  assert.equal(state({ myResponse: 'none' }), undefined)
+  assert.equal(state({ myResponse: 'none', organizerEmail: 'me@example.com' }), undefined)
+  assert.equal(state({}), undefined)
 })
 
 test('Was der Kalender nach einer Antwort zeigt, liest die Teilnehmerliste genauso', () => {
   assert.equal(attendeeResponse(REPLY_RESPONSE.accept), 'accepted')
   assert.equal(attendeeResponse(REPLY_RESPONSE.tentative), 'tentative')
   assert.equal(attendeeResponse(REPLY_RESPONSE.decline), 'declined')
-  for (const r of ['accept', 'tentative', 'decline'] as const) assert.equal(replyState(REPLY_RESPONSE[r]), r)
+  for (const r of ['accept', 'tentative', 'decline'] as const) assert.equal(state({ myResponse: REPLY_RESPONSE[r], organizer: 'Chris Example' }), r)
 })
 
 const src = (accountId: string, event: Record<string, unknown>) => ({ accountId, event: { id: `${accountId}-1`, ...event } })
-const upn: Record<string, string> = { a: 'me@example.com', b: 'other@example.org', c: 'me@icloud.example' }
 
 test('Antworten kann nur ein eingeladenes Konto mit Schreibzugriff, das bevorzugte zuerst', () => {
   const sources = [
@@ -41,7 +44,7 @@ test('Antworten kann nur ein eingeladenes Konto mit Schreibzugriff, das bevorzug
     src('b', { myResponse: 'Accepted' }),
     src('c', { myResponse: 'NEEDS-ACTION' })
   ]
-  const list = replySources(sources, (id) => id !== 'c', (id) => upn[id], 'b')
+  const list = replySources(sources, (id) => id !== 'c', me, 'b')
   assert.deepEqual(
     list.map((s) => s.accountId),
     ['b', 'a']
@@ -49,11 +52,9 @@ test('Antworten kann nur ein eingeladenes Konto mit Schreibzugriff, das bevorzug
 })
 
 test('Keine Antwort als Organisator, bei abgesagten Terminen und in anderen Kalendern', () => {
-  const all = () => true
-  const of = (id: string) => upn[id]
-  // Organisator laut Antwort (mt-v2.1 kennt keine Adresse) oder laut Adresse
+  const of = me
+  // Organisator laut Antwort (mt-v2.1 kennt keine Adresse)
   assert.equal(replySources([src('a', { myResponse: 'Organizer' })], all, of).length, 0)
-  assert.equal(replySources([src('a', { myResponse: 'accepted', organizerEmail: 'ME@example.com' })], all, of).length, 0)
   assert.equal(replySources([src('a', { myResponse: 'notResponded', isCancelled: true })], all, of).length, 0)
   // Ein geteilter Kalender gehört jemand anderem, Einladungen stehen nur im Hauptkalender
   assert.equal(replySources([src('a', { myResponse: 'notResponded', calendarId: 'AAMk-shared' })], all, of).length, 0)
