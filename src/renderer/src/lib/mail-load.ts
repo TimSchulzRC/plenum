@@ -1,5 +1,4 @@
 import type { MailImages, MailMessage, MailThread } from '@shared/types'
-import { maybeEmbedded } from '@shared/mail-inline'
 import { api } from '../api'
 import { PrefetchCache } from './cache'
 
@@ -35,10 +34,10 @@ export function loadMail(accountId: string, id: string, opts: { background?: boo
   return hit ? Promise.resolve(hit) : messages.load(k, () => api.getMail(accountId, id, opts.background))
 }
 
-// Welche Anhänge eingebettete Bilder sind, damit die Liste sie weglässt. Die Bilder selbst lädt das
-// Dokument der Mail über tmimg://mailcid.
+// Welche Inline-Anhänge eingebettete Bilder sind, damit die Liste sie weglässt. Die Bilder selbst
+// lädt das Dokument der Mail über tmimg://mailcid.
 export async function loadImageIndex(m: MailMessage): Promise<MailImages> {
-  if (!m.attachments.some((a) => maybeEmbedded(a, m.body))) return { images: {}, cids: {} }
+  if (!m.attachments.some((a) => a.isInline)) return { images: {}, cids: {} }
   return { images: {}, cids: await api.getMailImageIndex(m.accountId, m.id) }
 }
 
@@ -49,7 +48,7 @@ export function prefetchMail(m: { accountId: string; id: string; isDraft: boolea
   if (thread && m.conversationId) void loadThread(m.accountId, m.conversationId, { background: true }).catch(() => undefined)
   void loadMail(m.accountId, m.id, { background: true })
     .then((x) => {
-      if (x.attachments.some((a) => maybeEmbedded(a, x.body))) void api.prefetchMailImages(x.accountId, x.id)
+      if (x.attachments.some((a) => a.isInline)) void api.prefetchMailImages(x.accountId, x.id)
     })
     .catch(() => undefined)
 }

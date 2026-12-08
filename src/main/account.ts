@@ -1901,7 +1901,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     const high = !background
     const [m, att] = await Promise.all([this.mailLimit.run(() => this.api.mailMessage(id), high), this.mailLimit.run(() => listAttachments(this.api, id), high)])
     const attachments = att.map(mapAttachment)
-    this.mailImages.remember(id, inlineToLoad(attachments, String(m?.body?.content ?? '')))
+    this.mailImages.remember(id, inlineToLoad(attachments))
     return mapMessage(m, this.id, attachments, {})
   }
 

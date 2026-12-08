@@ -1,6 +1,5 @@
 import type { MailAddress, MailImages, MailMessage, MailReplyKind, MailSummary } from '@shared/types'
 import { intlLocale, t } from '@shared/i18n'
-import { maybeEmbedded } from '@shared/mail-inline'
 
 // Empfänger und Betreff für Antworten und Weiterleitungen, wie Outlook sie vorschlägt.
 // me: eigene Adressen des Kontos, die bei „Allen antworten“ wegfallen.
@@ -52,11 +51,10 @@ export function addressLabel(a?: MailAddress): string {
 }
 
 // Mail mit nachgeladenen Bildern: Bilder ins HTML, eingebettete Anhänge aus der Liste. Solange die
-// Bilder fehlen, fehlen auch die Anhänge, die eingebettet sein können (maybeEmbedded), sonst spränge
-// die Liste. Danach bleibt ein solcher Anhang stehen, wenn das HTML sein Bild nicht nutzt oder es
-// nicht geladen wurde.
+// Bilder fehlen, fehlen auch die Inline-Anhänge in der Liste, sonst spränge sie. Danach bleibt ein
+// Inline-Anhang stehen, wenn das HTML sein Bild nicht nutzt oder es nicht geladen wurde.
 export function withImages(m: MailMessage, imgs?: MailImages): MailMessage {
-  if (!imgs) return { ...m, attachments: m.attachments.filter((a) => !maybeEmbedded(a, m.body)), inlineImages: {} }
+  if (!imgs) return { ...m, attachments: m.attachments.filter((a) => !a.isInline), inlineImages: {} }
   const embedded = new Set(Object.entries(imgs.cids).filter(([, cid]) => m.body.includes(`cid:${cid}`)).map(([id]) => id))
   return { ...m, attachments: m.attachments.filter((a) => !embedded.has(a.id)), inlineImages: imgs.images }
 }

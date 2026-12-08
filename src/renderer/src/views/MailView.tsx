@@ -1149,22 +1149,22 @@ function MailReader({
 
   // Anhänge an den Blasen. Ihre Links tragen ein Geheimnis je Mail und eine Nummer: Nur so geöffnete
   // Links öffnen einen Anhang, keine, die in einer Mail selbst stehen. Die oberste Blase bekommt die
-  // Anhänge dieser Mail wie die Liste (m): ohne die eingebetteten Bilder, auch die, die Exchange nicht
-  // als inline markiert.
+  // Anhänge dieser Mail ohne die eingebetteten (wie die Liste, bevor die Bilder geladen sind), damit das
+  // Dokument beim Nachladen der Bilder gleich bleibt.
   const secret = useMemo(() => crypto.randomUUID(), [target.accountId, target.id])
   const bubbleFiles = useMemo(() => {
-    if (!base || !m || !chat) return undefined
+    if (!base || !chat) return undefined
     const links: { messageId: string; attachmentId: string }[] = []
     const file = (messageId: string, a: MailAttachment): ChatFile => {
       links.push({ messageId, attachmentId: a.id })
       return { name: a.name, size: fileSize(a.size), image: /^image\//.test(a.contentType ?? ''), href: `${MAIL_FILE_LINK}${secret}/${links.length - 1}` }
     }
-    const top = m.attachments.map((a) => file(base.id, a))
+    const top = base.attachments.filter((a) => !a.isInline).map((a) => file(base.id, a))
     const all = (thread?.files ?? []).filter((x) => x.id !== base.id).map((mail) => ({ mail, files: mail.attachments.map((a) => file(mail.id, a)) }))
     // Anhänge eigener Antworten hängen an deren Blase, nicht an einem Zitat
     const own = new Set(replies.map((r) => r.id))
     return { top, thread: all.filter((x) => !own.has(x.mail.id)), replies: all.filter((x) => own.has(x.mail.id)), links }
-  }, [base, m, chat, thread, replies, secret])
+  }, [base, chat, thread, replies, secret])
   const fileLinks = useRef(bubbleFiles?.links)
   fileLinks.current = bubbleFiles?.links
   const actions = useAttachmentActions(target.accountId, setError)
