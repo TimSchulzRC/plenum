@@ -1,20 +1,21 @@
-name: Funktion vorschlagen
-description: Eine Idee für Plenum.
+name: Suggest a feature
+description: An idea for Plenum.
 labels: [enhancement]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: Welches Problem soll die Funktion lösen?
+      label: Which problem should the feature solve?
+      description: English or German.
     validations:
       required: true
   - type: textarea
-    id: vorschlag
+    id: proposal
     attributes:
-      label: Wie stellst du dir die Lösung vor?
+      label: How do you picture the solution?
   - type: checkboxes
     id: webapp
     attributes:
-      label: Web-App
+      label: Teams
       options:
-        - label: Die Funktion gibt es in der Teams-Web-App (teams.microsoft.com).
+        - label: The feature exists in the Teams web app (teams.microsoft.com).

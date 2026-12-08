@@ -1,11 +1,11 @@
-# Sicherheit
+# Security
 
-Plenum verarbeitet Anmeldetokens und Nachrichten aus Microsoft Teams. Wenn du eine Sicherheitslücke findest, melde sie bitte vertraulich über [Security Advisories](https://github.com/TimSchulzRC/plenum/security/advisories/new) und nicht als öffentliches Issue.
+Plenum handles sign-in tokens, messages and mail from Microsoft Teams, Outlook and iCloud. If you find a security problem, please report it in private through [Security Advisories](https://github.com/TimSchulzRC/plenum/security/advisories/new) and not as a public issue.
 
-Hilfreich sind:
+It helps to include:
 
-- betroffene Version (steht unter „Über Plenum“)
-- Schritte, mit denen sich die Lücke nachstellen lässt
-- mögliche Folgen, etwa welche Daten abfließen können
+- the affected version (see "About Plenum")
+- steps to reproduce the problem
+- what could happen, for example which data could leak
 
-Ich melde mich innerhalb einer Woche zurück. Unterstützt wird nur die jeweils neueste Version.
+I answer within a week. Only the newest version is supported.
