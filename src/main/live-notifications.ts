@@ -3,13 +3,16 @@
 // Electron entfernt eine Mitteilung aus der Mitteilungszentrale, sobald das Notification-Objekt
 // vom Garbage Collector eingesammelt wird. Diese Liste hält die Objekte deshalb fest, bis die
 // Unterhaltung gelesen ist (dann verschwindet die Mitteilung wie in Teams) oder bis sie
-// angeklickt oder geschlossen wurde. Bei Mails ist conversationId die ID der Mail.
+// angeklickt oder geschlossen wurde. Bei Mails ist conversationId die ID der Mail, bei Terminerinnerungen
+// die des Termins (sie bleiben bis zu seinem Ende).
 
 export interface NotificationKey {
   accountId: string
   conversationId: string
-  kind: 'chat' | 'channel' | 'activity' | 'mail'
+  kind: 'chat' | 'channel' | 'activity' | 'mail' | 'event'
   activityId?: string
+  // Termine: Ende, danach schließt die Erinnerung
+  until?: number
 }
 
 interface Closable {

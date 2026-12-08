@@ -1,6 +1,6 @@
 // Nutzungsdaten und Fehlerberichte (PostHog). Reine Logik ohne Electron, damit `pnpm test`
 // sie direkt prüfen kann. Was die App sendet, steht in docs/analytics.md.
-import type { AppSettings, UpdateState } from './types'
+import { eventReminderFor, type AppSettings, type UpdateState } from './types'
 
 export type AnalyticsValue = string | number | boolean | null
 export type AnalyticsProps = Record<string, AnalyticsValue | undefined>
@@ -198,6 +198,11 @@ export function settingsChanges(prev: AppSettings, next: AppSettings): TrackedEv
   if ((prev.groupMeetingChats !== false) !== (next.groupMeetingChats !== false)) add('groupMeetingChats', next.groupMeetingChats !== false)
   // Hauptkonto in Einstellungen › Konten gewählt, ohne die ID des Kontos
   if (next.primaryAccountId && prev.primaryAccountId !== next.primaryAccountId) add('primaryAccount', 'changed')
+  // Terminerinnerung je Konto, ohne die ID des Kontos
+  for (const id of new Set([...Object.keys(prev.eventReminders ?? {}), ...Object.keys(next.eventReminders ?? {})])) {
+    const v = eventReminderFor(next, id)
+    if (eventReminderFor(prev, id) !== v) add('eventReminder', v === false ? 'off' : v)
+  }
   for (const k of BOOLEAN_SETTINGS) if (!!prev[k] !== !!next[k]) add(k, !!next[k])
   for (const k of DEVICE_SETTINGS) if ((prev[k] ?? '') !== (next[k] ?? '')) add(k, next[k] ? 'chosen' : 'default')
   return out

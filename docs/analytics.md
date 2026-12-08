@@ -36,7 +36,7 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `app_focused` | ein Fenster der App bekommt den Fokus, höchstens alle 30 Minuten | `route` |
 | `$screen` | Ansicht gewechselt | `$screen_name`: `welcome`, `chat`, `teams`, `activity`, `mail`, `calendar`, `calls`, `settings`; bei `settings` zusätzlich `settings_page` (`accounts`, `appearance`, `notifications`, `devices`, `permissions`, `updates`, `mcp`, `privacy`, `feedback`, `diagnostics`); bei `activity` und `calls` mit mehreren Konten zusätzlich `grouped_by_account` (Liste nach Konto gruppiert) |
 | `keyboard_shortcut` | Tastenkürzel im Hauptfenster | `shortcut` |
-| `setting_changed` | Einstellung geändert (z. B. `language` mit `system`, `de`, `en`), auch der Schalter „Nach Konto gruppieren“ in Aktivität und Anrufen (`groupActivityByAccount`, `groupCallsByAccount`) und die Wischaktionen der Mailliste (`mailSwipeLeft`, `mailSwipeRight` mit `delete`, `archive`, `read`, `flag`, `none`), das Hauptkonto in Einstellungen › Konten (`primaryAccount` mit `changed`, ohne das Konto) | `setting`, `value` |
+| `setting_changed` | Einstellung geändert (z. B. `language` mit `system`, `de`, `en`), auch der Schalter „Nach Konto gruppieren“ in Aktivität und Anrufen (`groupActivityByAccount`, `groupCallsByAccount`) und die Wischaktionen der Mailliste (`mailSwipeLeft`, `mailSwipeRight` mit `delete`, `archive`, `read`, `flag`, `none`), das Hauptkonto in Einstellungen › Konten (`primaryAccount` mit `changed`, ohne das Konto), die Terminerinnerung eines Kontos (`eventReminder` mit den Minuten vor Beginn oder `off`, ohne das Konto) | `setting`, `value` |
 | `feedback_sent` | Feedback abgeschickt | `kind`, `message`, `message_length` |
 
 ### Konten und Verbindung
@@ -130,7 +130,8 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 
 | Ereignis | Wann | Eigenschaften |
 | --- | --- | --- |
-| `notification_clicked` | Mitteilung angeklickt | `kind` |
+| `notification_clicked` | Mitteilung angeklickt | `kind` (`chat`, `channel`, `activity`, `mail`, `event`) |
+| `notification_join_clicked` | „Teilnehmen“ in einer Terminerinnerung | `kind` |
 | `notification_failed` | macOS lehnt Mitteilungen ab | `error` |
 | `notification_tested` | Testmitteilung | `ok`, `error` |
 | `update_available`, `update_download_started`, `update_downloaded`, `update_install_started` | Ablauf eines Updates | `available_version` |

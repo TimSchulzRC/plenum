@@ -94,14 +94,17 @@ export interface AccountRecord {
 export interface NotifyPayload {
   accountId: string
   conversationId: string
-  // Bei kind 'mail' ist conversationId die ID der Mail
-  kind: 'chat' | 'channel' | 'activity' | 'mail'
+  // Bei kind 'mail' ist conversationId die ID der Mail, bei kind 'event' die des Termins
+  kind: 'chat' | 'channel' | 'activity' | 'mail' | 'event'
   title: string
   body: string
   senderMri?: string
   teamId?: string
   // Bei kind 'activity': ID des Eintrags im Aktivitäts-Feed
   activityId?: string
+  // Bei kind 'event': Ende des Termins (bis dahin bleibt die Erinnerung stehen) und Link zum Teilnehmen
+  until?: number
+  joinUrl?: string
 }
 
 interface AccountEvents {

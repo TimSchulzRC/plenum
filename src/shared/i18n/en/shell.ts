@@ -228,5 +228,18 @@ export default {
   'Suchergebnisse': 'Search results',
   'Nichts gefunden': 'Nothing found',
   'Zuletzt verwendet': 'Recently used',
-  'Emoji suchen': 'Search emoji'
+  'Emoji suchen': 'Search emoji',
+  'Terminerinnerungen': 'Event reminders',
+  'Erinnern': 'Remind me',
+  'Aus##Erinnerung': 'Off',
+  'Bei Beginn': 'At start time',
+  '{n} Minute vorher': '{n} minute before',
+  '{n} Minuten vorher': '{n} minutes before',
+  '{n} Stunde vorher': '{n} hour before',
+  '{n} Stunden vorher': '{n} hours before',
+  'Terminerinnerung · {account}': 'Event reminder · {account}',
+  'Für Termine mit Uhrzeit. Abgesagte und abgelehnte Termine kommen nicht.': 'For events with a start time. Canceled and declined events are skipped.',
+  'Erinnerungen kommen erst, wenn Benachrichtigungen an sind.': 'Reminders need notifications to be turned on.',
+  'Testerinnerung': 'Test reminder',
+  'Ein Beispieltermin in 15 Minuten. Teilnehmen öffnet hier nur den Kalender.': 'A sample event in 15 minutes. Join only opens the calendar here.'
 } satisfies Record<string, string>

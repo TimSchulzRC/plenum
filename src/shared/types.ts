@@ -588,6 +588,18 @@ export interface AppSettings {
   // Fehlt: MAIL_SWIPE_DEFAULTS.
   mailSwipeLeft?: MailSwipeAction
   mailSwipeRight?: MailSwipeAction
+  // Erinnerung an Termine je Hauptkonto: Minuten vor Beginn oder false für aus.
+  // Fehlt ein Konto: DEFAULT_EVENT_REMINDER.
+  eventReminders?: Record<string, number | false>
+}
+
+// Wie in Outlook: eine Viertelstunde vor Beginn. 0 heißt bei Beginn.
+export const DEFAULT_EVENT_REMINDER = 15
+export const EVENT_REMINDER_CHOICES = [0, 5, 10, 15, 30, 60]
+
+export function eventReminderFor(settings: Pick<AppSettings, 'eventReminders'>, accountId: string): number | false {
+  const v = settings.eventReminders?.[accountId]
+  return v === false || (typeof v === 'number' && v >= 0) ? v : DEFAULT_EVENT_REMINDER
 }
 
 // Was Wischen über eine Mail tut, dieselbe Auswahl wie in Outlook für Mac (Einstellungen › Lesen).
