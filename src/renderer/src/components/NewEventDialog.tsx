@@ -25,7 +25,7 @@ import type { AccountInfo } from '@shared/types'
 import { t, tn } from '@shared/i18n'
 import { api } from '../api'
 import { accountTitle } from '@shared/accounts'
-import { AttendeesInput, type Attendee } from './AttendeesInput'
+import { AttendeesInput, attendeeAddresses, type Attendee } from './AttendeesInput'
 import { ipcErrorText, localTime as toMs, parseAttendees, planEvents, type OtherAccountsMode } from '../lib/calendar'
 
 export interface EventDraft {
@@ -88,7 +88,7 @@ export function NewEventDialog({
   const notReady = chosen.filter((a) => a && a.status !== 'ready' && !done.includes(a.id))
   const noAddress = others === 'invite' ? extra.filter((a) => !a?.upn) : []
   const parsed = parseAttendees(attendeeText)
-  const addresses = [...attendees.map((a) => a.address), ...parsed.valid.filter((v) => !attendees.some((a) => a.address.toLowerCase() === v.toLowerCase()))]
+  const addresses = attendeeAddresses(attendees, attendeeText)
   const invites = addresses.length + (others === 'invite' ? extra.length : 0)
   const start = allDay ? toMs(date) : toMs(date, startTime)
   // Ganztägig: Ende ist Mitternacht nach dem letzten Tag

@@ -11,6 +11,7 @@ import { fmt } from '../lib/format'
 import { cleanSignature, signatureForSend } from '../lib/mail-html'
 import { defaultSignature, findSignature, useMailSignatures } from '../lib/mail-signatures'
 import { ComposeSignature, type SignatureChoice } from './ComposeSignature'
+import { AttendeesInput, attendeeAddresses, type Attendee } from './AttendeesInput'
 
 export type ComposeState = { kind: 'new'; accountId: string } | { kind: MailReplyKind; accountId: string; source: MailMessage }
 // Was gesendet wurde, damit die Chat-Ansicht die Antwort sofort zeigt
@@ -63,8 +64,15 @@ export function MailCompose({
     // Nur beim Öffnen vorschlagen, spätere Eingaben bleiben
     []
   )
-  const [to, setTo] = useState(initial.to.join(', '))
-  const [cc, setCc] = useState(initial.cc.join(', '))
+  // Empfänger als Chips, mit dem Namen aus der beantworteten Mail. Getippter Rest steht als Text daneben.
+  const chips = (list: string[]): Attendee[] => {
+    const known = source ? [source.from, ...(source.replyTo ?? []), ...source.to, ...source.cc] : []
+    return list.map((address) => ({ address, name: known.find((a) => a?.address.toLowerCase() === address.toLowerCase())?.name || undefined }))
+  }
+  const [to, setTo] = useState(() => chips(initial.to))
+  const [cc, setCc] = useState(() => chips(initial.cc))
+  const [toText, setToText] = useState('')
+  const [ccText, setCcText] = useState('')
   const [showCc, setShowCc] = useState(initial.cc.length > 0)
   const [subject, setSubject] = useState(initial.subject)
   const [text, setText] = useState('')
@@ -109,13 +117,21 @@ export function MailCompose({
   // Noch nie geladen: kurz warten, sonst ginge die erste Mail ohne Signatur raus
   const sigPending = !sigs && sigStatus === 'loading' && account?.status === 'ready'
 
-  const toList = parseAttendees(to)
-  const ccList = parseAttendees(cc)
+  const toList = attendeeAddresses(to, toText)
+  const ccList = attendeeAddresses(cc, ccText)
+  // Auch die Chips prüfen, jeden als genau eine Adresse: Antworten übernehmen die Adressen der Mail ungeprüft
+  const invalid = [
+    ...[...to, ...cc].map((a) => a.address).filter((a) => parseAttendees(a).valid[0] !== a),
+    ...parseAttendees(toText).invalid,
+    ...parseAttendees(ccText).invalid
+  ]
   const big = files.find((f) => f.size > MAX_BYTES)
-  const problem = !toList.valid.length && !ccList.valid.length
+  // Nur verbundene Konten durchsuchen das Verzeichnis
+  const searchIn = account?.status === 'ready' ? accountId : undefined
+  const problem = !toList.length && !ccList.length
     ? t('Empfänger fehlt')
-    : toList.invalid.length || ccList.invalid.length
-      ? t('Keine E-Mail-Adresse: {list}', { list: [...toList.invalid, ...ccList.invalid].join(', ') })
+    : invalid.length
+      ? t('Keine E-Mail-Adresse: {list}', { list: invalid.join(', ') })
       : big
         ? t('{name} ist größer als 3 MB', { name: big.name })
         : reading
@@ -153,8 +169,8 @@ export function MailCompose({
       const sigHtml = sig?.name && sig.accountId === accountId ? cleanSignature({ html: sig.html, text: '' }) : ''
       const sent = sigHtml ? signatureForSend(sigHtml) : undefined
       const draft = {
-        to: toList.valid,
-        cc: ccList.valid,
+        to: toList,
+        cc: ccList,
         subject,
         text,
         signature: sent?.html,
@@ -175,10 +191,19 @@ export function MailCompose({
         e.preventDefault()
         void send()
       }}
-      onKeyDown={(e) => {
+      // Vor den Feldern abfangen: In An oder Cc nähme Enter sonst erst einen Vorschlag, und gesendet
+      // würde der Stand davor
+      onKeyDownCapture={(e) => {
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
           e.preventDefault()
+          e.stopPropagation()
           void send()
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && (e.target as HTMLElement).classList.contains('attendee-text')) {
+          // Enter in An oder Cc übernimmt Adresse oder Vorschlag, schickt die Mail aber nie ab
+          e.preventDefault()
         }
       }}
     >
@@ -231,12 +256,17 @@ export function MailCompose({
           )
         )}
         <Field label={t('An')} orientation="horizontal">
-          <Input
+          <AttendeesInput
+            accountId={searchIn}
+            ownAddress={account?.upn}
             autoFocus={state.kind === 'new' || state.kind === 'forward'}
             value={to}
-            onChange={(_e, d) => setTo(d.value)}
-            placeholder={t('name@firma.de, …')}
-            contentAfter={
+            onChange={setTo}
+            text={toText}
+            onTextChange={setToText}
+            label={t('An')}
+            placeholder={t('Name oder E-Mail-Adresse')}
+            after={
               !showCc ? (
                 <button type="button" className="link-btn" onClick={() => setShowCc(true)}>
                   Cc
@@ -247,7 +277,7 @@ export function MailCompose({
         </Field>
         {showCc && (
           <Field label="Cc" orientation="horizontal">
-            <Input value={cc} onChange={(_e, d) => setCc(d.value)} />
+            <AttendeesInput accountId={searchIn} ownAddress={account?.upn} value={cc} onChange={setCc} text={ccText} onTextChange={setCcText} label="Cc" />
           </Field>
         )}
         {!docked && (
