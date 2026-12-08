@@ -28,7 +28,7 @@ export default {
   'Für mich freigegeben': 'Shared with me',
   'Websites': 'Sites',
   'Keine Teams': 'No teams',
-  'Keine gefolgten Websites': 'No followed sites',
+  'Keine Websites': 'No sites',
   'Teams und Websites neu laden': 'Reload teams and sites',
   'Dateien suchen': 'Search files',
   'In {account} suchen': 'Search in {account}',

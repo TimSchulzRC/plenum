@@ -210,6 +210,9 @@ export async function listDrive(graph: GraphRequest, loc: DriveLocation, next?: 
         items: drives.map((d) => ({ id: 'root', driveId: d.id, name: d.name || t('Dokumente'), folder: true, webUrl: d.webUrl, modified: time(d.lastModifiedDateTime) }))
       }
     }
+    // „Zuletzt verwendet“ und „Für mich freigegeben“: Microsoft hat beide Endpunkte abgekündigt (keine Daten
+    // mehr nach November 2026) und keinen Ersatz genannt, auch insights/used und insights/shared sind
+    // abgekündigt. Am 2026-12-08 lieferten beide live noch Einträge.
     case 'recent': {
       const list = await graph(`${GRAPH}/me/drive/recent?$top=${PAGE_SIZE}`)
       return { items: entries(list?.value, true), next: graphNext(list?.['@odata.nextLink']) }
@@ -226,9 +229,10 @@ export async function listDrive(graph: GraphRequest, loc: DriveLocation, next?: 
   }
 }
 
-// Teams, in denen man Mitglied ist, und gefolgte SharePoint-Websites
+// Teams, in denen man Mitglied ist, und die SharePoint-Websites, die man öffnen darf. Gefolgte Websites
+// (/me/followedSites) lehnt Graph für den Client der Teams-Web-App ab (403 accessDenied, live 2026-12).
 export async function driveSources(graph: GraphRequest): Promise<DriveSources> {
-  const [teams, sites] = await Promise.allSettled([graph(`${GRAPH}/me/joinedTeams`), graph(`${GRAPH}/me/followedSites?$select=id,displayName,name,webUrl`)])
+  const [teams, sites] = await Promise.allSettled([graph(`${GRAPH}/me/joinedTeams`), graph(`${GRAPH}/sites?search=*`)])
   const byName = (a: DriveSource, b: DriveSource) => a.name.localeCompare(b.name)
   const list = (r: PromiseSettledResult<any>, kind: DriveSource['kind']): DriveSource[] =>
     r.status === 'fulfilled'

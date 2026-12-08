@@ -23,8 +23,8 @@ let lastSel: Sel | null = null
 const sourceCache = new Map<string, DriveSources>()
 let lastCollapsed: string[] = []
 
-// Dateien aller Konten in OneDrive und SharePoint. Links je Konto die festen Orte, Teams und gefolgte
-// Websites, rechts die Liste. Gastmandanten fehlen: Ihr Graph-Token gehört zum Heimatmandanten.
+// Dateien aller Konten in OneDrive und SharePoint. Links je Konto die festen Orte, Teams und
+// SharePoint-Websites, rechts die Liste. Gastmandanten fehlen: Ihr Graph-Token gehört zum Heimatmandanten.
 export function FilesView(): JSX.Element {
   const all = useStore((s) => s.accounts)
   const accounts = useMemo(() => all.filter((a) => !a.parentId), [all])
@@ -165,7 +165,7 @@ export function FilesView(): JSX.Element {
                       title={t('Websites')}
                       open={!collapsed.includes(`${a.id}|sites`)}
                       onToggle={() => toggle(`${a.id}|sites`)}
-                      empty={a.status === 'ready' && !src ? t('Lädt …') : sites.length === 0 && !err ? t('Keine gefolgten Websites') : undefined}
+                      empty={a.status === 'ready' && !src ? t('Lädt …') : sites.length === 0 && !err ? t('Keine Websites') : undefined}
                     >
                       {sites.map((s) => {
                         const loc: DriveLocation = { kind: 'site', siteId: s.id }

@@ -241,7 +241,7 @@ test('Suche: Treffer ohne ID (wie in der Doku von Microsoft) holt ein $batch üb
 test('Teams und Websites: was fehlt, steht als Fehler daneben', async () => {
   const ok = fakeGraph([
     [`${GRAPH}/me/joinedTeams`, () => ({ value: [{ id: 'g2', displayName: 'Vertrieb' }, { id: 'g1', displayName: 'Einkauf' }] })],
-    [`${GRAPH}/me/followedSites`, () => ({ value: [{ id: 's1', displayName: 'Intranet', webUrl: 'https://x.sharepoint.com/sites/intranet' }] })]
+    [`${GRAPH}/sites?search=*`, () => ({ value: [{ id: 's1', displayName: 'Intranet', webUrl: 'https://x.sharepoint.com/sites/intranet' }] })]
   ])
   const s = await driveSources(ok.graph)
   assert.deepEqual(
