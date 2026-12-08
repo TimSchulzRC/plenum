@@ -374,8 +374,12 @@ export function CalendarView(): JSX.Element {
       preferred(m).accountId
     )
 
-  // Löschen geht in Microsoft-Kalendern des Kontos selbst, nicht in iCloud und nicht in geteilten Kalendern
-  const deletable = (m: Merged) => m.sources.filter((s) => byId(s.accountId)?.kind !== 'icloud' && !calendarOf(s.accountId, s.event.calendarId)?.owner)
+  // Löschen geht in Microsoft-Kalendern des Kontos selbst, nicht in iCloud, geteilten oder schreibgeschützten Kalendern
+  const deletable = (m: Merged) =>
+    m.sources.filter((s) => {
+      const cal = calendarOf(s.accountId, s.event.calendarId)
+      return byId(s.accountId)?.kind !== 'icloud' && !cal?.owner && !cal?.readOnly
+    })
 
   // Gelöschte Kopien gleich aus der Ansicht nehmen, der nächste Abruf bestätigt es
   const removeEvents = (done: { accountId: string; id: string }[], closePopover: boolean) => {
