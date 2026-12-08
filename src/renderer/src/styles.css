@@ -3,56 +3,64 @@
    Fensterrahmen transluzent (macOS Vibrancy), Inhalt als Karte.
    ========================================================= */
 
+/* Farben nach macOS: Akzent aus den Systemeinstellungen (--system-accent setzt der Hauptprozess,
+   siehe main/accent.ts), sonst Systemblau. Abstufungen leiten sich per color-mix davon ab, auch die
+   Markenfarben der Fluent-Bausteine (theme.tsx). */
 :root {
-  /* Farben aus dem Teams-Theme von Fluent UI (teamsLightTheme/teamsDarkTheme),
-     Dunkel abgeglichen mit einem Screenshot der offiziellen Teams-App */
-  --brand: #5b5fc7;
-  --brand-hover: #4f52b2;
-  --brand-pressed: #444791;
-  --brand-fg: #5b5fc7;
-  --brand-soft: #e8ebfa;
-  --brand-ring: rgba(91, 95, 199, 0.32);
+  color-scheme: light;
+  --brand: var(--system-accent, #007aff);
+  /* Flächen mit weißer Schrift dunkler als der Akzent, damit der Kontrast reicht (4.5:1). Zum Akzent des
+     Systems rechnet der Hauptprozess die passende Fläche aus (main/accent-fill.ts). */
+  --brand-fill: var(--system-accent-fill, color-mix(in srgb, var(--brand), #000 12%));
+  --brand-hover: color-mix(in srgb, var(--brand-fill), #000 12%);
+  --brand-pressed: color-mix(in srgb, var(--brand-fill), #000 22%);
+  --brand-fg: var(--brand);
+  --brand-soft: color-mix(in srgb, var(--brand) 12%, var(--content));
+  --brand-ring: color-mix(in srgb, var(--brand) 35%, transparent);
 
   --frame: transparent;
-  --frame-solid: #ebebeb;
-  --pane: #f0f0f0;
-  --content: #f5f5f5;
+  --frame-solid: #ececec;
+  --pane: #f5f5f7;
+  --content: #ffffff;
   --surface: #ffffff;
   --surface-2: #ffffff;
   --elevated: #ffffff;
 
-  --hover: rgba(0, 0, 0, 0.06);
-  --hover-soft: rgba(0, 0, 0, 0.04);
-  --selected: rgba(91, 95, 199, 0.12);
-  --selected-strong: rgba(91, 95, 199, 0.2);
-  --item-selected: #ffffff;
-  --search-bg: #ffffff;
+  --hover: rgba(0, 0, 0, 0.05);
+  --hover-soft: rgba(0, 0, 0, 0.035);
+  --selected: color-mix(in srgb, var(--brand) 12%, transparent);
+  --selected-strong: color-mix(in srgb, var(--brand) 20%, transparent);
+  /* Auswahl in Seitenleisten wie in macOS: graue Pille, kein Farbton */
+  --item-selected: rgba(0, 0, 0, 0.07);
+  --search-bg: rgba(0, 0, 0, 0.05);
 
-  --border: #e0e0e0;
-  --border-strong: #d1d1d1;
+  --border: rgba(0, 0, 0, 0.09);
+  --border-strong: rgba(0, 0, 0, 0.16);
 
-  --fg: #242424;
-  --fg-2: #424242;
-  --fg-3: #616161;
-  --fg-4: #707070;
+  --fg: #1d1d1f;
+  --fg-2: #424245;
+  --fg-3: #6e6e73;
+  --fg-4: #86868b;
 
-  --bubble-other: #ffffff;
-  --bubble-mine: #e8ebfa;
-  --bubble-mine-fg: #242424;
+  --bubble-other: #f0f0f2;
+  --bubble-mine: color-mix(in srgb, var(--brand) 14%, var(--content));
+  --bubble-mine-fg: var(--fg);
   --quote-mine: rgba(255, 255, 255, 0.55);
   --quote-mine-hover: rgba(255, 255, 255, 0.8);
 
-  --danger: #c4314b;
-  --danger-hover: #a72037;
-  --danger-fg: #c4314b;
-  --badge: #c4314b;
-  --success: #13a10e;
-  --unread-dot: #5b5fc7;
+  --danger: #ff3b30;
+  --danger-hover: #e0352b;
+  --danger-fg: #d70015;
+  --badge: #ff3b30;
+  --success: #28a745;
+  --unread-dot: var(--brand);
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.08);
-  --shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 0 0 1px rgba(0, 0, 0, 0.04);
-  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.06);
-  --scrim: rgba(0, 0, 0, 0.32);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 12px 32px rgba(0, 0, 0, 0.16);
+  --scrim: rgba(0, 0, 0, 0.25);
+  /* Menüs und Popups durchscheinend wie in macOS */
+  --glass: color-mix(in srgb, var(--elevated) 82%, transparent);
 
   --radius-sm: 6px;
   --radius: 8px;
@@ -62,51 +70,54 @@
 }
 
 [data-theme='dark'] {
-  --brand: #4f52b2;
-  --brand-hover: #5b5fc7;
-  --brand-pressed: #383966;
-  --brand-fg: #7f85f5;
-  --brand-soft: #2f2f4a;
-  --brand-ring: rgba(127, 133, 245, 0.4);
+  color-scheme: dark;
+  --brand: var(--system-accent, #0a84ff);
+  --brand-fill: var(--system-accent-fill, color-mix(in srgb, var(--brand), #000 18%));
+  --brand-hover: color-mix(in srgb, var(--brand-fill), #000 12%);
+  --brand-pressed: color-mix(in srgb, var(--brand-fill), #000 22%);
+  --brand-fg: color-mix(in srgb, var(--brand), #fff 22%);
+  --brand-soft: color-mix(in srgb, var(--brand) 20%, var(--content));
+  --brand-ring: color-mix(in srgb, var(--brand) 45%, transparent);
 
-  --frame-solid: #141414;
-  --pane: #333333;
-  --content: #1f1f1f;
-  --surface: #292929;
-  --surface-2: #292929;
-  --elevated: #292929;
+  --frame-solid: #2a2a2c;
+  --pane: #262628;
+  --content: #1e1e1e;
+  --surface: #2c2c2e;
+  --surface-2: #2c2c2e;
+  --elevated: #2c2c2e;
 
-  --hover: rgba(255, 255, 255, 0.06);
-  --hover-soft: rgba(255, 255, 255, 0.04);
-  --selected: rgba(127, 133, 245, 0.16);
-  --selected-strong: rgba(127, 133, 245, 0.26);
-  --item-selected: #242424;
-  --search-bg: #242424;
+  --hover: rgba(255, 255, 255, 0.07);
+  --hover-soft: rgba(255, 255, 255, 0.045);
+  --selected: color-mix(in srgb, var(--brand) 20%, transparent);
+  --selected-strong: color-mix(in srgb, var(--brand) 30%, transparent);
+  --item-selected: rgba(255, 255, 255, 0.1);
+  --search-bg: rgba(255, 255, 255, 0.08);
 
-  --border: rgba(0, 0, 0, 0.5);
+  --border: rgba(255, 255, 255, 0.09);
   --border-strong: rgba(255, 255, 255, 0.16);
 
-  --fg: #ffffff;
-  --fg-2: #d6d6d6;
-  --fg-3: #adadad;
-  --fg-4: #999999;
+  --fg: #f5f5f7;
+  --fg-2: #d1d1d6;
+  --fg-3: #a1a1a6;
+  --fg-4: #8e8e93;
 
-  --bubble-other: #292929;
-  --bubble-mine: #2b2b40;
-  --bubble-mine-fg: #ffffff;
+  --bubble-other: #2c2c2e;
+  --bubble-mine: color-mix(in srgb, var(--brand) 28%, var(--content));
+  --bubble-mine-fg: var(--fg);
   --quote-mine: rgba(0, 0, 0, 0.2);
   --quote-mine-hover: rgba(0, 0, 0, 0.3);
 
-  --danger: #c4314b;
-  --danger-hover: #a72037;
-  --danger-fg: #e37d80;
-  --badge: #da3b01;
-  --unread-dot: #4f52b2;
+  --danger: #ff453a;
+  --danger-hover: #ff6961;
+  --danger-fg: #ff6961;
+  --badge: #ff453a;
+  --success: #30d158;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.04);
-  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
-  --scrim: rgba(0, 0, 0, 0.55);
+  --shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 16px 40px rgba(0, 0, 0, 0.5);
+  --scrim: rgba(0, 0, 0, 0.45);
+  --glass: color-mix(in srgb, var(--elevated) 80%, transparent);
 }
 
 * {
@@ -123,12 +134,11 @@ body,
 
 body {
   font-family: var(--font);
-  font-size: 14px;
+  font-size: 13px;
   color: var(--fg);
   background: transparent;
   -webkit-font-smoothing: antialiased;
   user-select: none;
-  letter-spacing: -0.005em;
 }
 
 /* Andere Fenster (Anruf, Pop-out) haben keine Vibrancy */
@@ -215,12 +225,12 @@ button {
 .search-box {
   -webkit-app-region: no-drag;
   width: min(640px, 58%);
-  height: 32px;
+  height: 30px;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: 15px;
   background: var(--search-bg);
   border: 1px solid transparent;
   color: var(--fg-3);
@@ -233,7 +243,6 @@ button {
   background: transparent;
   color: var(--fg);
   font: inherit;
-  font-size: 13.5px;
 }
 .search-box input::placeholder {
   color: var(--fg-3);
@@ -317,7 +326,7 @@ button {
   color: var(--brand-fg);
 }
 .rail-item.active > svg {
-  background: var(--selected-strong);
+  background: var(--item-selected);
 }
 .rail-badge {
   position: absolute;
@@ -749,7 +758,7 @@ button {
   padding: 8px 0;
   border-bottom: 0;
 }
-.settings .tenant-list .fui-Switch {
+.settings .tenant-list .switch {
   flex-shrink: 0;
 }
 /* Badges mit etwas Luft, sonst wirkt der Text gequetscht */
@@ -861,8 +870,8 @@ button {
 }
 .tab.active {
   font-weight: 600;
-  color: var(--brand-fg);
-  background: var(--selected);
+  color: var(--fg);
+  background: var(--item-selected);
 }
 
 .empty-state {
@@ -1487,7 +1496,7 @@ button {
   height: 32px;
   border: 0;
   border-radius: 9px;
-  background: var(--brand);
+  background: var(--brand-fill);
   color: #fff;
   cursor: pointer;
   display: inline-flex;
@@ -1847,7 +1856,7 @@ button {
   height: 32px;
   padding: 0 6px;
   border-radius: 16px;
-  background: var(--brand);
+  background: var(--danger);
   color: #fff;
   font-weight: 700;
 }
@@ -2124,7 +2133,7 @@ button {
   border-radius: 0;
 }
 .cal-mini-grid .day.today {
-  background: var(--brand);
+  background: var(--danger);
   color: #fff;
   font-weight: 700;
   border-radius: 12px;
@@ -2259,26 +2268,6 @@ button {
   color: var(--danger-fg);
   font-size: 13px;
 }
-/* Felder im Dialog mit gleichmäßigem Rand. Fluent zeichnet die Unterkante dunkler und den Fokusstrich
-   unten entlang der Rundung, beides läuft sichtbar um die Ecken. Doppelte Klassen schlagen Griffel. */
-.new-event .fui-Input.fui-Input,
-.new-event .fui-Textarea.fui-Textarea,
-.new-event .fui-Dropdown.fui-Dropdown,
-.new-event .fui-Input.fui-Input:hover,
-.new-event .fui-Textarea.fui-Textarea:hover,
-.new-event .fui-Dropdown.fui-Dropdown:hover {
-  border-color: var(--colorNeutralStroke1);
-}
-.new-event .fui-Input.fui-Input:focus-within,
-.new-event .fui-Textarea.fui-Textarea:focus-within,
-.new-event .fui-Dropdown.fui-Dropdown:focus-within {
-  border-color: var(--colorCompoundBrandStroke);
-}
-.new-event .fui-Input::after,
-.new-event .fui-Textarea::after,
-.new-event .fui-Dropdown::after {
-  content: none;
-}
 
 /* Teilnehmerfeld: Chips und Textfeld in einem Rahmen wie ein Fluent-Eingabefeld, das bei Bedarf umbricht */
 .attendee-box {
@@ -2295,7 +2284,8 @@ button {
   cursor: text;
 }
 .attendee-box:focus-within {
-  border-color: var(--colorCompoundBrandStroke);
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-ring);
 }
 .attendee-box.disabled {
   border-color: var(--colorNeutralStrokeDisabled);
@@ -2459,8 +2449,8 @@ button {
 }
 .folder-count {
   font-size: 12px;
-  font-weight: 600;
-  color: var(--brand-fg);
+  font-weight: 500;
+  color: var(--fg-3);
 }
 .folder-note {
   font-size: 12px;
@@ -2591,16 +2581,16 @@ button {
   transform: scale(1.2);
 }
 .swipe-pane.delete {
-  background: #d13438;
+  background: #ff3b30;
 }
 .swipe-pane.archive {
-  background: #107c10;
+  background: #34c759;
 }
 .swipe-pane.read {
-  background: #0f6cbd;
+  background: #007aff;
 }
 .swipe-pane.flag {
-  background: #ca5010;
+  background: #ff9500;
 }
 .mail-item > .fui-Avatar {
   flex-shrink: 0;
@@ -2619,11 +2609,12 @@ button {
 .mail-item.unread::before {
   content: '';
   position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--brand-fg);
+  left: 3px;
+  top: 16px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--unread-dot);
 }
 .mail-item .acct-bar {
   position: absolute;
@@ -2661,7 +2652,7 @@ button {
   font-weight: 650;
 }
 .mail-item.unread .subject {
-  color: var(--brand-fg);
+  color: var(--fg);
 }
 .mail-item .time {
   font-size: 11.5px;
@@ -3206,6 +3197,87 @@ button {
   }
 }
 
+/* ---------- Bedienelemente ---------- */
+/* Fluent-Felder mit gleichmäßigem Rand und Fokusring wie in macOS. Fluent zeichnet die Unterkante dunkler
+   und den Fokus als Strich unten entlang der Rundung. Doppelte Klassen schlagen Griffel. */
+.fui-Input.fui-Input,
+.fui-Textarea.fui-Textarea,
+.fui-Dropdown.fui-Dropdown,
+.fui-Input.fui-Input:hover,
+.fui-Textarea.fui-Textarea:hover,
+.fui-Dropdown.fui-Dropdown:hover {
+  border-color: var(--colorNeutralStroke1);
+}
+.fui-Input.fui-Input:focus-within,
+.fui-Textarea.fui-Textarea:focus-within,
+.fui-Dropdown.fui-Dropdown:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-ring);
+}
+/* Fehler (Field mit validationState) bleibt rot */
+.fui-Input.fui-Input:has([aria-invalid='true']),
+.fui-Textarea.fui-Textarea:has([aria-invalid='true']) {
+  border-color: var(--danger);
+}
+.fui-Input::after,
+.fui-Textarea::after,
+.fui-Dropdown::after {
+  content: none;
+}
+/* Menüs durchscheinend wie in macOS */
+.fui-MenuPopover.fui-MenuPopover {
+  background: var(--glass);
+  backdrop-filter: blur(30px) saturate(1.8);
+}
+
+/* Schalter (Switch.tsx): graue Spur, eingeschaltet im Akzent, weißer Knopf mit Schatten */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  color: var(--fg);
+  cursor: pointer;
+}
+.switch input {
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 38px;
+  height: 22px;
+  margin: 0;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--fg) 16%, transparent);
+  cursor: inherit;
+  transition: background 0.15s;
+}
+.switch input::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  transition: transform 0.15s;
+}
+.switch input:checked {
+  background: var(--brand);
+}
+.switch input:checked::before {
+  transform: translateX(16px);
+}
+.switch input:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--brand-ring);
+}
+.switch.disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 /* ---------- Hinweise und Knöpfe ---------- */
 .banner {
   display: flex;
@@ -3237,7 +3309,7 @@ button {
   padding: 7px 10px 7px 16px;
   margin: 0 8px 8px 0;
   border-radius: var(--radius);
-  background: linear-gradient(90deg, var(--brand), #7b5fd6);
+  background: var(--brand-fill);
   color: white;
   font-size: 13px;
   cursor: pointer;
@@ -3260,7 +3332,7 @@ button {
   gap: 6px;
 }
 .pill-btn.primary {
-  background: var(--brand);
+  background: var(--brand-fill);
   color: white;
 }
 .pill-btn.primary:hover {
@@ -4098,8 +4170,8 @@ button {
   background: var(--hover-soft);
 }
 .pm-action.primary {
-  border-color: var(--brand);
-  background: var(--brand);
+  border-color: var(--brand-fill);
+  background: var(--brand-fill);
   color: white;
 }
 .pm-item {

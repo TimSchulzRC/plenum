@@ -16,7 +16,6 @@ import {
   Radio,
   useFieldControlProps_unstable,
   RadioGroup,
-  Switch,
   Textarea
 } from '@fluentui/react-components'
 import { ChevronDownRegular } from '@fluentui/react-icons'
@@ -26,6 +25,7 @@ import { t, tn } from '@shared/i18n'
 import { api } from '../api'
 import { accountTitle } from '@shared/accounts'
 import { AttendeesInput, attendeeAddresses, type Attendee } from './AttendeesInput'
+import { Switch } from './Switch'
 import { ipcErrorText, localTime as toMs, parseAttendees, planEvents, type OtherAccountsMode } from '../lib/calendar'
 
 export interface EventDraft {

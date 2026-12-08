@@ -132,9 +132,9 @@ export function mergeCalendars<E extends MergeableEvent>(lists: { accountId: str
   return merged.sort((a, b) => a.event.start - b.event.start || b.event.end - a.event.end)
 }
 
-// Farbe je Konto, nach der Reihenfolge der Konten. Das erste Konto behält die Markenfarbe, damit der
-// Kalender mit nur einem Konto aussieht wie bisher. Töne aus der Fluent-Palette, lesbar hell und dunkel.
-export const ACCOUNT_COLORS = ['#5b5fc7', '#038387', '#ca5010', '#c239b3', '#0078d4', '#498205', '#8764b8', '#d13438']
+// Farbe je Konto, nach der Reihenfolge der Konten. Das erste Konto hat die Akzentfarbe, damit der Kalender
+// mit nur einem Konto aussieht wie ohne Kontofarben. Danach die Systemfarben von macOS.
+export const ACCOUNT_COLORS = ['var(--brand)', '#34c759', '#ff9500', '#af52de', '#ff2d55', '#30b0c7', '#a2845e', '#ff3b30']
 
 export function accountColor(accountIds: string[], accountId: string): string {
   const i = accountIds.indexOf(accountId)

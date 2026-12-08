@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { t } from '@shared/i18n'
 import { MAIL_FILE_LINK } from '@shared/types'
 import { appVariant } from './variant'
+import { followSystemAccent } from './accent'
 
 const isMac = process.platform === 'darwin'
 
@@ -51,6 +52,7 @@ export function createUiWindow(route: string, opts: Electron.BrowserWindowConstr
   })
   uiWindows.add(win)
   win.on('closed', () => uiWindows.delete(win))
+  followSystemAccent(win.webContents)
   win.webContents.setWindowOpenHandler(({ url }) => {
     // Anhang in der Chat-Ansicht einer Mail: öffnet die Oberfläche selbst
     if (url.startsWith(MAIL_FILE_LINK)) win.webContents.send('event', 'mail-file-link', url)

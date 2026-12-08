@@ -1,4 +1,4 @@
-import { Avatar, Button, Dropdown, Option, Radio, RadioGroup, Switch, Badge, Textarea } from '@fluentui/react-components'
+import { Avatar, Button, Dropdown, Option, Radio, RadioGroup, Badge, Textarea } from '@fluentui/react-components'
 import {
   Alert20Regular,
   ArrowLeft20Regular,
@@ -20,6 +20,7 @@ import { api } from '../api'
 import { USAGE_DATA_DOC } from '../analytics'
 import { PersonAvatar } from './Avatars'
 import { McpSettings } from './McpSettings'
+import { Switch } from './Switch'
 import { PermissionSettings, permissionMissing, usePermissions } from './PermissionSettings'
 import { statusText } from './TitleBar'
 import { confirmInstall, resolveUpdateAction, updateLastChecked, updateStatusText } from '../update'

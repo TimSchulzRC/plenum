@@ -16,14 +16,14 @@ import { prefetchChannel, prefetchChat, useHoverPrefetch } from '../lib/prefetch
 import { useStore } from '../store'
 
 const ICON: Record<string, { sym: string; color: string }> = {
-  mention: { sym: '@', color: '#c4314b' },
-  reply: { sym: '↩', color: '#5b5fc7' },
-  reaction: { sym: '♥', color: '#e3008c' },
-  like: { sym: '👍', color: '#5b5fc7' },
-  call: { sym: '☎', color: '#c4314b' },
-  meeting: { sym: '▶', color: '#5b5fc7' },
-  membership: { sym: '+', color: '#13a10e' },
-  other: { sym: '•', color: '#616161' }
+  mention: { sym: '@', color: 'var(--danger)' },
+  reply: { sym: '↩', color: 'var(--brand)' },
+  reaction: { sym: '♥', color: '#ff2d55' },
+  like: { sym: '👍', color: 'var(--brand)' },
+  call: { sym: '☎', color: 'var(--danger)' },
+  meeting: { sym: '▶', color: 'var(--brand)' },
+  membership: { sym: '+', color: '#34c759' },
+  other: { sym: '•', color: '#8e8e93' }
 }
 
 type Loaded = { items?: ActivityItem[]; error?: string }

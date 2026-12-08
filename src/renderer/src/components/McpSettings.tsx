@@ -1,4 +1,5 @@
-import { Button, Switch, Tooltip } from '@fluentui/react-components'
+import { Button, Tooltip } from '@fluentui/react-components'
+import { Switch } from './Switch'
 import { Checkmark16Regular, Copy16Regular } from '@fluentui/react-icons'
 import { useEffect, useState } from 'react'
 import { mcpCommand, mcpJsonConfig, mcpTomlConfig, type McpClient, type McpInfo } from '@shared/mcp'
