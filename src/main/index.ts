@@ -31,6 +31,7 @@ import { saveMcpFile } from './mcp/files'
 import { openPermissionSettings, permissions, requestPermission } from './permissions'
 import { settingsChanges, updateEvents } from '@shared/analytics'
 import type { ApiMethods } from '@shared/ipc'
+import { mailKeyAction } from '@shared/mail-keys'
 import { getLocale, resolveLocale, setLocale, setTimeFormat, t, type Locale } from '@shared/i18n'
 import type { AppSettings, DebugInfo, NavigateRequest, UpdateState } from '@shared/types'
 
@@ -658,11 +659,21 @@ function openSettings(): void {
 // und nur ohne preventDefault an das Menü. Teams-Web und Anmeldeseiten schlucken es sonst.
 app.on('web-contents-created', (_e, wc) => {
   wc.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && mailKeyAction(input) && !input.isAutoRepeat) forwardMailKey(wc, input.key)
     if (input.type !== 'keyDown' || input.key !== ',' || !input.meta || input.control || input.alt || input.shift) return
     e.preventDefault()
     if (!input.isAutoRepeat) openSettings()
   })
 })
+
+// Entfernen und Backspace für die offene Mail, wenn der Fokus im Mailtext steht: Der liegt in einem
+// iframe ohne Skripte, seine Tasten erreichen die Seite nicht. Die Seite prüft selbst, ob es die Mail ist.
+function forwardMailKey(wc: Electron.WebContents, key: string): void {
+  const frame = wc.focusedFrame
+  if (!frame || frame === wc.mainFrame || !isUiContents(wc)) return
+  wc.send('event', 'mail-key', key)
+}
+
 app.on('second-instance', () => showMain())
 app.on('activate', () => showMain())
 app.on('browser-window-focus', (_e, win) => trackFocus(win, isUiContents))
