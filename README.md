@@ -1,113 +1,148 @@
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/icons/stable-light.svg">
-  <img src="assets/icons/stable.svg" width="64" height="64" alt="">
-</picture>
-
-# Plenum
+<img src="assets/social-preview.png" alt="Plenum: an open-source desktop client for Microsoft Teams, with mail and calendar. All accounts in one window, MCP server for AI agents.">
 
 [![CI](https://github.com/TimSchulzRC/plenum/actions/workflows/ci.yml/badge.svg)](https://github.com/TimSchulzRC/plenum/actions/workflows/ci.yml)
 [![Release](https://github.com/TimSchulzRC/plenum/actions/workflows/release.yml/badge.svg)](https://github.com/TimSchulzRC/plenum/actions/workflows/release.yml)
-[![Neuester Nightly](https://img.shields.io/github/v/release/TimSchulzRC/plenum?include_prereleases&label=nightly)](https://github.com/TimSchulzRC/plenum/releases)
-[![Lizenz: MIT](https://img.shields.io/github/license/TimSchulzRC/plenum)](LICENSE)
+[![Latest nightly](https://img.shields.io/github/v/release/TimSchulzRC/plenum?include_prereleases&label=nightly)](https://github.com/TimSchulzRC/plenum/releases)
+[![License: MIT](https://img.shields.io/github/license/TimSchulzRC/plenum)](LICENSE)
 
-Eigener Client für Microsoft Teams mit Mail und Kalender, mit einer selbst gebauten Oberfläche im Stil der Teams-Desktop-App. Plenum spricht die Dienste von Teams, Outlook und Microsoft Graph direkt an, mit eigenen Tokens aus der Microsoft-Anmeldung. Eine Teams-Web-App läuft dabei nicht mit, auch nicht unsichtbar.
+English · [Deutsch](README.de.md)
 
-Aktuell läuft Plenum auf macOS. Windows und Linux sind geplant.
+An open-source desktop client for Microsoft Teams with mail and calendar in the same window. Plenum has its own interface and talks to Teams, Outlook and Microsoft Graph directly. No Teams web app runs inside it, not even hidden.
 
-Bis November 2026 hieß die App Teams Everywhere. Bestehende Installationen bekommen Plenum als normales Update. Beim ersten Start benennt sich die App in Programme um und übernimmt Konten, Anmeldungen und Einstellungen.
+Plenum runs on macOS today. Windows and Linux are planned.
 
 > [!NOTE]
-> Plenum ist ein privates Open-Source-Projekt. Es steht in keiner Verbindung zu Microsoft und wird von Microsoft weder unterstützt noch geprüft. „Microsoft Teams“ ist eine Marke der Microsoft Corporation.
+> Plenum is a private open-source project. It is not affiliated with Microsoft, and Microsoft neither supports nor reviews it. "Microsoft Teams" is a trademark of Microsoft Corporation.
 
-## Installation
+## Why Plenum
 
-Fertige Builds liegen unter [Releases](https://github.com/TimSchulzRC/plenum/releases). Im Moment gibt es nur Nightlies. Sie entstehen automatisch aus `main`, höchstens alle 6 Stunden und nur, wenn es neue Commits gibt.
+- **All your accounts at once.** Sign in to several Microsoft accounts and guest tenants. Chats, notifications and unread counts from all of them arrive in one window, without switching tenants.
+- **Your Teams data for AI agents.** A local MCP server lets Claude Code, Codex and other MCP clients read your chats, channels, calendar and mail. You need no app registration and no admin consent, because the server uses the sign-in you already have in the app.
+- **Chat, mail and calendar together.** One inbox and one calendar across all accounts, including iCloud.
+- **Calls and meetings.** Camera, screen sharing, background images, reactions and incoming calls, built on Plenum's own calling code.
 
-1. Die passende DMG laden: `…-mac-arm64.dmg` für Apple Silicon (M1 und neuer), `…-mac-x64.dmg` für Intel-Macs.
-2. Plenum aus der DMG in den Ordner Programme ziehen. Nightlies heißen „Plenum (nightly)“.
-3. Die App ist nicht von Apple notarisiert, macOS blockiert sie deshalb beim ersten Start. Einmal im Terminal ausführen (bei Stable-Releases ohne „ (nightly)“):
+## Install
+
+Builds are on the [releases page](https://github.com/TimSchulzRC/plenum/releases). For now there are only nightlies. They are built from `main`, at most every 6 hours and only when there are new commits.
+
+1. Download the DMG for your Mac: `…-mac-arm64.dmg` for Apple Silicon (M1 and later), `…-mac-x64.dmg` for Intel.
+2. Drag Plenum from the DMG into Applications. Nightlies are called "Plenum (nightly)".
+3. Apple has not notarized the app yet, so macOS blocks it on first start. Run this once in Terminal (for stable releases without " (nightly)"):
 
    ```sh
    xattr -dr com.apple.quarantine "/Applications/Plenum (nightly).app"
    ```
 
-Danach sucht die App selbst nach Updates, 15 Sekunden nach dem Start und dann alle 30 Minuten. Gibt es eine neue Version, erscheint unten in der linken Leiste der Knopf „Update“. Ein Klick lädt sie und prüft ihre SHA256-Summe, ein Klick auf „Neustart“ tauscht die App aus und startet sie neu. Unter Einstellungen → Updates siehst du Version und Kanal und kannst die Suche auch von Hand anstoßen. Nightly-Installationen bekommen Nightlies und Stable-Releases, Stable-Installationen nur Stable-Releases.
+After that the app looks for updates by itself and shows an "Update" button at the bottom of the left bar when there is one. It checks the SHA256 sum of every download. The update needs the app to be in Applications, it does not work while the app runs from the DMG.
 
-Das Update braucht Schreibrechte auf die App und ihren Ordner und klappt nicht, solange die App direkt aus der DMG läuft. Zieh sie in dem Fall wie in Schritt 2 in den Ordner Programme und starte sie von dort.
+## What happens with your sign-in
 
-## Funktionen
+You sign in on Microsoft's own sign-in page, inside a window of the app. Plenum never sees your password.
 
-- Mehrere Konten mit Kontowechsel, Anmeldung bleibt über Neustarts erhalten
-- Chat-Liste wie in Teams: Favoriten (per Ziehen oder Rechtsklick sortierbar), eigene Abschnitte, Chats, Teams und Kanäle
-- Nachrichten senden, bearbeiten, löschen, zitieren (Klick aufs Zitat springt zur Originalnachricht), Reaktionen, Lesebestätigung, große Emojis
-- Kanäle mit Beiträgen und Antworten, Aktivität, Kalender (Woche/Arbeitswoche, Teilnehmen), Anrufverlauf, Personensuche
-- E-Mail aller Konten: Ordner, gemeinsamer Posteingang, Lesen (externe Bilder erst auf Wunsch), Antworten, Allen antworten, Weiterleiten, neue Mail mit Anhängen bis 3 MB, als ungelesen markieren, löschen
-- iCloud-Konto neben den Microsoft-Konten (Einstellungen → Konten → iCloud-Konto hinzufügen, Apple-ID mit [app-spezifischem Passwort](https://support.apple.com/de-de/102654)): iCloud-Mails lesen, markieren, archivieren, löschen und den iCloud-Kalender im gemeinsamen Kalender sehen. Senden, neue Termine und der MCP-Server gehen mit iCloud noch nicht.
-- Status setzen, Benachrichtigungen, Dock-Badge
-- Besprechungen und Anrufe: Vorschau, Kamera, Mikrofon, Hand heben, Reaktionen, Hintergrundbilder (inkl. eigener Bilder), Geräteauswahl, Bildschirm teilen, Pop-out einzelner Videos in eigene Fenster, Kompaktansicht immer im Vordergrund, eingehende Anrufe
-- macOS-Videoeffekte (Menüleiste) stehen zur Verfügung, solange die App im Vordergrund ist
-- Lokaler MCP-Server für Claude Code, Codex und andere MCP-Clients, nur lesend (siehe unten)
+- The sign-in stays in the app's data folder on your Mac (`~/Library/Application Support/Plenum`).
+- The app talks to Microsoft's servers and, for iCloud accounts, to Apple's. There is no Plenum server in between, and none exists.
+- Your iCloud app-specific password is stored encrypted with the macOS keychain.
+- Release builds send anonymous usage data and error reports to PostHog in the EU. You can turn this off under Settings → Privacy. Messages, names, mail addresses, account data and IP addresses are never sent. The full list of events is in [docs/analytics.md](docs/analytics.md) (German). Builds you make yourself send nothing.
 
-## Claude Code und Codex (MCP)
+Found a security problem? See [SECURITY.md](SECURITY.md).
 
-Plenum bringt einen lokalen MCP-Server mit. Claude Code, Codex und andere MCP-Clients auf demselben Gerät können darüber deine Teams-Daten lesen, in allen angemeldeten Konten: Chats, Kanäle, Nachrichten, geteilte Dateien und Bilder, Anrufverlauf, Aktivität, Kalender, E-Mails mit Anhängen und das Personenverzeichnis. Senden, ändern oder als gelesen markieren kann der Server nichts.
+## Features
 
-1. Einstellungen → Claude Code und Codex → MCP-Server einschalten.
-2. Den Befehl für Claude Code oder Codex kopieren (Symbol rechts oben in der Box) und im Terminal ausführen. Er trägt den Server für alle Projekte ein. Für andere Clients stehen dort auch der JSON-Eintrag und der Abschnitt für `~/.codex/config.toml`.
-3. Laufende Sitzungen von Claude Code oder Codex neu starten.
+**Chat**
 
-Aus der Zeit als Teams Everywhere eingetragene Server (`teams-everywhere`) funktionieren weiter. Wer auf `plenum` wechseln will, entfernt sie mit `claude mcp remove --scope user teams-everywhere` bzw. `codex mcp remove teams-everywhere` und führt dann den kopierten Befehl aus.
+- Chat list like in Teams: favorites (sortable by dragging), your own sections, chats, teams and channels
+- Send, edit, delete and quote messages, reactions, read receipts, mentions, GIFs
+- Channels with posts and replies
+- Activity feed, people search, call history
+- Set your status, notifications, Dock badge, mute single chats
 
-Danach reicht eine Frage wie „Was gab es heute Neues in Teams?“, „Welche Anrufe habe ich verpasst?“ oder „Welcher Liefertermin steht in der letzten Mail von Fabrikam?“.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/chat-dark.png">
+  <img src="assets/screenshots/chat-light.png" alt="A group chat in Plenum. The chat list shows two tenants, favorites, chats, and teams with channels.">
+</picture>
 
-Der Server lauscht nur auf `127.0.0.1`, Port 47311 (Dev: 47312), und läuft, solange die App offen ist. Die Adresse enthält einen geheimen Schlüssel. „Neuer Schlüssel“ in den Einstellungen macht alte Einträge ungültig. Danach den alten Eintrag entfernen (`claude mcp remove --scope user plenum` bzw. `codex mcp remove plenum`) und den neuen Befehl ausführen. Ist der Port belegt, nimmt die App einen freien Port und zeigt die neue Adresse an.
+**Mail**
 
-Werkzeuge: `list_accounts`, `list_conversations`, `list_teams`, `get_messages`, `search_messages`, `list_files`, `read_file`, `get_call_history`, `get_activity`, `get_calendar`, `search_people`, `list_mail_folders`, `list_mail`, `search_mail`, `get_mail`, `read_mail_attachment`. `search_messages` und `list_files` lesen die zuletzt aktiven Unterhaltungen ab einem Datum (Standard: 30 Tage) und durchsuchen sie lokal, eine Volltextsuche über das ganze Archiv ist das nicht. `read_file` legt jede Datei zusätzlich im Temp-Ordner unter „Plenum MCP“ ab, damit der Agent auch PDFs und Office-Dateien lesen kann. Dateien aus SharePoint und OneDrive holt die App über Microsoft Graph.
+- All accounts in one inbox, folders, search by words or by person
+- Read (external images only on request), reply, reply all, forward, new mail with attachments up to 3 MB
+- Mark as unread, flag, archive, delete, swipe gestures
+- Notifications for new mail
 
-Bei E-Mail sucht dagegen Exchange selbst: `search_mail` durchsucht das ganze Postfach mit Wörtern oder KQL (`from:`, `subject:`, `hasattachments:true`). `get_mail` gibt HTML-Mails als lesbaren Text zurück, Tabellenzellen mit „|“ getrennt und Links mit ihrem Ziel. `read_mail_attachment` legt Anhänge wie `read_file` im Temp-Ordner ab. Die Mail-Werkzeuge gehen wie die E-Mail-Ansicht über Graph oder Outlook REST. Solange ein Konto noch keinen Mail-Token hat, melden sie das als Hinweis.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/mail-dark.png">
+  <img src="assets/screenshots/mail-light.png" alt="The mail view with a shared inbox on the left and an open message on the right.">
+</picture>
 
-## Datenschutz
+**Calendar**
 
-Die App sendet anonyme Nutzungsdaten und Fehlerberichte an PostHog (EU). Nachrichten, Namen, Mailadressen, Kontodaten und IP-Adressen gehen nie mit. Unter Einstellungen › Feedback kannst du Probleme und Ideen direkt schicken. Welche Ereignisse die App sendet, steht in [docs/analytics.md](docs/analytics.md).
+- Week and work week across all accounts, with every calendar of an account selectable
+- Create events with attendees, join meetings with one click
+- Reminders before events and when a meeting starts
 
-## Aufbau
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/calendar-dark.png">
+  <img src="assets/screenshots/calendar-light.png" alt="The calendar with a work week of events from a Microsoft account and an iCloud account.">
+</picture>
 
-- **Engine pro Konto** (`src/main/engine/`): eine eigene Sitzung (`persist:acct-<id>`) mit den Anmelde-Cookies und ohne Fenster. `silent-auth.ts` holt die Tokens still per Autorisierungscode mit PKCE, `teams-auth.ts` damit Skype-Token und Dienstadressen. Die App ruft dieselben internen Dienste auf wie die Teams-Web-App: Chat-Dienst, CSA (Teams, Kanäle, Ordner), Middle Tier (Personen, Kalender), Präsenz. Neue Nachrichten und Anrufe meldet ein eigener Trouter. E-Mail läuft über Microsoft Graph, sonst über Outlook REST. Senden geht immer über Outlook, nur dessen Token hat `Mail.Send`.
-- **iCloud** (`src/main/icloud/`): Kalender über CalDAV (`caldav.icloud.com`, Serien mit ical.js), Mail über IMAP (`imap.mail.me.com`, imapflow, Mails zerlegt mit postal-mime). Das app-spezifische Passwort liegt mit `safeStorage` verschlüsselt in `icloud.json` im Datenordner.
-- **Anmeldefenster** (`src/main/sign-in.ts`): zeigt nur die Anmeldeseite von Microsoft. Die Weiterleitung danach lädt es nicht, es löst den Code selbst ein. Es öffnet sich nur, wenn Microsoft eine Eingabe verlangt.
-- **Anrufe** (`src/main/calls.ts`, `src/main/calling/`): Signalisierung und Medien laufen selbst, ohne Teams-Web-App.
-- **Oberfläche** (`src/renderer/`): React mit Fluent UI. Hauptfenster, Anruffenster, Pop-out-Fenster für einzelne Videos, Klingelfenster.
-- **MCP-Server** (`src/main/mcp/`): HTTP-Server auf 127.0.0.1 mit JSON-RPC nach MCP (Streamable HTTP, ohne SSE). `tools.ts` enthält die lesenden Werkzeuge, `source.ts` verbindet sie mit den Konten. Einstellungen und Schlüssel liegen in `mcp.json` im Datenordner.
+**Calls and meetings**
 
-## Entwickeln und bauen
+- Preview, camera, microphone, device selection, screen sharing
+- Raise hand, reactions, background images including your own
+- Pop single videos out into their own windows, compact view that stays on top
+- Incoming calls
+- macOS video effects from the menu bar while the app is in the foreground
 
-Voraussetzung sind Node.js 24 (siehe `.nvmrc`) und pnpm in der Version aus `packageManager` in `package.json`.
+**iCloud**
+
+- Add an iCloud account next to your Microsoft accounts (Settings → Accounts → Add iCloud account, Apple ID with an [app-specific password](https://support.apple.com/102654))
+- Read, flag, archive and delete iCloud mail, see iCloud calendars in the shared calendar
+- Sending mail, creating events and the MCP server do not work with iCloud yet
+
+The interface is available in English and German and follows the system language.
+
+## Claude Code and Codex (MCP)
+
+Plenum includes a local MCP server. Claude Code, Codex and other MCP clients on the same machine can read your Teams data through it, across all signed-in accounts: chats, channels, messages, shared files and images, call history, activity, calendar, mail with attachments, and the people directory. The server cannot send, change or mark anything as read.
+
+1. Open Settings → Claude Code and Codex and turn the MCP server on.
+2. Copy the command for Claude Code or Codex (icon at the top right of the box) and run it in a terminal. It registers the server for all projects. The same page has the JSON entry and the section for `~/.codex/config.toml` for other clients.
+3. Restart running Claude Code or Codex sessions.
+
+Then ask something like "What's new in Teams today?", "Which calls did I miss?" or "What delivery date is in the last mail from Fabrikam?".
+
+The server listens only on `127.0.0.1`, port 47311, and runs while the app is open. Its address contains a secret key. "New key" in the settings makes old entries invalid. If the port is taken, the app picks a free one and shows the new address.
+
+<details>
+<summary>Tools and details</summary>
+
+Tools: `list_accounts`, `list_conversations`, `list_teams`, `get_messages`, `search_messages`, `list_files`, `read_file`, `get_call_history`, `get_activity`, `get_calendar`, `search_people`, `list_mail_folders`, `list_mail`, `search_mail`, `get_mail`, `read_mail_attachment`.
+
+- `search_messages` and `list_files` read the most recently active conversations from a date on (default: 30 days) and search them locally. This is not a full-text search over the whole archive.
+- `read_file` also saves every file to the temp folder under "Plenum MCP", so the agent can read PDFs and Office files. Files from SharePoint and OneDrive come through Microsoft Graph.
+- `search_mail` lets Exchange search the whole mailbox with words or KQL (`from:`, `subject:`, `hasattachments:true`).
+- `get_mail` returns HTML mail as readable text, table cells separated by "|" and links with their target. `read_mail_attachment` saves attachments like `read_file`.
+- After a new key, remove the old entry (`claude mcp remove --scope user plenum` or `codex mcp remove plenum`) and run the new command.
+- Servers registered under the old name `teams-everywhere` keep working.
+
+</details>
+
+## Known limits
+
+- **Passkeys and Touch ID** do not work for the Microsoft sign-in in Electron. The app cancels that prompt, and Microsoft then offers other ways such as the Authenticator app.
+- Plenum uses the same internal services as the Teams web app. They are not documented and can change, so a feature can break until the app catches up.
+- Your organization decides which apps may access its data. If you are unsure whether you may use Plenum with a work account, ask your IT department.
+
+## Build and contribute
 
 ```sh
 pnpm install
-pnpm run dev          # Entwicklung mit Hot Reload
-pnpm run typecheck
-pnpm run dist         # baut release/mac-arm64/Plenum.app (ad hoc signiert)
-pnpm run dist:release # baut DMG und ZIP für arm64 und x64 wie die Release-Pipeline
+pnpm run dev
 ```
 
-`pnpm run dev` und `pnpm start` laufen als „Plenum (dev)“ mit eigenem Datenordner `~/Library/Application Support/Plenum (dev)`. Konten, Anmeldungen, Einstellungen und Logs der installierten App bleiben unberührt, und beide können gleichzeitig laufen. Der Dev-Ordner hängt nicht am Checkout, Anmeldungen bleiben also auch in neuen Worktrees und nach Updates erhalten. Vor jedem Start trägt `scripts/dev-app.mjs` Namen, eigene Bundle-ID (`io.github.timschulzrc.teamseverywhere.dev`) und das Dev-Icon in die Electron.app unter `node_modules` ein und signiert sie ad hoc neu. So zeigen Dock und Mitteilungen das Dev-Icon, und macOS fragt die Mitteilungen für Dev getrennt ab.
+You need Node.js 24 and pnpm. [docs/development.md](docs/development.md) explains the architecture, the build commands and the dev setup. [CONTRIBUTING.md](CONTRIBUTING.md) has the rules for pull requests.
 
-Jede Ausgabe hat ein eigenes Icon mit derselben Marke: Stable dunkel mit Amber-Punkt, Nightly unter einem Nachthimmel, Dev auf einer Blaupause. Im Dev-Modus setzt die App das Dev-Icon beim Start ins Dock. `pnpm run icons` erzeugt alle Icons aus `scripts/icons.mjs` neu: die SVGs unter `assets/icons` (dunkel und hell), `build/icon.icns`, `build/icon-nightly.icns` und `build/icon-dev.png`.
+Until November 2026 the app was called Teams Everywhere. Existing installations get Plenum as a normal update and keep accounts, sign-ins and settings.
 
-Zu jedem Pull Request gibt es einen fertigen Dev-Build zum Herunterladen. Er läuft ebenfalls als „Plenum (dev)“ mit demselben Datenordner, Anmeldungen aus Dev gelten also auch dort (siehe [docs/releasing.md](docs/releasing.md#pr-builds)).
-
-Stable und Nightly teilen sich den Ordner `~/Library/Application Support/Plenum`. Mit `PLENUM_USER_DATA_DIR=<Ordner>` startet jede Ausgabe mit einem anderen Datenordner.
-
-Mit `TM_DEBUG_PORT=9339` startet die App mit Remote-Debugging. Nur dann ist die Diagnose-Schnittstelle `debugRaw` aktiv.
-
-Wie Versionen und Releases entstehen, steht in [docs/releasing.md](docs/releasing.md). Hinweise für Beiträge stehen in [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Bekannte Grenzen
-
-- **Passkeys/Touch ID** bei der Microsoft-Anmeldung funktionieren in Electron nicht. Die App bricht diese Abfrage ab, dann bietet Microsoft andere Wege an (z. B. Authenticator-App).
-- Die interne Teams-API ist nicht dokumentiert und kann sich ändern.
-
-## Lizenz
+## License
 
 [MIT](LICENSE)

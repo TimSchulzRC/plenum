@@ -125,6 +125,13 @@ test('Einstellungen: Gerätenamen gehen nicht mit', () => {
   assert.doesNotMatch(JSON.stringify(events), /AirPods|abc/)
 })
 
+test('Einstellungen: Nutzungsdaten sind ohne Wert an, nur ein echter Wechsel zählt', () => {
+  assert.deepEqual(settingsChanges(settings, { ...settings, usageData: true }), [])
+  const off = { ...settings, usageData: false }
+  assert.deepEqual(settingsChanges(settings, off), [{ event: 'setting_changed', props: { setting: 'usageData', value: false } }])
+  assert.deepEqual(settingsChanges(off, { ...off, usageData: true }), [{ event: 'setting_changed', props: { setting: 'usageData', value: true } }])
+})
+
 test('Einstellungen: Gruppieren nach Konto in Aktivität und Anrufen zählt je Ansicht', () => {
   const on = { ...settings, groupActivityByAccount: true }
   assert.deepEqual(settingsChanges(settings, on), [{ event: 'setting_changed', props: { setting: 'groupActivityByAccount', value: true } }])

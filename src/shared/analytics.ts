@@ -196,6 +196,8 @@ export function settingsChanges(prev: AppSettings, next: AppSettings): TrackedEv
   if ((prev.emojiShortcuts !== false) !== (next.emojiShortcuts !== false)) add('emojiShortcuts', next.emojiShortcuts !== false)
   // Ebenso der eigene Abschnitt für Meeting-Chats
   if ((prev.groupMeetingChats !== false) !== (next.groupMeetingChats !== false)) add('groupMeetingChats', next.groupMeetingChats !== false)
+  // Nutzungsdaten: an ist der Standard. Das Ausschalten kommt nie an, danach sendet die App nichts mehr.
+  if ((prev.usageData !== false) !== (next.usageData !== false)) add('usageData', next.usageData !== false)
   // Hauptkonto in Einstellungen › Konten gewählt, ohne die ID des Kontos
   if (next.primaryAccountId && prev.primaryAccountId !== next.primaryAccountId) add('primaryAccount', 'changed')
   // Terminerinnerung je Konto, ohne die ID des Kontos

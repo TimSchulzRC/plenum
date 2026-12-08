@@ -747,8 +747,14 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       const prev = settings
       settings = { ...settings, ...patch }
       store.saveSettings(settings)
+      // Vor dem Zählen: Das Ausschalten selbst geht nicht mehr raus, das Einschalten schon
+      const usageDataOn = settings.usageData !== false
+      const usageDataTurnedOn = usageDataOn && prev.usageData === false
+      analytics.setEnabled(usageDataOn)
       for (const c of settingsChanges(prev, settings)) analytics.track(c.event, c.props, { active: true })
-      syncSettingsProps()
+      // Was sich geändert hat, während nichts gesendet wurde, kommt mit dem Einschalten nach
+      if (usageDataTurnedOn) analytics.setProperties(settingsProps())
+      else syncSettingsProps()
       if (patch.theme) nativeTheme.themeSource = settings.theme
       if ('language' in patch) applyLocale()
       if ('timeFormat' in patch) setTimeFormat(settings.timeFormat)
@@ -1045,6 +1051,7 @@ void app.whenReady().then(() => {
   if (variant === 'dev' && !app.isPackaged) app.dock?.setIcon(join(app.getAppPath(), 'build/icon-dev.png'))
   refreshNotificationIcon()
   nativeTheme.themeSource = settings.theme
+  analytics.setEnabled(settings.usageData !== false)
   const launch = analytics.init({ variant, dynamic: () => ({ account_count: accounts.size }) })
   setupCrashReporting(isUiContents)
   let lastUpdate: UpdateState | undefined

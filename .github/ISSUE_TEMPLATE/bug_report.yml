@@ -1,39 +1,39 @@
-name: Fehler melden
-description: Etwas funktioniert nicht wie erwartet.
+name: Report a bug
+description: Something does not work as expected.
 labels: [bug]
 body:
   - type: textarea
-    id: beschreibung
+    id: description
     attributes:
-      label: Was ist passiert?
-      description: Was hast du gemacht, was hast du erwartet, was kam stattdessen?
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead? English or German.
     validations:
       required: true
   - type: textarea
-    id: schritte
+    id: steps
     attributes:
-      label: Schritte zum Nachstellen
+      label: Steps to reproduce
       placeholder: |
-        1. Chat öffnen
-        2. Nachricht mit Bild senden
+        1. Open a chat
+        2. Send a message with an image
         3. …
   - type: input
     id: version
     attributes:
-      label: App-Version
-      description: Steht unter „Über Plenum“, z. B. 0.1.0-nightly.20261118.12
+      label: App version
+      description: See "About Plenum", for example 0.1.0-nightly.20261118.12
     validations:
       required: true
   - type: input
     id: macos
     attributes:
-      label: macOS-Version und Mac
+      label: macOS version and Mac
       placeholder: macOS 26.1, MacBook Air M2
     validations:
       required: true
   - type: textarea
     id: log
     attributes:
-      label: Log-Auszug
-      description: "Aus ~/Library/Application Support/Plenum/logs/main.log. Bitte vorher Namen, Mailadressen und Nachrichteninhalte entfernen."
+      label: Log excerpt
+      description: "From ~/Library/Application Support/Plenum/logs/main.log. Please remove names, mail addresses and message contents first."
       render: text
