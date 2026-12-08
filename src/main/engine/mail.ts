@@ -3,7 +3,7 @@
 // (Mail.ReadWrite), zweiter Outlook REST v2.0 (Mail.ReadWrite und Mail.Send): Ein Graph-Token kann fehlen,
 // und senden darf nur der Outlook-Token. Beide verwenden dieselben IDs.
 // Ohne Electron-Abhängigkeit, damit die Tests die Datei direkt laden.
-import type { MailAddress, MailAttachment, MailDraft, MailFile, MailFolder, MailFolderKind, MailMessage, MailSummary } from '@shared/types'
+import type { MailAddress, MailAttachment, MailDraft, MailFile, MailFolder, MailFolderKind, MailMessage, MailReply, MailSummary } from '@shared/types'
 import type { WriteTexts } from './events'
 import { compareText, msg, t } from '@shared/i18n'
 
@@ -96,7 +96,82 @@ export function messageUrl(api: MailApi, id: string): string {
 export function conversationUrl(api: MailApi, conversationId: string): string {
   const p = (k: string) => (api === 'graph' ? k : pascal(k))
   const filter = `${p('conversationId')} eq '${conversationId.replace(/'/g, "''")}'`
-  return `${MAIL_BASE[api]}/messages?$top=50&$select=${select(api, ['id', 'from', 'sentDateTime', 'receivedDateTime', 'hasAttachments'])}&$filter=${encodeURIComponent(filter)}`
+  return `${MAIL_BASE[api]}/messages?$top=50&$select=${select(api, ['id', 'from', 'sentDateTime', 'receivedDateTime', 'hasAttachments', 'isDraft', 'parentFolderId'])}&$filter=${encodeURIComponent(filter)}`
+}
+
+// Eigene Antwort für die Chat-Ansicht: der neue Teil (uniqueBody), ohne das Zitat darunter. Den lässt
+// Exchange bei manchen Mails leer, dann gilt body (die Ansicht zeigt davon nur den obersten Teil).
+export function replyUrl(api: MailApi, id: string): string {
+  return `${MAIL_BASE[api]}/messages/${encodeURIComponent(id)}?$select=${select(api, ['id', 'from', 'toRecipients', 'ccRecipients', 'sentDateTime', 'receivedDateTime', 'subject', 'uniqueBody', 'body'])}`
+}
+
+// Gesendete Mails ab since, neueste zuerst, nur Verlauf, Zeit und Betreff: für den Hinweis „beantwortet“
+// oder „weitergeleitet“ im Posteingang
+export function sentSinceUrl(api: MailApi, since: number, top = 100): string {
+  const p = (k: string) => (api === 'graph' ? k : pascal(k))
+  const filter = `${p('receivedDateTime')} ge ${isoUtc(since)}`
+  return `${MAIL_BASE[api]}/${folders(api)}/${folderRef(api, 'sentitems')}/messages?$top=${top}&$select=${select(api, ['id', 'conversationId', 'receivedDateTime', 'subject'])}&$filter=${encodeURIComponent(filter)}&$orderby=${p('receivedDateTime')} desc`
+}
+
+const sentTime = (m: any) => Date.parse(m?.sentDateTime) || Date.parse(m?.receivedDateTime) || 0
+
+// Mails eines Verlaufs (conversationUrl) teilen: eigene gesendete (im Ordner „Gesendete Elemente“ oder
+// mit der eigenen Adresse als Absender) und die Sendezeiten der übrigen. Entwürfe zählen nicht.
+// mine: neueste zuerst, höchstens max.
+export function splitThread(items: any[], own: { sentFolderId?: string; address?: string }, max = 5): { mine: any[]; others: number[] } {
+  const address = own.address?.toLowerCase()
+  const isMine = (m: any) =>
+    (!!own.sentFolderId && m.parentFolderId === own.sentFolderId) || (!!address && String(m.from?.emailAddress?.address ?? '').toLowerCase() === address)
+  const list = items.filter((m) => m?.id && !m.isDraft)
+  return {
+    mine: list
+      .filter(isMine)
+      .sort((a, b) => sentTime(b) - sentTime(a))
+      .slice(0, max),
+    others: list.filter((m) => !isMine(m)).map(sentTime)
+  }
+}
+
+// Sichtbarer Inhalt: Text oder ein Bild
+const hasContent = (b: any) => {
+  const s = String(b?.content ?? '')
+  return /<img\b/i.test(s) || (String(b?.contentType ?? '').toLowerCase() === 'text' ? s : mailHtmlToText(s)).trim() !== ''
+}
+
+// Weiterleitung am Betreff erkennen: Exchange kennzeichnet sie sonst nur an der Originalmail. Das erste
+// Präfix zählt („WG: AW: …“ ist eine Weiterleitung, „AW: WG: …“ eine Antwort darauf). Deutsch, Englisch,
+// Französisch, Spanisch, Portugiesisch, Skandinavisch, Niederländisch.
+export const isForwardSubject = (subject: unknown): boolean => /^\s*(fwd?|wg|tr|rv|enc|vb|vs|doorst)\s*:/i.test(String(subject ?? ''))
+
+export function mapReply(m: any): MailReply {
+  const forward = isForwardSubject(m.subject)
+  // Weiterleitung ohne Notiz: Der ganze Text wäre nur die weitergeleitete Mail, die Ansicht zeigt eine Zeile
+  const body = hasContent(m.uniqueBody) ? m.uniqueBody : forward ? { contentType: m.uniqueBody?.contentType, content: '' } : (m.body ?? m.uniqueBody)
+  return {
+    id: String(m.id),
+    from: address(m.from),
+    to: addresses(m.toRecipients),
+    cc: addresses(m.ccRecipients),
+    sent: sentTime(m),
+    bodyType: String(body?.contentType ?? 'html').toLowerCase() === 'text' ? 'text' : 'html',
+    body: String(body?.content ?? ''),
+    ...(forward ? { forward: true } : {})
+  }
+}
+
+// Posteingang: Jede Mail bekommt die Zeit der neuesten eigenen gesendeten Mail im selben Verlauf,
+// wenn die nach ihr kam, und ob die eine Weiterleitung war. sent: Antwort von sentSinceUrl.
+export function markReplied(items: MailSummary[], sent: any[]): MailSummary[] {
+  const last = new Map<string, { at: number; forward: boolean }>()
+  for (const m of sent) {
+    const c = m?.conversationId
+    const at = Date.parse(m?.receivedDateTime) || 0
+    if (c && at > (last.get(c)?.at ?? 0)) last.set(c, { at, forward: isForwardSubject(m.subject) })
+  }
+  return items.map((m) => {
+    const x = m.conversationId ? last.get(m.conversationId) : undefined
+    return x && x.at > m.received ? { ...m, repliedAt: x.at, ...(x.forward ? { repliedForward: true } : {}) } : m
+  })
 }
 
 export function attachmentsUrl(api: MailApi, id: string): string {

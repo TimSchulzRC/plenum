@@ -1,4 +1,4 @@
-import type { MailImages, MailMessage, MailThreadFiles } from '@shared/types'
+import type { MailImages, MailMessage, MailThread } from '@shared/types'
 import { api } from '../api'
 import { PrefetchCache } from './cache'
 
@@ -10,16 +10,19 @@ const key = (accountId: string, id: string) => `${accountId}|${id}`
 
 export const cachedMail = (accountId: string, id: string): MailMessage | undefined => messages.peek(key(accountId, id))
 
-// Anhänge der Mails eines Verlaufs (Chat-Ansicht). Neue Antworten kommen dazu, deshalb nur kurz frisch.
-const threadFiles = new PrefetchCache<MailThreadFiles[]>({ maxEntries: 40, freshMs: 5 * 60_000 })
+// Verlauf für die Chat-Ansicht: Anhänge je Mail und eigene Antworten. Das Vorladen beim Überfahren
+// zeigt ihn beim Öffnen sofort, der Lesebereich lädt ihn trotzdem neu (fresh).
+const threads = new PrefetchCache<MailThread>({ maxEntries: 40, freshMs: 30_000 })
 
-export const cachedThreadFiles = (accountId: string, conversationId: string): MailThreadFiles[] | undefined => threadFiles.peek(key(accountId, conversationId))
+export const cachedThread = (accountId: string, conversationId: string): MailThread | undefined => threads.peek(key(accountId, conversationId))
 
-export function loadThreadFiles(accountId: string, conversationId: string, background = false): Promise<MailThreadFiles[]> {
+// fresh: nicht aus dem Speicher, etwa gleich nach dem Senden einer Antwort
+export function loadThread(accountId: string, conversationId: string, opts: { background?: boolean; fresh?: boolean } = {}): Promise<MailThread> {
   const k = key(accountId, conversationId)
-  const hit = threadFiles.peek(k)
-  if (hit && threadFiles.isFresh(k)) return Promise.resolve(hit)
-  return threadFiles.load(k, () => api.getMailThreadFiles(accountId, conversationId, background))
+  if (opts.fresh) threads.markStale(k)
+  const hit = threads.peek(k)
+  if (hit && threads.isFresh(k)) return Promise.resolve(hit)
+  return threads.load(k, () => api.getMailThread(accountId, conversationId, opts.background))
 }
 
 // background: nur vorgeladen, die geöffnete Mail geht im Postfach vor. fresh: nicht aus dem Speicher
@@ -39,10 +42,10 @@ export async function loadImageIndex(m: MailMessage): Promise<MailImages> {
 }
 
 // Beim Überfahren in der Liste: Mail und Bilder schon laden, hinter geöffneten Mails, in der Chat-Ansicht
-// (thread) auch die Anhänge des Verlaufs. Fehler zeigt erst das Öffnen. Entwürfe nicht.
+// (thread) auch den Verlauf mit Anhängen und eigenen Antworten. Fehler zeigt erst das Öffnen. Entwürfe nicht.
 export function prefetchMail(m: { accountId: string; id: string; isDraft: boolean; conversationId?: string }, thread = false): void {
   if (m.isDraft) return
-  if (thread && m.conversationId) void loadThreadFiles(m.accountId, m.conversationId, true).catch(() => undefined)
+  if (thread && m.conversationId) void loadThread(m.accountId, m.conversationId, { background: true }).catch(() => undefined)
   void loadMail(m.accountId, m.id, { background: true })
     .then((x) => {
       if (x.attachments.some((a) => a.isInline)) void api.prefetchMailImages(x.accountId, x.id)

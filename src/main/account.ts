@@ -8,7 +8,7 @@ import { TeamsApi, ApiError, clientMessageId } from './engine/api'
 import { amsImageIds, replaceInlineImages } from './engine/ams'
 import { channelFilesTarget, chatFilesTarget, filesEntry, inviteMembers, inviteRecipients, uploadDriveFile, type UploadTarget } from './engine/chat-files'
 import { inlineToLoad, Limiter, MailImageStore, type ImageEntry } from './engine/mail-images'
-import { contentId, mapAttachment, mapFolder, mapMessage, mapSummary, MAX_ATTACHMENT_BYTES, sortFolders, WELL_KNOWN, type MailQuery } from './engine/mail'
+import { contentId, mapAttachment, mapFolder, mapMessage, mapReply, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
 import { mailSignatures, parseSignatureBodies, parseSignatureList, signatureBodiesUrl, signatureListUrl } from './engine/outlook-signatures'
 import { MailDirectory, mailMatches } from './engine/mail-people'
 import { MAIL_WATCH_INTERVAL, MailWatch } from './mail-watch'
@@ -46,6 +46,8 @@ import type {
   MailMessage,
   MailPage,
   MailSummary,
+  MailReply,
+  MailThread,
   MailThreadFiles,
   MailReplyKind,
   CallLogEntry,
@@ -1839,8 +1841,32 @@ export class AccountService extends EventEmitter<AccountEvents> {
   // background: vorgeladen (Überfahren, nach dem Start). promoteMailList holt sie nach vorn, sobald man den Ordner öffnet.
   async listMail(folderId: string, next?: string, background = false): Promise<MailPage> {
     const res = await this.mailLimit.run(async () => this.api.mailMessages(folderId, next), !background, `list:${folderId}`)
-    const items: any[] = res?.value ?? []
-    return { items: items.map((m) => mapSummary(m, this.id)), next: res?.['@odata.nextLink'] || undefined }
+    const items = ((res?.value ?? []) as any[]).map((m) => mapSummary(m, this.id))
+    const page = { items, next: res?.['@odata.nextLink'] || undefined }
+    if (folderId !== 'inbox' && this.mailKinds.get(folderId) !== 'inbox') return page
+    return { ...page, items: await this.markReplied(items, background, folderId) }
+  }
+
+  // Posteingang: Welche Mails ich schon beantwortet habe, aus den gesendeten Mails seit der ältesten Mail
+  // der Seite. Scheitert die Abfrage, fehlt nur der Hinweis.
+  private async markReplied(items: MailSummary[], background: boolean, folderId: string): Promise<MailSummary[]> {
+    const since = Math.min(...items.map((m) => m.received).filter(Boolean))
+    if (!Number.isFinite(since)) return items
+    try {
+      // Neueste zuerst, bis zur ältesten Mail der Seite, höchstens fünf Seiten (500 gesendete Mails)
+      const sent: any[] = []
+      let next: string | undefined
+      for (let page = 0; page < 5; page++) {
+        const res = await this.mailLimit.run(() => this.api.mailSentSince(since, next), !background, `list:${folderId}`)
+        sent.push(...(res?.value ?? []))
+        next = res?.['@odata.nextLink'] || undefined
+        if (!next) break
+      }
+      return markReplied(items, sent)
+    } catch (e) {
+      log.warn(`[${this.id}] Gesendete Mails für den Posteingang nicht geladen: ${errorSummary(e)}`)
+      return items
+    }
   }
 
   // Für den MCP-Server: Ordner oder ganzes Postfach, neueste zuerst
@@ -1875,18 +1901,34 @@ export class AccountService extends EventEmitter<AccountEvents> {
     void this.mailImages.load(id, false).catch(() => undefined)
   }
 
-  // Anhänge der Mails im selben Verlauf, über alle Ordner, damit die Chat-Ansicht sie an die Blase hängt,
-  // mit der sie kamen. Eingebettete Bilder zählen nicht. Mails ohne Anhang fragt die App nicht weiter ab.
-  async getMailThreadFiles(conversationId: string, background = false): Promise<MailThreadFiles[]> {
+  // Verlauf für die Chat-Ansicht, über alle Ordner: Anhänge je Mail, damit die Ansicht sie an die Blase
+  // hängt, mit der sie kamen (eingebettete Bilder zählen nicht, Mails ohne Anhang fragt die App nicht weiter
+  // ab), und die eigenen gesendeten Mails mit ihrem neuen Teil, damit die Ansicht auch Antworten zeigt, die
+  // nicht in der geöffneten Mail stehen.
+  async getMailThread(conversationId: string, background = false): Promise<MailThread> {
     const high = !background
-    const res = await this.mailLimit.run(() => this.api.mailConversation(conversationId), high)
-    const found = ((res?.value ?? []) as any[]).filter((m) => m?.id && m.hasAttachments).slice(0, THREAD_FILE_MAILS)
-    const lists = await Promise.all(found.map((m) => this.mailLimit.run(() => listAttachments(this.api, String(m.id)), high)))
-    return found.flatMap((m, i): MailThreadFiles[] => {
+    const [res] = await Promise.all([this.mailLimit.run(() => this.api.mailConversation(conversationId), high), this.resolveMailKinds()])
+    const value = (res?.value ?? []) as any[]
+    const sentFolderId = [...this.mailKinds].find(([, k]) => k === 'sentitems')?.[0]
+    const { mine, others } = splitThread(value, { sentFolderId, address: this.record.upn })
+    const found = value.filter((m) => m?.id && m.hasAttachments).slice(0, THREAD_FILE_MAILS)
+    const [lists, replies] = await Promise.all([
+      Promise.all(found.map((m) => this.mailLimit.run(() => listAttachments(this.api, String(m.id)), high))),
+      Promise.all(
+        mine.map((m) =>
+          this.mailLimit.run(() => this.api.mailReply(String(m.id)), high).then(
+            (r) => mapReply(r),
+            (e) => (log.warn(`[${this.id}] Eigene Antwort im Verlauf nicht geladen: ${errorSummary(e)}`), undefined)
+          )
+        )
+      )
+    ])
+    const files = found.flatMap((m, i): MailThreadFiles[] => {
       const attachments = lists[i].map(mapAttachment).filter((a) => !a.isInline)
       if (!attachments.length) return []
       return [{ id: String(m.id), from: mapSummary(m, this.id).from, sent: Date.parse(m.sentDateTime) || Date.parse(m.receivedDateTime) || 0, attachments }]
     })
+    return { files, replies: replies.filter((r): r is MailReply => !!r), others }
   }
 
   // Welcher Inline-Anhang welches Bild ist, damit die Liste eingebettete Anhänge weglässt

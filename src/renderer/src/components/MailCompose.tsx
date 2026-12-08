@@ -24,6 +24,8 @@ export interface SentMail {
   at: number
   // mitgesendete Signatur (HTML)
   signature?: string
+  // Weiterleitung: Empfänger zur Anzeige (Name, sonst Adresse)
+  forward?: string[]
 }
 
 const TITLES: Record<ComposeState['kind'], Msg> = { new: msg('Neue E-Mail'), reply: msg('Antworten'), replyAll: msg('Allen antworten'), forward: msg('Weiterleiten') }
@@ -177,7 +179,9 @@ export function MailCompose({
         attachments: [...files.map(({ name, contentType, data }) => ({ name, contentType, data })), ...(sent?.files ?? [])]
       }
       await api.sendMail(accountId, draft, source && state.kind !== 'new' ? { id: source.id, kind: state.kind } : undefined)
-      onSent({ accountId, to: draft.to, cc: draft.cc, text, files: files.length, at: Date.now(), signature: sigHtml || undefined })
+      const names = new Map([...to, ...cc].map((a) => [a.address.toLowerCase(), a.name]))
+      const forward = state.kind === 'forward' ? [...toList, ...ccList].map((a) => names.get(a.toLowerCase()) || a) : undefined
+      onSent({ accountId, to: draft.to, cc: draft.cc, text, files: files.length, at: Date.now(), signature: sigHtml || undefined, forward })
     } catch (e) {
       setError(ipcErrorText(e))
       setBusy(false)

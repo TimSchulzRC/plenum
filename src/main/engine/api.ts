@@ -27,6 +27,8 @@ import {
   pascalize,
   recipientsPatch,
   replyDraftBody,
+  replyUrl,
+  sentSinceUrl,
   tokenValid,
   validFirst,
   wellKnownUrl,
@@ -553,6 +555,17 @@ export class TeamsApi {
 
   mailConversation(conversationId: string): Promise<any> {
     return this.mail((api) => [conversationUrl(api, conversationId)])
+  }
+
+  mailReply(id: string): Promise<any> {
+    return this.mail((api) => [replyUrl(api, id)])
+  }
+
+  mailSentSince(since: number, next?: string): Promise<any> {
+    if (next === undefined) return this.mail((api) => [sentSinceUrl(api, since)])
+    const api = mailPageApi(next)
+    if (!api) throw new ApiError(0, t('Ungültige Folgeseite'))
+    return this.mailRequest(api, next)
   }
 
   mailAttachments(id: string): Promise<any> {
