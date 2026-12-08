@@ -238,9 +238,10 @@ export function joinSources<S extends { event: { joinUrl?: string; iCalUId?: str
   return list.length ? list : sources
 }
 
-// Dieselbe Besprechung, nicht nur gleicher Titel und gleiche Zeit: gleiche iCal-UID oder gleicher Teilnahmelink
+// Dieselbe Besprechung, nicht nur gleicher Titel und gleiche Zeit: gleiche iCal-UID, nur ohne UID auf
+// einer Seite der gleiche Teilnahmelink (einen Link können zwei Termine teilen, eine UID nicht)
 export function sameMeetingId(a: { iCalUId?: string; joinUrl?: string }, b: { iCalUId?: string; joinUrl?: string }): boolean {
-  if (a.iCalUId && b.iCalUId && a.iCalUId.toLowerCase() === b.iCalUId.toLowerCase()) return true
+  if (a.iCalUId && b.iCalUId) return a.iCalUId.toLowerCase() === b.iCalUId.toLowerCase()
   return !!a.joinUrl && !!b.joinUrl && normalizeJoinUrl(a.joinUrl) === normalizeJoinUrl(b.joinUrl)
 }
 

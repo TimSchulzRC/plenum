@@ -388,4 +388,7 @@ test('Löschen: Kopien derselben Besprechung erkennen, nicht nur gleichen Titel 
   assert.equal(sameMeetingId({ joinUrl: 'https://teams.microsoft.com/l/meetup-join/x' }, { joinUrl: 'https://teams.microsoft.com/l/meetup-join/x' }), true)
   assert.equal(sameMeetingId({ iCalUId: 'A' }, { iCalUId: 'B' }), false)
   assert.equal(sameMeetingId({}, {}), false)
+  // Gleicher Link (z. B. persönlicher Besprechungsraum), aber verschiedene UIDs: zwei Termine
+  assert.equal(sameMeetingId({ iCalUId: 'A', joinUrl: 'https://teams.microsoft.com/l/meetup-join/x' }, { iCalUId: 'B', joinUrl: 'https://teams.microsoft.com/l/meetup-join/x' }), false)
+  assert.equal(sameMeetingId({ iCalUId: 'A', joinUrl: 'https://teams.microsoft.com/l/meetup-join/x' }, { joinUrl: 'https://teams.microsoft.com/l/meetup-join/x' }), true)
 })

@@ -991,7 +991,7 @@ const DELETE_NOTES: Record<NonNullable<ReturnType<typeof deleteNote>>, Msg> = {
 }
 
 // Teilnehmen, Chat und Löschen. Löschen fragt erst nach. Steht der Termin in mehreren eigenen Kalendern,
-// wählt man sie per Häkchen. Vorgewählt sind Kopien derselben Besprechung (UID oder Link wie die erste),
+// wählt man sie per Häkchen. Vorgewählt sind der angezeigte Termin und Kopien derselben Besprechung,
 // nicht solche, die nur Titel und Zeit teilen. Bei einer Serie nur dieses Vorkommen.
 function EventActions({
   m,
@@ -1016,7 +1016,8 @@ function EventActions({
   // Schon gelöschte Kopien, falls eine andere scheiterte und man es noch einmal versucht
   const [gone, setGone] = useState<string[]>([])
   const deletable = all.filter((s) => !gone.includes(s.accountId))
-  const [picked, setPicked] = useState(() => all.filter((s, i) => i === 0 || sameMeetingId(s.event, all[0].event)).map((s) => s.accountId))
+  // Vorgewählt: der angezeigte Termin und Kopien derselben Besprechung
+  const [picked, setPicked] = useState(() => all.filter((s) => s.event === m.event || sameMeetingId(s.event, m.event)).map((s) => s.accountId))
   const chosen = deletable.length > 1 ? deletable.filter((s) => picked.includes(s.accountId)) : deletable
   if (!confirm || !deletable.length) {
     return (
