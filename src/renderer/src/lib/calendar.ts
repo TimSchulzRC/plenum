@@ -238,6 +238,12 @@ export function joinSources<S extends { event: { joinUrl?: string; iCalUId?: str
   return list.length ? list : sources
 }
 
+// Dieselbe Besprechung, nicht nur gleicher Titel und gleiche Zeit: gleiche iCal-UID oder gleicher Teilnahmelink
+export function sameMeetingId(a: { iCalUId?: string; joinUrl?: string }, b: { iCalUId?: string; joinUrl?: string }): boolean {
+  if (a.iCalUId && b.iCalUId && a.iCalUId.toLowerCase() === b.iCalUId.toLowerCase()) return true
+  return !!a.joinUrl && !!b.joinUrl && normalizeJoinUrl(a.joinUrl) === normalizeJoinUrl(b.joinUrl)
+}
+
 // Was das Löschen bei anderen auslöst. Organisiert man den Termin und hat Eingeladene, schickt Exchange
 // ihnen eine Absage. Als Eingeladener verschwindet er nur aus dem eigenen Kalender, der Organisator
 // erfährt nichts. organizer undefined: unbekannt, attendees undefined: Liste noch nicht geladen.

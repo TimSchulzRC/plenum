@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ACCOUNT_COLORS, EVENT_GAP, accountColor, defaultCalendar, writableCalendars, allDayOn, calendarKey, calendarShown, deleteNote, monthGrid, dragRange, eventBox, findMeetingChat, shownSpan, ipcErrorText, joinSources, localTime, meetingLink, mergeCalendars, parseAttendees, planEvents, splitLinks, takeAddresses, wallHours } from '../src/renderer/src/lib/calendar.ts'
+import { ACCOUNT_COLORS, EVENT_GAP, accountColor, defaultCalendar, writableCalendars, allDayOn, calendarKey, calendarShown, deleteNote, sameMeetingId, monthGrid, dragRange, eventBox, findMeetingChat, shownSpan, ipcErrorText, joinSources, localTime, meetingLink, mergeCalendars, parseAttendees, planEvents, splitLinks, takeAddresses, wallHours } from '../src/renderer/src/lib/calendar.ts'
 
 process.env.TZ = 'Europe/Berlin'
 
@@ -381,4 +381,11 @@ test('Löschen: Hinweis, was andere davon merken', () => {
   assert.equal(deleteNote([{ organizer: false, attendees: 4, cancelled: true }]), undefined)
   // In zwei Konten, eins organisiert: die Absage zählt
   assert.equal(deleteNote([{ organizer: false, attendees: 2 }, { organizer: true, attendees: 2 }]), 'cancel')
+})
+
+test('Löschen: Kopien derselben Besprechung erkennen, nicht nur gleichen Titel und gleiche Zeit', () => {
+  assert.equal(sameMeetingId({ iCalUId: 'ABC' }, { iCalUId: 'abc' }), true)
+  assert.equal(sameMeetingId({ joinUrl: 'https://teams.microsoft.com/l/meetup-join/x' }, { joinUrl: 'https://teams.microsoft.com/l/meetup-join/x' }), true)
+  assert.equal(sameMeetingId({ iCalUId: 'A' }, { iCalUId: 'B' }), false)
+  assert.equal(sameMeetingId({}, {}), false)
 })

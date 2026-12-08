@@ -1,4 +1,4 @@
-import { Button, Menu, MenuButton, MenuItem, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Popover, PopoverSurface, Spinner, SplitButton, ToggleButton, Tooltip, type MenuButtonProps } from '@fluentui/react-components'
+import { Button, Checkbox, Menu, MenuButton, MenuItem, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Popover, PopoverSurface, Spinner, SplitButton, ToggleButton, Tooltip, type MenuButtonProps } from '@fluentui/react-components'
 import {
   Add20Regular,
   ChevronLeft20Regular,
@@ -46,6 +46,7 @@ import {
   joinSources,
   meetingLink,
   mergeCalendars,
+  sameMeetingId,
   splitLinks,
   wallHours,
   writableCalendars,
@@ -989,8 +990,9 @@ const DELETE_NOTES: Record<NonNullable<ReturnType<typeof deleteNote>>, Msg> = {
   silent: 'Der Organisator bekommt keine Nachricht.'
 }
 
-// Teilnehmen, Chat und Löschen. Löschen fragt erst nach und nimmt den Termin aus allen eigenen Kalendern,
-// in denen er steht, damit er wirklich verschwindet. Bei einer Serie nur dieses Vorkommen.
+// Teilnehmen, Chat und Löschen. Löschen fragt erst nach. Steht der Termin in mehreren eigenen Kalendern,
+// wählt man sie per Häkchen. Vorgewählt sind Kopien derselben Besprechung (UID oder Link wie die erste),
+// nicht solche, die nur Titel und Zeit teilen. Bei einer Serie nur dieses Vorkommen.
 function EventActions({
   m,
   details,
@@ -1014,6 +1016,8 @@ function EventActions({
   // Schon gelöschte Kopien, falls eine andere scheiterte und man es noch einmal versucht
   const [gone, setGone] = useState<string[]>([])
   const deletable = all.filter((s) => !gone.includes(s.accountId))
+  const [picked, setPicked] = useState(() => all.filter((s, i) => i === 0 || sameMeetingId(s.event, all[0].event)).map((s) => s.accountId))
+  const chosen = deletable.length > 1 ? deletable.filter((s) => picked.includes(s.accountId)) : deletable
   if (!confirm || !deletable.length) {
     return (
       <div className="ev-actions">
@@ -1028,7 +1032,7 @@ function EventActions({
     )
   }
   const note = deleteNote(
-    deletable.map((s) => {
+    chosen.map((s) => {
       const a = byId(s.accountId)
       const r = ownResponse(s.event, { address: a?.upn, name: a?.displayName })
       return {
@@ -1044,12 +1048,12 @@ function EventActions({
     const done: { accountId: string; id: string }[] = []
     const errors: string[] = []
     // Nacheinander: Exchange drosselt gleichzeitige Anfragen je Postfach
-    for (const s of deletable) {
+    for (const s of chosen) {
       try {
         await api.deleteEvent(s.accountId, s.event.id)
         done.push({ accountId: s.accountId, id: s.event.id })
       } catch (e) {
-        errors.push(deletable.length > 1 ? `${name(byId(s.accountId))}: ${ipcErrorText(e)}` : ipcErrorText(e))
+        errors.push(chosen.length > 1 ? `${name(byId(s.accountId))}: ${ipcErrorText(e)}` : ipcErrorText(e))
       }
     }
     setBusy(false)
@@ -1060,11 +1064,23 @@ function EventActions({
   return (
     <div className="ev-confirm" role="alertdialog" aria-label={t('Termin löschen?')}>
       <div className="ev-confirm-title">{t('Termin löschen?')}</div>
-      {deletable.length > 1 && <div>{t('Er verschwindet aus den Kalendern von {list}.', { list: deletable.map((s) => name(byId(s.accountId))).join(', ') })}</div>}
+      {deletable.length > 1 && (
+        <div className="ev-confirm-cals">
+          {deletable.map((s) => (
+            <Checkbox
+              key={s.accountId}
+              label={name(byId(s.accountId))}
+              checked={picked.includes(s.accountId)}
+              disabled={busy}
+              onChange={(_e, d) => setPicked((p) => (d.checked ? [...p, s.accountId] : p.filter((id) => id !== s.accountId)))}
+            />
+          ))}
+        </div>
+      )}
       {note && <div>{t(DELETE_NOTES[note])}</div>}
       {error && <div className="ev-confirm-error">{error}</div>}
       <div className="ev-actions">
-        <Button appearance="primary" className="ev-confirm-delete" disabled={busy} icon={busy ? <Spinner size="tiny" /> : <Delete20Regular />} onClick={() => void remove()}>
+        <Button appearance="primary" className="ev-confirm-delete" disabled={busy || !chosen.length} icon={busy ? <Spinner size="tiny" /> : <Delete20Regular />} onClick={() => void remove()}>
           {t('Löschen')}
         </Button>
         <Button disabled={busy} onClick={() => setConfirm(false)}>

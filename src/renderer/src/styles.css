@@ -2304,6 +2304,11 @@ button {
 .ev-confirm-title {
   font-weight: 600;
 }
+.ev-confirm-cals {
+  display: flex;
+  flex-direction: column;
+  margin-left: -8px;
+}
 .ev-confirm-error {
   color: var(--danger-fg);
   white-space: pre-line;

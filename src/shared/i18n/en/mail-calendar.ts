@@ -146,7 +146,6 @@ export default {
   'Du organisierst diesen Termin': 'You’re the organizer',
   'Termin löschen': 'Delete event',
   'Termin löschen?': 'Delete this event?',
-  'Er verschwindet aus den Kalendern von {list}.': 'It will be removed from the calendars of {list}.',
   'Die Eingeladenen bekommen eine Absage.': 'Attendees will get a cancellation.',
   'Hat er Eingeladene, bekommen sie eine Absage.': 'If it has attendees, they will get a cancellation.',
   'Der Organisator bekommt keine Nachricht.': 'The organizer won’t be notified.',
