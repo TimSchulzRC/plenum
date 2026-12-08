@@ -817,7 +817,7 @@ export function MailView(): JSX.Element {
             onSent={(at, forward) => {
               // Hinweis „beantwortet“ oder „weitergeleitet“ im Posteingang gleich, der nächste Abruf bestätigt ihn
               const cur = selRef.current
-              if (!open.draft && (cur.kind === 'all' || cur.folderKind === 'inbox')) patchItem(open, { repliedAt: at, repliedForward: forward })
+              if (!open.draft && (cur.kind === 'all' || (cur.kind === 'folder' && cur.folderKind === 'inbox'))) patchItem(open, { repliedAt: at, repliedForward: forward })
               refreshFolder(open.accountId, 'sentitems')
             }}
             onUnread={async (m) => {
