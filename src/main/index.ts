@@ -266,6 +266,8 @@ const reminders = new EventReminders()
 // Konten, deren Kalender mindestens einmal abgefragt wurde, und laufende Abfragen
 const reminderFetched = new Set<string>()
 const reminderFetching = new Set<string>()
+// Während einer laufenden Abfrage geändert (Termin gelöscht): danach noch einmal abfragen
+const reminderStale = new Set<string>()
 // Letzter Fehler je Konto, damit das Log nicht alle zwei Minuten dasselbe schreibt
 const reminderErrors = new Map<string, string>()
 
@@ -296,7 +298,11 @@ async function fetchReminders(acct: AccountService): Promise<void> {
     reminders.drop(acct.id)
     return
   }
-  if (acct.engine.status !== 'ready' || reminderFetching.has(acct.id)) return
+  if (acct.engine.status !== 'ready') return
+  if (reminderFetching.has(acct.id)) {
+    reminderStale.add(acct.id)
+    return
+  }
   reminderFetching.add(acct.id)
   reminderFetched.add(acct.id)
   try {
@@ -304,6 +310,8 @@ async function fetchReminders(acct: AccountService): Promise<void> {
     const events = await acct.getCalendar(start, end)
     // Während des Abrufs entfernt oder ausgeschaltet
     if (!accounts.has(acct.id) || eventReminderFor(settings, acct.id) === false) return
+    // Veraltet (Termin inzwischen gelöscht): nicht übernehmen, finally fragt neu
+    if (reminderStale.has(acct.id)) return
     reminders.setEvents(acct.id, events)
     if (reminderErrors.delete(acct.id)) log.info(`[${acct.id}] Kalender für Erinnerungen wieder erreichbar`)
     remindEvents()
@@ -313,6 +321,7 @@ async function fetchReminders(acct: AccountService): Promise<void> {
     reminderErrors.set(acct.id, text)
   } finally {
     reminderFetching.delete(acct.id)
+    if (reminderStale.delete(acct.id)) void fetchReminders(acct)
   }
 }
 
@@ -677,6 +686,12 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     },
     respondToEvent: (id, eventId, r) => microsoft(id).respondToEvent(eventId, r),
     getEventSeriesId: async (id, eventId) => (await microsoft(id).getEventSeriesId(eventId)) ?? null,
+    deleteEvent: async (id, eventId) => {
+      const acct = microsoft(id)
+      await acct.deleteEvent(eventId)
+      // Keine Erinnerung an einen Termin, den es nicht mehr gibt
+      void fetchReminders(acct)
+    },
     getMailFolders: (id, background) => source(id).getMailFolders(background),
     getMailUnread: (id) => source(id).getMailUnread(),
     listMail: (id, folderId, next, background) => source(id).listMail(folderId, next, background),

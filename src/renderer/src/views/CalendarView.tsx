@@ -1,4 +1,4 @@
-import { Button, Menu, MenuButton, MenuItem, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Popover, PopoverSurface, Spinner, SplitButton, ToggleButton, Tooltip, type MenuButtonProps } from '@fluentui/react-components'
+import { Button, Checkbox, Menu, MenuButton, MenuItem, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Popover, PopoverSurface, Spinner, SplitButton, ToggleButton, Tooltip, type MenuButtonProps } from '@fluentui/react-components'
 import {
   Add20Regular,
   ChevronLeft20Regular,
@@ -20,10 +20,11 @@ import {
   CheckmarkCircle12Filled,
   QuestionCircle12Filled,
   DismissCircle12Filled,
-  PersonCircle16Regular
+  PersonCircle16Regular,
+  Delete20Regular
 } from '@fluentui/react-icons'
 import { addDays, startOfWeek, isSameDay } from 'date-fns'
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import type { AccountInfo, AttendeeResponse, CalendarEvent, CalendarInfo, EventAttendees, EventReply } from '@shared/types'
 import { t, tn, type Msg } from '@shared/i18n'
 import { countResponses, eventAttendees, ownResponse, type OwnResponse } from '@shared/attendees'
@@ -36,6 +37,7 @@ import {
   allDayOn,
   calendarKey,
   calendarShown,
+  deleteNote,
   dragRange,
   eventBox,
   shownSpan,
@@ -44,6 +46,7 @@ import {
   joinSources,
   meetingLink,
   mergeCalendars,
+  sameMeetingId,
   splitLinks,
   wallHours,
   writableCalendars,
@@ -371,6 +374,27 @@ export function CalendarView(): JSX.Element {
       preferred(m).accountId
     )
 
+  // Löschen geht in Microsoft-Kalendern des Kontos selbst, nicht in iCloud, geteilten oder schreibgeschützten Kalendern
+  const deletable = (m: Merged) =>
+    m.sources.filter((s) => {
+      const cal = calendarOf(s.accountId, s.event.calendarId)
+      return byId(s.accountId)?.kind !== 'icloud' && !cal?.owner && !cal?.readOnly
+    })
+
+  // Gelöschte Kopien gleich aus der Ansicht nehmen, der nächste Abruf bestätigt es
+  const removeEvents = (done: { accountId: string; id: string }[], closePopover: boolean) => {
+    setResults((x) => {
+      const next = { ...x }
+      for (const d of done) {
+        const r = next[d.accountId]
+        if (r?.events) next[d.accountId] = { ...r, events: r.events.filter((e) => e.id !== d.id) }
+      }
+      return next
+    })
+    if (closePopover) setOpen(null)
+    setReload((n) => n + 1)
+  }
+
   const defaultAccount = () => {
     const ready = accounts.filter((a) => a.status === 'ready')
     return (ready.find((a) => a.id === primaryId) ?? ready[0] ?? accounts.find((a) => a.id === primaryId) ?? accounts[0])?.id
@@ -620,26 +644,37 @@ export function CalendarView(): JSX.Element {
       {open && (
         <Popover open onOpenChange={(_e, d) => !d.open && setOpen(null)} positioning={{ target: open.el, position: 'after' }} withArrow>
           <PopoverSurface style={{ width: 360 }}>
-            <EventDetails
-              key={open.m.key}
-              m={open.m}
-              multi={colored}
-              where={(s) => [calendarOf(s.accountId, s.event.calendarId)?.name, multi && name(byId(s.accountId))].filter(Boolean).join(' · ') || name(byId(s.accountId))}
-              color={(s) => eventColor(s.accountId, s.event)}
-              moveTargets={moveTargets}
-              onMove={moveEvent}
-              calColor={(s, c) => calColor(s.accountId, c)}
-              accountName={(s) => (multi ? name(byId(s.accountId)) : undefined)}
-              addressOf={(id) => byId(id)?.upn}
-              accountId={preferred(open.m).accountId}
-              // Aus dem aktuellen Stand, damit eine neue Antwort nach dem Neuladen auch hier steht
-              own={own(merged.find((x) => x.key === open.m.key) ?? open.m)}
-            />
-            <div style={{ display: 'flex', gap: 8 }}>
-              {joinUrlFor(open.m, preferred(open.m).accountId) && <JoinButton m={open.m} active={primaryId} byId={byId} onJoin={(id) => join(open.m, id)} />}
-              <ChatButton m={open.m} preferred={preferred(open.m).accountId} onOpen={openChat} />
-            </div>
-            {replyable(open.m).length > 0 && <EventReplyBox key={open.m.key} sources={replyable(open.m)} name={(id) => name(byId(id))} onReplied={replied} />}
+            <EventPopover key={open.m.key} m={open.m} accountId={preferred(open.m).accountId}>
+              {(details) => (
+                <>
+                  <EventDetails
+                    m={open.m}
+                    details={details}
+                    multi={colored}
+                    where={(s) => [calendarOf(s.accountId, s.event.calendarId)?.name, multi && name(byId(s.accountId))].filter(Boolean).join(' · ') || name(byId(s.accountId))}
+                    color={(s) => eventColor(s.accountId, s.event)}
+                    moveTargets={moveTargets}
+                    onMove={moveEvent}
+                    calColor={(s, c) => calColor(s.accountId, c)}
+                    accountName={(s) => (multi ? name(byId(s.accountId)) : undefined)}
+                    addressOf={(id) => byId(id)?.upn}
+                    accountId={preferred(open.m).accountId}
+                    // Aus dem aktuellen Stand, damit eine neue Antwort nach dem Neuladen auch hier steht
+                    own={own(merged.find((x) => x.key === open.m.key) ?? open.m)}
+                  />
+                  <EventActions
+                    m={open.m}
+                    details={details}
+                    deletable={deletable(open.m)}
+                    byId={byId}
+                    onDeleted={removeEvents}
+                    join={joinUrlFor(open.m, preferred(open.m).accountId) && <JoinButton m={open.m} active={primaryId} byId={byId} onJoin={(id) => join(open.m, id)} />}
+                    chat={<ChatButton m={open.m} preferred={preferred(open.m).accountId} onOpen={openChat} />}
+                    reply={replyable(open.m).length > 0 && <EventReplyBox key={open.m.key} sources={replyable(open.m)} name={(id) => name(byId(id))} onReplied={replied} />}
+                  />
+                </>
+              )}
+            </EventPopover>
           </PopoverSurface>
         </Popover>
       )}
@@ -674,6 +709,7 @@ type Source = Merged['sources'][number]
 
 function EventDetails({
   m,
+  details,
   multi,
   where,
   color,
@@ -686,6 +722,7 @@ function EventDetails({
   own
 }: {
   m: Merged
+  details: EventDetailsState
   multi: boolean
   // Kalender und Konto einer Kopie, mit ihrer Farbe
   where: (s: Source) => string
@@ -700,7 +737,6 @@ function EventDetails({
   own?: OwnResponse
 }): JSX.Element {
   const ev = m.event
-  const details = useEventDetails(m, accountId)
   // Einladungstext aus der Kopie des bevorzugten Kontos, sonst aus einer anderen
   const body = details.loaded[accountId]?.body ?? Object.values(details.loaded).find((r) => r.body)?.body
   return (
@@ -862,7 +898,14 @@ function OwnMark({ r }: { r?: OwnResponse }): JSX.Element | null {
 
 // Beim Öffnen je Konto nachladen: Kopien ohne Teilnehmerliste (auch wenn eine andere eine hat: Die des
 // Organisators kennt die Antworten) und die des bevorzugten Kontos für den Einladungstext.
-function useEventDetails(m: Merged, accountId: string): { loaded: Record<string, EventAttendees>; pending: boolean } {
+type EventDetailsState = { loaded: Record<string, EventAttendees>; pending: boolean }
+
+// Lädt die Details einmal für Anzeige und Löschen-Hinweis
+function EventPopover({ m, accountId, children }: { m: Merged; accountId: string; children: (details: EventDetailsState) => JSX.Element }): JSX.Element {
+  return children(useEventDetails(m, accountId))
+}
+
+function useEventDetails(m: Merged, accountId: string): EventDetailsState {
   const wanted = m.sources.filter((s) => !s.event.attendees || s.accountId === accountId)
   const [loaded, setLoaded] = useState<Record<string, EventAttendees>>({})
   const [pending, setPending] = useState(wanted.length > 0)
@@ -883,7 +926,7 @@ function useEventDetails(m: Merged, accountId: string): { loaded: Record<string,
 
 // Organisator und Eingeladene mit ihrer Antwort. Die Liste aus mt-v2.1 hat keine Teilnehmer, dann
 // lädt der Termin sie beim Öffnen je Konto nach (useEventDetails). Ohne Teilnehmer steht nur der Organisator da.
-function Attendees({ m, details: { loaded, pending }, accountId, addressOf }: { m: Merged; details: ReturnType<typeof useEventDetails>; accountId: string; addressOf: (id: string) => string | undefined }): JSX.Element | null {
+function Attendees({ m, details: { loaded, pending }, accountId, addressOf }: { m: Merged; details: EventDetailsState; accountId: string; addressOf: (id: string) => string | undefined }): JSX.Element | null {
   const sources = m.sources.map((s) => {
     const r = loaded[s.accountId]
     return r && !s.event.attendees ? { ...s, event: { ...s.event, attendees: r.attendees, organizerEmail: s.event.organizerEmail ?? r.organizerEmail } } : s
@@ -941,6 +984,120 @@ function Attendees({ m, details: { loaded, pending }, accountId, addressOf }: { 
           )
         })}
       </ul>
+    </div>
+  )
+}
+
+const DELETE_NOTES: Record<NonNullable<ReturnType<typeof deleteNote>>, Msg> = {
+  cancel: 'Die Eingeladenen bekommen eine Absage.',
+  'maybe-cancel': 'Hat er Eingeladene, bekommen sie eine Absage.',
+  silent: 'Der Organisator bekommt keine Nachricht.'
+}
+
+// Teilnehmen, Chat und Löschen. Löschen fragt erst nach. Steht der Termin in mehreren eigenen Kalendern,
+// wählt man sie per Häkchen. Vorgewählt sind der angezeigte Termin und Kopien derselben Besprechung,
+// nicht solche, die nur Titel und Zeit teilen. Bei einer Serie nur dieses Vorkommen.
+function EventActions({
+  m,
+  details,
+  deletable: all,
+  byId,
+  onDeleted,
+  join,
+  chat,
+  reply
+}: {
+  m: Merged
+  details: EventDetailsState
+  deletable: Merged['sources']
+  byId: (id: string) => AccountInfo | undefined
+  onDeleted: (done: { accountId: string; id: string }[], closePopover: boolean) => void
+  join: ReactNode
+  chat: ReactNode
+  // Antwortbereich unter den Knöpfen, ausgeblendet, solange die Rückfrage zum Löschen offen ist
+  reply: ReactNode
+}): JSX.Element {
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  // Schon gelöschte Kopien, falls eine andere scheiterte und man es noch einmal versucht
+  const [gone, setGone] = useState<string[]>([])
+  const deletable = all.filter((s) => !gone.includes(s.accountId))
+  // Vorgewählt: der angezeigte Termin und Kopien derselben Besprechung
+  const [picked, setPicked] = useState(() => all.filter((s) => s.event === m.event || sameMeetingId(s.event, m.event)).map((s) => s.accountId))
+  const chosen = deletable.length > 1 ? deletable.filter((s) => picked.includes(s.accountId)) : deletable
+  if (!confirm || !deletable.length) {
+    return (
+      <>
+        <div className="ev-actions">
+          {join}
+          {chat}
+          {deletable.length > 0 && (
+            <Tooltip content={t('Termin löschen')} relationship="label">
+              <Button className="ev-delete" appearance="subtle" icon={<Delete20Regular />} onClick={() => setConfirm(true)} />
+            </Tooltip>
+          )}
+        </div>
+        {reply}
+      </>
+    )
+  }
+  const note = deleteNote(
+    chosen.map((s) => {
+      const a = byId(s.accountId)
+      const r = ownResponse(s.event, { address: a?.upn, name: a?.displayName })
+      return {
+        organizer: r === 'organizer' ? true : r ? false : undefined,
+        attendees: (s.event.attendees ?? details.loaded[s.accountId]?.attendees)?.length,
+        cancelled: s.event.isCancelled
+      }
+    })
+  )
+  const remove = async () => {
+    setBusy(true)
+    setError(undefined)
+    const done: { accountId: string; id: string }[] = []
+    const errors: string[] = []
+    // Nacheinander: Exchange drosselt gleichzeitige Anfragen je Postfach
+    for (const s of chosen) {
+      try {
+        await api.deleteEvent(s.accountId, s.event.id)
+        done.push({ accountId: s.accountId, id: s.event.id })
+      } catch (e) {
+        errors.push(chosen.length > 1 ? `${name(byId(s.accountId))}: ${ipcErrorText(e)}` : ipcErrorText(e))
+      }
+    }
+    setBusy(false)
+    setGone((g) => [...g, ...done.map((d) => d.accountId)])
+    if (errors.length) setError(errors.join('\n'))
+    if (done.length) onDeleted(done, !errors.length)
+  }
+  return (
+    <div className="ev-confirm" role="alertdialog" aria-label={t('Termin löschen?')}>
+      <div className="ev-confirm-title">{t('Termin löschen?')}</div>
+      {deletable.length > 1 && (
+        <div className="ev-confirm-cals">
+          {deletable.map((s) => (
+            <Checkbox
+              key={s.accountId}
+              label={name(byId(s.accountId))}
+              checked={picked.includes(s.accountId)}
+              disabled={busy}
+              onChange={(_e, d) => setPicked((p) => (d.checked ? [...p, s.accountId] : p.filter((id) => id !== s.accountId)))}
+            />
+          ))}
+        </div>
+      )}
+      {note && <div>{t(DELETE_NOTES[note])}</div>}
+      {error && <div className="ev-confirm-error">{error}</div>}
+      <div className="ev-actions">
+        <Button appearance="primary" className="ev-confirm-delete" disabled={busy || !chosen.length} icon={busy ? <Spinner size="tiny" /> : <Delete20Regular />} onClick={() => void remove()}>
+          {t('Löschen')}
+        </Button>
+        <Button disabled={busy} onClick={() => setConfirm(false)}>
+          {t('Abbrechen')}
+        </Button>
+      </div>
     </div>
   )
 }

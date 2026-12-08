@@ -107,6 +107,7 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | --- | --- | --- |
 | `calendar_event_created` | Termin angelegt | `all_day`, `teams_meeting`, `attendees` (Anzahl), `has_location`, `has_body` |
 | `calendar_event_responded` | Auf eine Einladung geantwortet | `reply` (`accept`, `tentative`, `decline`), `send_response`, `has_comment` |
+| `calendar_event_deleted` | Termin gelöscht | – |
 
 ### E-Mail
 

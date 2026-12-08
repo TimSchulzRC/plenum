@@ -238,6 +238,26 @@ export function joinSources<S extends { event: { joinUrl?: string; iCalUId?: str
   return list.length ? list : sources
 }
 
+// Dieselbe Besprechung, nicht nur gleicher Titel und gleiche Zeit: gleiche iCal-UID, nur ohne UID auf
+// einer Seite der gleiche Teilnahmelink (einen Link können zwei Termine teilen, eine UID nicht)
+export function sameMeetingId(a: { iCalUId?: string; joinUrl?: string }, b: { iCalUId?: string; joinUrl?: string }): boolean {
+  if (a.iCalUId && b.iCalUId) return a.iCalUId.toLowerCase() === b.iCalUId.toLowerCase()
+  return !!a.joinUrl && !!b.joinUrl && normalizeJoinUrl(a.joinUrl) === normalizeJoinUrl(b.joinUrl)
+}
+
+// Was das Löschen bei anderen auslöst. Organisiert man den Termin und hat Eingeladene, schickt Exchange
+// ihnen eine Absage. Als Eingeladener verschwindet er nur aus dem eigenen Kalender, der Organisator
+// erfährt nichts. organizer undefined: unbekannt, attendees undefined: Liste noch nicht geladen.
+export type DeleteNote = 'cancel' | 'maybe-cancel' | 'silent' | undefined
+
+export function deleteNote(copies: { organizer?: boolean; attendees?: number; cancelled?: boolean }[]): DeleteNote {
+  const live = copies.filter((c) => !c.cancelled)
+  if (live.some((c) => c.organizer === true && (c.attendees ?? 0) > 0)) return 'cancel'
+  if (live.some((c) => c.organizer !== false && (c.attendees === undefined || (c.organizer === undefined && c.attendees > 0)))) return 'maybe-cancel'
+  if (live.some((c) => c.organizer === false)) return 'silent'
+  return undefined
+}
+
 // Electron setzt „Error invoking remote method 'api': Error: “ vor jede Meldung aus dem Hauptprozess
 export function ipcErrorText(e: unknown): string {
   return (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
