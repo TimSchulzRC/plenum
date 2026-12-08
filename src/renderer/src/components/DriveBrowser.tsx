@@ -75,12 +75,12 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
   const [newFolder, setNewFolder] = useState(false)
   const [reload, setReload] = useState(0)
   const fileInput = useRef<HTMLInputElement>(null)
-  // Ort, den die Liste gerade zeigt. Späte Antworten für einen anderen Ort fallen weg.
-  const shown = useRef(key)
-  shown.current = key
+  // Zählt jedes Laden der ersten Seite. Eine Folgeseite, die danach ankommt, gehört zu einem alten Stand.
+  const loads = useRef(0)
 
   useEffect(() => {
     let alive = true
+    loads.current++
     setPage(pages.get(key) ?? null)
     setError(null)
     setSelected(null)
@@ -108,17 +108,17 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
 
   const loadMore = () => {
     if (!page?.next || loadingMore) return
-    const from = key
+    const from = loads.current
     setLoadingMore(true)
     api
       .listDrive(accountId, here.loc, page.next)
       .then((more) => {
-        if (shown.current !== from) return
+        if (loads.current !== from) return
         const merged = { ...page, items: [...page.items, ...more.items], next: more.next }
-        pages.set(from, merged)
+        pages.set(key, merged)
         setPage(merged)
       })
-      .catch((e) => shown.current === from && setNotice({ kind: 'error', text: ipcErrorText(e) }))
+      .catch((e) => loads.current === from && setNotice({ kind: 'error', text: ipcErrorText(e) }))
       .finally(() => setLoadingMore(false))
   }
 
