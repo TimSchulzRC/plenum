@@ -11,6 +11,7 @@ import { inlineToLoad, Limiter, MailImageStore, type ImageEntry } from './engine
 import { contentId, mapAttachment, mapFolder, mapMessage, mapSummary, MAX_ATTACHMENT_BYTES, sortFolders, WELL_KNOWN, type MailQuery } from './engine/mail'
 import { mailSignatures, parseSignatureBodies, parseSignatureList, signatureBodiesUrl, signatureListUrl } from './engine/outlook-signatures'
 import { MailDirectory, mailMatches } from './engine/mail-people'
+import { MAIL_WATCH_INTERVAL, MailWatch } from './mail-watch'
 import {
   conversationKind,
   eventBodyText,
@@ -91,7 +92,8 @@ export interface AccountRecord {
 export interface NotifyPayload {
   accountId: string
   conversationId: string
-  kind: 'chat' | 'channel' | 'activity'
+  // Bei kind 'mail' ist conversationId die ID der Mail
+  kind: 'chat' | 'channel' | 'activity' | 'mail'
   title: string
   body: string
   senderMri?: string
@@ -146,6 +148,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
   private deltaTimer?: NodeJS.Timeout
   private intervalTimer?: NodeJS.Timeout
   private presenceTimer?: NodeJS.Timeout
+  private mailWatchTimer?: NodeJS.Timeout
   private snapshotTimer?: NodeJS.Timeout
   private realtimeTimer?: NodeJS.Timeout
   private receiptTimer?: NodeJS.Timeout
@@ -346,6 +349,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     clearTimeout(this.deltaTimer)
     clearInterval(this.intervalTimer)
     clearInterval(this.presenceTimer)
+    clearInterval(this.mailWatchTimer)
     clearTimeout(this.snapshotTimer)
     clearTimeout(this.peopleTimer)
     clearTimeout(this.realtimeTimer)
@@ -392,6 +396,12 @@ export class AccountService extends EventEmitter<AccountEvents> {
     }, SYNC_INTERVAL)
     clearInterval(this.presenceTimer)
     this.presenceTimer = setInterval(() => void this.refreshPresence(), PRESENCE_INTERVAL)
+    // Gastmandanten haben im fremden Mandanten kein Postfach
+    clearInterval(this.mailWatchTimer)
+    if (!this.record.parentId) {
+      this.mailWatchTimer = setInterval(() => void this.watchMail(), MAIL_WATCH_INTERVAL)
+      void this.watchMail()
+    }
     this.adoptIdentity()
     this.emit('changed')
     void this.fullSync()
@@ -1702,6 +1712,44 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return Number(f?.unreadItemCount) || 0
   }
 
+  // Neue Mails im Posteingang melden (siehe mail-watch.ts). Ohne Mail-Token (noch) nichts tun.
+  private mailWatch = new MailWatch()
+  private mailWatching = false
+  // Gemeldete Mails, die noch ungelesen sind
+  private mailWatchNotified: string[] = []
+  private async watchMail(): Promise<void> {
+    if (this.mailWatching || !this.started || !this.api.hasMailToken()) return
+    this.mailWatching = true
+    try {
+      const now = Date.now()
+      const res = await this.mailLimit.run(() => this.api.mailQuery(this.mailWatch.query(now)), false)
+      if (!this.started) return
+      const items: MailSummary[] = ((res?.value ?? []) as any[]).map((m) => mapSummary(m, this.id))
+      const before = this.mailWatchNotified.filter((id) => this.mailWatch.isUnread(id))
+      for (const m of this.mailWatch.update(items, now)) {
+        this.mailWatchNotified.push(m.id)
+        this.emit('notify', {
+          accountId: this.id,
+          conversationId: m.id,
+          kind: 'mail',
+          title: m.from?.name || m.from?.address || t('Neue E-Mail'),
+          body: [m.subject, m.preview].filter(Boolean).join('\n')
+        })
+      }
+      // Woanders gelesen: Mitteilung schließen (index.ts fragt isUnread bei jedem „changed“)
+      if (before.some((id) => !this.mailWatch.isUnread(id))) this.emit('changed')
+      this.mailWatchNotified = this.mailWatchNotified.filter((id) => this.mailWatch.isUnread(id))
+    } catch (e) {
+      log.warn(`[${this.id}] Neue Mails nicht abgefragt: ${errorSummary(e)}`)
+    } finally {
+      this.mailWatching = false
+    }
+  }
+  // In der App gelesen, gelöscht oder archiviert: Mitteilung gleich schließen
+  private mailHandled(id: string): void {
+    if (this.mailWatch.forget(id)) this.emit('changed')
+  }
+
   // background: vorgeladen (Überfahren, nach dem Start). promoteMailList holt sie nach vorn, sobald man den Ordner öffnet.
   async listMail(folderId: string, next?: string, background = false): Promise<MailPage> {
     const res = await this.mailLimit.run(async () => this.api.mailMessages(folderId, next), !background, `list:${folderId}`)
@@ -1777,17 +1825,20 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   async setMailRead(id: string, isRead: boolean): Promise<void> {
     await this.api.setMailRead(id, isRead)
+    if (isRead) this.mailHandled(id)
     // Eine Ordnerabfrage, die schon läuft, begann davor: Die nächste startet neu
     this.mailFoldersRun = undefined
   }
 
   async deleteMail(id: string): Promise<void> {
     await this.api.moveMail(id, 'deleteditems')
+    this.mailHandled(id)
     this.mailFoldersRun = undefined
   }
 
   async archiveMail(id: string): Promise<void> {
     await this.api.moveMail(id, 'archive')
+    this.mailHandled(id)
     this.mailFoldersRun = undefined
   }
 
@@ -1853,6 +1904,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   // Ist die Unterhaltung (bzw. der Aktivitätseintrag) einer Mitteilung noch ungelesen?
   isUnread(key: { conversationId: string; kind: NotifyPayload['kind']; activityId?: string }): boolean {
+    if (key.kind === 'mail') return this.mailWatch.isUnread(key.conversationId)
     if (key.kind === 'activity') return !!key.activityId && !isActivityRead(key.activityId, this.activityHorizon, this.activityRead)
     if (key.kind === 'channel') return !!this.channelIndex.get(key.conversationId)?.unread
     return !!this.chats.get(key.conversationId)?.unread

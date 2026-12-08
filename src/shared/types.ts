@@ -583,12 +583,14 @@ export type PermissionsInfo = Record<MediaPermission, PermissionState>
 
 export interface NavigateRequest {
   accountId: string
-  view: 'chat' | 'teams' | 'activity' | 'calendar' | 'calls' | 'settings'
+  view: 'chat' | 'teams' | 'activity' | 'mail' | 'calendar' | 'calls' | 'settings'
   // Mit view 'settings': welcher Bereich aufgeht
   settingsPage?: SettingsPage
   conversationId?: string
   teamId?: string
   messageId?: string
+  // Mit view 'mail': diese Mail im Posteingang öffnen
+  mailId?: string
 }
 
 // Was im Hauptfenster offen war. Der Hauptprozess hebt es auf, wenn er ein verstecktes Hauptfenster

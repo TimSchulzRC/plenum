@@ -54,3 +54,9 @@ test('Ohne Unterhaltung oder mit unbekanntem Konto nur die Ansicht', () => {
   assert.deepEqual(navigateAction({ accountId: 'weg', view: 'chat', conversationId: 'c' }, [{ id: 'g' }], undefined), { kind: 'view', view: 'chat' })
   assert.deepEqual(navigateAction({ accountId: '', view: 'settings' }, [], undefined), { kind: 'settings' })
 })
+
+test('Mitteilung einer Mail öffnet sie im Mail-Bereich ihres Kontos', () => {
+  assert.deepEqual(navigateAction({ accountId: 'g', view: 'mail', mailId: 'AAMk1' }, [{ id: 'g' }], undefined), { kind: 'mail', accountId: 'g', mailId: 'AAMk1' })
+  // Konto inzwischen entfernt: nur der Mail-Bereich
+  assert.deepEqual(navigateAction({ accountId: 'weg', view: 'mail', mailId: 'AAMk1' }, [{ id: 'g' }], undefined), { kind: 'view', view: 'mail' })
+})

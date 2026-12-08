@@ -188,7 +188,7 @@ function showNotification(n: NotifyPayload): void {
   const notif = createNotification({
     title: n.title,
     subtitle: multi ? [acct?.record.displayName || acct?.record.upn, acct?.record.parentId && acct.record.tenantName].filter(Boolean).join(' · ') : undefined,
-    body: settings.showMessagePreview ? n.body : t('Neue Nachricht'),
+    body: settings.showMessagePreview ? n.body : n.kind === 'mail' ? t('Neue E-Mail') : t('Neue Nachricht'),
     silent: !settings.notificationSound
   })
   liveNotifications.add(notif, n)
@@ -196,12 +196,15 @@ function showNotification(n: NotifyPayload): void {
     liveNotifications.forget(notif)
     analytics.track('notification_clicked', { kind: n.kind }, { active: true })
     if (n.activityId) acct?.markActivityItemRead(n.activityId)
-    const nav: NavigateRequest = {
-      accountId: n.accountId,
-      view: n.kind === 'channel' ? 'teams' : n.kind === 'activity' ? 'activity' : 'chat',
-      conversationId: n.conversationId,
-      teamId: n.teamId
-    }
+    const nav: NavigateRequest =
+      n.kind === 'mail'
+        ? { accountId: n.accountId, view: 'mail', mailId: n.conversationId }
+        : {
+            accountId: n.accountId,
+            view: n.kind === 'channel' ? 'teams' : n.kind === 'activity' ? 'activity' : 'chat',
+            conversationId: n.conversationId,
+            teamId: n.teamId
+          }
     mainWindow.navigate(nav)
   })
   notif.on('close', () => liveNotifications.forget(notif))

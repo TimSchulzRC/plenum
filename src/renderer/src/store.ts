@@ -7,6 +7,7 @@ import { groupedByAccount } from '@shared/analytics'
 import { t } from '@shared/i18n'
 import { track } from './analytics'
 import { currentEntry, goBack, goForward, keepCurrent, navigateAction, openIn, type NavState, type Selection, type View } from './lib/nav'
+import { requestMailOpen } from './lib/mail-open'
 
 export type { Selection, View }
 
@@ -242,5 +243,9 @@ function applyNavigate(n: NavigateRequest): void {
     return s.openSettings(n.settingsPage)
   }
   if (action.kind === 'open') return s.open(action.accountId, action.sel, action.view)
+  if (action.kind === 'mail') {
+    requestMailOpen(action.accountId, action.mailId)
+    return s.setView('mail')
+  }
   s.setView(action.view)
 }
