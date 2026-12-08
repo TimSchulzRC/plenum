@@ -3,7 +3,7 @@
 // (shared/accounts primaryAccountId).
 import type { NavigateRequest, Team } from '@shared/types'
 
-export type View = 'activity' | 'chat' | 'teams' | 'mail' | 'calendar' | 'calls'
+export type View = 'activity' | 'chat' | 'teams' | 'mail' | 'calendar' | 'calls' | 'files'
 
 export interface Selection {
   chatId?: string

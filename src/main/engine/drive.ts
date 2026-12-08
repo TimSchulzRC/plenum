@@ -1,0 +1,255 @@
+// Dateien in OneDrive und SharePoint für die Ansicht „Dateien“ und den Reiter „Dateien“ im Kanal.
+// Alles läuft über Graph mit dem eigenen Token (Files.ReadWrite.All, Sites.ReadWrite.All). Der Token geht
+// nie an *.sharepoint.com: Downloads nehmen die vorsignierte Adresse aus Graph, ohne Token und Cookies.
+// Ohne Electron-Abhängigkeit, damit die Tests die Datei direkt laden können.
+import type { DriveEntry, DriveFolder, DriveLocation, DrivePage, DriveSource, DriveSources } from '@shared/types'
+import { t } from '@shared/i18n'
+import { driveFileName, GRAPH, uploadDriveFile, type GraphRequest, type SessionRequest } from './chat-files'
+
+// Einträge je Seite. Graph liefert bei Ordnern höchstens 200 (eigene Wahl: so viele wie erlaubt,
+// große Ordner brauchen dann selten „Mehr laden“).
+export const PAGE_SIZE = 200
+export const SEARCH_SIZE = 50
+// Größere Dateien lädt die App nicht in den Speicher, dafür gibt es „Im Browser öffnen“
+export const MAX_DOWNLOAD = 250 * 1024 * 1024
+
+const ITEM_SELECT = 'id,name,size,folder,file,package,webUrl,lastModifiedDateTime,lastModifiedBy,parentReference'
+const FOLDER_SELECT = 'id,name,webUrl,parentReference'
+const SEARCH_NEXT = 'search:'
+
+const enc = encodeURIComponent
+
+function time(s: unknown): number | undefined {
+  if (typeof s !== 'string') return undefined
+  const v = Date.parse(s)
+  return Number.isFinite(v) ? v : undefined
+}
+
+function userName(identitySet: any): string | undefined {
+  return identitySet?.user?.displayName || identitySet?.application?.displayName || undefined
+}
+
+// Ordner aus parentReference.path („/drives/b!…/root:/Angebote/2026“), sonst aus der Web-Adresse
+// („…/sites/Vertrieb/Freigegebene Dokumente/Angebote/x.docx“ → „Vertrieb › Freigegebene Dokumente › Angebote“)
+export function entryLocation(raw: any): string | undefined {
+  const path: unknown = raw?.parentReference?.path
+  if (typeof path === 'string') {
+    const i = path.indexOf('root:')
+    if (i >= 0) {
+      const rest = safeDecode(path.slice(i + 5)).replace(/^\/+/, '')
+      return rest ? rest.split('/').filter(Boolean).join(' › ') : t('Meine Dateien')
+    }
+  }
+  const url: unknown = raw?.webUrl
+  if (typeof url !== 'string') return undefined
+  let parts: string[]
+  try {
+    parts = new URL(url).pathname.split('/').filter(Boolean).map(safeDecode)
+  } catch {
+    return undefined
+  }
+  parts.pop()
+  if (parts[0] === 'personal') {
+    // personal/<nutzer>/Documents/…: das eigene oder ein fremdes OneDrive
+    const rest = parts.slice(3)
+    return ['OneDrive', ...rest].join(' › ')
+  }
+  if (parts[0] === 'sites' || parts[0] === 'teams') parts = parts.slice(1)
+  return parts.length ? parts.join(' › ') : undefined
+}
+
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s)
+  } catch {
+    return s
+  }
+}
+
+// Eintrag aus Graph. Bei „Zuletzt verwendet“ und „Für mich freigegeben“ steckt die eigentliche Datei in
+// remoteItem (sie liegt oft in einer anderen Bibliothek).
+export function toEntry(raw: any, withLocation = false): DriveEntry | null {
+  const r = raw?.remoteItem ?? raw
+  const id = r?.id
+  const driveId = r?.parentReference?.driveId ?? raw?.parentReference?.driveId
+  const name = raw?.name ?? r?.name
+  if (typeof id !== 'string' || typeof driveId !== 'string' || typeof name !== 'string') return null
+  const folder = r?.folder ?? raw?.folder
+  const file = r?.file ?? raw?.file
+  const shared = r?.shared ?? raw?.shared
+  const entry: DriveEntry = {
+    id,
+    driveId,
+    name,
+    folder: !!folder,
+    childCount: typeof folder?.childCount === 'number' ? folder.childCount : undefined,
+    size: typeof (r?.size ?? raw?.size) === 'number' ? (r?.size ?? raw?.size) : undefined,
+    modified: time(r?.lastModifiedDateTime ?? raw?.lastModifiedDateTime),
+    modifiedBy: userName(r?.lastModifiedBy ?? raw?.lastModifiedBy),
+    webUrl: r?.webUrl ?? raw?.webUrl,
+    mimeType: file?.mimeType
+  }
+  if (r?.package ?? raw?.package) entry.package = true
+  const by = userName(shared?.sharedBy) ?? userName(shared?.owner)
+  if (by && raw?.remoteItem) entry.sharedBy = by
+  if (withLocation) entry.location = entryLocation(r)
+  return entry
+}
+
+function entries(list: unknown, withLocation = false): DriveEntry[] {
+  return (Array.isArray(list) ? list : []).map((x) => toEntry(x, withLocation)).filter((x): x is DriveEntry => !!x)
+}
+
+function toFolder(raw: any): DriveFolder | undefined {
+  const driveId = raw?.parentReference?.driveId
+  if (typeof raw?.id !== 'string' || typeof driveId !== 'string') return undefined
+  return { driveId, itemId: raw.id, name: raw.name, webUrl: raw.webUrl }
+}
+
+// Nächste Seite nur von Graph: Der Token darf an keine andere Adresse
+export function graphNext(next: unknown): string | undefined {
+  return typeof next === 'string' && next.startsWith(`${GRAPH}/`) ? next : undefined
+}
+
+function itemUrl(driveId: string, itemId: string): string {
+  return itemId === 'root' ? `${GRAPH}/drives/${enc(driveId)}/root` : `${GRAPH}/drives/${enc(driveId)}/items/${enc(itemId)}`
+}
+
+function children(base: string): string {
+  return `${base}/children?$select=${ITEM_SELECT}&$top=${PAGE_SIZE}`
+}
+
+// Ordner samt erster Seite seines Inhalts, beides zugleich
+async function folderPage(graph: GraphRequest, base: string, meta?: any): Promise<DrivePage> {
+  const [m, list] = await Promise.all([meta ?? graph(`${base}?$select=${FOLDER_SELECT}`), graph(children(base))])
+  return { items: entries(list?.value), next: graphNext(list?.['@odata.nextLink']), folder: toFolder(m) }
+}
+
+async function search(graph: GraphRequest, query: string, from: number): Promise<DrivePage> {
+  try {
+    const res = await graph(`${GRAPH}/search/query`, {
+      method: 'POST',
+      body: { requests: [{ entityTypes: ['driveItem'], query: { queryString: query }, from, size: SEARCH_SIZE }] }
+    })
+    const box = res?.value?.[0]?.hitsContainers?.[0]
+    const items = entries(
+      (Array.isArray(box?.hits) ? box.hits : []).map((h: any) => h?.resource),
+      true
+    )
+    return { items, next: box?.moreResultsAvailable ? `${SEARCH_NEXT}${from + SEARCH_SIZE}` : undefined }
+  } catch (e) {
+    // Microsoft Search kann im Mandanten fehlen oder gesperrt sein: dann nur das eigene OneDrive
+    if (from > 0) throw e
+    const q = query.replace(/'/g, "''")
+    const list = await graph(`${GRAPH}/me/drive/root/search(q='${enc(q)}')?$select=${ITEM_SELECT}&$top=${SEARCH_SIZE}`)
+    return { items: entries(list?.value, true), next: graphNext(list?.['@odata.nextLink']) }
+  }
+}
+
+// Inhalt eines Orts. next: Wert aus der vorigen Seite. groupOf: Gruppe (Team) eines Kanals.
+export async function listDrive(graph: GraphRequest, loc: DriveLocation, next?: string, groupOf?: (channelId: string) => string | undefined): Promise<DrivePage> {
+  if (next) {
+    if (loc.kind === 'search' && next.startsWith(SEARCH_NEXT)) return search(graph, loc.query, Number(next.slice(SEARCH_NEXT.length)) || 0)
+    const url = graphNext(next)
+    if (!url) throw new Error(t('Ungültige Folgeseite'))
+    const list = await graph(url)
+    const withLocation = loc.kind === 'recent' || loc.kind === 'shared' || loc.kind === 'search'
+    return { items: entries(list?.value, withLocation), next: graphNext(list?.['@odata.nextLink']) }
+  }
+  switch (loc.kind) {
+    case 'my':
+      return folderPage(graph, `${GRAPH}/me/drive/root`)
+    case 'folder':
+      return folderPage(graph, itemUrl(loc.driveId, loc.itemId))
+    case 'group':
+      return folderPage(graph, `${GRAPH}/groups/${enc(loc.groupId)}/drive/root`)
+    case 'channel': {
+      // Der Dateiordner des Kanals liegt in der Bibliothek des Teams bzw. des privaten Kanals
+      const groupId = groupOf?.(loc.channelId)
+      if (!groupId) throw new Error(t('Für diesen Kanal kennt Teams keinen Dateiordner.'))
+      const f = await graph(`${GRAPH}/teams/${enc(groupId)}/channels/${enc(loc.channelId)}/filesFolder?$select=${FOLDER_SELECT}`)
+      const folder = toFolder(f)
+      if (!folder) throw new Error(t('Teams hat für diesen Kanal keinen Dateiordner geliefert'))
+      return folderPage(graph, itemUrl(folder.driveId, folder.itemId), f)
+    }
+    case 'site': {
+      const res = await graph(`${GRAPH}/sites/${enc(loc.siteId)}/drives?$select=id,name,webUrl,driveType,lastModifiedDateTime`)
+      const drives: any[] = (Array.isArray(res?.value) ? res.value : []).filter((d: any) => typeof d?.id === 'string')
+      if (drives.length === 1) return folderPage(graph, itemUrl(drives[0].id, 'root'))
+      // Mehrere Bibliotheken: jede als Ordner, ihre Wurzel heißt 'root'
+      return {
+        items: drives.map((d) => ({ id: 'root', driveId: d.id, name: d.name || t('Dokumente'), folder: true, webUrl: d.webUrl, modified: time(d.lastModifiedDateTime) }))
+      }
+    }
+    case 'recent': {
+      const list = await graph(`${GRAPH}/me/drive/recent?$top=${PAGE_SIZE}`)
+      return { items: entries(list?.value, true), next: graphNext(list?.['@odata.nextLink']) }
+    }
+    case 'shared': {
+      const list = await graph(`${GRAPH}/me/drive/sharedWithMe?$top=${PAGE_SIZE}`)
+      return { items: entries(list?.value, true), next: graphNext(list?.['@odata.nextLink']) }
+    }
+    case 'search': {
+      const q = loc.query.trim()
+      if (!q) return { items: [] }
+      return search(graph, q, 0)
+    }
+  }
+}
+
+// Teams, in denen man Mitglied ist, und gefolgte SharePoint-Websites
+export async function driveSources(graph: GraphRequest): Promise<DriveSources> {
+  const [teams, sites] = await Promise.allSettled([graph(`${GRAPH}/me/joinedTeams?$select=id,displayName`), graph(`${GRAPH}/me/followedSites?$select=id,displayName,name,webUrl`)])
+  const byName = (a: DriveSource, b: DriveSource) => a.name.localeCompare(b.name)
+  const list = (r: PromiseSettledResult<any>, kind: DriveSource['kind']): DriveSource[] =>
+    r.status === 'fulfilled'
+      ? (Array.isArray(r.value?.value) ? r.value.value : [])
+          .filter((x: any) => typeof x?.id === 'string')
+          .map((x: any) => ({ kind, id: x.id, name: x.displayName || x.name || x.webUrl || x.id, webUrl: x.webUrl }))
+          .sort(byName)
+      : []
+  const out: DriveSources = { teams: list(teams, 'team'), sites: list(sites, 'site') }
+  if (teams.status === 'rejected' && sites.status === 'rejected') out.error = t('Teams und Websites konnten nicht geladen werden')
+  else if (teams.status === 'rejected') out.error = t('Teams konnten nicht geladen werden')
+  else if (sites.status === 'rejected') out.error = t('Websites konnten nicht geladen werden')
+  return out
+}
+
+// Datei laden: Graph nennt die vorsignierte Adresse, fetchBytes lädt sie ohne Token und Cookies
+export async function downloadDriveItem(
+  graph: GraphRequest,
+  fetchBytes: (url: string) => Promise<Uint8Array>,
+  driveId: string,
+  itemId: string
+): Promise<{ name: string; contentType?: string; data: Uint8Array }> {
+  const item = await graph(itemUrl(driveId, itemId))
+  if (item?.folder) throw new Error(t('Ordner lassen sich nicht herunterladen'))
+  if (item?.package) throw new Error(t('Notizbücher lassen sich nur im Browser öffnen'))
+  if (Number(item?.size) > MAX_DOWNLOAD) throw new Error(t('Die Datei ist größer als {mb} MB. Öffne sie im Browser.', { mb: MAX_DOWNLOAD / 1024 / 1024 }))
+  const link = item?.['@microsoft.graph.downloadUrl']
+  if (typeof link !== 'string' || !link.startsWith('https://')) throw new Error(t('OneDrive hat keine Download-Adresse geliefert'))
+  const data = await fetchBytes(link)
+  return { name: typeof item?.name === 'string' ? item.name : t('Datei'), contentType: item?.file?.mimeType, data }
+}
+
+export async function uploadToFolder(
+  graph: GraphRequest,
+  session: SessionRequest,
+  folder: { driveId: string; itemId: string },
+  files: { name: string; data: Uint8Array }[]
+): Promise<number> {
+  for (const f of files) await uploadDriveFile(graph, session, { driveId: folder.driveId, folderId: folder.itemId }, f.name, f.data)
+  return files.length
+}
+
+// Neuer Ordner. Gibt es den Namen schon, hängt OneDrive eine Nummer an.
+export async function createFolder(graph: GraphRequest, folder: { driveId: string; itemId: string }, name: string): Promise<DriveEntry> {
+  const clean = driveFileName(name)
+  const res = await graph(`${itemUrl(folder.driveId, folder.itemId)}/children`, {
+    method: 'POST',
+    body: { name: clean, folder: {}, '@microsoft.graph.conflictBehavior': 'rename' }
+  })
+  const entry = toEntry(res)
+  if (!entry) throw new Error(t('OneDrive hat den neuen Ordner nicht bestätigt'))
+  return entry
+}

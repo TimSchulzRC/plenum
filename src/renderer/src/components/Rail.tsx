@@ -7,6 +7,8 @@ import {
   CalendarLtr24Regular,
   Call24Filled,
   Call24Regular,
+  Folder24Filled,
+  Folder24Regular,
   Mail24Filled,
   Mail24Regular,
   Settings24Regular,
@@ -37,7 +39,8 @@ const ITEMS: Item[] = [
   { view: 'chat', label: msg('Chat'), shortcut: '2', icon: Chat24Regular, active: Chat24Filled },
   { view: 'mail', label: msg('E-Mail'), shortcut: '3', icon: Mail24Regular, active: Mail24Filled },
   { view: 'calendar', label: msg('Kalender'), shortcut: '4', icon: CalendarLtr24Regular, active: CalendarLtr24Filled },
-  { view: 'calls', label: msg('Anrufe'), shortcut: '5', icon: Call24Regular, active: Call24Filled }
+  { view: 'calls', label: msg('Anrufe'), shortcut: '5', icon: Call24Regular, active: Call24Filled },
+  { view: 'files', label: msg('Dateien'), shortcut: '6', icon: Folder24Regular, active: Folder24Filled }
 ]
 
 export function Rail(): JSX.Element {

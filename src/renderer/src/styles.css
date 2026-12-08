@@ -4659,3 +4659,228 @@ button {
   font-size: 14px;
   color: var(--fg-2);
 }
+
+/* ---------- Dateien (OneDrive, SharePoint) ---------- */
+.files {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.files-search {
+  padding: 0 12px 8px 16px;
+}
+.files-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 8px 4px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-3);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.files-group:hover {
+  color: var(--fg-2);
+}
+.drive {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--content);
+}
+.drive-toolbar {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.drive-crumbs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.drive-crumb-wrap {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+.drive-crumb-wrap:last-child {
+  flex-shrink: 0;
+  max-width: 60%;
+}
+.drive-crumb-sep {
+  color: var(--fg-4);
+  flex-shrink: 0;
+  margin: 0 2px;
+}
+.drive-crumb {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: var(--fg-3);
+  padding: 4px 6px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drive-crumb:hover:not(:disabled) {
+  background: var(--hover-soft);
+  color: var(--fg);
+}
+.drive-crumb.current {
+  color: var(--fg);
+  font-weight: 650;
+  cursor: default;
+}
+.drive-toolbar .mail-acct {
+  margin: 0 8px;
+}
+.drive-notice {
+  margin: 8px 12px 0;
+  font-size: 12.5px;
+}
+.drive-notice .grow {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.icon-btn.small {
+  width: 24px;
+  height: 24px;
+}
+.drive-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  position: relative;
+  outline: none;
+  padding: 0 8px 12px;
+}
+.drive-list.drop {
+  outline: 2px dashed var(--brand-fg);
+  outline-offset: -4px;
+}
+.drive-drop {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  font-weight: 600;
+  color: var(--brand-fg);
+  background: color-mix(in srgb, var(--content) 70%, transparent);
+}
+.drive-row {
+  display: grid;
+  grid-template-columns: 28px minmax(160px, 1fr) 110px minmax(90px, 160px) 90px 72px;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  font-size: 13.5px;
+  color: var(--fg);
+  cursor: default;
+}
+.drive-row:not(.drive-head):hover {
+  background: var(--hover-soft);
+}
+.drive-row.selected {
+  background: var(--selected);
+}
+.drive-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-height: 34px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--content);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-3);
+}
+.drive-icon {
+  display: inline-flex;
+  color: var(--fg-3);
+}
+.drive-icon.folder,
+.drive-icon .folder {
+  color: #c19c00;
+}
+.drive-name {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.drive-name-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drive-name-btn:hover {
+  text-decoration: underline;
+}
+.drive-loc {
+  font-size: 11.5px;
+  color: var(--fg-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drive-meta {
+  font-size: 12.5px;
+  color: var(--fg-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drive-row .size {
+  text-align: right;
+}
+.drive-actions {
+  display: flex;
+  justify-content: flex-end;
+  opacity: 0;
+}
+.drive-row:hover .drive-actions,
+.drive-row.selected .drive-actions,
+.drive-actions:focus-within {
+  opacity: 1;
+}
+@media (max-width: 1100px) {
+  .drive-row {
+    grid-template-columns: 28px minmax(140px, 1fr) 100px 80px 72px;
+  }
+  .drive-row > :nth-child(4) {
+    display: none;
+  }
+}

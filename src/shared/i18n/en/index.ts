@@ -5,6 +5,7 @@ import chat from './chat'
 import mailCalendar from './mail-calendar'
 import call from './call'
 import main from './main'
+import files from './files'
 
 export const en = {
   ...common,
@@ -12,5 +13,6 @@ export const en = {
   ...chat,
   ...mailCalendar,
   ...call,
-  ...main
+  ...main,
+  ...files
 }

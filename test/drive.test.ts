@@ -1,0 +1,273 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createFolder, downloadDriveItem, driveSources, entryLocation, graphNext, listDrive, MAX_DOWNLOAD, toEntry, uploadToFolder } from '../src/main/engine/drive.ts'
+import { GRAPH } from '../src/main/engine/chat-files.ts'
+import { driveKey, sortEntries, sortedLocation } from '../src/renderer/src/lib/drive.ts'
+import { usageFor } from '../src/main/usage-events.ts'
+
+type Call = { url: string; init?: { method?: string; body?: unknown; headers?: Record<string, string> } }
+
+// Graph-Attrappe: Antwort je Adressanfang, merkt sich alle Aufrufe
+function fakeGraph(routes: [string | RegExp, (c: Call) => unknown][]) {
+  const calls: Call[] = []
+  const graph = async (url: string, init?: Call['init']) => {
+    const c = { url, init }
+    calls.push(c)
+    const hit = routes.find(([p]) => (typeof p === 'string' ? url.startsWith(p) : p.test(url)))
+    if (!hit) throw Object.assign(new Error(`unerwartet: ${url}`), { status: 404 })
+    return hit[1](c)
+  }
+  return { graph, calls }
+}
+
+const FILE = {
+  id: 'F1',
+  name: 'Angebot Nord.docx',
+  size: 2048,
+  file: { mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+  webUrl: 'https://contoso.sharepoint.com/sites/Vertrieb/Freigegebene%20Dokumente/Angebote/Angebot%20Nord.docx',
+  lastModifiedDateTime: '2026-12-01T09:30:00Z',
+  lastModifiedBy: { user: { displayName: 'Erika Muster' } },
+  parentReference: { driveId: 'b!team', path: '/drives/b!team/root:/Angebote' }
+}
+const FOLDER = { id: 'D1', name: 'Angebote', folder: { childCount: 3 }, parentReference: { driveId: 'b!team' } }
+
+test('Eintrag: Datei und Ordner aus Graph', () => {
+  assert.deepEqual(toEntry(FILE), {
+    id: 'F1',
+    driveId: 'b!team',
+    name: 'Angebot Nord.docx',
+    folder: false,
+    childCount: undefined,
+    size: 2048,
+    modified: Date.parse('2026-12-01T09:30:00Z'),
+    modifiedBy: 'Erika Muster',
+    webUrl: FILE.webUrl,
+    mimeType: FILE.file.mimeType
+  })
+  const f = toEntry(FOLDER)!
+  assert.equal(f.folder, true)
+  assert.equal(f.childCount, 3)
+  // Ohne Bibliothek lässt sich nichts öffnen
+  assert.equal(toEntry({ id: 'x', name: 'y' }), null)
+})
+
+test('Eintrag: Freigegebene Datei liegt in remoteItem einer fremden Bibliothek', () => {
+  const e = toEntry(
+    {
+      id: 'local',
+      name: 'Plan.xlsx',
+      parentReference: { driveId: 'b!mine' },
+      remoteItem: {
+        id: 'R9',
+        size: 10,
+        file: {},
+        webUrl: 'https://contoso-my.sharepoint.com/personal/max_contoso_com/Documents/Projekte/Plan.xlsx',
+        parentReference: { driveId: 'b!max' },
+        shared: { sharedBy: { user: { displayName: 'Max Beispiel' } } }
+      }
+    },
+    true
+  )!
+  assert.equal(e.id, 'R9')
+  assert.equal(e.driveId, 'b!max')
+  assert.equal(e.sharedBy, 'Max Beispiel')
+  assert.equal(e.location, 'OneDrive › Projekte')
+})
+
+test('Eintrag: Notizbuch nur im Browser', () => {
+  assert.equal(toEntry({ id: 'n', name: 'Notizen', package: { type: 'oneNote' }, parentReference: { driveId: 'd' } })?.package, true)
+})
+
+test('Ort: aus dem Pfad, sonst aus der Web-Adresse', () => {
+  assert.equal(entryLocation(FILE), 'Angebote')
+  assert.equal(entryLocation({ parentReference: { path: '/drive/root:' } }), 'Meine Dateien')
+  assert.equal(entryLocation({ parentReference: { path: '/drives/x/root:/A%20B/C' } }), 'A B › C')
+  assert.equal(entryLocation({ webUrl: FILE.webUrl }), 'Vertrieb › Freigegebene Dokumente › Angebote')
+  assert.equal(entryLocation({}), undefined)
+})
+
+test('Folgeseiten nur von Graph, der Token geht an keine andere Adresse', () => {
+  assert.equal(graphNext(`${GRAPH}/me/drive/root/children?$skiptoken=abc`), `${GRAPH}/me/drive/root/children?$skiptoken=abc`)
+  assert.equal(graphNext('https://contoso.sharepoint.com/_api/x'), undefined)
+  assert.equal(graphNext('https://graph.microsoft.com.evil.example/v1.0/x'), undefined)
+  assert.equal(graphNext(42), undefined)
+})
+
+test('Meine Dateien: Ordner und Inhalt zugleich, Folgeseite und Ordner zum Hochladen', async () => {
+  const { graph, calls } = fakeGraph([
+    [`${GRAPH}/me/drive/root/children`, () => ({ value: [FILE, FOLDER], '@odata.nextLink': `${GRAPH}/me/drive/root/children?$skiptoken=2` })],
+    [`${GRAPH}/me/drive/root?`, () => ({ id: 'ROOT', name: 'root', webUrl: 'https://contoso-my.sharepoint.com/personal/x/Documents', parentReference: { driveId: 'b!mine' } })]
+  ])
+  const page = await listDrive(graph, { kind: 'my' })
+  assert.equal(page.items.length, 2)
+  assert.equal(page.next, `${GRAPH}/me/drive/root/children?$skiptoken=2`)
+  assert.deepEqual(page.folder, { driveId: 'b!mine', itemId: 'ROOT', name: 'root', webUrl: 'https://contoso-my.sharepoint.com/personal/x/Documents' })
+  assert.match(calls.find((c) => c.url.includes('/children'))!.url, /\$top=200/)
+})
+
+test('Folgeseite: nur die Liste, fremde Adressen lehnt sie ab', async () => {
+  const { graph, calls } = fakeGraph([[`${GRAPH}/me/drive/root/children?$skiptoken=2`, () => ({ value: [FOLDER] })]])
+  const page = await listDrive(graph, { kind: 'my' }, `${GRAPH}/me/drive/root/children?$skiptoken=2`)
+  assert.deepEqual(page.items.map((e) => e.id), ['D1'])
+  assert.equal(page.folder, undefined)
+  await assert.rejects(listDrive(graph, { kind: 'my' }, 'https://evil.example/x'))
+  assert.equal(calls.length, 1)
+})
+
+test('Ordner in einer Bibliothek, auch deren Wurzel', async () => {
+  const { graph, calls } = fakeGraph([[/./, () => ({ value: [], id: 'X', parentReference: { driveId: 'b!d' } })]])
+  await listDrive(graph, { kind: 'folder', driveId: 'b!d', itemId: 'I/1' })
+  assert.ok(calls.some((c) => c.url.startsWith(`${GRAPH}/drives/b!d/items/I%2F1/children?`)))
+  calls.length = 0
+  await listDrive(graph, { kind: 'folder', driveId: 'b!d', itemId: 'root' })
+  assert.ok(calls.some((c) => c.url.startsWith(`${GRAPH}/drives/b!d/root/children?`)))
+})
+
+test('Kanal: Dateiordner über die Gruppe des Teams, ohne Gruppe ein Fehler', async () => {
+  const { graph, calls } = fakeGraph([
+    [`${GRAPH}/teams/group-1/channels/19%3Aabc%40thread.tacv2/filesFolder`, () => ({ id: 'CF', name: 'Allgemein', webUrl: 'https://contoso.sharepoint.com/sites/T/Allgemein', parentReference: { driveId: 'b!team' } })],
+    [`${GRAPH}/drives/b!team/items/CF/children`, () => ({ value: [FILE] })]
+  ])
+  const page = await listDrive(graph, { kind: 'channel', channelId: '19:abc@thread.tacv2' }, undefined, (c) => (c === '19:abc@thread.tacv2' ? 'group-1' : undefined))
+  assert.deepEqual(page.folder, { driveId: 'b!team', itemId: 'CF', name: 'Allgemein', webUrl: 'https://contoso.sharepoint.com/sites/T/Allgemein' })
+  assert.equal(page.items[0].name, 'Angebot Nord.docx')
+  // Der Ordner kam schon mit filesFolder, kein zweiter Abruf
+  assert.equal(calls.length, 2)
+  await assert.rejects(listDrive(graph, { kind: 'channel', channelId: 'unbekannt' }, undefined, () => undefined))
+})
+
+test('Team: Bibliothek der Gruppe', async () => {
+  const { graph, calls } = fakeGraph([[/./, () => ({ value: [], id: 'R', parentReference: { driveId: 'b!g' } })]])
+  await listDrive(graph, { kind: 'group', groupId: 'g-1' })
+  assert.ok(calls.some((c) => c.url.startsWith(`${GRAPH}/groups/g-1/drive/root/children?`)))
+})
+
+test('Website: eine Bibliothek gleich öffnen, mehrere als Ordner zeigen', async () => {
+  const one = fakeGraph([
+    [`${GRAPH}/sites/s1/drives`, () => ({ value: [{ id: 'b!only', name: 'Dokumente' }] })],
+    [`${GRAPH}/drives/b!only/root`, () => ({ value: [FILE], id: 'R', parentReference: { driveId: 'b!only' } })]
+  ])
+  const p1 = await listDrive(one.graph, { kind: 'site', siteId: 's1' })
+  assert.equal(p1.folder?.driveId, 'b!only')
+  const many = fakeGraph([[`${GRAPH}/sites/s2/drives`, () => ({ value: [{ id: 'b!a', name: 'Dokumente' }, { id: 'b!b', name: 'Vorlagen', webUrl: 'https://x.sharepoint.com/sites/s/Vorlagen' }] })]])
+  const p2 = await listDrive(many.graph, { kind: 'site', siteId: 's2' })
+  assert.deepEqual(
+    p2.items.map((e) => [e.driveId, e.id, e.folder]),
+    [
+      ['b!a', 'root', true],
+      ['b!b', 'root', true]
+    ]
+  )
+  assert.equal(p2.folder, undefined)
+})
+
+test('Zuletzt verwendet und freigegeben: mit Ort', async () => {
+  const { graph } = fakeGraph([[`${GRAPH}/me/drive/`, () => ({ value: [FILE] })]])
+  assert.equal((await listDrive(graph, { kind: 'recent' })).items[0].location, 'Angebote')
+  assert.equal((await listDrive(graph, { kind: 'shared' })).items[0].location, 'Angebote')
+})
+
+test('Suche: Microsoft Search mit Versatz, sonst nur das eigene OneDrive', async () => {
+  const { graph, calls } = fakeGraph([
+    [`${GRAPH}/search/query`, () => ({ value: [{ hitsContainers: [{ hits: [{ resource: FILE }], moreResultsAvailable: true }] }] })]
+  ])
+  const p = await listDrive(graph, { kind: 'search', query: 'Angebot' })
+  assert.equal(p.items[0].id, 'F1')
+  assert.equal(p.next, 'search:50')
+  const body = calls[0].init?.body as any
+  assert.deepEqual(body.requests[0], { entityTypes: ['driveItem'], query: { queryString: 'Angebot' }, from: 0, size: 50 })
+  await listDrive(graph, { kind: 'search', query: 'Angebot' }, p.next)
+  assert.equal((calls[1].init?.body as any).requests[0].from, 50)
+
+  const fallback = fakeGraph([
+    [`${GRAPH}/search/query`, () => Promise.reject(Object.assign(new Error('graph 400'), { status: 400 }))],
+    [`${GRAPH}/me/drive/root/search`, () => ({ value: [FOLDER] })]
+  ])
+  const f = await listDrive(fallback.graph, { kind: 'search', query: "O'Brien" })
+  assert.equal(f.items[0].id, 'D1')
+  assert.match(fallback.calls[1].url, /search\(q='O''Brien'\)/)
+  // Leere Suche fragt nichts
+  const empty = fakeGraph([])
+  assert.deepEqual(await listDrive(empty.graph, { kind: 'search', query: '  ' }), { items: [] })
+  assert.equal(empty.calls.length, 0)
+})
+
+test('Teams und Websites: was fehlt, steht als Fehler daneben', async () => {
+  const ok = fakeGraph([
+    [`${GRAPH}/me/joinedTeams`, () => ({ value: [{ id: 'g2', displayName: 'Vertrieb' }, { id: 'g1', displayName: 'Einkauf' }] })],
+    [`${GRAPH}/me/followedSites`, () => ({ value: [{ id: 's1', displayName: 'Intranet', webUrl: 'https://x.sharepoint.com/sites/intranet' }] })]
+  ])
+  const s = await driveSources(ok.graph)
+  assert.deepEqual(
+    s.teams.map((x) => x.name),
+    ['Einkauf', 'Vertrieb']
+  )
+  assert.equal(s.sites[0].webUrl, 'https://x.sharepoint.com/sites/intranet')
+  assert.equal(s.error, undefined)
+  const half = fakeGraph([[`${GRAPH}/me/joinedTeams`, () => ({ value: [] })]])
+  const h = await driveSources(half.graph)
+  assert.ok(h.error)
+  assert.deepEqual(h.teams, [])
+})
+
+test('Download: vorsignierte Adresse ohne Token, Ordner, Notizbücher und große Dateien nicht', async () => {
+  const fetched: string[] = []
+  const fetchBytes = async (url: string) => (fetched.push(url), new Uint8Array([1, 2, 3]))
+  const link = 'https://contoso.sharepoint.com/_layouts/15/download.aspx?UniqueId=abc&tempauth=xyz'
+  const { graph } = fakeGraph([
+    [`${GRAPH}/drives/d/items/file`, () => ({ name: 'a.pdf', size: 3, file: { mimeType: 'application/pdf' }, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/dir`, () => ({ name: 'x', folder: {} })],
+    [`${GRAPH}/drives/d/items/note`, () => ({ name: 'n', package: { type: 'oneNote' } })],
+    [`${GRAPH}/drives/d/items/big`, () => ({ name: 'b', size: MAX_DOWNLOAD + 1, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/plain`, () => ({ name: 'p', size: 1, '@microsoft.graph.downloadUrl': 'http://insecure.example/x' })]
+  ])
+  const f = await downloadDriveItem(graph, fetchBytes, 'd', 'file')
+  assert.deepEqual(f, { name: 'a.pdf', contentType: 'application/pdf', data: new Uint8Array([1, 2, 3]) })
+  assert.deepEqual(fetched, [link])
+  for (const id of ['dir', 'note', 'big', 'plain']) await assert.rejects(downloadDriveItem(graph, fetchBytes, 'd', id))
+  assert.equal(fetched.length, 1)
+})
+
+test('Hochladen in den gezeigten Ordner, neuer Ordner mit Nummer bei gleichem Namen', async () => {
+  const { graph, calls } = fakeGraph([
+    [/\/content\?/, () => ({ id: 'N1', parentReference: { driveId: 'b!d' } })],
+    [`${GRAPH}/drives/b!d/items/N1?`, () => ({ id: 'N1', name: 'a.txt', parentReference: { driveId: 'b!d' } })],
+    [`${GRAPH}/drives/b!d/items/P/children`, (c) => ({ id: 'NF', name: (c.init?.body as any).name, folder: { childCount: 0 }, parentReference: { driveId: 'b!d' } })]
+  ])
+  assert.equal(await uploadToFolder(graph, async () => ({}), { driveId: 'b!d', itemId: 'P' }, [{ name: 'a.txt', data: new Uint8Array([1]) }]), 1)
+  assert.ok(calls[0].url.startsWith(`${GRAPH}/drives/b!d/items/P:/a.txt:/content`))
+  const made = await createFolder(graph, { driveId: 'b!d', itemId: 'P' }, 'Neu: 2026?')
+  assert.equal(made.name, 'Neu_ 2026_')
+  const post = calls.find((c) => c.init?.method === 'POST')!
+  assert.deepEqual(post.init?.body, { name: 'Neu_ 2026_', folder: {}, '@microsoft.graph.conflictBehavior': 'rename' })
+})
+
+test('Liste: Ordner zuerst, Zahlen nach Wert, Suche und Zuletzt in Graph-Reihenfolge', () => {
+  const c = new Intl.Collator('de', { numeric: true, sensitivity: 'base' })
+  const e = (name: string, folder = false) => ({ id: name, driveId: 'd', name, folder })
+  assert.deepEqual(
+    sortEntries([e('Datei 10'), e('b', true), e('Datei 2'), e('A', true)], c).map((x) => x.name),
+    ['A', 'b', 'Datei 2', 'Datei 10']
+  )
+  assert.equal(sortedLocation({ kind: 'folder', driveId: 'd', itemId: 'i' }), true)
+  assert.equal(sortedLocation({ kind: 'recent' }), false)
+  assert.equal(sortedLocation({ kind: 'search', query: 'x' }), false)
+  assert.notEqual(driveKey('a', { kind: 'folder', driveId: 'd', itemId: '1' }), driveKey('a', { kind: 'folder', driveId: 'd', itemId: '2' }))
+  assert.notEqual(driveKey('a', { kind: 'my' }), driveKey('b', { kind: 'my' }))
+})
+
+test('Nutzungsdaten: Art des Orts und Anzahlen, nie Namen, Suchbegriffe oder IDs', () => {
+  const ctx = { conversationKind: () => undefined }
+  const list = usageFor('listDrive', ['acc-1', { kind: 'folder', driveId: 'b!secret', itemId: 'item-9' }], ctx)
+  assert.deepEqual(list, { event: 'files_listed', props: { location: 'folder' }, throttleMs: undefined })
+  assert.equal(usageFor('listDrive', ['acc-1', { kind: 'my' }, `${GRAPH}/next`], ctx), null)
+  const search = usageFor('listDrive', ['acc-1', { kind: 'search', query: 'Gehaltsliste' }], ctx)
+  assert.equal(search?.event, 'files_searched')
+  assert.ok(search?.throttleMs)
+  const up = usageFor('uploadDriveFiles', ['acc-1', { driveId: 'b!secret', itemId: 'P' }, [{ name: 'Vertrag.pdf', contentType: 'application/pdf', data: new Uint8Array() }]], ctx)
+  assert.deepEqual(up, { event: 'files_uploaded', props: { count: 1 } })
+  assert.deepEqual(usageFor('openDriveItem', ['acc-1', 'b!secret', 'item-9', 'download'], ctx), { event: 'file_opened', props: { mode: 'download' } })
+  assert.deepEqual(usageFor('createDriveFolder', ['acc-1', { driveId: 'b!secret', itemId: 'P' }, 'Geheim'], ctx), { event: 'files_folder_created' })
+  assert.doesNotMatch(JSON.stringify([list, search, up]), /secret|item-9|Gehalt|Vertrag|acc-1/)
+})

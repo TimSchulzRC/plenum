@@ -11,6 +11,11 @@ import type {
   CalendarInfo,
   EventAttendees,
   ChatFile,
+  DriveEntry,
+  DriveFolder,
+  DriveLocation,
+  DrivePage,
+  DriveSources,
   NewCalendarEvent,
   MailAttachmentsSaved,
   MailDraft,
@@ -159,6 +164,14 @@ export interface ApiMethods {
   // Signaturen mit Apple Intelligence: erste Signaturzeile je Teil, null wenn das Modell fehlt oder aus ist
   findSignaturesWithModel(parts: MailSignaturePart[]): (number | null)[] | null
   signatureModelAvailable(): boolean
+  // Dateien in OneDrive und SharePoint über Graph. Gastmandanten haben keine.
+  listDrive(accountId: string, location: DriveLocation, next?: string): DrivePage
+  getDriveSources(accountId: string): DriveSources
+  // Kopie öffnen, in den Download-Ordner laden oder „Speichern unter …“. Gibt den gespeicherten Pfad zurück.
+  openDriveItem(accountId: string, driveId: string, itemId: string, mode: 'open' | 'download' | 'saveAs'): string | null
+  // In einen Ordner hochladen, gleiche Namen bekommen eine Nummer. Gibt die Zahl der Dateien zurück.
+  uploadDriveFiles(accountId: string, folder: Pick<DriveFolder, 'driveId' | 'itemId'>, files: ChatFile[]): number
+  createDriveFolder(accountId: string, folder: Pick<DriveFolder, 'driveId' | 'itemId'>, name: string): DriveEntry
   getActivity(accountId: string): ActivityItem[]
   markActivityRead(accountId: string): ActivityItem[]
   markActivityItemRead(accountId: string, activityId: string): ActivityItem[]

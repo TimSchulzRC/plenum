@@ -441,6 +441,73 @@ export interface ChatFile {
   data: Uint8Array
 }
 
+// ---------- Dateien in OneDrive und SharePoint (Ansicht „Dateien“, Reiter „Dateien“ im Kanal) ----------
+
+// Ort, dessen Inhalt die Liste zeigt
+export type DriveLocation =
+  // Wurzel des eigenen OneDrive
+  | { kind: 'my' }
+  | { kind: 'recent' }
+  | { kind: 'shared' }
+  // Ein Ordner in einer beliebigen Bibliothek, itemId 'root' für deren Wurzel
+  | { kind: 'folder'; driveId: string; itemId: string }
+  // Dateiordner eines Kanals
+  | { kind: 'channel'; channelId: string }
+  // Dokumentbibliothek eines Teams (Microsoft-365-Gruppe)
+  | { kind: 'group'; groupId: string }
+  // SharePoint-Website: ihre Bibliotheken, bei nur einer gleich deren Inhalt
+  | { kind: 'site'; siteId: string }
+  // Suche über OneDrive und SharePoint
+  | { kind: 'search'; query: string }
+
+export interface DriveEntry {
+  id: string
+  driveId: string
+  name: string
+  folder: boolean
+  // OneNote-Notizbuch und Ähnliches: nur im Browser zu öffnen
+  package?: boolean
+  childCount?: number
+  size?: number
+  modified?: number
+  modifiedBy?: string
+  // Wer die Datei freigegeben hat („Für mich freigegeben“)
+  sharedBy?: string
+  webUrl?: string
+  mimeType?: string
+  // Ordnerpfad oder Website, in Suche und „Zuletzt verwendet“
+  location?: string
+}
+
+// Ordner, den die Liste zeigt. Nur in einen Ordner lässt sich hochladen.
+export interface DriveFolder {
+  driveId: string
+  itemId: string
+  name?: string
+  webUrl?: string
+}
+
+export interface DrivePage {
+  items: DriveEntry[]
+  // Nächste Seite: Graph-Adresse oder Versatz der Suche
+  next?: string
+  folder?: DriveFolder
+}
+
+export interface DriveSource {
+  kind: 'team' | 'site'
+  id: string
+  name: string
+  webUrl?: string
+}
+
+export interface DriveSources {
+  teams: DriveSource[]
+  sites: DriveSource[]
+  // Was nicht geladen werden konnte (übersetzter Text)
+  error?: string
+}
+
 export interface MailFile {
   name: string
   contentType: string
@@ -741,7 +808,7 @@ export type PermissionsInfo = Record<MediaPermission, PermissionState>
 
 export interface NavigateRequest {
   accountId: string
-  view: 'chat' | 'teams' | 'activity' | 'mail' | 'calendar' | 'calls' | 'settings'
+  view: 'chat' | 'teams' | 'activity' | 'mail' | 'calendar' | 'calls' | 'files' | 'settings'
   // Mit view 'settings': welcher Bereich aufgeht
   settingsPage?: SettingsPage
   conversationId?: string
@@ -754,7 +821,7 @@ export interface NavigateRequest {
 // Was im Hauptfenster offen war. Der Hauptprozess hebt es auf, wenn er ein verstecktes Hauptfenster
 // freigibt (src/main/main-window.ts), und die neue Oberfläche macht dort weiter.
 export interface SavedNav {
-  view: 'activity' | 'chat' | 'teams' | 'mail' | 'calendar' | 'calls'
+  view: 'activity' | 'chat' | 'teams' | 'mail' | 'calendar' | 'calls' | 'files'
   currentAccountId?: string
   selection: Record<string, { chatId?: string; newChat?: boolean; teamId?: string; channelId?: string; activityId?: string }>
 }

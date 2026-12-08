@@ -744,6 +744,11 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     // Nur für das Experiment Mail als Chat, ohne es klappt die App keine Signatur ein
     findSignaturesWithModel: (parts) => (!settings.mailChatLab || settings.mailSignatureModel === false ? null : signatureModel.find(parts)),
     signatureModelAvailable: () => signatureModel.available(),
+    listDrive: (id, loc, next) => get(id).listDrive(loc, next),
+    getDriveSources: (id) => get(id).getDriveSources(),
+    openDriveItem: async (id, driveId, itemId, mode) => deliverAttachment(sender(), await get(id).getDriveFile(driveId, itemId), mode),
+    uploadDriveFiles: (id, folder, files) => get(id).uploadDriveFiles(folder, files),
+    createDriveFolder: (id, folder, name) => get(id).createDriveFolder(folder, name),
     getActivity: (id) => get(id).getActivity(),
     markActivityRead: (id) => get(id).markActivityRead(),
     markActivityItemRead: (id, activityId) => get(id).markActivityItemRead(activityId),
