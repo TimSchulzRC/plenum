@@ -1,5 +1,5 @@
 // Richtet das PostHog-Projekt für Plenum ein: Projekteinstellungen, Dashboards
-// „Nutzung“, „Probleme und Fehler“ und „Ressourcen“ mit ihren Insights und eine Warnung bei vielen Fehlern.
+// „Nutzung“, „Probleme und Fehler“, „Einstellungen und Funktionen“ und „Ressourcen“ mit ihren Insights und eine Warnung bei vielen Fehlern.
 // Läuft beliebig oft: Vorhandenes wird aktualisiert, nichts doppelt angelegt.
 //
 //   POSTHOG_PERSONAL_API_KEY=phx_… node scripts/posthog-setup.mjs
@@ -88,6 +88,67 @@ const ACTIVE = 'app_focused'
 
 // Messfenster ohne Anruf und ohne ladende Web-App (resource_usage)
 const IDLE = [prop('in_call', ['false']), prop('apps_loading', ['0'])]
+
+// Stand der Einstellungen: Eigenschaften der Installation (settingsSnapshot in src/shared/analytics.ts)
+const SETTINGS = [
+  'theme',
+  'language',
+  'timeFormat',
+  'notifications',
+  'notificationSound',
+  'showMessagePreview',
+  'chatPreviews',
+  'groupMeetingChats',
+  'emojiShortcuts',
+  'groupActivityByAccount',
+  'groupCallsByAccount',
+  'callVideoFit',
+  'preferredCamera',
+  'preferredMic',
+  'preferredSpeaker',
+  'mailSwipeLeft',
+  'mailSwipeRight',
+  'mailSignatureModel',
+  'mailSignature',
+  'primaryAccount',
+  'eventReminder',
+  'mcp'
+]
+
+// Hintergrund, Fehler und Updates: keine Funktion, die jemand wählt
+const NOT_FEATURES = [
+  'app_started',
+  'app_focused',
+  'app_updated',
+  'resource_usage',
+  'sync_failed',
+  'api_call_failed',
+  'ui_crashed',
+  'child_process_crashed',
+  'account_connected',
+  'account_connect_slow',
+  'sign_in_required',
+  'sign_in_expired',
+  'sign_in_needed',
+  'incoming_call_received',
+  'incoming_call_missed',
+  'call_connected',
+  'call_ended',
+  'call_start_failed',
+  'call_start_cancelled',
+  'call_not_joined',
+  'transcript_start_failed',
+  'screen_share_failed',
+  'notification_failed',
+  'update_available',
+  'update_download_started',
+  'update_downloaded',
+  'update_install_started',
+  'update_failed'
+]
+
+// Aktive Installationen der letzten 30 Tage, ohne Dev-Builds
+const ACTIVE_30D = `SELECT uniq(person_id) FROM events WHERE event = '${ACTIVE}' AND timestamp > now() - INTERVAL 30 DAY AND properties.app_channel != 'dev'`
 
 // ---------- Dashboards ----------
 
@@ -325,6 +386,72 @@ LIMIT 200`,
     ]
   }
 ,
+  {
+    name: 'Plenum – Einstellungen und Funktionen',
+    description:
+      'Welche Einstellungen aktive Installationen haben und welche Funktionen sie nutzen. Grundlage, um Funktionen zu entfernen oder Standardwerte zu ändern. Dev-Builds sind ausgefiltert. Ereignisse: docs/analytics.md im Repo.',
+    insights: [
+      {
+        name: 'Stand der Einstellungen (aktive Installationen, 30 Tage)',
+        description:
+          'Je Einstellung, wie viele aktive Installationen (Fenster hatte den Fokus) welchen Wert haben. Die App sendet für nicht gesetzte Einstellungen ihren Standard. Installationen mit älteren Versionen, die den Stand nicht senden, fehlen (vor Dezember 2026). Steht ein Wert fast überall auf dem Standard, ist die Einstellung ein Kandidat zum Entfernen; weichen viele ab, ein Kandidat für einen neuen Standard.',
+        query: table(
+          `SELECT einstellung, wert, installationen, round(100 * installationen / sum(installationen) OVER (PARTITION BY einstellung)) AS anteil
+FROM (
+  SELECT tupleElement(kv, 1) AS einstellung, tupleElement(kv, 2) AS wert, count() AS installationen
+  FROM (
+    SELECT person_id,
+      ${SETTINGS.map((k) => `argMax(toString(person.properties.setting_${k}), timestamp) AS s_${k}`).join(',\n      ')}
+    FROM events
+    WHERE event IN ('app_focused', 'app_started', 'setting_changed', '$set') AND timestamp > now() - INTERVAL 30 DAY AND properties.app_channel != 'dev'
+    GROUP BY person_id
+    HAVING countIf(event = '${ACTIVE}') > 0
+  )
+  ARRAY JOIN [${SETTINGS.map((k) => `('${k}', s_${k})`).join(', ')}] AS kv
+  WHERE tupleElement(kv, 2) IS NOT NULL AND tupleElement(kv, 2) != ''
+  GROUP BY einstellung, wert
+)
+ORDER BY einstellung, installationen DESC
+LIMIT 500`,
+          '-30d'
+        )
+      },
+      {
+        name: 'Genutzte Funktionen (30 Tage)',
+        description:
+          'Je Ereignis, wie viele aktive Installationen (Fenster hatte den Fokus) es mindestens einmal ausgelöst haben, mit Anteil. Ohne Hintergrund, Fehler, Updates und Ansichten ($screen, siehe „Genutzte Ansichten“). Fehlt ein Ereignis aus docs/analytics.md hier, hat es in 30 Tagen keine aktive Installation ausgelöst.',
+        query: table(
+          `SELECT event AS ereignis, uniq(person_id) AS installationen, round(100 * installationen / (${ACTIVE_30D})) AS anteil, count() AS ereignisse, max(timestamp) AS zuletzt
+FROM events
+WHERE timestamp > now() - INTERVAL 30 DAY AND properties.app_channel != 'dev' AND NOT startsWith(event, '$')
+  AND person_id IN (${ACTIVE_30D.replace('uniq(person_id)', 'DISTINCT person_id')})
+  AND event NOT IN (${NOT_FEATURES.map((e) => `'${e}'`).join(', ')})
+GROUP BY event
+ORDER BY installationen DESC, ereignisse DESC
+LIMIT 500`,
+          '-30d'
+        )
+      },
+      {
+        name: 'Genutzte Seiten der Einstellungen',
+        description: 'Wie viele Installationen jede Seite der Einstellungen in den letzten 30 Tagen geöffnet haben.',
+        query: trends([ev('$screen', { math: 'dau', properties: [prop('$screen_name', ['settings'])] })], { breakdown: 'settings_page', display: 'ActionsBarValue' })
+      },
+      {
+        name: 'Geänderte Einstellungen nach Wert (90 Tage)',
+        description: 'Wohin Leute eine Einstellung ändern. Ändern viele dieselbe Einstellung auf denselben Wert, passt der Standard nicht.',
+        query: table(
+          `SELECT properties.setting AS einstellung, toString(properties.value) AS wert, uniq(person_id) AS installationen, count() AS aenderungen
+FROM events
+WHERE event = 'setting_changed' AND timestamp > now() - INTERVAL 90 DAY AND properties.app_channel != 'dev'
+GROUP BY einstellung, wert
+ORDER BY einstellung, installationen DESC
+LIMIT 500`,
+          '-90d'
+        )
+      }
+    ]
+  },
   {
     name: 'Plenum – Ressourcen',
     description: 'RAM und CPU der App aus resource_usage (alle 10 Minuten). Ohne Anrufe und ohne ladende Web-Apps. CPU in Prozent eines Kerns. Dev-Builds sind ausgefiltert.',

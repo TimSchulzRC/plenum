@@ -79,6 +79,7 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   removeFromFolder: () => ({ event: 'chat_section_changed', props: { action: 'remove' } }),
   setChatMuted: ([accountId, conversationId, muted], ctx) => ({ event: muted ? 'chat_muted' : 'chat_unmuted', props: { conversation_kind: ctx.conversationKind(accountId, conversationId) } }),
   markActivityRead: () => ({ event: 'activity_marked_read' }),
+  markActivityItemRead: () => ({ event: 'activity_item_opened' }),
   sendMail: ([, draft, reply]) => ({
     event: 'mail_sent',
     props: {
@@ -94,6 +95,7 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   setMailRead: ([, , isRead]) => ({ event: 'mail_marked', props: { read: isRead } }),
   openMailAttachment: ([, , , mode]) => ({ event: 'mail_attachment_opened', props: { mode } }),
   saveMailAttachments: ([, , ids, target]) => ({ event: 'mail_attachments_saved', props: { count: ids.length, target } }),
+  showSavedFile: () => ({ event: 'saved_file_shown' }),
   createEvent: ([, ev]) => ({
     event: 'calendar_event_created',
     props: { all_day: ev.isAllDay, teams_meeting: ev.teamsMeeting, attendees: ev.attendees.length, has_location: !!ev.location, has_body: !!ev.body }
@@ -108,6 +110,11 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   answerIncoming: ([, mode]) => ({ event: 'incoming_call_answered', props: { mode } }),
   popoutStream: () => ({ event: 'call_video_popped_out' }),
   setCallCompact: ([compact]) => ({ event: 'call_compact_view', props: { on: compact } }),
+  openCallChat: () => ({ event: 'call_chat_opened' }),
+  // Der Lautstärkeregler meldet jeden Schritt: höchstens ein Ereignis pro Minute
+  setCallSound: ([sound]) =>
+    sound.muted !== undefined ? { event: 'call_sound_muted', props: { on: sound.muted } } : { event: 'call_volume_changed', props: { volume: sound.volume }, throttleMs: 60_000 },
+  setAlwaysOnTop: ([on]) => ({ event: 'call_video_always_on_top', props: { on } }),
   pickDisplaySource: ([sourceId]) => ({ event: 'screen_share_source_picked', props: { kind: displaySourceKind(sourceId) } }),
   openScreenCaptureSettings: () => ({ event: 'screen_capture_settings_opened' }),
   setCallDevice: ([kind]) => ({ event: 'call_device_changed', props: { kind } }),

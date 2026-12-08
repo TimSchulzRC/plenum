@@ -101,3 +101,8 @@ test('Mail gesendet: Art und Anzahl, nie Adressen, Betreff, Text oder Dateinamen
   assert.doesNotMatch(JSON.stringify(s2), /Alex|Contoso|logo/)
   assert.equal(usageFor('sendMail', ['acc-1', draft], ctx)?.props?.kind, 'new')
 })
+
+test('Ton im Anruf: Stummschalten zählt jedes Mal, der Lautstärkeregler höchstens einmal pro Minute', () => {
+  assert.deepEqual(usageFor('setCallSound', [{ muted: true }], ctx), { event: 'call_sound_muted', props: { on: true } })
+  assert.deepEqual(usageFor('setCallSound', [{ volume: 40 }], ctx), { event: 'call_volume_changed', props: { volume: 40 }, throttleMs: 60_000 })
+})

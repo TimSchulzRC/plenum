@@ -1,6 +1,6 @@
 // Nutzungsdaten und Fehlerberichte (PostHog). Reine Logik ohne Electron, damit `pnpm test`
 // sie direkt prüfen kann. Was die App sendet, steht in docs/analytics.md.
-import { eventReminderFor, type AppSettings, type UpdateState } from './types'
+import { eventReminderFor, MAIL_SWIPE_DEFAULTS, type AppSettings, type UpdateState } from './types'
 
 export type AnalyticsValue = string | number | boolean | null
 export type AnalyticsProps = Record<string, AnalyticsValue | undefined>
@@ -215,6 +215,48 @@ export function groupedByAccount(screen: string, settings: Pick<AppSettings, 'gr
   if (screen === 'activity') return !!settings.groupActivityByAccount
   if (screen === 'calls') return !!settings.groupCallsByAccount
   return undefined
+}
+
+// Stand aller Einstellungen als Eigenschaften der Installation ($set), beim Start und nach jeder
+// Änderung. setting_changed zählt nur, wer etwas ändert. Erst mit dem Stand sieht man, wie viele
+// aktive Installationen eine Einstellung an haben, und ob ein Standardwert passt.
+// Fehlende Werte stehen als der Standard da, der in der App gilt. Schlüssel: setting_ und der Name
+// wie in setting_changed. Ohne Konto-IDs und Gerätenamen.
+export interface SettingsContext {
+  // Hauptkonten (ohne Gastmandanten), für die Terminerinnerung
+  mainAccountIds: string[]
+  mcpEnabled: boolean
+}
+
+export function settingsSnapshot(s: AppSettings, ctx: SettingsContext): Record<string, AnalyticsValue> {
+  const reminders = [...new Set(ctx.mainAccountIds.map((id) => eventReminderFor(s, id)))]
+  const signatures = Object.values(s.mailSignatures ?? {})
+  return {
+    setting_theme: s.theme,
+    setting_language: s.language ?? 'system',
+    setting_timeFormat: s.timeFormat ?? 'auto',
+    setting_notifications: !!s.notifications,
+    setting_notificationSound: !!s.notificationSound,
+    setting_showMessagePreview: !!s.showMessagePreview,
+    setting_chatPreviews: !!s.chatPreviews,
+    setting_groupMeetingChats: s.groupMeetingChats !== false,
+    setting_emojiShortcuts: s.emojiShortcuts !== false,
+    setting_groupActivityByAccount: !!s.groupActivityByAccount,
+    setting_groupCallsByAccount: !!s.groupCallsByAccount,
+    setting_callVideoFit: s.callVideoFit ?? 'contain',
+    setting_preferredCamera: s.preferredCamera ? 'chosen' : 'default',
+    setting_preferredMic: s.preferredMic ? 'chosen' : 'default',
+    setting_preferredSpeaker: s.preferredSpeaker ? 'chosen' : 'default',
+    setting_mailSwipeLeft: s.mailSwipeLeft ?? MAIL_SWIPE_DEFAULTS.left,
+    setting_mailSwipeRight: s.mailSwipeRight ?? MAIL_SWIPE_DEFAULTS.right,
+    setting_mailSignatureModel: s.mailSignatureModel !== false,
+    // Eine Outlook-Signatur ist bei mindestens einem Konto als Standard gewählt
+    setting_mailSignature: signatures.some((m) => !!m.newDefault || !!m.replyDefault),
+    setting_primaryAccount: s.primaryAccountId ? 'chosen' : 'default',
+    // Minuten vor Beginn oder off. Mehrere Hauptkonten mit verschiedenen Werten: mixed, ohne Konto: null
+    setting_eventReminder: reminders.length === 0 ? null : reminders.length > 1 ? 'mixed' : reminders[0] === false ? 'off' : reminders[0],
+    setting_mcp: ctx.mcpEnabled
+  }
 }
 
 // Update-Ablauf aus zwei Zuständen des Updaters

@@ -32,7 +32,7 @@ import { createTools, SERVER_INSTRUCTIONS } from './mcp/tools'
 import { mcpAccount } from './mcp/source'
 import { saveMcpFile } from './mcp/files'
 import { openPermissionSettings, permissions, requestPermission } from './permissions'
-import { settingsChanges, updateEvents } from '@shared/analytics'
+import { settingsChanges, settingsSnapshot, updateEvents } from '@shared/analytics'
 import type { ApiMethods } from '@shared/ipc'
 import { mailKeyAction } from '@shared/mail-keys'
 import { getLocale, resolveLocale, setLocale, setTimeFormat, t, type Locale } from '@shared/i18n'
@@ -130,6 +130,7 @@ function emitAccounts(): void {
   accountsTimer = setTimeout(() => {
     const list = accountList()
     broadcast('accounts', list)
+    syncSettingsProps()
     const badge = dockBadge(list)
     if (badge !== lastBadge) log.info(`Dock-Zahl: ${badge}`)
     lastBadge = badge
@@ -260,6 +261,22 @@ const reminderErrors = new Map<string, string>()
 // Gastmandanten haben im fremden Mandanten keinen eigenen Kalender, der Kalender zeigt sie auch nicht
 function reminderAccounts(): AccountService[] {
   return [...accounts.values()].filter((a) => !a.record.parentId && !a.isDuplicate)
+}
+
+// Stand der Einstellungen für die Nutzungsdaten (docs/analytics.md). Hängt auch an Konten
+// (Terminerinnerung je Hauptkonto), Outlook-Signaturen und dem MCP-Server.
+// settingsProps() geht mit app_started raus, syncSettingsProps() danach nur bei Änderung.
+let sentSettingsProps = ''
+function settingsProps(): ReturnType<typeof settingsSnapshot> {
+  const props = settingsSnapshot(settings, { mainAccountIds: reminderAccounts().map((a) => a.id), mcpEnabled: !!mcp?.info().enabled })
+  sentSettingsProps = JSON.stringify(props)
+  return props
+}
+
+function syncSettingsProps(): void {
+  const before = sentSettingsProps
+  const props = settingsProps()
+  if (before && sentSettingsProps !== before) analytics.setProperties(props)
 }
 
 async function fetchReminders(acct: AccountService): Promise<void> {
@@ -672,6 +689,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       settings = { ...settings, mailSignatures: { ...settings.mailSignatures, [id]: sigs } }
       store.saveSettings(settings)
       broadcast('settings', settings)
+      syncSettingsProps()
       return sigs
     },
     setMailRead: (id, mid, isRead) => source(id).setMailRead(mid, isRead),
@@ -722,6 +740,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       settings = { ...settings, ...patch }
       store.saveSettings(settings)
       for (const c of settingsChanges(prev, settings)) analytics.track(c.event, c.props, { active: true })
+      syncSettingsProps()
       if (patch.theme) nativeTheme.themeSource = settings.theme
       if ('language' in patch) applyLocale()
       if ('timeFormat' in patch) setTimeFormat(settings.timeFormat)
@@ -761,7 +780,11 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     downloadUpdate: () => void updater.download(),
     installUpdate: () => updater.install(),
     getMcpInfo: () => mcp.info(),
-    setMcpEnabled: (on) => mcp.setEnabled(on),
+    setMcpEnabled: async (on) => {
+      const info = await mcp.setEnabled(on)
+      syncSettingsProps()
+      return info
+    },
     resetMcpToken: () => mcp.resetToken(),
     getAnalyticsInfo: () => ({ available: analytics.available, installId: analytics.installId }),
     sendFeedback: (kind, message) => analytics.sendFeedback(kind, message)
@@ -1057,7 +1080,7 @@ void app.whenReady().then(() => {
     { launch_ms: Math.round(process.uptime() * 1000), first_launch: launch.firstLaunch, updated_from: launch.updatedFrom, notifications: settings.notifications, language: getLocale(), language_setting: settings.language ?? 'system' },
     {
       active: true,
-      set: { app_version: app.getVersion(), app_channel: variant, os_version: process.getSystemVersion(), arch: process.arch, account_count: accounts.size },
+      set: { app_version: app.getVersion(), app_channel: variant, os_version: process.getSystemVersion(), arch: process.arch, account_count: accounts.size, ...settingsProps() },
       setOnce: { first_version: app.getVersion() }
     }
   )

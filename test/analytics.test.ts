@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFile } from 'node:fs/promises'
-import { SessionClock, Throttle, groupedByAccount, sanitizeProps, scrubError, scrubText, settingsChanges, updateEvents, uuidv7 } from '../src/shared/analytics.ts'
+import { SessionClock, Throttle, groupedByAccount, sanitizeProps, scrubError, scrubText, settingsChanges, settingsSnapshot, updateEvents, uuidv7 } from '../src/shared/analytics.ts'
 import type { AppSettings, UpdateState } from '../src/shared/types.ts'
 
 test('Fehlertexte verlieren Mailadressen, Personen, Unterhaltungen und Tokens', () => {
@@ -132,6 +132,50 @@ test('Einstellungen: Gruppieren nach Konto in Aktivität und Anrufen zählt je A
     { event: 'setting_changed', props: { setting: 'groupActivityByAccount', value: false } },
     { event: 'setting_changed', props: { setting: 'groupCallsByAccount', value: true } }
   ])
+})
+
+test('Stand der Einstellungen: fehlende Werte als Standard der App', () => {
+  const snap = settingsSnapshot(settings, { mainAccountIds: ['acc-1'], mcpEnabled: false })
+  assert.equal(snap.setting_language, 'system')
+  assert.equal(snap.setting_timeFormat, 'auto')
+  // An, solange niemand sie ausschaltet
+  assert.equal(snap.setting_emojiShortcuts, true)
+  assert.equal(snap.setting_groupMeetingChats, true)
+  assert.equal(snap.setting_mailSignatureModel, true)
+  assert.equal(snap.setting_chatPreviews, false)
+  assert.equal(snap.setting_mailSwipeLeft, 'archive')
+  assert.equal(snap.setting_mailSwipeRight, 'delete')
+  assert.equal(snap.setting_callVideoFit, 'contain')
+  assert.equal(snap.setting_eventReminder, 15)
+  assert.equal(snap.setting_primaryAccount, 'default')
+  assert.equal(snap.setting_mailSignature, false)
+  assert.equal(snap.setting_mcp, false)
+  for (const k of Object.keys(snap)) assert.match(k, /^setting_[a-zA-Z]+$/)
+})
+
+test('Stand der Einstellungen: ohne Gerätenamen, Konto-IDs und Signaturen', () => {
+  const s: AppSettings = {
+    ...settings,
+    preferredMic: 'AirPods von Max',
+    primaryAccountId: 'acc-2',
+    eventReminders: { 'acc-1': false },
+    mailSignatures: { 'acc-1': { list: [{ name: 'Max Mustermann', html: '<p>Max</p>', text: 'Max' }], newDefault: 'Max Mustermann' } }
+  }
+  const snap = settingsSnapshot(s, { mainAccountIds: ['acc-1'], mcpEnabled: true })
+  assert.equal(snap.setting_preferredMic, 'chosen')
+  assert.equal(snap.setting_preferredCamera, 'default')
+  assert.equal(snap.setting_primaryAccount, 'chosen')
+  assert.equal(snap.setting_eventReminder, 'off')
+  assert.equal(snap.setting_mailSignature, true)
+  assert.equal(snap.setting_mcp, true)
+  assert.doesNotMatch(JSON.stringify(snap), /AirPods|Max|acc-/)
+})
+
+test('Stand der Einstellungen: Terminerinnerung über mehrere Hauptkonten', () => {
+  const s: AppSettings = { ...settings, eventReminders: { a: 5, b: 5 } }
+  assert.equal(settingsSnapshot(s, { mainAccountIds: ['a', 'b'], mcpEnabled: false }).setting_eventReminder, 5)
+  assert.equal(settingsSnapshot({ ...s, eventReminders: { a: 5 } }, { mainAccountIds: ['a', 'b'], mcpEnabled: false }).setting_eventReminder, 'mixed')
+  assert.equal(settingsSnapshot(s, { mainAccountIds: [], mcpEnabled: false }).setting_eventReminder, null)
 })
 
 test('Ansicht gruppiert: nur Aktivität und Anrufe, nur mit mehreren Konten', () => {
