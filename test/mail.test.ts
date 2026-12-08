@@ -284,7 +284,7 @@ test('Mail mit nachgeladenen Bildern: eingebettete Anhänge fallen aus der Liste
     importance: 'normal' as const, flagged: false, bodyType: 'html' as const, body: '<img src="cid:logo@x"><p>Hi</p>', inlineImages: {},
     attachments: [
       { id: 'logo', name: 'logo.png', size: 10, isInline: true },
-      { id: 'unused', name: 'bild.png', size: 10, isInline: true },
+      { id: 'unused', name: 'karte.ics', contentType: 'text/calendar', size: 10, isInline: true },
       { id: 'failed', name: 'x.png', size: 10, isInline: true },
       { id: 'pdf', name: 'plan.pdf', size: 10, isInline: false }
     ]
@@ -293,10 +293,30 @@ test('Mail mit nachgeladenen Bildern: eingebettete Anhänge fallen aus der Liste
   const before = withImages(m)
   assert.deepEqual(before.attachments.map((a) => a.id), ['pdf'])
   assert.deepEqual(before.inlineImages, {})
-  // Danach: das genutzte Logo ist eingebettet, ein nicht genutztes oder nicht geladenes Bild bleibt als Datei
+  // Danach: das genutzte Logo ist eingebettet, eine nicht genutzte Inline-Datei (kein Bild) und ein nicht
+  // geladenes Bild bleiben als Datei
   const after = withImages(m, { images: { 'logo@x': 'data:image/png;base64,AAA', 'unused@x': 'data:image/png;base64,BBB' }, cids: { logo: 'logo@x', unused: 'unused@x' } })
   assert.deepEqual(after.attachments.map((a) => a.id), ['unused', 'failed', 'pdf'])
   assert.equal(after.inlineImages['logo@x'], 'data:image/png;base64,AAA')
+})
+
+test('Teams-Benachrichtigung: Inline-Bilder, die das HTML nicht nutzt, fallen aus der Liste', () => {
+  const m = {
+    id: 'm1', accountId: 'a', subject: 's', to: [], cc: [], replyTo: [], preview: '', received: 0, isRead: true, isDraft: false, hasAttachments: true,
+    importance: 'normal' as const, flagged: false, bodyType: 'html' as const, body: '<img src="cid:avatar@teams"><p>Hi</p>', inlineImages: {},
+    attachments: [
+      { id: 'avatar', name: '78c8f93d', contentType: 'image/png', size: 1155, isInline: true },
+      // So kommen sie in Teams-Benachrichtigungen: inline, mit Content-ID, im HTML nirgends
+      { id: 'extra', name: '3da48e86-f4a6-4d24', contentType: 'image/png', size: 4037, isInline: true },
+      { id: 'big', name: 'gross.png', contentType: 'image/png', size: 9e6, isInline: true },
+      { id: 'pdf', name: 'plan.pdf', contentType: 'application/pdf', size: 10, isInline: true },
+      { id: 'foto', name: 'foto.jpg', contentType: 'image/jpeg', size: 10, isInline: false }
+    ]
+  }
+  // iCloud führt auch normale Bildanhänge mit Content-ID im Index (foto)
+  const after = withImages(m, { images: {}, cids: { avatar: 'avatar@teams', extra: 'extra@teams', pdf: 'plan@x', foto: 'foto@x' } })
+  // Nicht geladen (big) und Inline-Dateien, die kein Bild sind (pdf), bleiben; echte Anhänge sowieso
+  assert.deepEqual(after.attachments.map((a) => a.id), ['big', 'pdf', 'foto'])
 })
 
 test('Mail-Dienste: gültiger Token zuerst, abgelaufener zuletzt', () => {

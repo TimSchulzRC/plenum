@@ -1,4 +1,4 @@
-import type { MailAddress, MailImages, MailMessage, MailReplyKind, MailSummary } from '@shared/types'
+import type { MailAddress, MailAttachment, MailImages, MailMessage, MailReplyKind, MailSummary } from '@shared/types'
 import { intlLocale, t } from '@shared/i18n'
 
 // Empfänger und Betreff für Antworten und Weiterleitungen, wie Outlook sie vorschlägt.
@@ -52,9 +52,14 @@ export function addressLabel(a?: MailAddress): string {
 
 // Mail mit nachgeladenen Bildern: Bilder ins HTML, eingebettete Anhänge aus der Liste. Solange die
 // Bilder fehlen, fehlen auch die Inline-Anhänge in der Liste, sonst spränge sie. Danach bleibt ein
-// Inline-Anhang stehen, wenn das HTML sein Bild nicht nutzt oder es nicht geladen wurde.
+// Inline-Anhang stehen, wenn er nicht geladen wurde, oder wenn das HTML ihn nicht nutzt und er kein
+// Bild ist (etwa ein PDF, das ein Mailprogramm inline mitschickt). Inline-Bilder, die das HTML nicht
+// nutzt, fallen weg wie in Outlook: Teams-Benachrichtigungen schicken solche Bilder mit.
 export function withImages(m: MailMessage, imgs?: MailImages): MailMessage {
   if (!imgs) return { ...m, attachments: m.attachments.filter((a) => !a.isInline), inlineImages: {} }
-  const embedded = new Set(Object.entries(imgs.cids).filter(([, cid]) => m.body.includes(`cid:${cid}`)).map(([id]) => id))
-  return { ...m, attachments: m.attachments.filter((a) => !embedded.has(a.id)), inlineImages: imgs.images }
+  const embedded = (a: MailAttachment) => {
+    const cid = imgs.cids[a.id]
+    return !!cid && (m.body.includes(`cid:${cid}`) || (a.isInline && /^image\//i.test(a.contentType ?? '')))
+  }
+  return { ...m, attachments: m.attachments.filter((a) => !embedded(a)), inlineImages: imgs.images }
 }
