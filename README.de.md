@@ -1,18 +1,8 @@
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/icons/stable-light.svg">
-  <img src="assets/icons/stable.svg" width="64" height="64" alt="">
-</picture>
-
-# Plenum
+<img src="assets/social-preview.png" alt="Plenum: ein quelloffener Desktop-Client für Microsoft Teams mit Mail und Kalender. Alle Konten in einem Fenster, MCP-Server für KI-Agenten.">
 
 [English](README.md) · Deutsch
 
 Ein quelloffener Desktop-Client für Microsoft Teams mit Mail und Kalender im selben Fenster. Plenum hat eine eigene Oberfläche und spricht Teams, Outlook und Microsoft Graph direkt an. Eine Teams-Web-App läuft dabei nicht mit, auch nicht unsichtbar.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/chat-dark.png">
-  <img src="assets/screenshots/chat-light.png" alt="Plenum mit einem geöffneten Gruppenchat. Die Chatliste zeigt zwei Mandanten, Favoriten, Chats sowie Teams und Kanäle.">
-</picture>
 
 Aktuell läuft Plenum auf macOS. Windows und Linux sind geplant. Die Oberfläche gibt es auf Deutsch und Englisch, die Bilder hier zeigen die englische.
 
@@ -61,9 +51,14 @@ Eine Sicherheitslücke gefunden? Siehe [SECURITY.md](SECURITY.md).
 - Aktivität, Personensuche, Anrufverlauf
 - Status setzen, Mitteilungen, Dock-Badge, einzelne Chats stummschalten
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/chat-dark.png">
+  <img src="assets/screenshots/chat-light.png" alt="Ein Gruppenchat in Plenum. Die Chatliste zeigt zwei Mandanten, Favoriten, Chats sowie Teams und Kanäle.">
+</picture>
+
 **Mail**
 
-- Alle Konten in einem Posteingang, Ordner
+- Alle Konten in einem Posteingang, Ordner, Suche nach Wörtern oder nach Person
 - Lesen (externe Bilder erst auf Wunsch), Antworten, Allen antworten, Weiterleiten, neue Mail mit Anhängen bis 3 MB
 - Als ungelesen markieren, kennzeichnen, archivieren, löschen, Wischgesten
 - Mitteilungen bei neuer Mail

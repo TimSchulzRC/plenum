@@ -25,7 +25,7 @@ Stable and nightly share the folder `~/Library/Application Support/Plenum`.
 
 | Variable | Effect |
 | --- | --- |
-| `TE_USER_DATA_DIR=<folder>` | Starts any variant with a different data folder |
+| `PLENUM_USER_DATA_DIR=<folder>` | Starts any variant with a different data folder |
 | `TM_DEBUG_PORT=9339` | Starts the app with remote debugging. Only then is the diagnostic interface `debugRaw` active |
 
 ## Icons

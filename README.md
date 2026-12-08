@@ -1,9 +1,4 @@
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/icons/stable-light.svg">
-  <img src="assets/icons/stable.svg" width="64" height="64" alt="">
-</picture>
-
-# Plenum
+<img src="assets/social-preview.png" alt="Plenum: an open-source desktop client for Microsoft Teams, with mail and calendar. All accounts in one window, MCP server for AI agents.">
 
 [![CI](https://github.com/TimSchulzRC/plenum/actions/workflows/ci.yml/badge.svg)](https://github.com/TimSchulzRC/plenum/actions/workflows/ci.yml)
 [![Release](https://github.com/TimSchulzRC/plenum/actions/workflows/release.yml/badge.svg)](https://github.com/TimSchulzRC/plenum/actions/workflows/release.yml)
@@ -13,11 +8,6 @@
 English · [Deutsch](README.de.md)
 
 An open-source desktop client for Microsoft Teams with mail and calendar in the same window. Plenum has its own interface and talks to Teams, Outlook and Microsoft Graph directly. No Teams web app runs inside it, not even hidden.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/chat-dark.png">
-  <img src="assets/screenshots/chat-light.png" alt="Plenum with a group chat open. The chat list shows two tenants, favorites, chats, and teams with channels.">
-</picture>
 
 Plenum runs on macOS today. Windows and Linux are planned.
 
@@ -66,9 +56,14 @@ Found a security problem? See [SECURITY.md](SECURITY.md).
 - Activity feed, people search, call history
 - Set your status, notifications, Dock badge, mute single chats
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/chat-dark.png">
+  <img src="assets/screenshots/chat-light.png" alt="A group chat in Plenum. The chat list shows two tenants, favorites, chats, and teams with channels.">
+</picture>
+
 **Mail**
 
-- All accounts in one inbox, folders
+- All accounts in one inbox, folders, search by words or by person
 - Read (external images only on request), reply, reply all, forward, new mail with attachments up to 3 MB
 - Mark as unread, flag, archive, delete, swipe gestures
 - Notifications for new mail

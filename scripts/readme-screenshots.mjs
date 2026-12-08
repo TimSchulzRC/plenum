@@ -22,7 +22,7 @@ writeFileSync(`${DATA}/settings.json`, JSON.stringify({ language: 'en', timeForm
 
 const app = spawn('xvfb-run', ['-a', '-s', `-screen 0 ${W}x${H}x24`, 'node_modules/electron/dist/electron', '--no-sandbox', '--force-device-scale-factor=2', `--inspect=${MAIN_PORT}`, '.'], {
   cwd: repo,
-  env: { ...process.env, TE_USER_DATA_DIR: DATA, TM_DEBUG_PORT: String(PAGE_PORT) },
+  env: { ...process.env, PLENUM_USER_DATA_DIR: DATA, TM_DEBUG_PORT: String(PAGE_PORT) },
   stdio: 'ignore',
   detached: true
 })
@@ -238,7 +238,10 @@ function stub() {
     if (name === 'listMail') return { items: inbox[id] && (args[1] === 'inbox' || args[1] === 'inbox-id') ? inbox[id] : [] }
     if (name === 'getMail') { const i = allMail.find((x) => x.id === args[1]); return { ...i, cc: [], replyTo: [], bodyType: 'html', body: i.id === 'm1' ? body1 : '<div>' + i.preview + '</div>', attachments: i.id === 'm1' ? [{ id: 'a1', name: 'Release announcement.docx', contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: 48200, isInline: false }] : [], inlineImages: {} } }
     if (['setMailRead', 'markRead', 'markActivityRead', 'setTyping'].includes(name)) return
-    if (['getMailThreadFiles', 'getActivity', 'getCallHistory', 'searchMailPeople', 'getChannelThreads', 'getMailImages', 'getMailThread'].includes(name)) return name === 'getMailImages' ? {} : []
+    if (name === 'getMailThread') return { files: [], replies: [], others: [] }
+    if (name === 'getMailImageIndex') return {}
+    if (['promoteMailList', 'prefetchMailImages'].includes(name)) return
+    if (['getActivity', 'getCallHistory', 'searchMailPeople', 'getChannelThreads'].includes(name)) return []
     globalThis.__unknown.add(name)
     return orig(ev0, name, ...args)
   })
