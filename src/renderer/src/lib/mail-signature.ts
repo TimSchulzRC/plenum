@@ -307,6 +307,40 @@ function signer(l: SigLine): boolean {
   return !(PHONE.test(t) || ADDRESS.test(t) || LEGAL.test(t))
 }
 
+// Lange Fußzeilen (Abwesenheit, Werbespruch, Hinweis mit Link, Vertraulichkeit in eigener Formulierung)
+// enthalten oft Zeilen, die keine Regel kennt. Steht direkt am Anfang ein eindeutiger Kontaktblock mit
+// mindestens drei Arten von Angaben (Rolle, Firma, Anschrift, Telefon, Mailadresse, Register), gehört
+// der Rest des Teils trotzdem zur Signatur. Er endet vor einem P.S., einer neuen Anrede, einem Gruß
+// oder einem Kopf: Das ist eine weitere Nachricht, deren Kopf wir nicht erkannt haben.
+const OPENER = /^(?:hallo|hi|hey|hello|dear|liebe[rs]?|sehr geehrte[rs]?|guten (?:morgen|tag|abend)|moin|servus)\b/i
+// Absenderfeld eines Kopfes auch in Sprachen, deren Kopf partStarts() nicht erkennt
+const FROM_ANY = /^(?:van|od|fra|från|frá|lähettäjä|feladó)\s*:\s*\S/i
+function contactKinds(l: SigLine): string[] {
+  if (!specific(l) && !link(l)) return []
+  const t = l.text
+  const kinds: [boolean, string][] = [
+    [roleLine(l), 'role'],
+    [COMPANY.test(t), 'company'],
+    [ADDRESS.test(t), 'address'],
+    [PHONE.test(t), 'phone'],
+    [has(EMAIL_RE, t), 'email'],
+    [LEGAL_HARD.test(t), 'legal']
+  ]
+  return kinds.filter(([hit]) => hit).map(([, kind]) => kind)
+}
+const nextMessage = (l: SigLine) => {
+  const t = l.text.trim()
+  return PS.test(t) || OPENER.test(t) || /^>/.test(t) || closingLine(t).closing || !!fieldKey(t) || FROM_ANY.test(t) || ORIGINAL.test(t) || WROTE.test(t)
+}
+function tailEnd(lines: SigLine[], start: number, to: number): number | undefined {
+  let core = start
+  while (core < to && blockLine(lines[core]) && !nextMessage(lines[core])) core++
+  if (new Set(lines.slice(start, core).flatMap(contactKinds)).size < 3) return undefined
+  let end = core
+  while (end < to && !nextMessage(lines[end])) end++
+  return end
+}
+
 function inPart(lines: SigLine[], from: number, to: number, sender?: string): SigRange | undefined {
   // Kopfzeilen eines zitierten Teils gehören nicht zum Inhalt, den wir schützen
   const body = bodyStart(lines, from, to)
@@ -346,6 +380,9 @@ function inPart(lines: SigLine[], from: number, to: number, sender?: string): Si
     if (!isSep(lines[i])) continue
     let end = i + 1
     while (end < to && !prose(lines[end])) end++
+    // Unter einem eindeutigen Kontaktblock gilt die Grenze von tailEnd(): Ein Hinweistext in eigener
+    // Formulierung ist dann kein Inhalt, eine neue Anrede schon
+    end = tailEnd(lines, i + 1, to) ?? end
     return { start: i, end, reason: 'dashes' }
   }
 
@@ -366,7 +403,13 @@ function inPart(lines: SigLine[], from: number, to: number, sender?: string): Si
       while (n < to && imageOnly(lines[n])) n++
       if (n < to && signer(lines[n])) start = n + 1
     }
-    if (validBlock(lines.slice(start, to))) return { start, end: to, reason: 'closing' }
+    const end = validBlock(lines.slice(start, to)) ? to : tailEnd(lines, start, to)
+    if (end !== undefined) {
+      // Ein Signatur-Dienst des Absenders hängt Gruß und Namen noch einmal an („Grüße / Alex“, dann
+      // „Mit freundlichen Grüßen / Alex Beispiel“ und der Block): Der zweite Gruß gehört zur Signatur.
+      const again = i - 2 >= body && closingLine(lines[i - 2].text).closing && signer(lines[i - 1])
+      return { start: again ? i : start, end, reason: 'closing' }
+    }
     floor = start - 1
     break
   }

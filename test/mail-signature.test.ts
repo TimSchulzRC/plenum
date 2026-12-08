@@ -490,3 +490,85 @@ test('Review Runde 10: „Received:“ ohne Datum, Kontaktdaten hinter „---“
   assert.deepEqual(hidden(L('The agreement names the following party.', 'Represented by: Jane Doe', disclaimer)), [[disclaimer]])
   assert.deepEqual(hidden(L('Der Vertrag nennt folgende Partei.', 'Vertreten durch: Kim Fabrik', disclaimer)), [[disclaimer]])
 })
+
+test('Lange Fußzeile mit unbekannten Zeilen unter einem eindeutigen Kontaktblock', () => {
+  // Abwesenheit, Werbespruch und Hinweis mit Link kennt keine Regel, der Block davor ist eindeutig
+  const lines = L(
+    'Hallo zusammen,',
+    'sobald die Beispieldokumente vorliegen, setzen wir die Konfiguration fort.',
+    'Mit freundlichen Grüßen',
+    'Robin Nord',
+    'Contoso Services GmbH',
+    'Content & Collaboration Services',
+    'Senior Consultant, working as Service Manager',
+    'Musterweg 5, 12345 Musterstadt',
+    '+49 151 23456789 (Mobil)',
+    'E-Mail: robin.nord@contoso.example',
+    'Web: https://www.contoso.example;',
+    'Next absence:',
+    '22.12.2026 – 06.01.2027',
+    { text: '', image: true },
+    'Let’s power',
+    'higher performance',
+    'You can find the compulsory statement on:',
+    'www.contoso.example/compulsory-statement'
+  )
+  const [sig] = hidden(lines)
+  assert.equal(sig[0], 'Contoso Services GmbH')
+  assert.equal(sig.at(-1), 'www.contoso.example/compulsory-statement')
+
+  // Hinweistext in eigener Formulierung, auch hinter dem Trenner „-- “
+  const footer = [
+    'Datenschutzhinweise inklusive der Informationen nach Art. 13, 14 DSGVO finden Sie hier',
+    'Vertraulichkeitshinweis',
+    'Diese Nachricht und jeder übermittelte Anhang beinhaltet vertrauliche Informationen und ist nur für die Personen bestimmt, an die sie gerichtet ist.',
+    'DE_XX_Rule.Ident.V.1'
+  ]
+  const block = ['Kim Fabrik', 'Senior Manager | Tax Consulting', 'Fabrikam GmbH', 'Musterplatz 2 a, 30159 Musterstadt, Germany', 'Phone: +49511123456 | Mobile: +4915212345678', 'kim@fabrikam.example | www.fabrikam.example']
+  const closing = L('Please let me know if you have any questions.', 'Kind regards', 'Kim', '--', ...block, '--', { text: '', image: true }, ...footer)
+  assert.equal(hidden(closing)[0].at(-1), 'DE_XX_Rule.Ident.V.1')
+  const dashes = L('Please let me know if you have any questions.', 'Kim', { text: '--', sep: true }, ...block, ...footer)
+  assert.equal(findSignatures(dashes)[0].reason, 'dashes')
+  assert.equal(hidden(dashes)[0].at(-1), 'DE_XX_Rule.Ident.V.1')
+})
+
+test('Der Rest unter dem Kontaktblock endet vor P.S., Anrede, Gruß oder Kopf', () => {
+  const sig = ['Viele Grüße', 'Robin Nord', 'Senior Consultant', 'Contoso GmbH | Musterstraße 1 | 12345 Musterstadt', 'Tel. +49 123 456789 | robin@contoso.example', 'Unser Büro ist zwischen den Jahren geschlossen']
+  const end = (...rest: string[]) => hidden(L('Hallo Kim,', 'anbei das Angebot.', ...sig, ...rest))[0].at(-1)
+  assert.equal(end(), 'Unser Büro ist zwischen den Jahren geschlossen')
+  assert.equal(end('P.S. Bitte bis Freitag zurückmelden.'), 'Unser Büro ist zwischen den Jahren geschlossen')
+  // Zitat, dessen Kopf keine Regel kennt (niederländisch): Anrede und Feld beenden die Signatur
+  assert.equal(end('Van: Kim Fabrik', 'Hallo Robin,', 'wie besprochen die Liste.'), 'Unser Büro ist zwischen den Jahren geschlossen')
+  assert.equal(end('Hallo Robin,', 'wie besprochen die Liste.'), 'Unser Büro ist zwischen den Jahren geschlossen')
+  // Anrede ohne Komma und Zitatzeile passen auch in einen Signaturblock, beenden ihn aber
+  const short = (...rest: string[]) => hidden(L('Hallo Kim,', 'anbei das Angebot.', ...sig.slice(0, 5), ...rest, 'Unser Büro ist zwischen den Jahren geschlossen'))[0].at(-1)
+  assert.equal(short('Hallo Robin', 'Contoso GmbH'), 'Tel. +49 123 456789 | robin@contoso.example')
+  assert.equal(short('> See Attached'), 'Tel. +49 123 456789 | robin@contoso.example')
+  // Hinter „-- “ gilt dieselbe Grenze, auch wenn die Zeile danach kein Satz ist
+  const dashes = L('Hallo Kim,', 'anbei das Angebot.', { text: '--', sep: true }, ...sig.slice(1, 5), 'Unser Büro ist zwischen den Jahren geschlossen', 'Hallo Robin', 'Contoso GmbH')
+  assert.equal(hidden(dashes)[0].at(-1), 'Unser Büro ist zwischen den Jahren geschlossen')
+  // Ohne eindeutigen Block (nur eine Art von Angabe) bleibt alles sichtbar
+  assert.deepEqual(hidden(L('Hallo Kim,', 'anbei das Angebot.', 'Viele Grüße', 'Robin Nord', 'Contoso GmbH', 'Unser Büro ist zwischen den Jahren geschlossen')), [])
+})
+
+test('Zweiter Gruß vom Signatur-Dienst gehört zur Signatur', () => {
+  // Der Absender grüßt selbst, der Server hängt Gruß, vollen Namen und Block an
+  const lines = L(
+    'Hallo Kim,',
+    'wisst ihr schon, was ihr testen wollt?',
+    'Grüße',
+    'Robin',
+    'Mit freundlichen Grüßen | Best regards',
+    'Robin Nord',
+    'Head of IT & Digital Transformation',
+    'Phone: +49 173 1234567',
+    'E-mail: r.nord@contoso.example',
+    'Contoso GmbH + Co. KG',
+    'Musterring 4 | 12345 Musterstadt | Deutschland',
+    'Internet Confidentiality Statement:',
+    'This electronic mail message is a confidential communication exclusively between Contoso and the intended recipient(s).'
+  )
+  const [sig] = hidden(lines)
+  assert.equal(sig[0], 'Mit freundlichen Grüßen | Best regards')
+  assert.equal(sig.length, 9)
+})

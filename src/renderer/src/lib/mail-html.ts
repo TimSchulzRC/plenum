@@ -73,11 +73,18 @@ function signatureMarker(el: Element): boolean {
 
 // Beginn eines zitierten Teils, wie die Clients ihn markieren. Kopfzeilen ohne Markierung
 // erkennt partStarts() am Text.
+// Outlooks „appendonsend“ steht vor dem Kopf des Zitats, nicht um ihn: Signatur-Dienste auf dem Server
+// setzen dort ihre Signatur hinein, sie gehört zur neuen Nachricht. Der Container der zitierten
+// Nachricht aus Outlook mobil („mail-editor-reference-message-container“) zählt nur, wenn darin kein
+// Kopf steht: Auch dort steht die Signatur eines solchen Dienstes oft über dem Kopf.
+const HEADER_TEXT = /\b(?:von|from|de|da)\s*:[\s\S]{1,600}?\b(?:gesendet|sent|datum|date)\s*:/i
 function quoteMarker(el: Element): boolean {
   const id = el.id || ''
   const cls = typeof el.className === 'string' ? el.className : ''
+  if (/^(?:x_)*mail-editor-reference-message-container$/i.test(id))
+    return !el.querySelector('[id$="divrplyfwdmsg" i]') && !HEADER_TEXT.test(el.textContent ?? '')
   return (
-    /^(?:x_)*(?:divrplyfwdmsg|appendonsend|mail-editor-reference-message-container)$/i.test(id) ||
+    /^(?:x_)*divrplyfwdmsg$/i.test(id) ||
     /(?:^|\s)(?:x_)*(?:gmail_quote|gmail_attr|moz-cite-prefix|yahoo_quoted)(?:\s|$)/i.test(cls) ||
     (el.tagName === 'BLOCKQUOTE' && el.getAttribute('type') === 'cite')
   )
@@ -256,7 +263,8 @@ function cutBefore(root: Element, line: DomLine): Node {
 }
 
 const BLANK_CHARS = /[\s\u00a0\u200b-\u200d\ufeff]/g
-const KEEP = 'img,table,video,picture'
+// Eine Tabelle ohne Text und Bild ist leer: Nach dem Herausschneiden der Signatur bleibt oft ihr Gerüst
+const KEEP = 'img,video,picture'
 // Leerer Absatz, <br>, Trennlinie: am Anfang und Ende einer Blase überflüssig
 function blank(n: Node): boolean {
   if (n.nodeType === Node.COMMENT_NODE) return true
