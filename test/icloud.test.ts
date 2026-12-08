@@ -100,11 +100,22 @@ test('Offene Einladung: NEEDS-ACTION bleibt als eigene Antwort erkennbar', () =>
       'ORGANIZER;CN=Anna:mailto:anna@example.com',
       'ATTENDEE;CN=Ich;PARTSTAT=NEEDS-ACTION:mailto:me@icloud.com',
       'END:VEVENT',
+      'BEGIN:VEVENT',
+      'UID:inv-2',
+      'DTSTAMP:20261201T000000Z',
+      'DTSTART:20261209T090000Z',
+      'DTEND:20261209T100000Z',
+      'SUMMARY:Ohne PARTSTAT',
+      'ORGANIZER;CN=Anna:mailto:anna@example.com',
+      'ATTENDEE;CN=Ich:mailto:me@icloud.com',
+      'END:VEVENT',
       ''
     ].join('\r\n')
   )
-  const [e] = eventsInRange(ics, day('2026-12-07T00:00:00Z'), day('2026-12-14T00:00:00Z'), 'cal1', ['me@icloud.com'])
+  const [e, f] = eventsInRange(ics, day('2026-12-07T00:00:00Z'), day('2026-12-14T00:00:00Z'), 'cal1', ['me@icloud.com'])
   assert.equal(e.event.myResponse, 'needs-action')
+  // Ohne Angabe gilt NEEDS-ACTION (RFC 5545)
+  assert.equal(f.event.myResponse, 'needs-action')
   // In der Teilnehmerliste zählt sie weiter als keine Antwort
   assert.deepEqual(e.event.attendees?.map((a) => a.response), ['none'])
 })

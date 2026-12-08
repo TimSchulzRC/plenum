@@ -17,6 +17,7 @@ import {
   People16Regular,
   CircleHint12Regular,
   CircleHint16Regular,
+  CheckmarkCircle12Filled,
   QuestionCircle12Filled,
   DismissCircle12Filled,
   PersonCircle16Regular
@@ -370,7 +371,7 @@ export function CalendarView(): JSX.Element {
     if (m.event.isCancelled) return undefined
     const first = preferred(m)
     const all = m.sources
-      .filter((s) => !calendarOf(s.accountId, s.event.calendarId)?.owner)
+      .filter((s) => !s.event.isCancelled && !calendarOf(s.accountId, s.event.calendarId)?.owner)
       .sort((a, b) => Number(b === first) - Number(a === first))
       .map((s) => {
         const a = byId(s.accountId)
@@ -569,7 +570,8 @@ export function CalendarView(): JSX.Element {
               color={(s) => eventColor(s.accountId, s.event)}
               addressOf={(id) => byId(id)?.upn}
               accountId={preferred(open.m).accountId}
-              own={own(open.m)}
+              // Aus dem aktuellen Stand, damit eine neue Antwort nach dem Neuladen auch hier steht
+              own={own(merged.find((x) => x.key === open.m.key) ?? open.m)}
             />
             <div style={{ display: 'flex', gap: 8 }}>
               {joinUrlFor(open.m, preferred(open.m).accountId) && <JoinButton m={open.m} active={primaryId} byId={byId} onJoin={(id) => join(open.m, id)} />}
@@ -706,8 +708,9 @@ const OWN: Record<OwnResponse, { label: Msg; icon: JSX.Element }> = {
 
 const ownHint = (r?: OwnResponse) => (r && r !== 'organizer' ? t(OWN[r].label) : undefined)
 
-// Zeichen vor dem Titel im Raster. Zugesagt ist der Normalfall und bleibt ohne Zeichen.
+// Zeichen vor dem Titel im Raster, nur bei Einladungen. Eigene Termine bleiben ohne Zeichen.
 function OwnMark({ r }: { r?: OwnResponse }): JSX.Element | null {
+  if (r === 'accepted') return <CheckmarkCircle12Filled className="own-mark resp-accepted" aria-label={t(OWN.accepted.label)} />
   if (r === 'pending') return <CircleHint12Regular className="own-mark resp-pending" aria-label={t(OWN.pending.label)} />
   if (r === 'tentative') return <QuestionCircle12Filled className="own-mark resp-tentative" aria-label={t(OWN.tentative.label)} />
   if (r === 'declined') return <DismissCircle12Filled className="own-mark resp-declined" aria-label={t(OWN.declined.label)} />

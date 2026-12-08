@@ -2233,7 +2233,7 @@ button {
   color: var(--brand-fg);
 }
 /* Deine Antwort am Termin wie in Outlook: offen gestrichelt und hell, mit Vorbehalt schraffiert,
-   abgesagt durchgestrichen und blass. Zugesagt bleibt wie bisher. */
+   abgesagt durchgestrichen und blass. Zugesagt bleibt gefüllt, mit Haken vor dem Titel. */
 .own-mark {
   flex-shrink: 0;
   vertical-align: -2px;

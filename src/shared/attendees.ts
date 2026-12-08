@@ -98,12 +98,13 @@ export function ownResponse(
   if (v === 'organizer') return 'organizer'
   const r = attendeeResponse(v)
   if (r !== 'none') return r
-  if (v === 'notresponded' || v === 'noresponsereceived' || v === 'needs-action') return 'pending'
-  if (v !== 'none') return undefined
+  const open = v === 'notresponded' || v === 'noresponsereceived' || v === 'needs-action'
+  if (!open && v !== 'none') return undefined
+  // Den eigenen Termin führt CalDAV manchmal mit dir als Eingeladenem ohne PARTSTAT
   const address = me.address?.toLowerCase()
-  if (ev.organizerEmail) return address && ev.organizerEmail.toLowerCase() === address ? 'organizer' : 'pending'
-  if (ev.organizer) return me.name && ev.organizer === me.name ? 'organizer' : 'pending'
-  return undefined
+  const organizedByMe = ev.organizerEmail ? !!address && ev.organizerEmail.toLowerCase() === address : !!me.name && ev.organizer === me.name
+  if (organizedByMe) return 'organizer'
+  return open || ev.organizerEmail || ev.organizer ? 'pending' : undefined
 }
 
 export function countResponses(list: EventAttendee[]): Record<AttendeeResponse, number> {

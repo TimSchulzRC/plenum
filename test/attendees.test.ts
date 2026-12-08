@@ -149,8 +149,11 @@ test('Eigene Antwort "none": offen nur, wenn ein anderer organisiert', () => {
   // Eigener Termin ohne Einladung
   assert.equal(ownResponse({ organizer: 'Ich', organizerEmail: 'ME@contoso.de', myResponse: 'none' }, me), 'organizer')
   assert.equal(ownResponse({ organizer: 'Ich', myResponse: 'None' }, me), 'organizer')
+  // Eigener CalDAV-Termin, du stehst ohne PARTSTAT unter den Eingeladenen
+  assert.equal(ownResponse({ organizer: 'Ich', organizerEmail: 'me@contoso.de', myResponse: 'needs-action' }, me), 'organizer')
   // Ohne Organisator und ohne Antwort ist nichts zu zeigen
   assert.equal(ownResponse({ myResponse: 'none' }, me), undefined)
   assert.equal(ownResponse({ organizer: 'Org' }, me), undefined)
   assert.equal(ownResponse({ organizer: 'Org', myResponse: 'unknown' }, me), undefined)
+  assert.equal(ownResponse({ organizer: 'Org', myResponse: 'delegated' }, me), undefined)
 })

@@ -74,8 +74,9 @@ function mapOne(item: ICAL.Event, start: ICAL.Time, end: ICAL.Time, idBase: stri
       isOnlineMeeting: !!joinUrl,
       isCancelled: String(v.getFirstPropertyValue('status') ?? '').toUpperCase() === 'CANCELLED',
       showAs: String(v.getFirstPropertyValue('transp') ?? '').toUpperCase() === 'TRANSPARENT' ? 'free' : 'busy',
-      // Offene Einladung eigens, damit der Kalender sie von einem Termin ohne Einladung unterscheidet
-      myResponse: mine ? (String(mine.getParameter('partstat') ?? '').toUpperCase() === 'NEEDS-ACTION' ? 'needs-action' : partstat(mine)) : undefined,
+      // PARTSTAT wie geliefert, damit der Kalender eine offene Einladung (NEEDS-ACTION, auch ohne
+      // Angabe) von einem Termin ohne Einladung unterscheidet
+      myResponse: mine ? String(mine.getParameter('partstat') ?? 'NEEDS-ACTION').toLowerCase() : undefined,
       isPrivate: ['PRIVATE', 'CONFIDENTIAL'].includes(String(v.getFirstPropertyValue('class') ?? '').toUpperCase()),
       iCalUId: item.uid || undefined,
       attendees
