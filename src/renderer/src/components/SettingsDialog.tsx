@@ -29,6 +29,7 @@ import { defaultSignature, useMailSignatures } from '../lib/mail-signatures'
 import { SignaturePreview } from './SignaturePreview'
 import { UpdateChanges } from './UpdateChanges'
 import { openICloudDialog } from './ICloudDialog'
+import { isMac } from '../lib/platform'
 import { accountTitle, primaryAccountId } from '@shared/accounts'
 import { LOCALES, getLocale, intlLocale, msg, t, tn, type LanguageSetting, type Locale, type Msg, type TimeFormat } from '@shared/i18n'
 
@@ -381,6 +382,8 @@ function MailPage(): JSX.Element | null {
   // Apple Intelligence für Signaturen: null, solange die App noch nachsieht
   const [sigModel, setSigModel] = useState<boolean | null>(null)
   useEffect(() => {
+    // Apple Intelligence gibt es nur auf dem Mac
+    if (!isMac) return setSigModel(false)
     void api
       .signatureModelAvailable()
       .then(setSigModel)
@@ -396,21 +399,23 @@ function MailPage(): JSX.Element | null {
       <div className="hint">
         {t('Die Signaturen kommen aus Outlook. Du bearbeitest sie dort unter Einstellungen › Konten › Signaturen.')}
       </div>
-      <div className="row">
-        <div className="grow">
-          {t('Signaturen auch mit Apple Intelligence erkennen')}
-          <div className="hint">
-            {sigModel === false
-              ? t('Braucht macOS 26 oder neuer mit eingeschaltetem Apple Intelligence.')
-              : t('Findet Signaturen, die die festen Regeln übersehen. Die Mail verlässt den Mac nicht.')}
+      {isMac && (
+        <div className="row">
+          <div className="grow">
+            {t('Signaturen auch mit Apple Intelligence erkennen')}
+            <div className="hint">
+              {sigModel === false
+                ? t('Braucht macOS 26 oder neuer mit eingeschaltetem Apple Intelligence.')
+                : t('Findet Signaturen, die die festen Regeln übersehen. Die Mail verlässt den Mac nicht.')}
+            </div>
           </div>
+          <Switch
+            checked={sigModel === true && settings.mailSignatureModel !== false}
+            disabled={sigModel !== true}
+            onChange={(_e, d) => set({ mailSignatureModel: d.checked })}
+          />
         </div>
-        <Switch
-          checked={sigModel === true && settings.mailSignatureModel !== false}
-          disabled={sigModel !== true}
-          onChange={(_e, d) => set({ mailSignatureModel: d.checked })}
-        />
-      </div>
+      )}
       <SwipeRow label={t('Nach links wischen')} value={settings.mailSwipeLeft ?? MAIL_SWIPE_DEFAULTS.left} onChange={(mailSwipeLeft) => set({ mailSwipeLeft })} />
       <SwipeRow label={t('Nach rechts wischen')} value={settings.mailSwipeRight ?? MAIL_SWIPE_DEFAULTS.right} onChange={(mailSwipeRight) => set({ mailSwipeRight })} />
     </section>
@@ -499,7 +504,7 @@ function NotificationsPage(): JSX.Element | null {
           <Switch checked={settings.showMessagePreview} onChange={(_e, d) => set({ showMessagePreview: d.checked })} />
         </div>
         <div className="row">
-          <div className="grow hint">{t('Freigabe in macOS prüfen')}</div>
+          <div className="grow hint">{isMac ? t('Freigabe in macOS prüfen') : t('Mitteilungen testen')}</div>
           <Button size="small" onClick={() => useStore.getState().openSettings('permissions')}>
             {t('Berechtigungen')}
           </Button>
@@ -813,7 +818,9 @@ function FeedbackSection(): JSX.Element {
               ? t('Danke, dein Feedback ist angekommen.')
               : state.error
                 ? t('Senden fehlgeschlagen: {error}', { error: state.error })
-                : t('App- und macOS-Version gehen mit. Bitte nichts Vertrauliches.')}{' '}
+                : isMac
+                  ? t('App- und macOS-Version gehen mit. Bitte nichts Vertrauliches.')
+                  : t('App- und Systemversion gehen mit. Bitte nichts Vertrauliches.')}{' '}
             {!state.sent && (
               <a
                 href={ISSUES_URL}

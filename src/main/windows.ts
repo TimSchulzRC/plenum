@@ -1,7 +1,10 @@
-import { BrowserWindow, nativeTheme, screen, shell } from 'electron'
+import { app, BrowserWindow, nativeTheme, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { t } from '@shared/i18n'
 import { MAIL_FILE_LINK } from '@shared/types'
+import { appVariant } from './variant'
+
+const isMac = process.platform === 'darwin'
 
 export const uiWindows = new Set<BrowserWindow>()
 
@@ -15,10 +18,26 @@ function bg(): string {
   return nativeTheme.shouldUseDarkColors ? '#1f1f1f' : '#f5f5f5'
 }
 
+// Icon der Fenster unter Linux und Windows. Auf dem Mac kommt es aus dem App-Bundle.
+// electron-builder legt es als resources/icon.png daneben (extraResources in package.json).
+export function windowIcon(): string | undefined {
+  if (isMac) return undefined
+  if (app.isPackaged) return join(process.resourcesPath, 'icon.png')
+  const variant = appVariant(app.isPackaged, app.getVersion())
+  return join(app.getAppPath(), variant === 'stable' ? 'build/icon.png' : `build/icon-${variant}.png`)
+}
+
+// Titelzeile: Auf dem Mac liegt die Ampel in der eigenen Kopfleiste. Unter Linux und Windows
+// zeichnet das System Rahmen und Titelzeile, die Menüleiste erscheint mit Alt.
+function titleBar(traffic: { x: number; y: number }): Electron.BrowserWindowConstructorOptions {
+  return isMac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: traffic } : { autoHideMenuBar: true }
+}
+
 export function createUiWindow(route: string, opts: Electron.BrowserWindowConstructorOptions = {}): BrowserWindow {
   const win = new BrowserWindow({
     show: false,
     backgroundColor: bg(),
+    icon: windowIcon(),
     ...opts,
     webPreferences: {
       preload: join(__dirname, '../preload/ui.js'),
@@ -59,12 +78,9 @@ export function createMainWindow(): BrowserWindow {
     minWidth: 860,
     minHeight: 560,
     title: 'Plenum',
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 18, y: 18 },
+    ...titleBar({ x: 18, y: 18 }),
     // Leiste und Titelzeile durchscheinend wie in macOS-Apps
-    vibrancy: 'sidebar',
-    visualEffectState: 'followWindow',
-    backgroundColor: '#00000000'
+    ...(isMac ? { vibrancy: 'sidebar', visualEffectState: 'followWindow', backgroundColor: '#00000000' } : {})
   })
 }
 
@@ -76,8 +92,7 @@ export function createCallWindow(): BrowserWindow {
     minWidth: 320,
     minHeight: 200,
     title: t('Besprechung'),
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 14, y: 18 },
+    ...titleBar({ x: 14, y: 18 }),
     backgroundColor: '#141414'
   })
 }
@@ -89,8 +104,7 @@ export function createPopoutWindow(streamId: string, label: string): BrowserWind
     minWidth: 200,
     minHeight: 120,
     title: label,
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 12, y: 12 },
+    ...titleBar({ x: 12, y: 12 }),
     backgroundColor: '#000000'
   })
 }
@@ -112,8 +126,8 @@ export function createIncomingWindow(): BrowserWindow {
     minimizable: false,
     maximizable: false,
     hasShadow: true,
-    transparent: true,
-    backgroundColor: '#00000000',
+    // Ohne Compositor (manche Linux-Arbeitsumgebungen) wäre ein durchsichtiges Fenster schwarz
+    ...(isMac ? { transparent: true, backgroundColor: '#00000000' } : { backgroundColor: '#292929' }),
     title: t('Eingehender Anruf'),
     // Klingelton ohne vorherigen Klick
     webPreferences: { autoplayPolicy: 'no-user-gesture-required' }

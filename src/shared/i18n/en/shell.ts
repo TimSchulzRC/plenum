@@ -84,6 +84,7 @@ export default {
   'Ton abspielen': 'Play sound',
   'Nachrichtenvorschau anzeigen': 'Show message preview',
   'Freigabe in macOS prüfen': 'Check macOS permission',
+  'Mitteilungen testen': 'Test notifications',
   'Standard': 'Default',
   'Kamera': 'Camera',
   'Mikrofon##Gerät': 'Microphone',
@@ -114,6 +115,7 @@ export default {
   'Danke, dein Feedback ist angekommen.': 'Thanks, we received your feedback.',
   'Senden fehlgeschlagen: {error}': 'Sending failed: {error}',
   'App- und macOS-Version gehen mit. Bitte nichts Vertrauliches.': 'Includes the app and macOS version. Please leave out anything confidential.',
+  'App- und Systemversion gehen mit. Bitte nichts Vertrauliches.': 'Includes the app and system version. Please leave out anything confidential.',
   'Lieber als GitHub-Issue': 'Prefer a GitHub issue',
   'Wird gesendet …': 'Sending…',
   'Senden': 'Send',
@@ -162,10 +164,12 @@ export default {
   'Systemeinstellungen': 'System Settings',
   'Mitteilungen': 'Notifications',
   'Mitteilungen von macOS': 'macOS notifications',
+  'Mitteilungen des Systems': 'System notifications',
   'Testmitteilung wird gesendet …': 'Sending test notification…',
   'Mitteilungen kommen nicht an ({error}).': 'Notifications are not getting through ({error}).',
   'Mitteilungen kommen nicht an.': 'Notifications are not getting through.',
   'Gesendet. Kein Banner? Dann sind Mitteilungen in den Systemeinstellungen aus oder ein Fokus ist aktiv.': 'Sent. No banner? Then notifications are off in System Settings or a Focus is on.',
+  'Gesendet. Kein Banner? Dann sind Mitteilungen in den Einstellungen deiner Arbeitsumgebung aus oder „Nicht stören“ ist an.': 'Sent. No banner? Then notifications are off in your desktop settings or Do Not Disturb is on.',
   'Ob sie erlaubt sind, zeigt nur ein Test.': 'Only a test shows whether they are allowed.',
   'Testen': 'Test',
 
@@ -188,7 +192,9 @@ export default {
   'Verbindung wird hergestellt …': 'Connecting…',
   'Wird gestartet …': 'Starting…',
   'Fehler': 'Error',
-  'Suchen (⌘E)': 'Search (⌘E)',
+  'Suchen ({shortcut})': 'Search ({shortcut})',
+  // Name der Strg-Taste in Kürzeln wie „Strg+E“ (Linux und Windows)
+  Strg: 'Ctrl',
   'E-Mails': 'Emails',
   'E-Mails mit {name}': 'Emails with {name}',
   'Alle E-Mails zu „{query}“': 'All emails for “{query}”',
@@ -212,7 +218,7 @@ export default {
   'E-Mail': 'Email',
   'Kalender': 'Calendar',
   '{name}, {count} ungelesen': '{name}, {count} unread',
-  'Einstellungen (⌘ ,)': 'Settings (⌘ ,)',
+  'Einstellungen ({shortcut})': 'Settings ({shortcut})',
 
   // renderer/src/components/AccountGroups.tsx
   'Nicht geladen: {accounts}': 'Not loaded: {accounts}',

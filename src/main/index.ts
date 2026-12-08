@@ -13,7 +13,8 @@ import { imageAction } from './image-actions'
 import { chooseFolder, deliverAttachment, downloadsDir, saveAttachmentsTo, showSavedFile, type AttachmentFile } from './mail-files'
 import { SignatureModel } from './signature-model'
 import { store } from './store'
-import { createMainWindow, uiWindows } from './windows'
+import { createMainWindow, uiWindows, windowIcon } from './windows'
+import { AppTray } from './tray'
 import { MainWindow, releaseSeconds } from './main-window'
 import { currentBundlePath, renameBundleAfterQuit, Updater } from './updater'
 import { log } from './log'
@@ -35,6 +36,7 @@ import { openPermissionSettings, permissions, requestPermission } from './permis
 import { settingsChanges, settingsSnapshot, updateEvents } from '@shared/analytics'
 import type { ApiMethods } from '@shared/ipc'
 import { mailKeyAction } from '@shared/mail-keys'
+import { isSettingsShortcut } from '@shared/platform'
 import { getLocale, resolveLocale, setLocale, setTimeFormat, t, type Locale } from '@shared/i18n'
 import { eventReminderFor, type AppSettings, type DebugInfo, type NavigateRequest, type UpdateState } from '@shared/types'
 
@@ -97,6 +99,9 @@ if (!app.requestSingleInstanceLock()) {
 // build.appId in package.json. Sie stammt noch aus der Zeit als „Teams Everywhere“ und bleibt:
 // Der Updater nimmt nur Bundles mit derselben ID an, und macOS knüpft Mitteilungen daran.
 const BUNDLE_ID = 'io.github.timschulzrc.teamseverywhere'
+const isMac = process.platform === 'darwin'
+// Nur Linux und Windows, siehe tray.ts
+const tray = new AppTray({ name: appName, show: () => showMain(), quit: () => app.quit() })
 
 // Wird nach einer Weile im Versteck freigegeben, siehe main-window.ts
 const mainWindow = new MainWindow({
@@ -138,6 +143,7 @@ function emitAccounts(): void {
     if (badge !== lastBadge) log.info(`Dock-Zahl: ${badge}`)
     lastBadge = badge
     app.setBadgeCount(badge)
+    tray.setUnread(badge)
     // Gelesene Unterhaltungen: Mitteilung aus der Mitteilungszentrale nehmen, wie der Punkt am Dock
     liveNotifications.closeRead(stillOpen)
   }, 150)
@@ -425,6 +431,8 @@ function notificationSubtitle(acct: AccountService | undefined): string | undefi
 // Legt eine Mitteilung an und merkt sich, ob macOS sie angenommen hat. show() ruft der Aufrufer,
 // nachdem er seine eigenen Listener angehängt hat.
 function createNotification(opts: Electron.NotificationConstructorOptions): Notification {
+  // Untertitel kennt nur macOS. Sonst steht das Konto in der ersten Zeile des Texts.
+  if (!isMac && opts.subtitle) opts = { ...opts, subtitle: undefined, body: opts.body ? `${opts.subtitle}\n${opts.body}` : opts.subtitle }
   const notif = new Notification(opts)
   notif.on('show', () => {
     notificationError = undefined
@@ -893,6 +901,8 @@ function applyLocale(): void {
 }
 
 function buildMenu(): void {
+  tray.refresh()
+  if (!isMac) return Menu.setApplicationMenu(Menu.buildFromTemplate(otherMenu()))
   const template: Electron.MenuItemConstructorOptions[] = [
     {
       label: appName,
@@ -958,16 +968,72 @@ function buildMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
+// Linux und Windows: Menüleiste im Fenster, erscheint mit Alt. Ausblenden, Dock und „Alle nach
+// vorne bringen“ gibt es dort nicht.
+function otherMenu(): Electron.MenuItemConstructorOptions[] {
+  return [
+    {
+      label: t('Datei##Menü'),
+      submenu: [
+        { label: t('Einstellungen …'), accelerator: 'Ctrl+,', click: () => openSettings() },
+        {
+          label: t('Nach Updates suchen …'),
+          click: () => {
+            mainWindow.navigate({ accountId: '', view: 'settings', settingsPage: 'updates' })
+            void updater.check()
+          }
+        },
+        { type: 'separator' },
+        { role: 'close', label: t('Fenster schließen') },
+        { role: 'quit', label: t('{app} beenden', { app: appName }) }
+      ]
+    },
+    {
+      label: t('Bearbeiten##Menü'),
+      submenu: [
+        { role: 'undo', label: t('Widerrufen') },
+        { role: 'redo', label: t('Wiederholen##Menü') },
+        { type: 'separator' },
+        { role: 'cut', label: t('Ausschneiden') },
+        { role: 'copy', label: t('Kopieren') },
+        { role: 'paste', label: t('Einsetzen') },
+        { role: 'selectAll', label: t('Alles auswählen') }
+      ]
+    },
+    {
+      label: t('Darstellung##Menü'),
+      submenu: [
+        { role: 'reload', label: t('Neu laden##Menü') },
+        { role: 'toggleDevTools', label: t('Entwicklerwerkzeuge') },
+        { type: 'separator' },
+        { role: 'resetZoom', label: t('Originalgröße') },
+        { role: 'zoomIn', label: t('Vergrößern##Menü') },
+        { role: 'zoomOut', label: t('Verkleinern##Menü') },
+        { type: 'separator' },
+        { role: 'togglefullscreen', label: t('Vollbild') }
+      ]
+    },
+    {
+      label: t('Fenster##Menü'),
+      submenu: [{ role: 'minimize', label: t('Minimieren') }, { label: appName, click: () => showMain() }]
+    },
+    {
+      label: t('Hilfe##Menü'),
+      submenu: [{ role: 'about', label: t('Über {app}', { app: appName }) }]
+    }
+  ]
+}
+
 function openSettings(): void {
   mainWindow.navigate({ accountId: '', view: 'settings' })
 }
 
-// ⌘ , vor der Seite abfangen: Electron gibt das Kürzel erst an die Seite im vorderen Fenster
+// ⌘ , bzw. Strg+, vor der Seite abfangen: Electron gibt das Kürzel erst an die Seite im vorderen Fenster
 // und nur ohne preventDefault an das Menü. Teams-Web und Anmeldeseiten schlucken es sonst.
 app.on('web-contents-created', (_e, wc) => {
   wc.on('before-input-event', (e, input) => {
     if (input.type === 'keyDown' && mailKeyAction(input) && !input.isAutoRepeat) forwardMailKey(wc, input.key)
-    if (input.type !== 'keyDown' || input.key !== ',' || !input.meta || input.control || input.alt || input.shift) return
+    if (!isSettingsShortcut(input, process.platform)) return
     e.preventDefault()
     if (!input.isAutoRepeat) openSettings()
   })
@@ -979,6 +1045,14 @@ function forwardMailKey(wc: Electron.WebContents, key: string): void {
   const frame = wc.focusedFrame
   if (!frame || frame === wc.mainFrame || !isUiContents(wc)) return
   wc.send('event', 'mail-key', key)
+}
+
+// Linux und Windows: Die Menüleiste aller Fenster (auch Anmeldung und Teams) erscheint erst mit Alt
+if (!isMac) {
+  app.on('browser-window-created', (_e, win) => {
+    win.setAutoHideMenuBar(true)
+    win.setMenuBarVisibility(false)
+  })
 }
 
 app.on('second-instance', () => showMain())
@@ -1044,12 +1118,13 @@ void app.whenReady().then(() => {
     app.quit()
     return
   }
-  app.setAboutPanelOptions({ applicationName: appName, applicationVersion: app.getVersion() })
+  app.setAboutPanelOptions({ applicationName: appName, applicationVersion: app.getVersion(), iconPath: windowIcon() })
   // Dev läuft als Electron.app aus node_modules und hätte sonst deren Icon. Das Dev-Icon
   // zeigen Dock, App-Umschalter und Über-Fenster. Erzeugt von `pnpm run icons`.
   // PR-Builds bringen das Dev-Icon im Bundle mit.
   if (variant === 'dev' && !app.isPackaged) app.dock?.setIcon(join(app.getAppPath(), 'build/icon-dev.png'))
   refreshNotificationIcon()
+  if (!isMac) tray.start()
   nativeTheme.themeSource = settings.theme
   analytics.setEnabled(settings.usageData !== false)
   const launch = analytics.init({ variant, dynamic: () => ({ account_count: accounts.size }) })

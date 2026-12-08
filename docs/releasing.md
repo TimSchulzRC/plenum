@@ -1,6 +1,6 @@
 # Versionen und Releases
 
-Die Pipeline steht in [.github/workflows/release.yml](../.github/workflows/release.yml). Sie baut auf `macos-latest` eine DMG und eine ZIP für Apple Silicon (arm64) und Intel (x64) und hängt beide zusammen mit `SHA256SUMS.txt` an einen GitHub-Release.
+Die Pipeline steht in [.github/workflows/release.yml](../.github/workflows/release.yml). Sie baut auf `macos-latest` eine DMG und eine ZIP für Apple Silicon (arm64) und Intel (x64) und parallel auf `ubuntu-latest` eine AppImage und ein Debian-Paket für x64 und arm64. Alles zusammen hängt sie mit `SHA256SUMS.txt` an einen GitHub-Release. Scheitert einer der beiden Builds, erscheint kein Release, jeder Release hat also immer die Mac- und die Linux-Dateien.
 
 ## Kanäle
 
@@ -47,7 +47,7 @@ Für Minor- und Major-Sprünge erhöhst du die Version in `package.json` schon v
 
 ## PR-Builds
 
-Zu jedem Pull Request baut [.github/workflows/pr-build.yml](../.github/workflows/pr-build.yml) die App für Apple Silicon und schreibt einen Kommentar mit dem Download-Link in den Pull Request. Jeder neue Push ersetzt Build und Link im selben Kommentar. Die ZIP liegt 14 Tage als Artefakt am Workflow-Lauf, der Link braucht eine Anmeldung bei GitHub.
+Zu jedem Pull Request baut [.github/workflows/pr-build.yml](../.github/workflows/pr-build.yml) die App für Apple Silicon und als AppImage für Linux (x64) und schreibt einen Kommentar mit beiden Download-Links in den Pull Request. Vor dem Hochladen startet `scripts/linux-smoke.sh` die AppImage unter Xvfb und wartet auf das Hauptfenster. Jeder neue Push ersetzt Build und Link im selben Kommentar. Die ZIP liegt 14 Tage als Artefakt am Workflow-Lauf, der Link braucht eine Anmeldung bei GitHub.
 
 Ein PR-Build ist die Dev-Ausgabe, kein Release:
 
@@ -63,6 +63,23 @@ xattr -dr com.apple.quarantine "/Applications/Plenum (dev).app"
 ```
 
 Pull Requests aus Forks und von Dependabot bekommen den Build als Artefakt am Workflow-Lauf, aber keinen Kommentar, weil ihr Token keine Schreibrechte hat.
+
+## Linux
+
+Der Job „Linux-Build“ baut mit `pnpm run dist:linux:release` vier Dateien:
+
+| Datei | Inhalt |
+| ----- | ------ |
+| `Plenum-<Version>-linux-x86_64.AppImage`, `…-linux-arm64.AppImage` | läuft auf jeder Distribution, aktualisiert sich selbst |
+| `Plenum-<Version>-linux-amd64.deb`, `…-linux-arm64.deb` | für Debian und Ubuntu, installiert nach `/opt/Plenum`, ohne Selbst-Update |
+
+Die Paket-Icons erzeugt electron-builder aus `mac.icon`, Nightlies bekommen also auch unter Linux das Nightly-Icon. Fenster, Tray und Über-Fenster nehmen `resources/icon.png` (`linux.extraResources`), die Pipeline setzt dafür `build/icon-nightly.png` bzw. `build/icon-dev.png` ein.
+
+Die AppImage nutzt die neue Laufzeit von AppImage (`toolsets.appimage` in `package.json`). Sie braucht kein `libfuse2` mehr, nur `fusermount` aus `fuse3`. Das Startskript der AppImage prüft, ob das System Benutzer-Namespaces erlaubt, und startet Electron sonst mit `--no-sandbox`. Ubuntu ab 24.04 sperrt sie per AppArmor. Das Debian-Paket bringt dafür ein AppArmor-Profil mit. Nach dem Build startet `scripts/linux-smoke.sh` die x64-AppImage auf `ubuntu-latest`, der Release bricht ab, wenn das Hauptfenster nicht lädt.
+
+Der Updater (`src/main/updater.ts`) aktualisiert nur die AppImage. Er erkennt sie an der Variable `APPIMAGE`, lädt `Plenum-<Version>-linux-<Architektur>.AppImage` aus dem Release, gleicht sie mit `SHA256SUMS.txt` ab und ersetzt nach dem Beenden die laufende Datei. Eine Signatur gibt es unter Linux nicht, die Prüfsumme kommt per HTTPS aus demselben Release. Das Debian-Paket zeigt unter Einstellungen → Updates einen Hinweis auf GitHub.
+
+Mac-Funktionen ohne Gegenstück fehlen unter Linux: Signaturen mit Apple Intelligence (`native/mail-signatures.swift`), die Freigaben von macOS unter Einstellungen → Berechtigungen und die Knöpfe zu den Systemeinstellungen.
 
 ## Signierung
 

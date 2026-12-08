@@ -4,6 +4,7 @@ import { useEffect, useState, type ComponentType } from 'react'
 import type { MediaPermission, PermissionState, PermissionsInfo } from '@shared/types'
 import { msg, t, type Msg } from '@shared/i18n'
 import { api } from '../api'
+import { isMac } from '../lib/platform'
 
 const MEDIA: { kind: MediaPermission; label: Msg; use: Msg; icon: ComponentType }[] = [
   { kind: 'microphone', label: msg('Mikrofon##Gerät'), use: msg('Für Anrufe und Besprechungen.'), icon: Mic20Regular },
@@ -145,7 +146,7 @@ export function PermissionSettings({ perms, onChange }: { perms: PermissionsInfo
           </span>
           <div className="grow">
             <div className="permission-title">
-              {t('Mitteilungen von macOS')}{' '}
+              {isMac ? t('Mitteilungen von macOS') : t('Mitteilungen des Systems')}{' '}
               {notifyState.ok === false && !notifyState.testing && (
                 <Badge appearance="tint" color="danger" size="small">
                   {t('Abgelehnt')}
@@ -160,16 +161,20 @@ export function PermissionSettings({ perms, onChange }: { perms: PermissionsInfo
                     ? t('Mitteilungen kommen nicht an ({error}).', { error: notifyState.error })
                     : t('Mitteilungen kommen nicht an.')
                   : notifyState.ok
-                    ? t('Gesendet. Kein Banner? Dann sind Mitteilungen in den Systemeinstellungen aus oder ein Fokus ist aktiv.')
+                    ? isMac
+                      ? t('Gesendet. Kein Banner? Dann sind Mitteilungen in den Systemeinstellungen aus oder ein Fokus ist aktiv.')
+                      : t('Gesendet. Kein Banner? Dann sind Mitteilungen in den Einstellungen deiner Arbeitsumgebung aus oder „Nicht stören“ ist an.')
                     : t('Ob sie erlaubt sind, zeigt nur ein Test.')}
             </div>
           </div>
           <Button size="small" disabled={notifyState.testing} onClick={() => void testNotification()}>
             {t('Testen')}
           </Button>
-          <Button size="small" appearance={notifyState.ok === false ? 'primary' : 'secondary'} onClick={() => void api.openNotificationSettings()}>
-            {t('Systemeinstellungen')}
-          </Button>
+          {isMac && (
+            <Button size="small" appearance={notifyState.ok === false ? 'primary' : 'secondary'} onClick={() => void api.openNotificationSettings()}>
+              {t('Systemeinstellungen')}
+            </Button>
+          )}
         </div>
       </section>
     </>

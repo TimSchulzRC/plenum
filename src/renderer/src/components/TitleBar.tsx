@@ -14,6 +14,7 @@ import { AccountScope, useMailAccounts, useStore } from '../store'
 import { AccountTag, useAccounts } from './AccountGroups'
 import { ChatAvatar, MailAvatar, PersonAvatar, TeamAvatar } from './Avatars'
 import { ProfileMenu } from './ProfileMenu'
+import { mod, shortcut } from '../lib/platform'
 
 export function TitleBar(): JSX.Element {
   const accounts = useStore((s) => s.accounts)
@@ -108,7 +109,7 @@ function GlobalSearch(): JSX.Element {
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (e.metaKey && (e.key === 'e' || e.key === 'f') && !e.shiftKey) {
+      if (mod(e) && (e.key === 'e' || e.key === 'f') && !e.shiftKey) {
         e.preventDefault()
         inputRef.current?.focus()
         setOpen(true)
@@ -188,7 +189,7 @@ function GlobalSearch(): JSX.Element {
         <Search20Regular />
         <input
           ref={inputRef}
-          placeholder={t('Suchen (⌘E)')}
+          placeholder={t('Suchen ({shortcut})', { shortcut: shortcut('E') })}
           value={q}
           onChange={(e) => {
             setQ(e.target.value)

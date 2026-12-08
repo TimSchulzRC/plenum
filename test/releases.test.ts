@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { changesSince, channelOf, checksumFor, compareVersions, pickUpdate, releaseChangeItems, type GithubRelease } from '../src/main/update/releases.ts'
 
-function release(tag: string, opts: { prerelease?: boolean; draft?: boolean; arches?: string[]; patch?: boolean; body?: string } = {}): GithubRelease {
+function release(tag: string, opts: { prerelease?: boolean; draft?: boolean; arches?: string[]; patch?: boolean; linux?: string[]; body?: string } = {}): GithubRelease {
   const version = tag.replace(/^v/, '')
   return {
     tag_name: tag,
@@ -19,6 +19,11 @@ function release(tag: string, opts: { prerelease?: boolean; draft?: boolean; arc
       ...(opts.patch ? (opts.arches ?? ['arm64', 'x64']) : []).map((arch) => ({
         name: `Plenum-${version}-mac-${arch}-patch.zip`,
         browser_download_url: `https://example.invalid/${version}-${arch}-patch.zip`,
+        size: 1
+      })),
+      ...(opts.linux ?? []).map((arch) => ({
+        name: `Plenum-${version}-linux-${arch}.AppImage`,
+        browser_download_url: `https://example.invalid/${version}-${arch}.AppImage`,
         size: 1
       })),
       { name: 'SHA256SUMS.txt', browser_download_url: 'https://example.invalid/sums', size: 1 }
@@ -81,6 +86,18 @@ test('Patch-ZIP wird mitgeliefert, wenn der Release eines für die eigene Archit
   assert.equal(withPatch?.patch?.name, 'Plenum-0.1.0-nightly.20261119.3-mac-arm64-patch.zip')
   assert.equal(withPatch?.zip.name, 'Plenum-0.1.0-nightly.20261119.3-mac-arm64.zip')
   assert.equal(pickUpdate([release('v0.1.0-nightly.20261119.3')], '0.1.0-nightly.20261118.1', 'arm64')?.patch, null)
+})
+
+test('Linux nimmt die AppImage der eigenen Architektur, nie die Mac-ZIP', () => {
+  const both = release('v0.1.0-nightly.20261119.3', { patch: true, linux: ['x86_64', 'arm64'] })
+  const x64 = pickUpdate([both], '0.1.0-nightly.20261118.1', 'x64', 'linux')
+  assert.equal(x64?.zip.name, 'Plenum-0.1.0-nightly.20261119.3-linux-x86_64.AppImage')
+  assert.equal(x64?.patch, null)
+  assert.equal(pickUpdate([both], '0.1.0-nightly.20261118.1', 'arm64', 'linux')?.zip.name, 'Plenum-0.1.0-nightly.20261119.3-linux-arm64.AppImage')
+  // Release nur mit Mac-Dateien: Linux sieht kein Update
+  assert.equal(pickUpdate([release('v0.1.0-nightly.20261119.3')], '0.1.0-nightly.20261118.1', 'x64', 'linux'), null)
+  // Der Mac bleibt bei seiner ZIP
+  assert.equal(pickUpdate([both], '0.1.0-nightly.20261118.1', 'x64', 'darwin')?.zip.name, 'Plenum-0.1.0-nightly.20261119.3-mac-x64.zip')
 })
 
 test('Tags, die keine Version sind, werden übersprungen', () => {

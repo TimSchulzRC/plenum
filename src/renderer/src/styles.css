@@ -140,6 +140,15 @@ body[data-route='incoming'] #root {
   background: transparent;
 }
 
+/* Linux und Windows: Das System zeichnet Rahmen und Titelzeile. Ohne Vibrancy ist der Rahmen
+   deckend, und links fehlt die Ampel, für die die Titelleiste Platz lässt. */
+:root:not([data-platform='darwin']) .app {
+  background: var(--frame-solid);
+}
+:root:not([data-platform='darwin']) .titlebar {
+  padding-left: 12px;
+}
+
 [data-portal-node] {
   font-family: var(--font);
 }

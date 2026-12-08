@@ -23,6 +23,7 @@ export interface GithubRelease {
 export interface UpdateCandidate {
   version: string
   releaseUrl: string
+  // Mac: ZIP mit dem App-Bundle, Linux: die AppImage
   zip: GithubAsset
   // App ohne Electron-Frameworks. Der Updater ergänzt sie aus der installierten App.
   patch: GithubAsset | null
@@ -91,12 +92,19 @@ export function patchAssetName(version: string, arch: string): string {
   return `Plenum-${version}-mac-${arch}-patch.zip`
 }
 
+// AppImage für Linux. electron-builder nennt x64 dort x86_64, wie die meisten Linux-Downloads.
+export function appImageAssetName(version: string, arch: string): string {
+  return `Plenum-${version}-linux-${arch === 'x64' ? 'x86_64' : arch}.AppImage`
+}
+
 // Release passt zum Kanal der Installation: Stable-Installationen nehmen keine Vorabversionen.
 function fitsChannel(r: GithubRelease, version: string, channel: UpdateChannel): boolean {
   return channelOf(version) === 'nightly' ? channel === 'nightly' : !r.prerelease
 }
 
-export function pickUpdate(releases: GithubRelease[], currentVersion: string, arch: string): UpdateCandidate | null {
+// platform wie process.platform: Auf dem Mac die ZIP (und das Patch-ZIP), unter Linux die AppImage
+export function pickUpdate(releases: GithubRelease[], currentVersion: string, arch: string, platform = 'darwin'): UpdateCandidate | null {
+  const linux = platform === 'linux'
   const channel = channelOf(currentVersion)
   let best: UpdateCandidate | null = null
   for (const r of releases) {
@@ -106,9 +114,9 @@ export function pickUpdate(releases: GithubRelease[], currentVersion: string, ar
     if (!fitsChannel(r, version, channel)) continue
     if (compareVersions(version, currentVersion) <= 0) continue
     if (best && compareVersions(version, best.version) <= 0) continue
-    const zip = r.assets.find((a) => a.name === zipAssetName(version, arch))
+    const zip = r.assets.find((a) => a.name === (linux ? appImageAssetName(version, arch) : zipAssetName(version, arch)))
     if (!zip) continue
-    const patch = r.assets.find((a) => a.name === patchAssetName(version, arch)) ?? null
+    const patch = linux ? null : (r.assets.find((a) => a.name === patchAssetName(version, arch)) ?? null)
     best = { version, releaseUrl: r.html_url, zip, patch, checksums: r.assets.find((a) => a.name === 'SHA256SUMS.txt') ?? null }
   }
   return best

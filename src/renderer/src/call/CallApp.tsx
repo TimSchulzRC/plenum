@@ -51,6 +51,7 @@ import { PersonPopover } from './PersonCard'
 import { DeviceChevron } from './Effects'
 import { compactMain, OWN_SCREEN_LABEL, shownStreams, stageModel, type TileModel } from './layout'
 import './call.css'
+import { mod } from '../lib/platform'
 
 type DisplaySource = { id: string; name: string; thumbnail: string; kind: 'screen' | 'window' }
 
@@ -722,7 +723,7 @@ export default function CallApp(): JSX.Element {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || !e.shiftKey) return
+      if (!mod(e) || !e.shiftKey) return
       const k = e.key.toLowerCase()
       if (k === 'm') act('toggleMute')
       else if (k === 'o') act('toggleCamera')

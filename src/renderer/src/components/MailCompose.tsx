@@ -12,6 +12,7 @@ import { cleanSignature, signatureForSend } from '../lib/mail-html'
 import { defaultSignature, findSignature, useMailSignatures } from '../lib/mail-signatures'
 import { ComposeSignature, type SignatureChoice } from './ComposeSignature'
 import { AttendeesInput, attendeeAddresses, type Attendee } from './AttendeesInput'
+import { shortcut } from '../lib/platform'
 
 export type ComposeState = { kind: 'new'; accountId: string } | { kind: MailReplyKind; accountId: string; source: MailMessage }
 // Was gesendet wurde, damit die Chat-Ansicht die Antwort sofort zeigt
@@ -212,7 +213,7 @@ export function MailCompose({
       }}
     >
       <div className="mail-actions">
-        <Button type="submit" size="small" appearance="primary" icon={<Send20Regular />} disabled={!!problem || busy} title={problem ?? '⌘ Enter'}>
+        <Button type="submit" size="small" appearance="primary" icon={<Send20Regular />} disabled={!!problem || busy} title={problem ?? shortcut('Enter')}>
           {busy ? t('Wird gesendet …') : t('Senden')}
         </Button>
         <Button size="small" icon={<Attach20Regular />} disabled={busy} onClick={() => picker.current?.click()}>
