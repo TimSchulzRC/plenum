@@ -27,6 +27,29 @@ Jedes Ereignis trägt: App-Version, Kanal (`stable`, `nightly`, `dev`), Betriebs
 
 Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Aufrufs.
 
+### Stand der Einstellungen
+
+`setting_changed` zählt nur, wer eine Einstellung ändert. Ob ein Standardwert passt oder eine Einstellung wegkann, zeigt erst der Stand bei allen. Deshalb setzt die App beim Start (`app_started`) und nach jeder Änderung (`$set`) Eigenschaften der Installation mit dem aktuellen Wert jeder Einstellung. Fehlt ein Wert in `settings.json`, steht der Standard da, der in der App gilt. Die Werte baut `settingsSnapshot` in [src/shared/analytics.ts](../src/shared/analytics.ts).
+
+| Eigenschaft | Werte |
+| --- | --- |
+| `setting_theme` | `system`, `light`, `dark` |
+| `setting_language` | `system`, `de`, `en` |
+| `setting_timeFormat` | `auto`, `24h`, `12h` |
+| `setting_notifications`, `setting_notificationSound`, `setting_showMessagePreview` | `true`, `false` |
+| `setting_chatPreviews`, `setting_groupMeetingChats`, `setting_emojiShortcuts` | `true`, `false` |
+| `setting_groupActivityByAccount`, `setting_groupCallsByAccount` | `true`, `false` |
+| `setting_callVideoFit` | `contain`, `cover` |
+| `setting_preferredCamera`, `setting_preferredMic`, `setting_preferredSpeaker` | `chosen`, `default` (nie der Gerätename) |
+| `setting_mailSwipeLeft`, `setting_mailSwipeRight` | `delete`, `archive`, `read`, `flag`, `none` |
+| `setting_mailSignatureModel` | `true`, `false` |
+| `setting_mailSignature` | `true`: bei mindestens einem Konto ist eine Outlook-Signatur als Standard gewählt (nie Name oder Inhalt) |
+| `setting_primaryAccount` | `chosen`, `default` (nie das Konto) |
+| `setting_eventReminder` | Minuten vor Beginn, `off`, `mixed` (Hauptkonten mit verschiedenen Werten), fehlt ohne Hauptkonto |
+| `setting_mcp` | MCP-Server an (`true`, `false`) |
+
+Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Einstellung die aktiven Installationen der letzten 30 Tage mit jedem Wert. Dort steht auch, wie viele Installationen jede Funktion genutzt haben.
+
 ### App
 
 | Ereignis | Wann | Eigenschaften |
@@ -70,6 +93,7 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `chat_section_changed` | Favoriten und Abschnitte | `action` |
 | `image_action` | Bild kopiert oder gespeichert | `action` |
 | `activity_marked_read`, `chat_opened_from_call` | | |
+| `activity_item_opened` | ungelesener Eintrag in der Aktivität geöffnet | |
 | `person_card_opened` | Profilkarte geöffnet (Klick auf Name oder Bild im Chat, auf eine Person im Anruf) | `context` (`chat`, `call`) |
 | `person_card_action` | Knopf in der Profilkarte | `action` (`copy_email`, `write_mail`), `context` |
 | `chat_opened_from_message` | Chat aus der Profilkarte im Chat geöffnet | |
@@ -92,6 +116,7 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `mail_swiped` | Wischgeste in der Mailliste ausgelöst | `action` (`delete`, `archive`, `read`, `flag`), `side` (`left`, `right`) |
 | `mail_attachment_opened` | Anhang geöffnet oder gespeichert | `mode` (`open`, `download`, `saveAs`; ältere Versionen `save`) |
 | `mail_attachments_saved` | „Alle herunterladen“ oder „Alle speichern unter …“ | `count`, `target` (`downloads`, `choose`) |
+| `saved_file_shown` | gespeicherten Anhang im Dateimanager gezeigt | |
 
 ### Anrufe und Besprechungen
 
@@ -117,6 +142,10 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `call_device_changed` | Gerät im Anruf gewechselt | `kind`; ältere Versionen auch `call_background_changed`, `call_background_uploaded` |
 | `call_participant_added` | Person im Personen-Bereich des Anrufs hinzugefügt | `ok`, `reason` bei Fehlschlag: `no_call` (Anruf nicht verbunden), `no_entry` (Anruf erlaubt kein Hinzufügen), `already_in_call`, `unknown`; ältere Versionen auch `no_result`, `ambiguous`, `busy`, `error` |
 | `call_video_popped_out`, `call_compact_view`, `call_window_close_prompt` | Fenster des Anrufs | `on`, `choice`; ältere Versionen auch `call_opened_in_web_view` |
+| `call_video_always_on_top` | ausgekoppeltes Video im Vordergrund gehalten | `on` |
+| `call_chat_opened` | Chat aus dem Anruf geöffnet | |
+| `call_sound_muted` | Ton des Anrufs stumm oder wieder an | `on` |
+| `call_volume_changed` | Lautstärke des Anrufs geändert, höchstens einmal pro Minute | `volume` (0–100) |
 
 ### MCP-Server für Claude Code und Codex
 
@@ -194,7 +223,7 @@ Den persönlichen API-Schlüssel legst du in PostHog unter Einstellungen › Per
 - nimmt das Projekt „Plenum“, sonst das leere „Default project“ einer neuen Organisation (und benennt es um), sonst legt es eins an (`POSTHOG_PROJECT_ID` wählt ein anderes),
 - schaltet das Speichern von IP-Adressen, Sitzungsaufzeichnungen und Autocapture aus und zählt Tage in deutscher Zeit,
 - filtert Dev-Builds (`app_channel = dev`, auch PR-Builds) als Testkonten aus allen Auswertungen, vorhandene Testkonten-Filter bleiben,
-- legt die Dashboards „Plenum – Nutzung“, „Plenum – Probleme und Fehler“ und „Plenum – Ressourcen“ an,
+- legt die Dashboards „Plenum – Nutzung“, „Plenum – Probleme und Fehler“, „Plenum – Einstellungen und Funktionen“ und „Plenum – Ressourcen“ an,
 - schickt dir eine Mail, wenn mehr als 20 Fehler pro Stunde auftreten (`POSTHOG_ALERT_THRESHOLD`),
 - gibt Projektschlüssel und Host für den Build aus.
 

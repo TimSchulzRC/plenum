@@ -137,6 +137,11 @@ class Analytics {
     this.send({ kind: 'event', event, properties, timestamp: new Date(now) })
   }
 
+  // Eigenschaften der Installation ändern, ohne dass ein Nutzungsereignis zählt
+  setProperties(props: Record<string, AnalyticsValue>): void {
+    this.track('$set', {}, { set: props })
+  }
+
   captureError(err: unknown, opts: ErrorOptions): void {
     if (!this.available || this.shutDown) return
     const error = scrubError(err)
