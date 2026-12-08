@@ -444,8 +444,10 @@ export function reactionsDisallowed(m: any): boolean {
 }
 
 // Antwort von reactionsUrl (camelCase). null: Auf diese Mail lässt sich nicht reagieren (Entwurf oder vom
-// Absender abgeschaltet).
-export function mapReactions(m: any): MailReactions | null {
+// Absender abgeschaltet). own: eigene Adressen. Die eigene Reaktion ist die, die andere sehen: der eigene
+// Eintrag in der Zusammenfassung. OwnerReactionType nur, wenn dort keiner zu finden ist, denn Exchange setzt
+// es auch bei einer Änderung, die es sonst verwirft.
+export function mapReactions(m: any, own: string[] = []): MailReactions | null {
   if (m?.isDraft || reactionsDisallowed(m)) return null
   const owner = propValue(m, 'OwnerReactionType')
   const blob = propValue(m, 'MapiReactionsBlob')
@@ -460,12 +462,21 @@ export function mapReactions(m: any): MailReactions | null {
     const list = reactors.filter((r) => r.type === type).sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
     if (list.length) groups.push({ type, count: list.length, reactors: list.map(({ address, name, at }) => ({ address, ...(name ? { name } : {}), ...(at ? { at } : {}) })) })
   }
-  return { ...(isReaction(owner) ? { mine: owner } : {}), groups }
+  const me = new Set(own.map((a) => a.toLowerCase()))
+  const mine = reactors.find((r) => me.has(r.address.toLowerCase()))?.type ?? (isReaction(owner) && reactors.some((r) => r.type === owner) ? owner : undefined)
+  return { ...(mine ? { mine } : {}), groups }
 }
 
-// Exchange verwirft eine Änderung, die binnen etwa 3 s nach der vorigen auf derselben Mail kommt: Es
-// antwortet mit Erfolg und setzt die eigene Art, die Reaktion selbst (die andere sehen) bleibt aber die
-// alte. Ab 6 s Abstand kam jede an (live gemessen). Deshalb wartet die App so lange.
+// Neueste gesendete Mail: Ihr Absender ist die Hauptadresse des Postfachs, die Exchange in Reaktionen
+// schreibt. Der Anmeldename (UPN) kann davon abweichen.
+export function ownAddressUrl(api: MailApi): string {
+  return `${MAIL_BASE[api]}/${folders(api)}/${folderRef(api, 'sentitems')}/messages?$top=1&$select=${select(api, ['from'])}`
+}
+
+// Exchange verwirft manche Änderung: Es antwortet mit Erfolg und setzt OwnerReactionType, die Reaktion,
+// die andere sehen, bleibt aber die alte. Live passierte das bei Abständen unter 3 s immer und nach einer
+// Reihe schneller Änderungen auch bei 7 bis 9 s, nach Pausen von zwei Minuten nie. Der Abstand verhindert die
+// häufigsten Fälle, reactionSettled erkennt den Rest.
 export const REACTION_GAP_MS = 7_000
 
 // Steht die gerade gespeicherte Reaktion schon im gelesenen Stand? Sonst liest die App kurz darauf noch einmal.

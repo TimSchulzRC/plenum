@@ -143,6 +143,27 @@ test('mapReactions: Zusammenfassung vor dem Blob, der kurz nach dem Speichern no
   assert.deepEqual(mapReactions(m), { mine: 'like', groups: [{ type: 'like', count: 1, reactors: [{ address: 'me@example.com', name: 'Ich', at }] }] })
 })
 
+test('mapReactions: eigene Reaktion aus dem eigenen Eintrag, nicht aus OwnerReactionType', () => {
+  const at = Date.parse('2026-12-08T15:22:00Z')
+  const props = (owner: string, entries: { emoji: string; email: string }[]) => ({
+    singleValueExtendedProperties: [
+      prop('String', 'OwnerReactionType', owner),
+      prop('Integer', 'ReactionsCount', String(entries.length)),
+      prop('Binary', 'ReactionsSummary', summary(entries.map((e) => ({ ...e, name: 'X', at }))))
+    ]
+  })
+  // Exchange hat „sad“ verworfen: OwnerReactionType sagt sad, andere sehen weiter like
+  assert.equal(mapReactions(props('sad', [{ emoji: '👍', email: 'Me@Example.com' }]), ['me@example.com'])?.mine, 'like')
+  // Entfernen verworfen: Der eigene Eintrag steht noch, OwnerReactionType fehlt
+  assert.equal(mapReactions(props('', [{ emoji: '❤️', email: 'me@example.com' }]), ['me@example.com'])?.mine, 'heart')
+  // Adresse unbekannt (Alias): OwnerReactionType, wenn es die Gruppe gibt
+  assert.equal(mapReactions(props('heart', [{ emoji: '❤️', email: 'alias@example.com' }]), ['me@example.com'])?.mine, 'heart')
+  assert.equal(mapReactions(props('sad', [{ emoji: '❤️', email: 'alias@example.com' }]), ['me@example.com'])?.mine, undefined)
+  // Daraus folgt: verworfene Änderungen gelten nicht als gespeichert
+  assert.equal(reactionSettled(mapReactions(props('sad', [{ emoji: '👍', email: 'me@example.com' }]), ['me@example.com']), 'sad'), false)
+  assert.equal(reactionSettled(mapReactions(props('', [{ emoji: '❤️', email: 'me@example.com' }]), ['me@example.com']), null), false)
+})
+
 test('reactionSettled: gespeicherte Reaktion schon gelesen?', () => {
   const like = { mine: 'like' as const, groups: [{ type: 'like' as const, count: 1, reactors: [] }] }
   assert.equal(reactionSettled(like, 'like'), true)

@@ -2011,7 +2011,23 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   // Reaktionen wie in Outlook. null: Entwurf, oder der Absender hat Reaktionen abgeschaltet.
   async getMailReactions(id: string): Promise<MailReactions | null> {
-    return mapReactions(await this.mailLimit.run(() => this.api.mailReactions(id), true))
+    const [m, own] = await Promise.all([this.mailLimit.run(() => this.api.mailReactions(id), true), this.ownMailAddresses()])
+    return mapReactions(m, own)
+  }
+
+  // Anmeldename und Absender der neuesten gesendeten Mail (siehe ownAddressUrl), einmal je Sitzung
+  private ownAddresses?: Promise<string[]>
+  private ownMailAddresses(): Promise<string[]> {
+    const upn = this.record.upn ? [this.record.upn] : []
+    this.ownAddresses ??= this.mailLimit
+      .run(() => this.api.mailOwnAddress(), true)
+      .then((res) => [...upn, ...((res?.value ?? []) as any[]).map((m) => String(m?.from?.emailAddress?.address ?? '')).filter(Boolean)])
+      .catch((e) => {
+        log.warn(`[${this.id}] Eigene Mailadresse nicht gelesen: ${errorSummary(e)}`)
+        this.ownAddresses = undefined
+        return upn
+      })
+    return this.ownAddresses
   }
 
   // Je Mail nacheinander und mit Abstand (REACTION_GAP_MS): Schnelle Wechsel verwirft Exchange sonst still.
@@ -2031,14 +2047,21 @@ export class AccountService extends EventEmitter<AccountEvents> {
         }
         // Die neue Reaktion steht nicht immer sofort in allen Eigenschaften. Ließ sich nichts lesen: null
         let r: MailReactions | null = null
+        let settled = false
         for (const delay of [0, 1_000, 2_000]) {
           if (delay) await new Promise((x) => setTimeout(x, delay))
           try {
             r = await this.getMailReactions(id)
-            if (reactionSettled(r, reaction)) break
+            settled = reactionSettled(r, reaction)
+            if (settled) break
           } catch (e) {
             log.warn(`[${this.id}] Reaktionen nicht neu geladen: ${errorSummary(e)}`)
           }
+        }
+        // Exchange hat die Änderung verworfen: Andere sehen weiter die alte Reaktion
+        if (r && !settled) {
+          log.warn(`[${this.id}] Reaktion von Exchange verworfen`)
+          throw new Error(t('Exchange hat die Reaktion nicht übernommen. Versuche es in ein, zwei Minuten noch einmal.'))
         }
         return r
       })

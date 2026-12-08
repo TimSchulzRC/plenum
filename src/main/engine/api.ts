@@ -28,6 +28,7 @@ import {
   reactToItemBody,
   reactToItemError,
   reactionsUrl,
+  ownAddressUrl,
   pascalize,
   recipientsPatch,
   replyDraftBody,
@@ -668,6 +669,10 @@ export class TeamsApi {
       messageActionUrl(api, id),
       { method: 'PATCH', body: api === 'graph' ? { flag: { flagStatus: flagged ? 'flagged' : 'notFlagged' } } : { Flag: { FlagStatus: flagged ? 'Flagged' : 'NotFlagged' } } }
     ])
+  }
+
+  mailOwnAddress(): Promise<any> {
+    return this.mail((api) => [ownAddressUrl(api)])
   }
 
   // Reaktionen und Kopfzeilen einer Mail (siehe reactionsUrl)
