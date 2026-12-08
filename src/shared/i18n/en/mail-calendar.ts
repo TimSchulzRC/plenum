@@ -123,6 +123,11 @@ export default {
   '{n} Person eingeladen': '{n} person invited',
   '{n} Personen eingeladen': '{n} people invited',
   'Teilnehmer werden geladen': 'Loading attendees',
+  'Du hast zugesagt': 'You accepted',
+  'Du hast mit Vorbehalt zugesagt': 'You tentatively accepted',
+  'Du hast abgesagt': 'You declined',
+  'Du hast noch nicht geantwortet': 'You haven’t responded yet',
+  'Du organisierst diesen Termin': 'You’re the organizer',
 
   // components/NewEventDialog.tsx
   'Titel fehlt': 'Add a title',

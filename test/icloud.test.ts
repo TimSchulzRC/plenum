@@ -88,6 +88,27 @@ test('Einzeltermin mit Zeitzone, Ort, Teilnehmern und eigener Antwort', () => {
   assert.equal(e.details.body, 'Bitte Karte mitbringen')
 })
 
+test('Offene Einladung: NEEDS-ACTION bleibt als eigene Antwort erkennbar', () => {
+  const ics = vcal(
+    [
+      'BEGIN:VEVENT',
+      'UID:inv-1',
+      'DTSTAMP:20261201T000000Z',
+      'DTSTART:20261208T090000Z',
+      'DTEND:20261208T100000Z',
+      'SUMMARY:Abstimmung',
+      'ORGANIZER;CN=Anna:mailto:anna@example.com',
+      'ATTENDEE;CN=Ich;PARTSTAT=NEEDS-ACTION:mailto:me@icloud.com',
+      'END:VEVENT',
+      ''
+    ].join('\r\n')
+  )
+  const [e] = eventsInRange(ics, day('2026-12-07T00:00:00Z'), day('2026-12-14T00:00:00Z'), 'cal1', ['me@icloud.com'])
+  assert.equal(e.event.myResponse, 'needs-action')
+  // In der Teilnehmerliste zählt sie weiter als keine Antwort
+  assert.deepEqual(e.event.attendees?.map((a) => a.response), ['none'])
+})
+
 test('Ganztägig wie bei Graph als Mitternacht UTC, ohne DTEND einen Tag lang', () => {
   const ics = vcal(['BEGIN:VEVENT', 'UID:geb', 'DTSTAMP:20261201T000000Z', 'DTSTART;VALUE=DATE:20261209', 'SUMMARY:Geburtstag', 'END:VEVENT', ''].join('\r\n'))
   const [e] = eventsInRange(ics, day('2026-12-07T00:00:00Z'), day('2026-12-14T00:00:00Z'), 'cal1')

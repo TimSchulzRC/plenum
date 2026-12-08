@@ -14,13 +14,18 @@ import {
   DismissCircle16Filled,
   QuestionCircle16Filled,
   Circle16Regular,
-  People16Regular
+  People16Regular,
+  CircleHint12Regular,
+  CircleHint16Regular,
+  QuestionCircle12Filled,
+  DismissCircle12Filled,
+  PersonCircle16Regular
 } from '@fluentui/react-icons'
 import { addDays, startOfWeek, isSameDay } from 'date-fns'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import type { AccountInfo, AttendeeResponse, CalendarEvent, CalendarInfo, EventAttendees } from '@shared/types'
 import { t, tn, type Msg } from '@shared/i18n'
-import { countResponses, eventAttendees } from '@shared/attendees'
+import { countResponses, eventAttendees, ownResponse, type OwnResponse } from '@shared/attendees'
 import { api } from '../api'
 import { clock, fmt } from '../lib/format'
 import { accountTitle } from '@shared/accounts'
@@ -358,6 +363,23 @@ export function CalendarView(): JSX.Element {
     newEvent(d.getTime())
   }
 
+  // Deine Antwort auf den Termin. Bist du mit mehreren Konten eingeladen, zählt die Einladung im
+  // bevorzugten Konto, ein Blocker (von dir organisiert) nur, wenn es keine Einladung gibt. Termine in
+  // geteilten Kalendern zeigen keine Antwort, myResponse ist dort die der Person, der er gehört.
+  const own = (m: Merged): OwnResponse | undefined => {
+    if (m.event.isCancelled) return undefined
+    const first = preferred(m)
+    const all = m.sources
+      .filter((s) => !calendarOf(s.accountId, s.event.calendarId)?.owner)
+      .sort((a, b) => Number(b === first) - Number(a === first))
+      .map((s) => {
+        const a = byId(s.accountId)
+        return ownResponse(s.event, { address: a?.upn, name: a?.displayName })
+      })
+    return all.find((r) => r && r !== 'organizer') ?? all.find(Boolean)
+  }
+  const ownClass = (r?: OwnResponse) => (r === 'pending' || r === 'tentative' || r === 'declined' ? `own-${r}` : '')
+
   // Farbe am Termin, sobald mehrere Kalender zu sehen sind oder sein Kalender eine eigene hat
   const tinted = (m: Merged) => colored || !!calendarOf(preferred(m).accountId, preferred(m).event.calendarId)?.color
   const eventStyle = (m: Merged): CSSProperties => ({ ['--acct' as string]: eventColor(preferred(m).accountId, preferred(m).event) })
@@ -455,8 +477,15 @@ export function CalendarView(): JSX.Element {
                   {allDay
                     .filter((m) => allDayOn(m.event, d))
                     .map((m) => (
-                      <div key={m.key} className={`ev ${tinted(m) ? 'acct' : ''}`} style={eventStyle(m)} title={m.event.subject} onClick={(e) => setOpen({ m, el: e.currentTarget })}>
+                      <div
+                        key={m.key}
+                        className={`ev ${tinted(m) ? 'acct' : ''} ${ownClass(own(m))}`}
+                        style={eventStyle(m)}
+                        title={[m.event.subject, ownHint(own(m))].filter(Boolean).join('\n')}
+                        onClick={(e) => setOpen({ m, el: e.currentTarget })}
+                      >
                         {dots(m)}
+                        <OwnMark r={own(m)} />
                         {m.event.subject}
                       </div>
                     ))}
@@ -499,16 +528,20 @@ export function CalendarView(): JSX.Element {
                       const { top, height } = eventBox(ev, d, HOUR)
                       // Unter einer halben Stunde passt nur eine Zeile, Titel und Zeit stehen dann im Tooltip
                       const short = ev.end - ev.start < 30 * 60_000
+                      const r = own(m)
                       return (
                         <div
                           key={m.key}
-                          className={`cal-event ${short ? 'short' : ''} ${tinted(m) ? 'acct' : ''} ${ev.isCancelled ? 'cancelled' : ''} ${ev.showAs === 'free' || ev.showAs === 'Free' ? 'free' : ''}`}
+                          className={`cal-event ${short ? 'short' : ''} ${tinted(m) ? 'acct' : ''} ${ev.isCancelled ? 'cancelled' : ''} ${ev.showAs === 'free' || ev.showAs === 'Free' ? 'free' : ''} ${ownClass(r)}`}
                           style={{ ...eventStyle(m), top, height, left: `calc(${(col / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 6px)`, right: 'auto' }}
-                          title={short ? `${ev.subject ?? ''}\n${clock(ev.start)} – ${clock(ev.end)}` : undefined}
+                          title={short ? [`${ev.subject ?? ''}`, `${clock(ev.start)} – ${clock(ev.end)}`, ownHint(r)].filter(Boolean).join('\n') : ownHint(r)}
                           onClick={(e) => setOpen({ m, el: e.currentTarget })}
                         >
                           {dots(m)}
-                          <div className="ev-title">{ev.subject}</div>
+                          <div className="ev-title">
+                            <OwnMark r={r} />
+                            {ev.subject}
+                          </div>
                           {height > 36 && (
                             <div style={{ color: 'var(--fg-3)' }}>
                               {clock(ev.start)} – {clock(ev.end)}
@@ -536,6 +569,7 @@ export function CalendarView(): JSX.Element {
               color={(s) => eventColor(s.accountId, s.event)}
               addressOf={(id) => byId(id)?.upn}
               accountId={preferred(open.m).accountId}
+              own={own(open.m)}
             />
             <div style={{ display: 'flex', gap: 8 }}>
               {joinUrlFor(open.m, preferred(open.m).accountId) && <JoinButton m={open.m} active={primaryId} byId={byId} onJoin={(id) => join(open.m, id)} />}
@@ -576,7 +610,8 @@ function EventDetails({
   where,
   color,
   addressOf,
-  accountId
+  accountId,
+  own
 }: {
   m: Merged
   multi: boolean
@@ -585,6 +620,7 @@ function EventDetails({
   color: (s: Merged['sources'][number]) => string
   addressOf: (id: string) => string | undefined
   accountId: string
+  own?: OwnResponse
 }): JSX.Element {
   const ev = m.event
   const details = useEventDetails(m, accountId)
@@ -596,6 +632,12 @@ function EventDetails({
       <div style={{ fontSize: 13, color: 'var(--fg-2)', marginBottom: 8 }}>
         {ev.isAllDay ? fmt(ev.start, 'longDay') : `${fmt(ev.start, 'longDay')} · ${clock(ev.start)} – ${clock(ev.end)}`}
       </div>
+      {own && (
+        <div className={`ev-own ev-own-${own}`}>
+          {OWN[own].icon}
+          <span>{t(OWN[own].label)}</span>
+        </div>
+      )}
       {ev.location && (
         <div style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'flex-start', marginBottom: 4 }}>
           <Location16Regular style={{ flexShrink: 0, marginTop: 2 }} />
@@ -651,6 +693,25 @@ const RESPONSES: Record<AttendeeResponse, { label: Msg; icon: JSX.Element }> = {
   tentative: { label: 'Mit Vorbehalt', icon: <QuestionCircle16Filled className="resp-tentative" /> },
   declined: { label: 'Abgelehnt##Termin', icon: <DismissCircle16Filled className="resp-declined" /> },
   none: { label: 'Keine Antwort', icon: <Circle16Regular className="resp-none" /> }
+}
+
+// Deine Antwort im Popover, ausgeschrieben
+const OWN: Record<OwnResponse, { label: Msg; icon: JSX.Element }> = {
+  accepted: { label: 'Du hast zugesagt', icon: <CheckmarkCircle16Filled className="resp-accepted" /> },
+  tentative: { label: 'Du hast mit Vorbehalt zugesagt', icon: <QuestionCircle16Filled className="resp-tentative" /> },
+  declined: { label: 'Du hast abgesagt', icon: <DismissCircle16Filled className="resp-declined" /> },
+  pending: { label: 'Du hast noch nicht geantwortet', icon: <CircleHint16Regular className="resp-pending" /> },
+  organizer: { label: 'Du organisierst diesen Termin', icon: <PersonCircle16Regular className="resp-none" /> }
+}
+
+const ownHint = (r?: OwnResponse) => (r && r !== 'organizer' ? t(OWN[r].label) : undefined)
+
+// Zeichen vor dem Titel im Raster. Zugesagt ist der Normalfall und bleibt ohne Zeichen.
+function OwnMark({ r }: { r?: OwnResponse }): JSX.Element | null {
+  if (r === 'pending') return <CircleHint12Regular className="own-mark resp-pending" aria-label={t(OWN.pending.label)} />
+  if (r === 'tentative') return <QuestionCircle12Filled className="own-mark resp-tentative" aria-label={t(OWN.tentative.label)} />
+  if (r === 'declined') return <DismissCircle12Filled className="own-mark resp-declined" aria-label={t(OWN.declined.label)} />
+  return null
 }
 
 // Beim Öffnen je Konto nachladen: Kopien ohne Teilnehmerliste (auch wenn eine andere eine hat: Die des

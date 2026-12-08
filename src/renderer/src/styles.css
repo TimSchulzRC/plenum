@@ -2229,6 +2229,53 @@ button {
 .resp-none {
   color: var(--fg-3);
 }
+.resp-pending {
+  color: var(--brand-fg);
+}
+/* Deine Antwort am Termin wie in Outlook: offen gestrichelt und hell, mit Vorbehalt schraffiert,
+   abgesagt durchgestrichen und blass. Zugesagt bleibt wie bisher. */
+.own-mark {
+  flex-shrink: 0;
+  vertical-align: -2px;
+  margin-right: 3px;
+}
+.cal-event.own-pending,
+.allday .ev.own-pending {
+  background: var(--content);
+  border: 1px dashed var(--bar);
+}
+.allday .ev.own-pending:not(.acct) {
+  --bar: var(--brand-fg);
+}
+.cal-event.own-pending:hover,
+.allday .ev.own-pending:hover {
+  background: color-mix(in srgb, var(--bar) 10%, var(--content));
+}
+.cal-event.own-tentative,
+.allday .ev.own-tentative {
+  background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--bar) 22%, transparent) 0 4px, transparent 4px 9px);
+}
+.cal-event.own-declined,
+.allday .ev.own-declined {
+  opacity: 0.55;
+}
+.cal-event.own-declined .ev-title,
+.allday .ev.own-declined {
+  text-decoration: line-through;
+}
+.ev-own {
+  font-size: 13px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.ev-own > svg {
+  flex-shrink: 0;
+}
+.ev-own-pending {
+  font-weight: 600;
+}
 .new-event {
   display: flex;
   flex-direction: column;

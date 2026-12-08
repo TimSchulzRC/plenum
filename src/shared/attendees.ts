@@ -82,6 +82,30 @@ export function eventAttendees<S extends { accountId: string; event: AttendeeEve
   return { attendees, source }
 }
 
+// Deine eigene Antwort auf einen Termin, wie der Kalender sie zeigt. 'pending' heißt: Jemand anderes
+// hat dich eingeladen, und du hast noch nicht geantwortet. Graph und Outlook schreiben dann
+// "notResponded" oder "none", Exchange "NoResponseReceived", CalDAV NEEDS-ACTION. "none" heißt aber
+// auch: ein Termin ohne Einladung in deinem eigenen Kalender. Deshalb zählt "none" nur als offen,
+// wenn ein anderer den Termin organisiert. undefined: nichts anzuzeigen.
+export type OwnResponse = 'organizer' | 'accepted' | 'tentative' | 'declined' | 'pending'
+
+export function ownResponse(
+  ev: { myResponse?: string; organizer?: string; organizerEmail?: string },
+  me: { address?: string; name?: string }
+): OwnResponse | undefined {
+  const v = String(ev.myResponse ?? '').toLowerCase()
+  if (!v) return undefined
+  if (v === 'organizer') return 'organizer'
+  const r = attendeeResponse(v)
+  if (r !== 'none') return r
+  if (v === 'notresponded' || v === 'noresponsereceived' || v === 'needs-action') return 'pending'
+  if (v !== 'none') return undefined
+  const address = me.address?.toLowerCase()
+  if (ev.organizerEmail) return address && ev.organizerEmail.toLowerCase() === address ? 'organizer' : 'pending'
+  if (ev.organizer) return me.name && ev.organizer === me.name ? 'organizer' : 'pending'
+  return undefined
+}
+
 export function countResponses(list: EventAttendee[]): Record<AttendeeResponse, number> {
   const n: Record<AttendeeResponse, number> = { accepted: 0, tentative: 0, declined: 0, none: 0 }
   for (const a of list) n[a.response]++
