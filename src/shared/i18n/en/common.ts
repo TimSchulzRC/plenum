@@ -12,6 +12,8 @@ export default {
   'Hell': 'Light',
   'Dunkel': 'Dark',
   'Nachrichtenvorschau in der Chatliste': 'Message preview in the chat list',
+  'Meeting-Chats in eigenem Abschnitt': 'Meeting chats in their own section',
+  'Aus: Sie stehen zwischen den anderen Chats.': 'Off: they appear among your other chats.',
   'Emoji-Kürzel beim Tippen umwandeln': 'Turn emoji shortcuts into emojis as you type',
   'Etwa :D, <3 oder (like), wie in Teams.': 'For example :D, <3 or (like), as in Teams.',
   'Heute': 'Today',

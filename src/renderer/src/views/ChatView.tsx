@@ -218,6 +218,7 @@ function AccountChats({
   const active = useStore((s) => s.currentAccountId === accountId)
   const multi = useStore((s) => s.accounts.length > 1)
   const compact = useStore((s) => !s.settings?.chatPreviews)
+  const groupMeetings = useStore((s) => s.settings?.groupMeetingChats !== false)
   const drafted = useDrafts((s) => draftConversations(s.drafts, accountId))
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [openTeams, setOpenTeams] = useState<Record<string, boolean>>({})
@@ -270,12 +271,14 @@ function AccountChats({
     }
     const rest = snapshot.chats.filter((c) => !used.has(c.id) && c.kind !== 'channel' && c.kind !== 'system' && (!c.hidden || c.id === selection.chatId))
     // Chats zu Terminen bekommen einen eigenen Abschnitt, damit sie die Chats mit Personen nicht verdrängen
+    // (abschaltbar in Einstellungen › Darstellung)
     const row = (c: ChatSummary): Row => ({ type: 'chat', chat: c })
-    out.push({ key: 'recent', title: t('Chats'), rows: rest.filter((c) => c.kind !== 'meeting').map(row) })
-    out.push({ key: 'meetings', title: t('Meeting-Chats'), rows: rest.filter((c) => c.kind === 'meeting').map(row) })
+    const inMeetings = (c: ChatSummary) => groupMeetings && c.kind === 'meeting'
+    out.push({ key: 'recent', title: t('Chats'), rows: rest.filter((c) => !inMeetings(c)).map(row) })
+    out.push({ key: 'meetings', title: t('Meeting-Chats'), rows: rest.filter(inMeetings).map(row) })
     out.push({ key: 'teams', title: t('Teams und Kanäle'), rows: [], teams: true })
     return out
-  }, [snapshot, channelIndex, selection.chatId])
+  }, [snapshot, channelIndex, selection.chatId, groupMeetings])
 
   // Auswahl auf den ersten Eintrag setzen, wenn noch keiner gewählt ist
   useEffect(() => {
