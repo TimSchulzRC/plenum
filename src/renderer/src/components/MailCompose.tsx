@@ -119,8 +119,12 @@ export function MailCompose({
 
   const toList = attendeeAddresses(to, toText)
   const ccList = attendeeAddresses(cc, ccText)
-  // Auch die Chips prüfen: Antworten übernehmen die Adressen der Mail ungeprüft
-  const invalid = parseAttendees([...to, ...cc].map((a) => a.address).concat(toText, ccText).join(', ')).invalid
+  // Auch die Chips prüfen, jeden als genau eine Adresse: Antworten übernehmen die Adressen der Mail ungeprüft
+  const invalid = [
+    ...[...to, ...cc].map((a) => a.address).filter((a) => parseAttendees(a).valid.length !== 1 || parseAttendees(a).invalid.length > 0),
+    ...parseAttendees(toText).invalid,
+    ...parseAttendees(ccText).invalid
+  ]
   const big = files.find((f) => f.size > MAX_BYTES)
   // Nur verbundene Konten durchsuchen das Verzeichnis
   const searchIn = account?.status === 'ready' ? accountId : undefined
@@ -187,11 +191,17 @@ export function MailCompose({
         e.preventDefault()
         void send()
       }}
-      onKeyDown={(e) => {
+      // Vor den Feldern abfangen: In An oder Cc nähme Enter sonst erst einen Vorschlag, und gesendet
+      // würde der Stand davor
+      onKeyDownCapture={(e) => {
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
           e.preventDefault()
+          e.stopPropagation()
           void send()
-        } else if (e.key === 'Enter' && (e.target as HTMLElement).classList.contains('attendee-text')) {
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && (e.target as HTMLElement).classList.contains('attendee-text')) {
           // Enter in An oder Cc übernimmt Adresse oder Vorschlag, schickt die Mail aber nie ab
           e.preventDefault()
         }

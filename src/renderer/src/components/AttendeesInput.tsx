@@ -136,8 +136,6 @@ export function AttendeesInput({
   const pickable = open && (navigated || !typed)
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    // ⌘/Strg+Enter gehört dem Formular (Mail senden), sonst sendete es den Stand vor der Auswahl
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) return
     if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault()
       setNavigated(true)
