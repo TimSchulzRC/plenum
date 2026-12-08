@@ -328,6 +328,23 @@ function AccountChats({
     void run(api.removeFromFolder(accountId, folder.id, id))
   }
 
+  // Stummschaltung sofort lokal zeigen, die Bestätigung kommt mit dem nächsten Snapshot
+  const setMuted = (chat: ChatSummary, muted: boolean) => {
+    const patch = (value: boolean) =>
+      useStore.setState((st) => {
+        const snap = st.snapshots[accountId]
+        if (!snap) return {}
+        return { snapshots: { ...st.snapshots, [accountId]: { ...snap, chats: snap.chats.map((c) => (c.id === chat.id ? { ...c, muted: value } : c)) } } }
+      })
+    patch(muted)
+    void run(
+      api.setChatMuted(accountId, chat.id, muted).catch((e) => {
+        patch(!muted)
+        throw e
+      })
+    )
+  }
+
   const rowId = (r: Row) => (r.type === 'chat' ? r.chat.id : r.channel.id)
 
   const renderRow = (r: Row, sec: { folder?: ChatFolder; key: string }) => {
@@ -387,6 +404,9 @@ function AccountChats({
           <MenuList>
             {r.type === 'chat' && r.chat.unread && r.chat.lastMessage && (
               <MenuItem onClick={() => void api.markRead(accountId, r.chat.id, r.chat.lastMessage!.id)}>{t('Als gelesen markieren')}</MenuItem>
+            )}
+            {r.type === 'chat' && r.chat.kind !== 'self' && (
+              <MenuItem onClick={() => setMuted(r.chat, !r.chat.muted)}>{r.chat.muted ? t('Stummschaltung aufheben') : t('Stummschalten')}</MenuItem>
             )}
             {favorites && !inFav && <MenuItem onClick={() => addToFolder(favorites, id, favorites.items.length)}>{t('Zu Favoriten hinzufügen')}</MenuItem>}
             {favorites && inFav && <MenuItem onClick={() => removeFromFolder(favorites, id)}>{t('Aus Favoriten entfernen')}</MenuItem>}

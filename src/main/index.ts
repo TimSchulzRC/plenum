@@ -486,6 +486,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     deleteMessage: (id, conv, mid) => get(id).deleteMessage(conv, mid),
     setReaction: (id, conv, mid, key, on) => get(id).setReaction(conv, mid, key, on),
     markRead: (id, conv, mid) => get(id).markRead(conv, mid),
+    setChatMuted: (id, conv, muted) => get(id).setChatMuted(conv, muted),
     getReadHorizons: (id, conv) => get(id).getReadHorizons(conv),
     sendTyping: (id, conv) => get(id).sendTyping(conv),
     searchPeople: (id, q) => get(id).searchPeople(q),

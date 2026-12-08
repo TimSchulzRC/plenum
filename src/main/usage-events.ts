@@ -77,6 +77,7 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   reorderFolder: () => ({ event: 'chat_section_changed', props: { action: 'reorder' } }),
   addToFolder: () => ({ event: 'chat_section_changed', props: { action: 'add' } }),
   removeFromFolder: () => ({ event: 'chat_section_changed', props: { action: 'remove' } }),
+  setChatMuted: ([accountId, conversationId, muted], ctx) => ({ event: muted ? 'chat_muted' : 'chat_unmuted', props: { conversation_kind: ctx.conversationKind(accountId, conversationId) } }),
   markActivityRead: () => ({ event: 'activity_marked_read' }),
   sendMail: ([, draft, reply]) => ({
     event: 'mail_sent',

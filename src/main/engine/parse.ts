@@ -321,6 +321,13 @@ export function conversationKind(id: string, tp: any, csa?: any): ConversationKi
 }
 
 // Horizon-Format: "<lastReadMessageId>;<timestamp>;<clientMessageId>"
+// Stummgeschaltet laut Eigenschaft "alerts" der Unterhaltung, undefined wenn sie fehlt
+export function mutedFromAlerts(properties: any): boolean | undefined {
+  const v = properties?.alerts
+  if (v === undefined || v === null) return undefined
+  return String(v).toLowerCase() === 'false'
+}
+
 export function parseHorizon(v: unknown): number {
   if (!v) return 0
   if (typeof v === 'object') {

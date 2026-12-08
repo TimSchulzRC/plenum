@@ -158,6 +158,15 @@ export class TeamsApi {
     )
   }
 
+  // Stummschalten wie die Web-App: Eigenschaft "alerts" der eigenen Unterhaltung, "false" ist stumm
+  setConversationAlerts(conversationId: string, on: boolean): Promise<any> {
+    return this.json(
+      'chatsvc',
+      this.chatsvc(`/v1/users/ME/conversations/${encodeURIComponent(conversationId)}/properties?name=alerts`),
+      { method: 'PUT', body: { alerts: String(on) } }
+    )
+  }
+
   createThread(members: { id: string; role: string }[], properties: Record<string, unknown>): Promise<Response> {
     return this.engine.request('chatsvc', this.chatsvc('/v1/threads'), { method: 'POST', body: { members, properties } })
   }
