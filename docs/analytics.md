@@ -123,7 +123,7 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `mail_swiped` | Wischgeste in der Mailliste ausgelöst | `action` (`delete`, `archive`, `read`, `flag`), `side` (`left`, `right`) |
 | `mail_attachment_opened` | Anhang geöffnet oder gespeichert | `mode` (`open`, `download`, `saveAs`; ältere Versionen `save`) |
 | `mail_attachments_saved` | „Alle herunterladen“ oder „Alle speichern unter …“ | `count`, `target` (`downloads`, `choose`) |
-| `saved_file_shown` | gespeicherten Anhang im Dateimanager gezeigt | |
+| `saved_file_shown` | gespeicherten Anhang oder gespeicherte Datei aus „Dateien“ im Dateimanager gezeigt | |
 
 ### Dateien (OneDrive und SharePoint)
 
