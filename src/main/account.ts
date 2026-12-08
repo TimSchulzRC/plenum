@@ -16,6 +16,7 @@ import {
   conversationKind,
   eventBodyText,
   htmlToText,
+  isSilentMessage,
   mapActivity,
   mapCallLog,
   mapChatsvcMessage,
@@ -834,7 +835,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
             channel.unread = !horizon || Number(lm.id) > horizon
           }
           changed.push(id)
-          if (isNew && from !== this.record.mri && channel.isFavorite && !/^(ThreadActivity|Control)/.test(lm?.messagetype || '')) {
+          if (isNew && from !== this.record.mri && channel.isFavorite && !/^(ThreadActivity|Control)/.test(lm?.messagetype || '') && !isSilentMessage(lm)) {
             const team = this.teams.find((tm) => tm.id === channel.teamId)
             this.notifiedAt.set(id, Date.now())
             this.emit('notify', {
@@ -870,7 +871,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
           this.queuePeople(next.members)
         } else if (next.kind === 'group') this.enqueueMembers(id)
       }
-      if (isNewMessage && !initial && this.initialSyncDone && next.unread && !next.muted && next.lastMessage && !next.lastMessage.isMine) {
+      if (isNewMessage && !initial && this.initialSyncDone && next.unread && !next.muted && next.lastMessage && !next.lastMessage.isMine && !isSilentMessage(conv.lastMessage)) {
         const lm = next.lastMessage
         const sender = lm.fromName || this.people.get(lm.from)?.displayName || t('Neue Nachricht')
         this.notifiedAt.set(id, Date.now())

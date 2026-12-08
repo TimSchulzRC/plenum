@@ -302,6 +302,13 @@ export function previewText(raw: any): string {
   return text.replace(/\s+/g, ' ').slice(0, 200)
 }
 
+// Begleitnachricht zum Transkript (JSON mit Kennungen) und Zwischenstände einer Aufzeichnung:
+// Im Chat steht dazu nichts, also auch keine Mitteilung.
+export function isSilentMessage(raw: any): boolean {
+  const type: string = raw?.messagetype || raw?.messageType || ''
+  return /CallRecording|CallTranscript/i.test(type) && !previewText(raw)
+}
+
 export function conversationKind(id: string, tp: any, csa?: any): ConversationKind {
   const pt = String(tp?.productThreadType || '')
   const tt = String(tp?.threadType || csa?.threadType || '')
