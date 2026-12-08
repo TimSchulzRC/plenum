@@ -270,12 +270,15 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
     )
   }
 
-  // Suche über alle Ordner: jede Bedingung als eigene IMAP-Suche, Treffer sind die Schnittmenge. Je Ordner
-  // die neuesten top Treffer, zusammen die neuesten top. Ohne Folgeseite. Ein Ordner, den der Server
-  // nicht durchsuchen kann, fällt weg, solange ein anderer klappt.
-  async searchMail(query: string, _next?: string, top = 25): Promise<MailPage> {
+  // Suche über alle Ordner: jede Bedingung als eigene IMAP-Suche, Treffer sind die Schnittmenge. next ist
+  // die Zahl schon gelieferter Treffer: Je Ordner die neuesten next + top, zusammen davon die Seite. Ein
+  // Ordner, den der Server nicht durchsuchen kann, fällt weg, solange ein anderer klappt.
+  async searchMail(query: string, next?: string, top = 25): Promise<MailPage> {
     const terms = parseMailSearch(query)
     if (!terms.length) return { items: [] }
+    const skip = Math.max(0, Number(next) || 0)
+    const want = skip + top
+    let total = 0
     const folders = await this.getMailFolders()
     const items: MailSummary[] = []
     let failed: unknown
@@ -290,7 +293,9 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
             uids = (uids ?? [...hit]).filter((u) => hit.has(u))
             if (!uids.length) return []
           }
-          const pick = (uids ?? []).sort((a, b) => a - b).slice(-top)
+          const all = uids ?? []
+          total += all.length
+          const pick = all.sort((a, b) => a - b).slice(-want)
           if (!pick.length) return []
           const msgs = await c.fetchAll(pick, { uid: true, flags: true, envelope: true, internalDate: true, bodyStructure: true, headers: ['subject'] }, { uid: true })
           const previews = await this.previews(c, msgs)
@@ -304,7 +309,7 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
       }
     }
     if (!searched && failed) throw failed
-    return { items: items.sort((a, b) => b.received - a.received).slice(0, top) }
+    return { items: items.sort((a, b) => b.received - a.received).slice(skip, want), next: total > want ? String(want) : undefined }
   }
 
   // Vorschautexte: der Anfang des ersten Textteils, gebündelt je Teilnummer

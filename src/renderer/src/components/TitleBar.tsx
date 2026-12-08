@@ -103,7 +103,8 @@ function GlobalSearch(): JSX.Element {
     .filter((a) => a.status === 'ready')
     .map((a) => a.id)
     .join(',')
-  const [mails, setMails] = useState<MailSummary[]>([])
+  // Mit der Eingabe, zu der sie gehören: Ältere Treffer bleiben nicht stehen, während die neue Suche läuft
+  const [mailHits, setMailHits] = useState<{ query: string; items: MailSummary[] }>({ query: '', items: [] })
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -140,14 +141,11 @@ function GlobalSearch(): JSX.Element {
   useEffect(() => {
     const ids = mailKey.split(',').filter(Boolean)
     const query = q.trim()
-    if (!ids.length || query.length < 3) {
-      setMails([])
-      return
-    }
+    if (!ids.length || query.length < 3) return
     let alive = true
     const timer = setTimeout(() => {
       void Promise.all(ids.map((id) => api.searchMail(id, query, undefined, MAIL_HITS).then((p) => p.items, () => [] as MailSummary[]))).then(
-        (lists) => alive && setMails(lists.flat().sort((a, b) => b.received - a.received).slice(0, MAIL_HITS))
+        (lists) => alive && setMailHits({ query, items: lists.flat().sort((a, b) => b.received - a.received).slice(0, MAIL_HITS) })
       )
     }, 350)
     return () => {
@@ -181,6 +179,7 @@ function GlobalSearch(): JSX.Element {
     useStore.getState().setView('mail')
   }
   const canSearchMail = mailKey.length > 0 && q.trim().length >= 2
+  const mails = mailHits.query === q.trim() ? mailHits.items : []
   const tag = (accountId: string) => (multi ? <AccountTag account={byId(accountId)} color={color(accountId)} /> : null)
 
   return (

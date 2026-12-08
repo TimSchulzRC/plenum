@@ -57,6 +57,16 @@ export interface MailQuery {
   until?: number
   unreadOnly?: boolean
   top: number
+  // Nachrichtenklasse mitliefern, damit isTeamsItem Teams-Einträge erkennt (Suche der App)
+  messageClass?: boolean
+}
+
+// PR_MESSAGE_CLASS. Teams legt Anrufprotokolle (IPM.SkypeTeams.SystemMessage.CallLog) und Chats als
+// Nachrichten in Ordnern ab, die die Ordnerliste nicht zeigt. $search findet sie mit, Mails sind das nicht.
+const MESSAGE_CLASS = 'String 0x001A'
+export function isTeamsItem(m: any): boolean {
+  const props: any[] = Array.isArray(m?.singleValueExtendedProperties) ? m.singleValueExtendedProperties : []
+  return props.some((p) => /^IPM\.SkypeTeams\./i.test(String(p?.value ?? '')))
 }
 
 const isoUtc = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z')
@@ -66,6 +76,10 @@ export function mailQueryUrl(api: MailApi, q: MailQuery): string {
   const p = (k: string) => (api === 'graph' ? k : pascal(k))
   const base = q.folder ? `${MAIL_BASE[api]}/${folders(api)}/${folderRef(api, q.folder)}/messages` : `${MAIL_BASE[api]}/messages`
   const parts = [`$top=${q.top}`, `$select=${select(api, [...SUMMARY, 'parentFolderId'])}`]
+  if (q.messageClass) {
+    const expand = api === 'graph' ? `singleValueExtendedProperties($filter=id eq '${MESSAGE_CLASS}')` : `SingleValueExtendedProperties($filter=PropertyId eq '${MESSAGE_CLASS}')`
+    parts.push(`$expand=${encodeURIComponent(expand)}`)
+  }
   const search = q.search?.replace(/["\\]/g, ' ').replace(/\s+/g, ' ').trim()
   if (search) {
     // Einen Tag Puffer je Seite: KQL rechnet in ganzen Tagen, Ortszeit kann daneben liegen.

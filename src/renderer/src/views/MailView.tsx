@@ -405,8 +405,16 @@ export function MailView(): JSX.Element {
 
   // Ungelesen-Zahl im Ordner und an der Seitenleiste sofort anpassen, der nächste Abruf bestätigt sie
   // pending: Die Änderung auf dem Server läuft noch, die zurückgegebene Funktion meldet ihr Ende
-  const bumpUnread = (accountId: string, delta: number, pending = false) => {
-    const folderId = sel.kind === 'folder' ? sel.folderId : 'inbox'
+  // In der Suche zählt der Ordner des Treffers. Ist er unbekannt (Unterordner), zählt erst der nächste Abruf.
+  const bumpUnread = (m: { accountId: string; id: string }, delta: number, pending = false) => {
+    const accountId = m.accountId
+    let folderId = sel.kind === 'folder' ? sel.folderId : 'inbox'
+    if (sel.kind === 'search') {
+      const hit = items.find((x) => key(x) === key(m))
+      const f = hit && folderOf(hit)
+      if (!f) return () => undefined
+      folderId = f.kind === 'inbox' ? 'inbox' : f.id
+    }
     const bump = (cur: MailFolder[]) => cur.map((x) => (x.id === folderId || (folderId === 'inbox' && x.kind === 'inbox') ? { ...x, unread: Math.max(0, x.unread + delta) } : x))
     const settle = noteUnreadBump(accountId, folderId, delta, pending)
     setFolders((f) => {
@@ -424,12 +432,12 @@ export function MailView(): JSX.Element {
     setCompose(null)
     setOpen({ accountId: m.accountId, id: m.id, draft: m.isDraft || undefined, conversationId: m.conversationId })
     if (!m.isRead && !m.isDraft) {
-      const done = [patchItem(m, { isRead: true }, true), bumpUnread(m.accountId, -1, true)]
+      const done = [patchItem(m, { isRead: true }, true), bumpUnread(m, -1, true)]
       void api
         .setMailRead(m.accountId, m.id, true)
         .catch(() => {
           patchItem(m, { isRead: false })
-          bumpUnread(m.accountId, 1)
+          bumpUnread(m, 1)
         })
         .finally(() => {
           done.forEach((f) => f())
@@ -472,12 +480,12 @@ export function MailView(): JSX.Element {
     const isRead = !m.isRead
     // Wie „Als ungelesen markieren“ im Lesebereich: Die Mail schließt, sonst wäre sie gleich wieder gelesen
     if (!isRead && open && key(open) === key(m)) setOpen(null)
-    const done = [patchItem(m, { isRead }, true), bumpUnread(m.accountId, isRead ? -1 : 1, true)]
+    const done = [patchItem(m, { isRead }, true), bumpUnread(m, isRead ? -1 : 1, true)]
     void api
       .setMailRead(m.accountId, m.id, isRead)
       .catch(() => {
         patchItem(m, { isRead: m.isRead })
-        bumpUnread(m.accountId, isRead ? 1 : -1)
+        bumpUnread(m, isRead ? 1 : -1)
       })
       .finally(() => {
         done.forEach((f) => f())
@@ -511,7 +519,7 @@ export function MailView(): JSX.Element {
     void (action === 'delete' ? api.deleteMail(m.accountId, m.id) : api.archiveMail(m.accountId, m.id))
       .then(() => {
         removeItem(m)
-        if (!m.isRead) bumpUnread(m.accountId, -1)
+        if (!m.isRead) bumpUnread(m, -1)
         refreshFolder(m.accountId, action === 'delete' ? 'deleteditems' : 'archive')
       })
       .catch(() => undefined)
@@ -746,7 +754,7 @@ export function MailView(): JSX.Element {
                     <div className="mail-main">
                       <div className="row1">
                         <span className="name">{m.isDraft ? <span className="draft">{t('[Entwurf]')} </span> : null}{who}</span>
-                        {folder && folder.kind !== 'inbox' && <span className="mail-folder">{folder.name}</span>}
+                        {folder && <span className="mail-folder">{folder.name}</span>}
                         <span className="time">{listTime(m.received)}</span>
                       </div>
                       <div className="row2">
@@ -808,13 +816,13 @@ export function MailView(): JSX.Element {
             onUnread={async (m) => {
               await api.setMailRead(m.accountId, m.id, false)
               patchItem(m, { isRead: false })
-              bumpUnread(m.accountId, 1)
+              bumpUnread(m, 1)
               setOpen(null)
             }}
             onDelete={async (m) => {
               await api.deleteMail(m.accountId, m.id)
               removeItem(m)
-              if (!m.isRead) bumpUnread(m.accountId, -1)
+              if (!m.isRead) bumpUnread(m, -1)
               refreshFolder(m.accountId, 'deleteditems')
               setOpen(null)
             }}

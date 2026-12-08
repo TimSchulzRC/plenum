@@ -1,7 +1,7 @@
 // Mailsuche in der App. Exchange versteht die Eingabe selbst (Wörter und KQL wie from:anna subject:Angebot).
 // Für iCloud (IMAP) zerlegt parseMailSearch sie in einzelne Bedingungen, die alle zutreffen müssen.
 
-export type MailSearchField = 'text' | 'from' | 'to' | 'subject' | 'body' | 'participants'
+export type MailSearchField = 'text' | 'from' | 'to' | 'cc' | 'subject' | 'body' | 'participants'
 
 export interface MailSearchTerm {
   field: MailSearchField
@@ -14,7 +14,7 @@ const FIELDS: Record<string, MailSearchField> = {
   von: 'from',
   to: 'to',
   an: 'to',
-  cc: 'to',
+  cc: 'cc',
   subject: 'subject',
   betreff: 'subject',
   body: 'body',
@@ -22,7 +22,7 @@ const FIELDS: Record<string, MailSearchField> = {
   participants: 'participants',
   mit: 'participants'
 }
-const KQL: Record<MailSearchField, string> = { text: '', from: 'from', to: 'to', subject: 'subject', body: 'body', participants: 'participants' }
+const KQL: Record<MailSearchField, string> = { text: '', from: 'from', to: 'to', cc: 'cc', subject: 'subject', body: 'body', participants: 'participants' }
 
 // Wörter, "Phrasen in Anführungszeichen" und feld:wert. AND fällt weg (gilt ohnehin), OR kennt die
 // iCloud-Suche nicht und behandelt es wie AND.
@@ -48,7 +48,7 @@ export function exchangeMailSearch(query: string): string {
     .trim()
     .replace(/(^|\s)([a-zäöü]+):/gi, (all, pre: string, name: string) => {
       const f = FIELDS[name.toLowerCase()]
-      return f && name.toLowerCase() !== 'cc' ? `${pre}${KQL[f]}:` : all
+      return f ? `${pre}${KQL[f]}:` : all
     })
 }
 
@@ -62,7 +62,9 @@ export function imapCriteria(t: MailSearchTerm): ImapCriteria {
     case 'from':
       return { from: t.value }
     case 'to':
-      return { or: [{ to: t.value }, { cc: t.value }] }
+      return { to: t.value }
+    case 'cc':
+      return { cc: t.value }
     case 'subject':
       return { subject: t.value }
     case 'body':
