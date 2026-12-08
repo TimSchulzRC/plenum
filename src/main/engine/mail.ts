@@ -144,7 +144,9 @@ const hasContent = (b: any) => {
 export const isForwardSubject = (subject: unknown): boolean => /^\s*(fwd?|wg|tr|rv|enc|vb|vs|doorst)\s*:/i.test(String(subject ?? ''))
 
 export function mapReply(m: any): MailReply {
-  const body = hasContent(m.uniqueBody) ? m.uniqueBody : (m.body ?? m.uniqueBody)
+  const forward = isForwardSubject(m.subject)
+  // Weiterleitung ohne Notiz: Der ganze Text wäre nur die weitergeleitete Mail, die Ansicht zeigt eine Zeile
+  const body = hasContent(m.uniqueBody) ? m.uniqueBody : forward ? { contentType: m.uniqueBody?.contentType, content: '' } : (m.body ?? m.uniqueBody)
   return {
     id: String(m.id),
     from: address(m.from),
@@ -153,7 +155,7 @@ export function mapReply(m: any): MailReply {
     sent: sentTime(m),
     bodyType: String(body?.contentType ?? 'html').toLowerCase() === 'text' ? 'text' : 'html',
     body: String(body?.content ?? ''),
-    ...(isForwardSubject(m.subject) ? { forward: true } : {})
+    ...(forward ? { forward: true } : {})
   }
 }
 

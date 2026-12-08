@@ -148,6 +148,12 @@ test('Weiterleitung am ersten Betreff-Präfix', () => {
   for (const s of ['AW: Angebot', 'RE: FW: Offer', 'AW: WG: Angebot', 'Angebot WG: 3', 'Wgesamt: 3', '', undefined]) assert.equal(isForwardSubject(s), false, String(s))
   assert.equal(mapReply({ id: 'f', subject: 'WG: Angebot', body: { contentType: 'html', content: '' } }).forward, true)
   assert.equal(mapReply({ id: 'r', subject: 'AW: Angebot', body: { contentType: 'html', content: '' } }).forward, undefined)
+  // Weiterleitung ohne Notiz (uniqueBody leer): kein Text, auch wenn der ganze Text mit der weitergeleiteten Mail
+  // ohne erkennbaren Kopf beginnt
+  const empty = { contentType: 'text', content: '' }
+  const fwd = mapReply({ id: 'f', subject: 'FW: Offer', uniqueBody: empty, body: { contentType: 'text', content: 'From: Kim\nSent: Monday\nSubject: Offer\n\nHello' } })
+  assert.equal(fwd.body, '')
+  assert.equal(fwd.bodyType, 'text')
 })
 
 test('Posteingang: neueste eigene Mail im Verlauf war eine Weiterleitung', () => {
