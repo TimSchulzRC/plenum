@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ACCOUNT_COLORS, EVENT_GAP, accountColor, allDayOn, calendarKey, calendarShown, monthGrid, dragRange, eventBox, findMeetingChat, shownSpan, ipcErrorText, joinSources, localTime, meetingLink, mergeCalendars, parseAttendees, planEvents, splitLinks, takeAddresses, wallHours } from '../src/renderer/src/lib/calendar.ts'
+import { ACCOUNT_COLORS, EVENT_GAP, accountColor, defaultCalendar, writableCalendars, allDayOn, calendarKey, calendarShown, monthGrid, dragRange, eventBox, findMeetingChat, shownSpan, ipcErrorText, joinSources, localTime, meetingLink, mergeCalendars, parseAttendees, planEvents, splitLinks, takeAddresses, wallHours } from '../src/renderer/src/lib/calendar.ts'
 
 process.env.TZ = 'Europe/Berlin'
 
@@ -338,4 +338,31 @@ test('Monatsübersicht: sechs volle Wochen ab Montag', () => {
   assert.deepEqual([days[41].getMonth(), days[41].getDate()], [0, 10])
   // Über die Zeitumstellung hinweg bleibt jeder Tag Mitternacht
   assert.ok(monthGrid(new Date(2026, 2, 1)).every((d) => d.getHours() === 0))
+})
+
+test('Kalender für neue Termine: nur beschreibbare, Vorgabe ist der Standardkalender', () => {
+  const list = [
+    { id: 'default', name: 'Kalender', isDefault: true },
+    { id: 'hol', name: 'Feiertage', readOnly: true },
+    { id: 'proj', name: 'Projekte' }
+  ]
+  assert.deepEqual(
+    writableCalendars({ kind: undefined }, list).map((c) => c.id),
+    ['default', 'proj']
+  )
+  assert.equal(defaultCalendar(writableCalendars({}, list))?.id, 'default')
+  // Ohne Liste: Microsoft schreibt in den Hauptkalender, iCloud wartet auf die Liste
+  assert.deepEqual(
+    writableCalendars({}, undefined).map((c) => c.id),
+    ['default']
+  )
+  assert.deepEqual(writableCalendars({ kind: 'icloud' }, undefined), [])
+  // Geladene Liste nur mit lesbaren Kalendern: nichts anzubieten
+  assert.deepEqual(writableCalendars({}, [{ id: 'hol', name: 'Feiertage', readOnly: true }]), [])
+  // iCloud ohne markierten Standard: der erste beschreibbare
+  const icloud = [
+    { id: 'https://h/c/geteilt/', name: 'Geteilt', readOnly: true },
+    { id: 'https://h/c/home/', name: 'Privat' }
+  ]
+  assert.equal(defaultCalendar(writableCalendars({ kind: 'icloud' }, icloud))?.id, 'https://h/c/home/')
 })

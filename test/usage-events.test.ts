@@ -87,6 +87,9 @@ test('Neuer Termin: nur Merkmale, nie Titel, Ort, Text oder Adressen', () => {
     props: { all_day: false, teams_meeting: true, attendees: 2, has_location: true, has_body: true }
   })
   assert.doesNotMatch(JSON.stringify(spec), /Geheim|Elbe|fabrikam|Agenda|acc-1/)
+  // Die Kalender-ID (bei iCloud eine Adresse mit Konto-Nummer) bleibt draußen
+  assert.doesNotMatch(JSON.stringify(usageFor('createEvent', ['acc-1', { ...ev, calendarId: 'https://p42-caldav.icloud.com/123/calendars/work/' }], ctx)), /caldav|123/)
+  assert.deepEqual(usageFor('moveEvent', ['acc-1', 'https://p42-caldav.icloud.com/123/calendars/home/|UID', 'https://p42-caldav.icloud.com/123/calendars/work/'], ctx), { event: 'calendar_event_moved' })
 })
 
 test('Mail gesendet: Art und Anzahl, nie Adressen, Betreff, Text oder Dateinamen', () => {

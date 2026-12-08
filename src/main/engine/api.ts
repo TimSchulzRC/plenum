@@ -426,14 +426,16 @@ export class TeamsApi {
     // Die Graph- und Outlook-Tokens des Teams-Clients dürfen Calendars.ReadWrite. Graph legt die
     // Teams-Besprechung selbst an. Die Outlook-Felder dafür gibt es nur in der Beta-API.
     const tokens = this.engine.tokens
+    // Ein weiterer Kalender über seine ID, der Hauptkalender wie bisher über /me/events
+    const path = ev.calendarId && ev.calendarId !== 'default' ? `me/calendars/${encodeURIComponent(ev.calendarId)}/events` : 'me/events'
     if (tokens.has('graph') || tokens.findBearer('graph.microsoft.com')) {
-      tries.push(['graph', () => this.json('graph', 'https://graph.microsoft.com/v1.0/me/events', { method: 'POST', body: graphEventBody(ev) })])
+      tries.push(['graph', () => this.json('graph', `https://graph.microsoft.com/v1.0/${path}`, { method: 'POST', body: graphEventBody(ev) })])
     }
     const outlook = tokens.bearerFor(OUTLOOK_AUDIENCES)
     if (outlook) {
       const version = ev.teamsMeeting ? 'beta' : 'v2.0'
       const headers = { authorization: `Bearer ${outlook}` }
-      tries.push(['outlook', () => this.json('outlook', `https://outlook.office.com/api/${version}/me/events`, { method: 'POST', body: outlookEventBody(ev), headers })])
+      tries.push(['outlook', () => this.json('outlook', `https://outlook.office.com/api/${version}/${path}`, { method: 'POST', body: outlookEventBody(ev), headers })])
     }
     try {
       return await firstWriter(tries)

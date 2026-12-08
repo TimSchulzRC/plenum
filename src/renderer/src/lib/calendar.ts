@@ -1,4 +1,5 @@
 import { t } from '@shared/i18n'
+import type { CalendarInfo } from '@shared/types'
 import { normalizeJoinUrl } from '@shared/meeting-links'
 
 export { meetingLink, normalizeJoinUrl, splitLinks } from '@shared/meeting-links'
@@ -289,4 +290,18 @@ export function planEvents<E extends { attendees: string[]; teamsMeeting: boolea
     return [{ accountId: first, event: { ...ev, attendees } }]
   }
   return [{ accountId: first, event: ev }, ...others.map((accountId) => ({ accountId, event: { ...ev, attendees: [], teamsMeeting: false } }))]
+}
+
+// Kalender eines Kontos, in die neue Termine dürfen. Solange die Liste fehlt, hat ein Microsoft-Konto
+// seinen Hauptkalender (geladen über Teams), ein iCloud-Konto noch keinen.
+export function writableCalendars(a: { kind?: string } | undefined, list: CalendarInfo[] | undefined): CalendarInfo[] {
+  if (!a) return []
+  const own = (list ?? []).filter((c) => !c.readOnly)
+  if (list || a.kind === 'icloud') return own
+  return [{ id: 'default', name: t('Kalender'), isDefault: true }]
+}
+
+// Vorgabe: der Standardkalender des Dienstes, sonst der erste beschreibbare
+export function defaultCalendar(cals: CalendarInfo[]): CalendarInfo | undefined {
+  return cals.find((c) => c.isDefault) ?? cals[0]
 }

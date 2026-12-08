@@ -136,3 +136,32 @@ export function eventsInRange(ics: string, from: number, to: number, idBase: str
   }
   return out
 }
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+// Ganztägig zählen Kalendertage: der lokale Tag des Zeitpunkts (wie localDay in engine/events.ts)
+function dateOf(ms: number): ICAL.Time {
+  const d = new Date(ms)
+  return ICAL.Time.fromDateString(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`)
+}
+
+// Neuer Termin als iCalendar-Objekt für CalDAV. Zeiten in UTC, ganztägige als Datum (Ende exklusiv).
+// Ohne Teilnehmer: Einladungen verschickt die App aus iCloud nicht.
+export function newEventIcs(ev: { subject: string; start: number; end: number; isAllDay: boolean; location?: string; body?: string }, uid: string, now = Date.now()): string {
+  const cal = new ICAL.Component(['vcalendar', [], []])
+  cal.addPropertyWithValue('version', '2.0')
+  cal.addPropertyWithValue('prodid', '-//Plenum//Plenum//EN')
+  cal.addPropertyWithValue('calscale', 'GREGORIAN')
+  const v = new ICAL.Component('vevent')
+  v.addPropertyWithValue('uid', uid)
+  v.addPropertyWithValue('dtstamp', ICAL.Time.fromJSDate(new Date(now), true))
+  v.addPropertyWithValue('created', ICAL.Time.fromJSDate(new Date(now), true))
+  v.addPropertyWithValue('dtstart', ev.isAllDay ? dateOf(ev.start) : ICAL.Time.fromJSDate(new Date(ev.start), true))
+  v.addPropertyWithValue('dtend', ev.isAllDay ? dateOf(ev.end) : ICAL.Time.fromJSDate(new Date(ev.end), true))
+  v.addPropertyWithValue('summary', ev.subject)
+  if (ev.location) v.addPropertyWithValue('location', ev.location)
+  if (ev.body) v.addPropertyWithValue('description', ev.body)
+  v.addPropertyWithValue('transp', 'OPAQUE')
+  cal.addSubcomponent(v)
+  return cal.toString().replace(/\r?\n/g, '\r\n') + '\r\n'
+}

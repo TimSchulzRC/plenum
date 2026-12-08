@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseXml, find, findAll, textOf } from '../src/main/icloud/xml.ts'
-import { eventsInRange } from '../src/main/icloud/ics.ts'
-import { AuthError, CalDav, davColor, parseCalendars, type Fetch } from '../src/main/icloud/caldav.ts'
+import { eventsInRange, newEventIcs } from '../src/main/icloud/ics.ts'
+import { AuthError, CalDav, DavError, davColor, markDefault, parseCalendars, type Fetch } from '../src/main/icloud/caldav.ts'
 import { folderKind, hasAttachments, mapAttachments, mapFolder, messageId, parseMessageId, previewPart, previewText, subjectHeader, specialPaths } from '../src/main/icloud/imap-map.ts'
 
 process.env.TZ = 'Europe/Berlin'
@@ -233,13 +233,13 @@ test('Teams-Link aus einer weitergeleiteten Einladung wird zum Teilnehmen-Link',
 // ---------- CalDAV ----------
 
 function fakeServer(routes: Record<string, (init: { method: string; headers: Record<string, string>; body?: string }) => { status: number; body?: string; headers?: Record<string, string> }>) {
-  const calls: { url: string; method: string; auth?: string }[] = []
+  const calls: { url: string; method: string; auth?: string; headers: Record<string, string>; body?: string }[] = []
   const fetch: Fetch = async (url, init) => {
-    calls.push({ url, method: init.method, auth: init.headers.authorization })
+    calls.push({ url, method: init.method, auth: init.headers.authorization, headers: init.headers, body: init.body })
     const r = routes[`${init.method} ${url}`]
     if (!r) return new Response('nope', { status: 404 })
     const out = r(init)
-    return new Response(out.body ?? '', { status: out.status, headers: out.headers })
+    return new Response(out.status === 204 ? null : (out.body ?? ''), { status: out.status, headers: out.headers })
   }
   return { fetch, calls }
 }
@@ -345,6 +345,195 @@ test('Kalenderliste: Farbe und Reihenfolge aus Apple Kalender', () => {
     ]
   )
   assert.equal(davColor('blue'), undefined)
+})
+
+test('Kalenderliste: nur lesbare Kalender sind readOnly, eine unbekannte Eigenschaft (404) zählt nicht', () => {
+  const priv = (p: string) => `<d:current-user-privilege-set>${p}</d:current-user-privilege-set>`
+  const cal = (href: string, ok: string, missing = '') =>
+    `<d:response><d:href>${href}</d:href><d:propstat><d:prop><d:resourcetype><c:calendar/></d:resourcetype><d:displayname>${href}</d:displayname>${ok}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>` +
+    (missing ? `<d:propstat><d:prop>${missing}</d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>` : '') +
+    '</d:response>'
+  const xml = parseXml(
+    ms(
+      cal('/c/privat/', priv('<d:privilege><d:read/></d:privilege><d:privilege><d:write/></d:privilege>')) +
+        cal('/c/geteilt/', priv('<d:privilege><d:read/></d:privilege><d:privilege><d:read-free-busy/></d:privilege>')) +
+        cal('/c/alt/', '', '<d:current-user-privilege-set/>') +
+        cal('/c/neu/', priv('<d:privilege><d:bind/></d:privilege>'))
+    )
+  )
+  assert.deepEqual(
+    parseCalendars(xml, 'https://h.icloud.com/').map((c) => [c.name, !!c.readOnly]),
+    [
+      ['/c/privat/', false],
+      ['/c/geteilt/', true],
+      ['/c/alt/', false],
+      ['/c/neu/', false]
+    ]
+  )
+})
+
+test('Standardkalender: der vom Server genannte, wenn beschreibbar, sonst der erste beschreibbare', () => {
+  const list = [
+    { href: 'https://h.icloud.com/c/geteilt/', name: 'Geteilt', readOnly: true },
+    { href: 'https://h.icloud.com/c/home/', name: 'Privat' },
+    { href: 'https://h.icloud.com/c/work/', name: 'Arbeit' }
+  ]
+  const pick = (preferred?: string) => markDefault(list, preferred).filter((c) => c.isDefault).map((c) => c.name)
+  assert.deepEqual(pick('https://h.icloud.com/c/work'), ['Arbeit'])
+  assert.deepEqual(pick('https://h.icloud.com/c/geteilt/'), ['Privat'])
+  assert.deepEqual(pick(undefined), ['Privat'])
+})
+
+// Konto mit zwei Kalendern, Standard über den Posteingang (RFC 6638)
+function account(extra: Parameters<typeof fakeServer>[0] = {}) {
+  const event = vcal(['BEGIN:VEVENT', 'UID:x1', 'DTSTAMP:20261201T000000Z', 'DTSTART:20261208T080000Z', 'DTEND:20261208T090000Z', 'SUMMARY:Termin', 'END:VEVENT', ''].join('\r\n'))
+  const cal = (href: string, name: string) =>
+    `<d:response><d:href>${href}</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>${name}</d:displayname></d:prop></d:propstat></d:response>`
+  return fakeServer({
+    'PROPFIND https://caldav.icloud.com/': () => ({
+      status: 207,
+      body: ms('<d:response><d:href>/</d:href><d:propstat><d:prop><d:current-user-principal><d:href>/123/principal/</d:href></d:current-user-principal></d:prop></d:propstat></d:response>')
+    }),
+    'PROPFIND https://caldav.icloud.com/123/principal/': () => ({
+      status: 207,
+      body: ms(
+        '<d:response><d:href>/123/principal/</d:href><d:propstat><d:prop>' +
+          '<c:calendar-home-set><d:href>/123/calendars/</d:href></c:calendar-home-set>' +
+          '<c:schedule-inbox-URL><d:href>/123/calendars/inbox/</d:href></c:schedule-inbox-URL>' +
+          '</d:prop></d:propstat></d:response>'
+      )
+    }),
+    'PROPFIND https://caldav.icloud.com/123/calendars/': () => ({ status: 207, body: ms(cal('/123/calendars/home/', 'Privat') + cal('/123/calendars/work/', 'Arbeit')) }),
+    'PROPFIND https://caldav.icloud.com/123/calendars/inbox/': () => ({
+      status: 207,
+      body: ms('<d:response><d:href>/123/calendars/inbox/</d:href><d:propstat><d:prop><c:schedule-default-calendar-URL><d:href>/123/calendars/work/</d:href></c:schedule-default-calendar-URL></d:prop></d:propstat></d:response>')
+    }),
+    'REPORT https://caldav.icloud.com/123/calendars/home/': () => ({
+      status: 207,
+      body: ms(`<d:response><d:href>/123/calendars/home/x1.ics</d:href><d:propstat><d:prop><d:getetag>"e1"</d:getetag><c:calendar-data>${event}</c:calendar-data></d:prop></d:propstat></d:response>`)
+    }),
+    ...extra
+  })
+}
+
+test('CalDAV: Standardkalender aus dem Posteingang, Termine kennen ihre Datei und ETag', async () => {
+  const { fetch } = account()
+  const dav = new CalDav({ user: 'a', password: 'b', fetch })
+  assert.deepEqual(
+    (await dav.calendars()).map((c) => [c.name, !!c.isDefault]),
+    [
+      ['Privat', false],
+      ['Arbeit', true]
+    ]
+  )
+  const [e] = await dav.events(day('2026-12-07T00:00:00Z'), day('2026-12-14T00:00:00Z'), ['https://caldav.icloud.com/123/calendars/home/'])
+  assert.deepEqual(e.object, { href: 'https://caldav.icloud.com/123/calendars/home/x1.ics', etag: '"e1"', scheduled: false })
+})
+
+test('CalDAV: neuer Termin als eigene Datei, überschreibt nie eine vorhandene', async () => {
+  const { fetch, calls } = account({ 'PUT https://caldav.icloud.com/123/calendars/work/ABC-1.ics': () => ({ status: 201 }) })
+  const dav = new CalDav({ user: 'a', password: 'b', fetch })
+  const href = await dav.create('https://caldav.icloud.com/123/calendars/work/', 'ABC-1', 'BEGIN:VCALENDAR')
+  assert.equal(href, 'https://caldav.icloud.com/123/calendars/work/ABC-1.ics')
+  const put = calls.find((c) => c.method === 'PUT')
+  assert.equal(put?.headers['if-none-match'], '*')
+  assert.match(put?.headers['content-type'] ?? '', /^text\/calendar/)
+  // Gibt es die Datei schon, bleibt sie, und der Fehler kommt an
+  const taken = account({ 'PUT https://caldav.icloud.com/123/calendars/work/ABC-1.ics': () => ({ status: 412 }) })
+  await assert.rejects(new CalDav({ user: 'a', password: 'b', fetch: taken.fetch }).create('https://caldav.icloud.com/123/calendars/work/', 'ABC-1', 'x'), (e) => e instanceof DavError && e.status === 412)
+})
+
+test('CalDAV: Verschieben per MOVE mit ETag, ohne Überschreiben', async () => {
+  const { fetch, calls } = account({ 'MOVE https://caldav.icloud.com/123/calendars/home/x1.ics': () => ({ status: 201 }) })
+  const dav = new CalDav({ user: 'a', password: 'b', fetch })
+  await dav.move({ href: 'https://caldav.icloud.com/123/calendars/home/x1.ics', etag: '"e1"', scheduled: true }, 'https://caldav.icloud.com/123/calendars/work/')
+  const move = calls.find((c) => c.method === 'MOVE')
+  assert.equal(move?.headers.destination, 'https://caldav.icloud.com/123/calendars/work/x1.ics')
+  assert.equal(move?.headers.overwrite, 'F')
+  assert.equal(move?.headers['if-match'], '"e1"')
+  // Ziel auf einem fremden Host: keine Anfrage
+  const before = calls.length
+  await assert.rejects(dav.move({ href: 'https://caldav.icloud.com/123/calendars/home/x1.ics', scheduled: false }, 'https://evil.example/c/'), /fremder Host/)
+  assert.equal(calls.length, before)
+})
+
+test('CalDAV: ohne MOVE geht ein Termin ohne Teilnehmer als Kopie, einer mit Teilnehmern nicht', async () => {
+  const routes = {
+    'MOVE https://caldav.icloud.com/123/calendars/home/x1.ics': () => ({ status: 405 }),
+    'GET https://caldav.icloud.com/123/calendars/home/x1.ics': () => ({ status: 200, body: 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n', headers: { etag: '"e1"' } }),
+    'PUT https://caldav.icloud.com/123/calendars/work/x1.ics': () => ({ status: 201 }),
+    'DELETE https://caldav.icloud.com/123/calendars/home/x1.ics': () => ({ status: 204 })
+  }
+  const plain = account(routes)
+  await new CalDav({ user: 'a', password: 'b', fetch: plain.fetch }).move({ href: 'https://caldav.icloud.com/123/calendars/home/x1.ics', etag: '"e1"', scheduled: false }, 'https://caldav.icloud.com/123/calendars/work/')
+  assert.deepEqual(
+    plain.calls.map((c) => c.method),
+    ['MOVE', 'GET', 'PUT', 'DELETE']
+  )
+  assert.equal(plain.calls[2].body, 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n')
+  assert.equal(plain.calls[2].headers['if-none-match'], '*')
+  assert.equal(plain.calls[3].headers['if-match'], '"e1"')
+  // Mit Teilnehmern verschickte iCloud beim Löschen Absagen: lieber nichts tun
+  const invited = account(routes)
+  await assert.rejects(
+    new CalDav({ user: 'a', password: 'b', fetch: invited.fetch }).move({ href: 'https://caldav.icloud.com/123/calendars/home/x1.ics', scheduled: true }, 'https://caldav.icloud.com/123/calendars/work/'),
+    (e) => e instanceof DavError && e.status === 405
+  )
+  assert.deepEqual(
+    invited.calls.map((c) => c.method),
+    ['MOVE']
+  )
+})
+
+test('CalDAV-Kopie: inzwischen geändert oder mit Teilnehmern bricht ab, gescheitertes Löschen nimmt die Kopie zurück', async () => {
+  const obj = { href: 'https://caldav.icloud.com/123/calendars/home/x1.ics', etag: '"e1"', scheduled: false }
+  const to = 'https://caldav.icloud.com/123/calendars/work/'
+  const base = {
+    'MOVE https://caldav.icloud.com/123/calendars/home/x1.ics': () => ({ status: 405 }),
+    'PUT https://caldav.icloud.com/123/calendars/work/x1.ics': () => ({ status: 201, headers: { etag: '"c1"' } }),
+    'DELETE https://caldav.icloud.com/123/calendars/work/x1.ics': () => ({ status: 204 })
+  }
+  const get = (body: string, etag = '"e1"') => () => ({ status: 200, body, headers: { etag } })
+  // Teilnehmer seit dem Laden: nichts kopieren
+  const invited = account({ ...base, 'GET https://caldav.icloud.com/123/calendars/home/x1.ics': get('BEGIN:VEVENT\r\nATTEND\r\n EE;CN=Kim:mailto:kim@example.org\r\nEND:VEVENT\r\n') })
+  await assert.rejects(new CalDav({ user: 'a', password: 'b', fetch: invited.fetch }).move(obj, to), (e) => e instanceof DavError && e.status === 412)
+  assert.deepEqual(invited.calls.map((c) => c.method), ['MOVE', 'GET'])
+  // Andere Fassung als gelistet: nichts kopieren
+  const changed = account({ ...base, 'GET https://caldav.icloud.com/123/calendars/home/x1.ics': get('BEGIN:VEVENT\r\nEND:VEVENT\r\n', '"e2"') })
+  await assert.rejects(new CalDav({ user: 'a', password: 'b', fetch: changed.fetch }).move(obj, to), (e) => e instanceof DavError && e.status === 412)
+  assert.deepEqual(changed.calls.map((c) => c.method), ['MOVE', 'GET'])
+  // Ohne frische ETag ist die Fassung nicht geprüft: nichts kopieren
+  const untagged = account({ ...base, 'GET https://caldav.icloud.com/123/calendars/home/x1.ics': () => ({ status: 200, body: 'BEGIN:VEVENT\r\nEND:VEVENT\r\n' }) })
+  await assert.rejects(new CalDav({ user: 'a', password: 'b', fetch: untagged.fetch }).move(obj, to), (e) => e instanceof DavError && e.status === 412)
+  assert.deepEqual(untagged.calls.map((c) => c.method), ['MOVE', 'GET'])
+  // Original lässt sich nicht löschen: Kopie wieder weg, Fehler kommt an
+  const stuck = account({
+    ...base,
+    'GET https://caldav.icloud.com/123/calendars/home/x1.ics': get('BEGIN:VEVENT\r\nEND:VEVENT\r\n'),
+    'DELETE https://caldav.icloud.com/123/calendars/home/x1.ics': () => ({ status: 403 })
+  })
+  await assert.rejects(new CalDav({ user: 'a', password: 'b', fetch: stuck.fetch }).move(obj, to), (e) => e instanceof DavError && e.status === 403)
+  assert.deepEqual(stuck.calls.map((c) => `${c.method} ${c.url.replace('https://caldav.icloud.com/123/calendars/', '')} ${c.headers['if-match'] ?? ''}`.trim()), ['MOVE home/x1.ics "e1"', 'GET home/x1.ics', 'PUT work/x1.ics', 'DELETE home/x1.ics "e1"', 'DELETE work/x1.ics "c1"'])
+})
+
+test('Neuer iCloud-Termin: Zeiten in UTC, ganztägig als Datum, liest sich wieder als derselbe Termin', () => {
+  const timed = newEventIcs({ subject: 'Zahnarzt; Kontrolle', start: day('2026-12-08T09:00:00Z'), end: day('2026-12-08T09:30:00Z'), isAllDay: false, location: 'Praxis, 1. OG', body: 'Karte\nmitbringen' }, 'U-1', day('2026-12-01T00:00:00Z'))
+  assert.match(timed, /\r\nDTSTART:20261208T090000Z\r\n/)
+  assert.match(timed, /\r\nUID:U-1\r\n/)
+  assert.ok(timed.endsWith('END:VCALENDAR\r\n'))
+  assert.doesNotMatch(timed, /ATTENDEE|ORGANIZER/)
+  const [e] = eventsInRange(timed, day('2026-12-07T00:00:00Z'), day('2026-12-14T00:00:00Z'), 'cal')
+  assert.deepEqual(
+    [e.event.subject, e.event.start, e.event.end, e.event.location, e.details.body],
+    ['Zahnarzt; Kontrolle', day('2026-12-08T09:00:00Z'), day('2026-12-08T09:30:00Z'), 'Praxis, 1. OG', 'Karte\nmitbringen']
+  )
+  // Ganztägig: lokale Tage (Dialog liefert lokale Mitternacht), Ende exklusiv
+  const allDay = newEventIcs({ subject: 'Urlaub', start: new Date(2026, 11, 21).getTime(), end: new Date(2026, 11, 24).getTime(), isAllDay: true }, 'U-2')
+  assert.match(allDay, /DTSTART;VALUE=DATE:20261221/)
+  assert.match(allDay, /DTEND;VALUE=DATE:20261224/)
+  const [a] = eventsInRange(allDay, day('2026-12-21T00:00:00Z'), day('2026-12-28T00:00:00Z'), 'cal')
+  assert.equal(a.event.isAllDay, true)
+  assert.equal(a.event.end - a.event.start, 3 * 86_400_000)
 })
 
 // ---------- IMAP ----------

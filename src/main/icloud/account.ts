@@ -5,10 +5,12 @@ import { EventEmitter } from 'node:events'
 import { ImapFlow, type FetchMessageObject } from 'imapflow'
 import PostalMime from 'postal-mime'
 import type { Email } from 'postal-mime'
-import type { AccountInfo, AccountStatus, CalendarEvent, CalendarInfo, EventAttendees, MailFolder, MailMessage, MailPage, MailSummary, MailThread } from '@shared/types'
+import { randomUUID } from 'node:crypto'
+import type { AccountInfo, AccountStatus, CalendarEvent, CalendarInfo, EventAttendees, MailFolder, MailMessage, MailPage, MailSummary, MailThread, NewCalendarEvent } from '@shared/types'
 import { imapCriteria, parseMailSearch } from '@shared/mail-search'
 import { msg, t } from '@shared/i18n'
-import { AuthError, CalDav, type Fetch } from './caldav'
+import { AuthError, CalDav, DavError, type DavObject, type Fetch } from './caldav'
+import { newEventIcs } from './ics'
 import { contentIdOf, folderPath, mapFolder, mapMessage, mapSummary, messageId, parseMessageId, previewPart, previewText, specialPaths } from './imap-map'
 import { sortFolders } from '../engine/mail'
 import { Limiter, type ImageEntry } from '../engine/mail-images'
@@ -52,6 +54,8 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
   private paths = new Map<string, string>()
   private mails = new Map<string, Promise<Email>>()
   private details = new Map<string, EventAttendees>()
+  // Datei je Termin auf dem Server, zum Verschieben
+  private objects = new Map<string, DavObject>()
   private retryTimer?: NodeJS.Timeout
   private stopped = false
 
@@ -472,7 +476,13 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
 
   async getCalendars(): Promise<CalendarInfo[]> {
     try {
-      return (await this.caldav.calendars()).map((c) => ({ id: c.href, name: c.name || t('Kalender'), color: c.color }))
+      return (await this.caldav.calendars()).map((c) => ({
+        id: c.href,
+        name: c.name || t('Kalender'),
+        color: c.color,
+        ...(c.isDefault ? { isDefault: true } : {}),
+        ...(c.readOnly ? { readOnly: true } : {})
+      }))
     } catch (e) {
       if (isAuth(e)) this.failed(e)
       throw e
@@ -482,8 +492,11 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
   async getCalendar(start: number, end: number, calendarIds?: string[]): Promise<CalendarEvent[]> {
     try {
       const list = await this.caldav.events(start, end, calendarIds)
-      for (const e of list) this.details.set(e.event.id, e.details)
-      while (this.details.size > 2000) this.details.delete(this.details.keys().next().value as string)
+      for (const e of list) {
+        this.details.set(e.event.id, e.details)
+        if (e.object) this.objects.set(e.event.id, e.object)
+      }
+      for (const m of [this.details, this.objects]) while (m.size > 2000) m.delete(m.keys().next().value as string)
       return list.map((e) => e.event).sort((a, b) => a.start - b.start)
     } catch (e) {
       if (isAuth(e)) this.failed(e)
@@ -494,5 +507,48 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
   async getEventAttendees(eventId: string): Promise<EventAttendees> {
     return this.details.get(eventId) ?? { attendees: [] }
   }
-}
 
+  // Neuer Termin im gewählten Kalender, sonst im Standardkalender. Einladungen und Teams-Besprechungen
+  // gibt es nur in Microsoft-Konten.
+  async createEvent(ev: NewCalendarEvent): Promise<void> {
+    if (!ev.subject.trim()) throw new Error(t('Titel fehlt'))
+    if (!(ev.end > ev.start)) throw new Error(t('Das Ende muss nach dem Beginn liegen'))
+    if (ev.attendees.length || ev.teamsMeeting) throw new Error(t('iCloud-Termine verschickt die App ohne Einladungen und ohne Teams-Besprechung.'))
+    const calendar = await this.writableCalendar(ev.calendarId)
+    const uid = randomUUID().toUpperCase()
+    try {
+      await this.caldav.create(calendar, uid, newEventIcs(ev, uid))
+    } catch (e) {
+      if (isAuth(e)) this.failed(e)
+      throw this.writeError(e, t('Termin nicht angelegt'))
+    }
+  }
+
+  // Termin in einen anderen Kalender desselben Kontos. Bei einer Serie wandern alle Termine mit.
+  async moveEvent(eventId: string, calendarId: string): Promise<void> {
+    const obj = this.objects.get(eventId)
+    if (!obj) throw new Error(t('Termin nicht gefunden. Lade den Kalender neu und versuche es noch einmal.'))
+    const calendar = await this.writableCalendar(calendarId)
+    try {
+      await this.caldav.move(obj, calendar)
+      this.objects.delete(eventId)
+    } catch (e) {
+      if (isAuth(e)) this.failed(e)
+      if (e instanceof DavError && e.status === 412) throw new Error(t('Der Termin wurde inzwischen geändert. Lade den Kalender neu und versuche es noch einmal.'))
+      throw this.writeError(e, t('Termin nicht verschoben'))
+    }
+  }
+
+  private async writableCalendar(id?: string): Promise<string> {
+    const list = await this.caldav.calendars()
+    const cal = id ? list.find((c) => c.href === id) : list.find((c) => c.isDefault)
+    if (!cal) throw new Error(t('Kalender nicht gefunden'))
+    if (cal.readOnly) throw new Error(t('In diesen Kalender kann die App keine Termine schreiben'))
+    return cal.href
+  }
+
+  private writeError(e: unknown, what: string): Error {
+    if (e instanceof DavError) return new Error(`${what} (iCloud ${e.status})`)
+    return e instanceof Error ? e : new Error(what)
+  }
+}

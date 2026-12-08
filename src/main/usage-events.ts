@@ -98,8 +98,15 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   showSavedFile: () => ({ event: 'saved_file_shown' }),
   createEvent: ([, ev]) => ({
     event: 'calendar_event_created',
-    props: { all_day: ev.isAllDay, teams_meeting: ev.teamsMeeting, attendees: ev.attendees.length, has_location: !!ev.location, has_body: !!ev.body }
+    props: {
+      all_day: ev.isAllDay,
+      teams_meeting: ev.teamsMeeting,
+      attendees: ev.attendees.length,
+      has_location: !!ev.location,
+      has_body: !!ev.body
+    }
   }),
+  moveEvent: () => ({ event: 'calendar_event_moved' }),
 
   joinMeeting: () => ({ event: 'meeting_join_clicked' }),
   startCall: ([, target, video]) => ({

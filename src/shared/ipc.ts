@@ -102,6 +102,8 @@ export interface ApiMethods {
   // Teilnehmer eines Termins, wenn die Liste aus getCalendar keine hatte
   getEventAttendees(accountId: string, eventId: string): EventAttendees
   createEvent(accountId: string, event: NewCalendarEvent): void
+  // Termin in einen anderen Kalender desselben Kontos verschieben (bisher nur iCloud, bei einer Serie alle Termine)
+  moveEvent(accountId: string, eventId: string, calendarId: string): void
   // E-Mail über Graph. Gastmandanten haben kein Postfach.
   // background: vorgeladen, Geöffnetes geht vor
   getMailFolders(accountId: string, background?: boolean): MailFolder[]
