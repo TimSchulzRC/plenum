@@ -42,6 +42,11 @@ export class LiveNotifications<T extends Closable> {
     this.live = this.live.filter((l) => l.item !== item)
   }
 
+  // Schließt die Mitteilungen, auf die match zutrifft
+  closeWhere(match: (key: NotificationKey) => boolean): void {
+    this.closeRead((k) => !match(k))
+  }
+
   // Schließt die Mitteilungen, deren Unterhaltung nicht mehr ungelesen ist. Gibt die Anzahl zurück.
   closeRead(isUnread: (key: NotificationKey) => boolean): number {
     const keep: typeof this.live = []

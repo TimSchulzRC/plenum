@@ -17,6 +17,7 @@ import {
   eventBodyText,
   htmlToText,
   isSilentMessage,
+  meetingStart,
   mapActivity,
   mapCallLog,
   mapChatsvcMessage,
@@ -106,6 +107,18 @@ export interface NotifyPayload {
   // Bei kind 'event': Ende des Termins (bis dahin bleibt die Erinnerung stehen) und Link zum Teilnehmen
   until?: number
   joinUrl?: string
+  // Bei kind 'event': Klick öffnet diesen Chat statt des Kalenders (gestartete Besprechung)
+  chatId?: string
+}
+
+export interface MeetingStarted {
+  accountId: string
+  conversationId: string
+  topic?: string
+  // Wer gestartet hat
+  name?: string
+  joinUrl?: string
+  end?: number
 }
 
 interface AccountEvents {
@@ -116,6 +129,8 @@ interface AccountEvents {
   'read-receipts': [string[]]
   presence: [Record<string, Presence>]
   notify: [NotifyPayload]
+  // Jemand anderes hat in einem Besprechungs-Chat die Besprechung gestartet
+  'meeting-started': [MeetingStarted]
   typing: [{ conversationId: string; mri: string; name: string }]
   'activity-updated': []
   'record-updated': [AccountRecord]
@@ -875,7 +890,21 @@ export class AccountService extends EventEmitter<AccountEvents> {
           this.queuePeople(next.members)
         } else if (next.kind === 'group') this.enqueueMembers(id)
       }
-      if (isNewMessage && !initial && this.initialSyncDone && next.unread && !next.muted && next.lastMessage && !next.lastMessage.isMine && !isSilentMessage(conv.lastMessage)) {
+      const started = isNewMessage && next.kind === 'meeting' ? meetingStart(conv.lastMessage) : undefined
+      if (started) {
+        // Wie Teams: eigene Mitteilung mit Teilnehmen statt „Besprechung gestartet“ als Chatnachricht
+        if (!initial && this.initialSyncDone && !next.muted && started.mri !== this.record.mri && !next.lastMessage?.isMine) {
+          this.notifiedAt.set(id, Date.now())
+          this.emit('meeting-started', {
+            accountId: this.id,
+            conversationId: id,
+            topic: next.topic,
+            name: started.name || this.people.get(started.mri)?.displayName,
+            joinUrl: next.meeting?.joinUrl,
+            end: next.meeting?.end
+          })
+        }
+      } else if (isNewMessage && !initial && this.initialSyncDone && next.unread && !next.muted && next.lastMessage && !next.lastMessage.isMine && !isSilentMessage(conv.lastMessage)) {
         const lm = next.lastMessage
         const sender = lm.fromName || this.people.get(lm.from)?.displayName || t('Neue Nachricht')
         this.notifiedAt.set(id, Date.now())

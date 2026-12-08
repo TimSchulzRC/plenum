@@ -2,8 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notificati
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { AccountService, type AccountRecord, type NotifyPayload } from './account'
-import { EventReminders, fetchRange, joinLink, reminderBody, REMINDER_FETCH_INTERVAL, REMINDER_TICK } from './event-reminders'
+import { AccountService, type AccountRecord, type MeetingStarted, type NotifyPayload } from './account'
+import { EventReminders, fetchRange, joinLink, reminderBody, REMINDER_FETCH_INTERVAL, REMINDER_TICK, startedBody } from './event-reminders'
 import { CallManager } from './calls'
 import { TeamsSounds } from './teams-sounds'
 import { handleMediaProtocol, registerMediaScheme } from './media-protocol'
@@ -171,6 +171,7 @@ function addAccountService(rec: AccountRecord, autoShowLogin: boolean, start = t
   acct.on('typing', (t) => broadcast('typing', { accountId: rec.id, ...t }))
   acct.on('activity-updated', () => broadcast('activity-updated', { accountId: rec.id }))
   acct.on('notify', (n) => showNotification(n))
+  acct.on('meeting-started', (m) => notifyMeetingStarted(m))
   // Kalender für Terminerinnerungen gleich holen, sobald das Konto verbunden ist, nicht erst beim nächsten Abruf
   acct.on('changed', () => {
     if (acct.engine.status === 'ready' && !reminderFetched.has(acct.id)) void fetchReminders(acct)
@@ -232,6 +233,7 @@ function remindEvents(): void {
     return a && !a.record.parentId && !a.isDuplicate ? eventReminderFor(settings, id) : false
   })
   for (const { accountId, event } of due) {
+    if (calls.inMeeting(event.threadId)) continue
     showNotification({
       accountId,
       conversationId: event.id,
@@ -244,6 +246,27 @@ function remindEvents(): void {
   }
   // Vorbei: Erinnerung aus der Mitteilungszentrale nehmen
   liveNotifications.closeRead(stillOpen)
+}
+
+// Jemand hat die Besprechung gestartet, wie in Teams mit Teilnehmen. Gehört sie zu einem Termin in den nächsten
+// Stunden, ersetzt die Mitteilung dessen Erinnerung, und die Erinnerung zum Beginn entfällt.
+function notifyMeetingStarted(m: MeetingStarted): void {
+  if (!settings.notifications) return
+  const now = Date.now()
+  const match = reminders.started({ threadId: m.conversationId, joinUrl: m.joinUrl }, now)
+  const event = match?.event
+  if (calls.inMeeting(m.conversationId)) return
+  showNotification({
+    accountId: m.accountId,
+    conversationId: event?.id ?? m.conversationId,
+    kind: 'event',
+    title: event?.subject || m.topic || t('Besprechung'),
+    body: startedBody(m.name, event),
+    // Ohne Termin: Ende aus dem Chat, bei Serien ist das oft der erste Termin, dann eine Stunde
+    until: event?.end ?? (m.end && m.end > now ? m.end : now + 60 * 60_000),
+    joinUrl: m.joinUrl || (event && joinLink(event)),
+    chatId: m.conversationId
+  })
 }
 
 // Mitteilung noch offen lassen? Unterhaltungen und Mails, solange sie ungelesen sind, Termine bis zu ihrem Ende.
@@ -271,6 +294,8 @@ function showNotification(n: NotifyPayload): void {
     silent: !settings.notificationSound,
     actions: n.joinUrl ? [{ type: 'button', text: t('Teilnehmen') }] : undefined
   })
+  // Neue Mitteilung zu einem Termin ersetzt die ältere (Erinnerung vorher, dann Beginn oder Start)
+  if (n.kind === 'event') liveNotifications.closeWhere((k) => k.kind === 'event' && k.conversationId === n.conversationId)
   liveNotifications.add(notif, n)
   notif.on('click', () => {
     liveNotifications.forget(notif)
@@ -280,7 +305,9 @@ function showNotification(n: NotifyPayload): void {
       n.kind === 'mail'
         ? { accountId: n.accountId, view: 'mail', mailId: n.conversationId }
         : n.kind === 'event'
-          ? { accountId: n.accountId, view: 'calendar' }
+          ? n.chatId
+            ? { accountId: n.accountId, view: 'chat', conversationId: n.chatId }
+            : { accountId: n.accountId, view: 'calendar' }
           : {
             accountId: n.accountId,
             view: n.kind === 'channel' ? 'teams' : n.kind === 'activity' ? 'activity' : 'chat',

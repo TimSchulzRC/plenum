@@ -590,6 +590,12 @@ export class CallManager {
     }
   }
 
+  // Ist man gerade in dieser Besprechung (oder tritt bei)? Dann braucht es keine Mitteilung, dass sie beginnt.
+  inMeeting(threadId: string | undefined): boolean {
+    const call = this.call
+    return !!threadId && !!call && call.conversationId === threadId && call.phase !== 'ended' && call.phase !== 'idle'
+  }
+
   joinMeeting(acct: AccountService, joinUrl: string): void {
     // Zoom- oder Webex-Links aus dem Kalender gehören in den Browser
     if (!isTeamsUrl(joinUrl)) {
