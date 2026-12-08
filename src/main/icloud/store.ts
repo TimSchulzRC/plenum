@@ -1,7 +1,7 @@
 // iCloud-Konten in icloud.json im Datenordner. Das app-spezifische Passwort liegt verschlüsselt darin
 // (safeStorage, unter macOS mit dem Schlüssel der App im Schlüsselbund), nie im Klartext.
 import { app, safeStorage } from 'electron'
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ICloudRecord } from './account'
 
@@ -34,15 +34,26 @@ export function loadICloud(): { record: ICloudRecord; password: string }[] {
   })
 }
 
-// Ohne Schlüsselbund (etwa Linux ohne Secret Service) speichert die App kein Passwort. Nur ungepackt zum
-// Testen unter Linux: PLENUM_ICLOUD_PLAINTEXT=1 erlaubt es dort ohne echte Verschlüsselung.
+// Ohne Schlüsselbund speichert die App kein Passwort. Unter Linux ohne Secret Service oder KWallet nimmt
+// Electron einen festen Schlüssel (basic_text), das wäre so gut wie Klartext. Nur ungepackt zum Testen
+// unter Linux: PLENUM_ICLOUD_PLAINTEXT=1 erlaubt es dort trotzdem.
 export function canStorePasswords(): boolean {
-  if (!safeStorage.isEncryptionAvailable() && !app.isPackaged && process.platform === 'linux' && process.env.PLENUM_ICLOUD_PLAINTEXT) safeStorage.setUsePlainTextEncryption(true)
-  return safeStorage.isEncryptionAvailable() || (!app.isPackaged && process.platform === 'linux' && !!process.env.PLENUM_ICLOUD_PLAINTEXT)
+  const linux = process.platform === 'linux'
+  if (linux && !app.isPackaged && process.env.PLENUM_ICLOUD_PLAINTEXT) {
+    if (!safeStorage.isEncryptionAvailable()) safeStorage.setUsePlainTextEncryption(true)
+    return true
+  }
+  if (!safeStorage.isEncryptionAvailable()) return false
+  return !linux || !['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())
 }
 
 export function saveICloud(list: { record: ICloudRecord; password: string }[]): void {
   if (!canStorePasswords()) throw new Error('safeStorage nicht verfügbar')
   const data: Stored[] = list.map(({ record, password }) => ({ ...record, password: safeStorage.encryptString(password).toString('base64') }))
-  writeFileSync(file(), JSON.stringify(data, null, 2), { mode: 0o600 })
+  // Erst vollständig in eine neue Datei (nur für den Benutzer lesbar), dann ersetzen: So bekommt auch eine
+  // ältere Datei die Rechte, und ein Absturz beim Schreiben lässt die alte heil.
+  const target = file()
+  const tmp = `${target}.${process.pid}.tmp`
+  writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 })
+  renameSync(tmp, target)
 }
