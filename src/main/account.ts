@@ -21,6 +21,7 @@ import {
   mapCallLog,
   mapChatsvcMessage,
   mriFromLink,
+  mutedFromAlerts,
   parseHorizon,
   previewText,
   sortChats,
@@ -759,7 +760,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       lastActivity: hasMsg && countsForSort(lm.messagetype) ? Math.max(time, prev?.lastActivity ?? 0) : prev?.lastActivity ?? toMs(tp.createdat),
       unread,
       pinned: prev?.pinned,
-      muted: prev?.muted,
+      muted: mutedFromAlerts(conv.properties) ?? prev?.muted,
       // Anrufereignisse machen einen leeren Besprechungs-Chat sichtbar (wie in Teams), Systemmeldungen nicht
       hidden: prev
         ? prev.hidden && !(hasMsg && !/^(ThreadActivity\/|Control\/)/i.test(lm.messagetype || ''))
@@ -867,7 +868,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       if (!next) continue
       const isNewMessage = !!next.lastMessage && next.lastMessage.id !== prev?.lastMessage?.id
       this.chats.set(id, next)
-      if (!prev || isNewMessage || prev.unread !== next.unread || prev.topic !== next.topic) changed.push(id)
+      if (!prev || isNewMessage || prev.unread !== next.unread || prev.topic !== next.topic || prev.muted !== next.muted) changed.push(id)
       if (!prev && next.members.length === 0) {
         if (next.kind === 'oneOnOne') {
           next.members = this.membersFromOneOnOneId(id)
@@ -1515,6 +1516,14 @@ export class AccountService extends EventEmitter<AccountEvents> {
       channel.unread = false
       for (const tm of this.teams) tm.unread = tm.channels.some((c) => c.unread && c.isFavorite)
     }
+    this.scheduleSnapshot()
+    this.emit('changed')
+  }
+
+  async setChatMuted(conversationId: string, muted: boolean): Promise<void> {
+    await this.api.setConversationAlerts(conversationId, !muted)
+    const chat = this.chats.get(conversationId)
+    if (chat) chat.muted = muted
     this.scheduleSnapshot()
     this.emit('changed')
   }

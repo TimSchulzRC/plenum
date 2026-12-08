@@ -73,6 +73,7 @@ export interface ApiMethods {
   deleteMessage(accountId: string, conversationId: string, messageId: string): void
   setReaction(accountId: string, conversationId: string, messageId: string, key: string, on: boolean): void
   markRead(accountId: string, conversationId: string, messageId: string): void
+  setChatMuted(accountId: string, conversationId: string, muted: boolean): void
   getReadHorizons(accountId: string, conversationId: string): Record<string, number>
   sendTyping(accountId: string, conversationId: string): void
   searchPeople(accountId: string, query: string): Person[]
