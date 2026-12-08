@@ -15,7 +15,7 @@ import {
 } from '@fluentui/react-icons'
 import { Fragment, useEffect, useRef, useState, type ComponentType } from 'react'
 import { FEEDBACK_MAX_LENGTH, type FeedbackKind } from '@shared/analytics'
-import { MAIL_SWIPE_DEFAULTS, type AccountInfo, type AppSettings, type DebugInfo, type MailSwipeAction, type SettingsPage, type TenantInfo } from '@shared/types'
+import { EVENT_REMINDER_CHOICES, MAIL_SWIPE_DEFAULTS, eventReminderFor, type AccountInfo, type AppSettings, type DebugInfo, type MailSwipeAction, type SettingsPage, type TenantInfo } from '@shared/types'
 import { api } from '../api'
 import { USAGE_DATA_DOC } from '../analytics'
 import { PersonAvatar } from './Avatars'
@@ -435,29 +435,90 @@ function SignatureRow({ account, multi }: { account: AccountInfo; multi: boolean
 
 function NotificationsPage(): JSX.Element | null {
   const settings = useStore((s) => s.settings)
+  const accounts = useStore((s) => s.accounts)
   const set = useSet()
   if (!settings) return null
+  const main = accounts.filter((a) => !a.parentId)
   return (
-    <section>
-      <div className="row">
-        <div className="grow">{t('Benachrichtigungen anzeigen')}</div>
-        <Switch checked={settings.notifications} onChange={(_e, d) => set({ notifications: d.checked })} />
+    <>
+      <section>
+        <div className="row">
+          <div className="grow">{t('Benachrichtigungen anzeigen')}</div>
+          <Switch checked={settings.notifications} onChange={(_e, d) => set({ notifications: d.checked })} />
+        </div>
+        <div className="row">
+          <div className="grow">{t('Ton abspielen')}</div>
+          <Switch checked={settings.notificationSound} onChange={(_e, d) => set({ notificationSound: d.checked })} />
+        </div>
+        <div className="row">
+          <div className="grow">{t('Nachrichtenvorschau anzeigen')}</div>
+          <Switch checked={settings.showMessagePreview} onChange={(_e, d) => set({ showMessagePreview: d.checked })} />
+        </div>
+        <div className="row">
+          <div className="grow hint">{t('Freigabe in macOS prüfen')}</div>
+          <Button size="small" onClick={() => useStore.getState().openSettings('permissions')}>
+            {t('Berechtigungen')}
+          </Button>
+        </div>
+      </section>
+      {main.length > 0 && (
+        <section>
+          <h2>{t('Terminerinnerungen')}</h2>
+          {main.map((a) => (
+            <ReminderRow
+              key={a.id}
+              label={main.length > 1 ? accountTitle(a).name : t('Erinnern')}
+              hint={main.length > 1 ? a.upn : undefined}
+              value={eventReminderFor(settings, a.id)}
+              disabled={!settings.notifications}
+              onChange={(v) => set({ eventReminders: { ...settings.eventReminders, [a.id]: v } })}
+            />
+          ))}
+          <div className="row">
+            <div className="grow hint">
+              {settings.notifications
+                ? t('Für Termine mit Uhrzeit. Abgesagte und abgelehnte Termine kommen nicht.')
+                : t('Erinnerungen kommen erst, wenn Benachrichtigungen an sind.')}
+            </div>
+          </div>
+        </section>
+      )}
+    </>
+  )
+}
+
+// Vorlaufzeit der Terminerinnerung eines Kontos, wie in Outlook
+function ReminderRow(props: { label: string; hint?: string; value: number | false; disabled: boolean; onChange: (v: number | false) => void }): JSX.Element {
+  const options: { id: string; label: string }[] = [
+    { id: 'off', label: t('Aus##Erinnerung') },
+    ...EVENT_REMINDER_CHOICES.map((m) => ({
+      id: String(m),
+      label: m === 0 ? t('Bei Beginn') : m % 60 === 0 ? tn(m / 60, '{n} Stunde vorher', '{n} Stunden vorher') : tn(m, '{n} Minute vorher', '{n} Minuten vorher')
+    }))
+  ]
+  const id = props.value === false ? 'off' : String(props.value)
+  // Ein Wert aus einer anderen Version, den die Liste nicht hat, steht trotzdem lesbar da
+  const label = options.find((o) => o.id === id)?.label ?? tn(Number(id), '{n} Minute vorher', '{n} Minuten vorher')
+  return (
+    <div className="row">
+      <div className="grow">
+        <div>{props.label}</div>
+        {props.hint && <div className="hint">{props.hint}</div>}
       </div>
-      <div className="row">
-        <div className="grow">{t('Ton abspielen')}</div>
-        <Switch checked={settings.notificationSound} onChange={(_e, d) => set({ notificationSound: d.checked })} />
-      </div>
-      <div className="row">
-        <div className="grow">{t('Nachrichtenvorschau anzeigen')}</div>
-        <Switch checked={settings.showMessagePreview} onChange={(_e, d) => set({ showMessagePreview: d.checked })} />
-      </div>
-      <div className="row">
-        <div className="grow hint">{t('Freigabe in macOS prüfen')}</div>
-        <Button size="small" onClick={() => useStore.getState().openSettings('permissions')}>
-          {t('Berechtigungen')}
-        </Button>
-      </div>
-    </section>
+      <Dropdown
+        aria-label={t('Terminerinnerung · {account}', { account: props.label })}
+        value={label}
+        selectedOptions={[id]}
+        disabled={props.disabled}
+        onOptionSelect={(_e, d) => d.optionValue && props.onChange(d.optionValue === 'off' ? false : Number(d.optionValue))}
+      >
+        {options.map((o) => (
+          <Option key={o.id} value={o.id}>
+            {o.label}
+          </Option>
+        ))}
+      </Dropdown>
+    </div>
   )
 }
 

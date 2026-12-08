@@ -218,5 +218,12 @@ export default {
 
   // Höhe der Antwort unten im Lesebereich (components/ReplySplit.tsx)
   'Höhe der Antwort': 'Reply height',
-  'Ziehen ändert die Höhe, Doppelklick setzt sie zurück': 'Drag to change the height, double-click to reset it'
+  'Ziehen ändert die Höhe, Doppelklick setzt sie zurück': 'Drag to change the height, double-click to reset it',
+
+  // Terminerinnerungen (main/event-reminders.ts)
+  'Beginnt jetzt': 'Starting now',
+  'In {n} Minute': 'In {n} minute',
+  'In {n} Minuten': 'In {n} minutes',
+  'In {n} Stunde': 'In {n} hour',
+  'In {n} Stunden': 'In {n} hours'
 } satisfies Record<string, string>

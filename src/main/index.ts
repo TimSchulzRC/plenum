@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { AccountService, type AccountRecord, type NotifyPayload } from './account'
+import { EventReminders, fetchRange, joinLink, reminderBody, REMINDER_FETCH_INTERVAL, REMINDER_TICK } from './event-reminders'
 import { CallManager } from './calls'
 import { TeamsSounds } from './teams-sounds'
 import { handleMediaProtocol, registerMediaScheme } from './media-protocol'
@@ -15,7 +16,7 @@ import { MainWindow, releaseSeconds } from './main-window'
 import { currentBundlePath, renameBundleAfterQuit, Updater } from './updater'
 import { log } from './log'
 import { migrateLegacyUserData, renamedBundlePath } from './legacy-data'
-import { LiveNotifications } from './live-notifications'
+import { LiveNotifications, type NotificationKey } from './live-notifications'
 import { refreshNotificationIcon } from './notification-icon'
 import { appVariant, dataName, displayName, legacyDataNames } from './variant'
 import { analytics } from './analytics'
@@ -32,7 +33,7 @@ import { openPermissionSettings, permissions, requestPermission } from './permis
 import { settingsChanges, updateEvents } from '@shared/analytics'
 import type { ApiMethods } from '@shared/ipc'
 import { getLocale, resolveLocale, setLocale, setTimeFormat, t, type Locale } from '@shared/i18n'
-import type { AppSettings, DebugInfo, NavigateRequest, UpdateState } from '@shared/types'
+import { eventReminderFor, type AppSettings, type DebugInfo, type NavigateRequest, type UpdateState } from '@shared/types'
 
 // ---------- Chromium-Schalter (vor app.ready) ----------
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
@@ -129,7 +130,7 @@ function emitAccounts(): void {
     lastBadge = badge
     app.setBadgeCount(badge)
     // Gelesene Unterhaltungen: Mitteilung aus der Mitteilungszentrale nehmen, wie der Punkt am Dock
-    liveNotifications.closeRead((k) => accounts.get(k.accountId)?.isUnread(k) ?? false)
+    liveNotifications.closeRead(stillOpen)
   }, 150)
 }
 
@@ -169,8 +170,81 @@ function addAccountService(rec: AccountRecord, autoShowLogin: boolean, start = t
   acct.on('typing', (t) => broadcast('typing', { accountId: rec.id, ...t }))
   acct.on('activity-updated', () => broadcast('activity-updated', { accountId: rec.id }))
   acct.on('notify', (n) => showNotification(n))
+  // Kalender für Terminerinnerungen gleich holen, sobald das Konto verbunden ist, nicht erst beim nächsten Abruf
+  acct.on('changed', () => {
+    if (acct.engine.status === 'ready' && !reminderFetched.has(acct.id)) void fetchReminders(acct)
+  })
   if (start) acct.start()
   return acct
+}
+
+// ---------- Terminerinnerungen (siehe event-reminders.ts) ----------
+
+const reminders = new EventReminders()
+// Konten, deren Kalender mindestens einmal abgefragt wurde, und laufende Abfragen
+const reminderFetched = new Set<string>()
+const reminderFetching = new Set<string>()
+// Letzter Fehler je Konto, damit das Log nicht alle zwei Minuten dasselbe schreibt
+const reminderErrors = new Map<string, string>()
+
+// Gastmandanten haben im fremden Mandanten keinen eigenen Kalender, der Kalender zeigt sie auch nicht
+function reminderAccounts(): AccountService[] {
+  return [...accounts.values()].filter((a) => !a.record.parentId && !a.isDuplicate)
+}
+
+async function fetchReminders(acct: AccountService): Promise<void> {
+  if (eventReminderFor(settings, acct.id) === false) {
+    reminders.drop(acct.id)
+    return
+  }
+  if (acct.engine.status !== 'ready' || reminderFetching.has(acct.id)) return
+  reminderFetching.add(acct.id)
+  reminderFetched.add(acct.id)
+  try {
+    const { start, end } = fetchRange(Date.now())
+    const events = await acct.getCalendar(start, end)
+    if (!accounts.has(acct.id)) return
+    reminders.setEvents(acct.id, events)
+    if (reminderErrors.delete(acct.id)) log.info(`[${acct.id}] Kalender für Erinnerungen wieder erreichbar`)
+    remindEvents()
+  } catch (e) {
+    const text = (e as Error).message
+    if (reminderErrors.get(acct.id) !== text) log.warn(`[${acct.id}] Kalender für Erinnerungen nicht abrufbar: ${text}`)
+    reminderErrors.set(acct.id, text)
+  } finally {
+    reminderFetching.delete(acct.id)
+  }
+}
+
+function fetchAllReminders(): void {
+  for (const a of reminderAccounts()) void fetchReminders(a)
+}
+
+function remindEvents(): void {
+  const now = Date.now()
+  const due = reminders.due(now, (id) => {
+    const a = accounts.get(id)
+    return a && !a.record.parentId && !a.isDuplicate ? eventReminderFor(settings, id) : false
+  })
+  for (const { accountId, event } of due) {
+    showNotification({
+      accountId,
+      conversationId: event.id,
+      kind: 'event',
+      title: event.subject,
+      body: reminderBody(event, now),
+      until: event.end,
+      joinUrl: joinLink(event)
+    })
+  }
+  // Vorbei: Erinnerung aus der Mitteilungszentrale nehmen
+  liveNotifications.closeRead(stillOpen)
+}
+
+// Mitteilung noch offen lassen? Unterhaltungen und Mails, solange sie ungelesen sind, Termine bis zu ihrem Ende.
+function stillOpen(k: NotificationKey): boolean {
+  if (k.kind === 'event') return Date.now() < (k.until ?? 0)
+  return accounts.get(k.accountId)?.isUnread(k) ?? false
 }
 
 const liveNotifications = new LiveNotifications<Notification>()
@@ -188,8 +262,10 @@ function showNotification(n: NotifyPayload): void {
   const notif = createNotification({
     title: n.title,
     subtitle: multi ? [acct?.record.displayName || acct?.record.upn, acct?.record.parentId && acct.record.tenantName].filter(Boolean).join(' · ') : undefined,
-    body: settings.showMessagePreview ? n.body : n.kind === 'mail' ? t('Neue E-Mail') : t('Neue Nachricht'),
-    silent: !settings.notificationSound
+    // Bei Terminen nur Uhrzeit und Ort, die Vorschau-Einstellung gilt für Nachrichten und Mails
+    body: settings.showMessagePreview || n.kind === 'event' ? n.body : n.kind === 'mail' ? t('Neue E-Mail') : t('Neue Nachricht'),
+    silent: !settings.notificationSound,
+    actions: n.joinUrl ? [{ type: 'button', text: t('Teilnehmen') }] : undefined
   })
   liveNotifications.add(notif, n)
   notif.on('click', () => {
@@ -199,13 +275,20 @@ function showNotification(n: NotifyPayload): void {
     const nav: NavigateRequest =
       n.kind === 'mail'
         ? { accountId: n.accountId, view: 'mail', mailId: n.conversationId }
-        : {
+        : n.kind === 'event'
+          ? { accountId: n.accountId, view: 'calendar' }
+          : {
             accountId: n.accountId,
             view: n.kind === 'channel' ? 'teams' : n.kind === 'activity' ? 'activity' : 'chat',
             conversationId: n.conversationId,
             teamId: n.teamId
           }
     mainWindow.navigate(nav)
+  })
+  notif.on('action', () => {
+    liveNotifications.forget(notif)
+    analytics.track('notification_join_clicked', { kind: n.kind }, { active: true })
+    if (acct && n.joinUrl) calls.joinMeeting(acct, n.joinUrl)
   })
   notif.on('close', () => liveNotifications.forget(notif))
   notif.show()
@@ -287,7 +370,11 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       // Gastmandanten melden sich über das Konto an und gehen mit ihm. Erst aus der Liste nehmen,
       // dann aufräumen: Ein gleichzeitiges addTenant findet das Konto dann nicht mehr.
       const gone = [a, ...[...accounts.values()].filter((c) => c.record.parentId === id)]
-      for (const acct of gone) accounts.delete(acct.id)
+      for (const acct of gone) {
+        accounts.delete(acct.id)
+        reminders.drop(acct.id)
+        reminderFetched.delete(acct.id)
+      }
       for (const acct of gone) {
         await calls.removeAccount(acct.id)
         await acct.stop()
@@ -456,6 +543,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       if (patch.theme) nativeTheme.themeSource = settings.theme
       if ('language' in patch) applyLocale()
       if ('timeFormat' in patch) setTimeFormat(settings.timeFormat)
+      if ('eventReminders' in patch) fetchAllReminders()
       broadcast('settings', settings)
       pushPrefs()
       return settings
@@ -762,6 +850,8 @@ void app.whenReady().then(() => {
   for (const a of accounts.values()) a.start()
   startMcp()
   showMain()
+  setInterval(fetchAllReminders, REMINDER_FETCH_INTERVAL)
+  setInterval(remindEvents, REMINDER_TICK)
 
   if (launch.updatedFrom) analytics.track('app_updated', { from_version: launch.updatedFrom })
   analytics.track(
@@ -791,6 +881,8 @@ void app.whenReady().then(() => {
   powerMonitor.on('resume', () => {
     calls?.resume()
     for (const a of accounts.values()) a.resume()
+    // Termine können sich im Ruhezustand geändert haben
+    fetchAllReminders()
   })
   startResourceMonitor({ accounts: () => accounts.values(), calls: () => calls, uiWindows })
   setTimeout(pushPrefs, 5000)
