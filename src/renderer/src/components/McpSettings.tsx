@@ -84,7 +84,7 @@ export function McpSettings(): JSX.Element {
             <summary className="hint">{t('Andere Clients und Konfigurationsdateien')}</summary>
             <div className="row">
               <div className="grow">
-                <div className="hint">{t('.mcp.json, ~/.claude.json und andere Clients mit JSON-Konfiguration')}</div>
+                <div className="hint">{t('JSON-Konfiguration (.mcp.json, ~/.claude.json)')}</div>
                 <CopyBox text={mcpJsonConfig(info.name, info.url)} label={t('Kopieren')} onCopy={copied('json')} />
               </div>
             </div>
@@ -96,7 +96,7 @@ export function McpSettings(): JSX.Element {
             </div>
           </details>
           <div className="row">
-            <div className="grow hint">{t('Die Adresse enthält einen geheimen Schlüssel. Wer ihn kennt, kann auf diesem Gerät deine Teams-Daten lesen.')}</div>
+            <div className="grow hint">{t('Wer die Adresse kennt, kann auf diesem Gerät deine Teams-Daten lesen.')}</div>
             <Button size="small" onClick={resetToken}>
               {t('Neuer Schlüssel')}
             </Button>

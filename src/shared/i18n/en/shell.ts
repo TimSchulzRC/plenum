@@ -45,12 +45,9 @@ export default {
   // renderer/src/components/SettingsDialog.tsx
   'Allgemein': 'General',
   'Konten': 'Accounts',
-  'Jedes Konto und jeder Gastmandant läuft in einer eigenen, getrennten Sitzung.':
-    'Each account and guest organization runs in its own separate session.',
   'Darstellung': 'Appearance',
   'Benachrichtigungen': 'Notifications',
-  'Die Signaturen kommen aus Outlook, mit Formatierung und Logo. Neue Mails und Antworten bekommen den Standard, den du dort eingestellt hast. Beim Schreiben wählst du eine andere, änderst sie für diese Mail oder lässt sie weg. Die Signaturen selbst bearbeitest du in Outlook unter Einstellungen › Konten › Signaturen.':
-    'Signatures come from Outlook, with formatting and logo. New emails and replies get the default you set there. While writing, you can pick another one, change it for this email or leave it out. You edit the signatures themselves in Outlook under Settings › Accounts › Signatures.',
+  'Die Signaturen kommen aus Outlook. Du bearbeitest sie dort unter Einstellungen › Konten › Signaturen.': 'Signatures come from Outlook. Edit them there under Settings › Accounts › Signatures.',
   '„{name}“': '“{name}”',
   'keine##Signatur': 'none',
   'Wird aus Outlook geladen …': 'Loading from Outlook …',
@@ -62,23 +59,15 @@ export default {
   'Nach links wischen': 'Swipe left',
   'Nach rechts wischen': 'Swipe right',
   'Keine##Wischaktion': 'None',
-  'Mit zwei Fingern auf dem Trackpad oder dem seitlichen Scrollrad der Maus über eine Mail in der Liste.': 'With two fingers on the trackpad or the side scroll wheel of the mouse, over an email in the list.',
-  'Auf diesem Mac nicht verfügbar (macOS 26 oder neuer mit eingeschaltetem Apple Intelligence). Signaturen erkennt die App dann nur mit festen Regeln.':
-    'Not available on this Mac (requires macOS 26 or later with Apple Intelligence turned on). The app then detects signatures with fixed rules only.',
-  'Findet Signaturen, die die festen Regeln nicht erkennen. Das Modell läuft auf dem Mac, die Mail verlässt das Gerät nicht. Ausblenden lassen sich Signaturen im Lesebereich.':
-    'Finds signatures the fixed rules miss. The model runs on your Mac, and the email never leaves the device. You can hide signatures in the reading pane.',
+  'Braucht macOS 26 oder neuer mit eingeschaltetem Apple Intelligence.': 'Requires macOS 26 or later with Apple Intelligence turned on.',
+  'Findet Signaturen, die die festen Regeln übersehen. Die Mail verlässt den Mac nicht.': 'Finds signatures the fixed rules miss. The email never leaves your Mac.',
   'Anrufe': 'Calls',
   'Geräte': 'Devices',
-  'Diese Auswahl gilt für Anrufe und Besprechungen. „Standard“ übernimmt die Einstellung aus Teams.':
-    'These choices apply to calls and meetings. “Default” uses the setting from Teams.',
   'Berechtigungen': 'Permissions',
-  'Erteile die Freigaben hier vorab, dann fragt macOS nicht erst mitten im ersten Anruf nach.':
-    'Grant access here in advance so macOS does not ask in the middle of your first call.',
   'App': 'App',
   'Updates': 'Updates',
   'Claude Code und Codex': 'Claude Code and Codex',
-  'Claude Code, Codex und andere MCP-Clients auf diesem Gerät lesen darüber Chats, Kanäle, geteilte Dateien, Anrufverlauf, Aktivität, Kalender und E-Mails aller Konten. Sie können nichts senden oder ändern.':
-    'Through this, Claude Code, Codex and other MCP clients on this device read chats, channels, shared files, call history, activity, calendar and email of all accounts. They cannot send or change anything.',
+  'MCP-Clients auf diesem Gerät lesen darüber Daten aller Konten, etwa Chats, Mails und Kalender. Senden oder ändern können sie nichts.': 'MCP clients on this device can read data from all accounts, such as chats, email and calendars. They cannot send or change anything.',
   'Datenschutz': 'Privacy',
   'Feedback': 'Feedback',
   'Diagnose': 'Diagnostics',
@@ -86,18 +75,16 @@ export default {
   'Zurück': 'Back',
   'Eine Freigabe fehlt': 'A permission is missing',
   'Konto hinzufügen': 'Add account',
-  'Das Profilbild oben zeigt das Hauptkonto. Neue Mails, Termine und Chats beginnen darin, du kannst das Konto dort aber jedes Mal wählen. Alles andere zeigt die App für alle Konten gleich.':
-    'The profile picture at the top shows the main account. New emails, events and chats start in it, but you can pick the account there every time. Everything else looks the same for all accounts.',
+  'Vorausgewählt für neue Mails, Termine und Chats.': 'Preselected for new emails, events and chats.',
   'Benachrichtigungen anzeigen': 'Show notifications',
   'Ton abspielen': 'Play sound',
   'Nachrichtenvorschau anzeigen': 'Show message preview',
-  'Ob macOS die Mitteilungen dieser App anzeigt, prüfst du unter Berechtigungen.': 'Check under Permissions whether macOS shows notifications from this app.',
+  'Freigabe in macOS prüfen': 'Check macOS permission',
   'Standard (wie in Teams)': 'Default (same as Teams)',
   'Kamera': 'Camera',
   'Mikrofon##Gerät': 'Microphone',
   'Lautsprecher': 'Speaker',
-  'Fehlen Geräte in der Liste, lies sie neu ein. Ohne Freigabe für Mikrofon und Kamera kennt die App ihre Namen nicht.':
-    'If devices are missing from the list, detect them again. Without microphone and camera access, the app does not know their names.',
+  'Fehlt ein Gerät? Ohne Freigabe für Mikrofon und Kamera zeigt die App nicht alle an.': 'Device missing? Without microphone and camera access, the app may not list all of them.',
   'Geräte erkennen': 'Detect devices',
   'Version {version}': 'Version {version}',
   'Release-Notes': 'Release notes',
@@ -109,7 +96,7 @@ export default {
     'The app sends which features are used and where errors occur. Messages, names, email addresses and account data are never included.',
   'Was genau gesendet wird': 'What exactly is sent',
   'Anonyme ID dieser Installation': 'Anonymous ID of this installation',
-  'Nenne sie bei einem Fehlerbericht, dann lassen sich die passenden Fehlermeldungen finden.': 'Include it in a bug report so the matching error reports can be found.',
+  'Für Fehlerberichte.': 'For bug reports.',
   'Noch kein Konto verbunden.': 'No account connected yet.',
   '{audience} bis {time}': '{audience} until {time}',
   'Verbindungsdetails': 'Connection details',
@@ -121,20 +108,19 @@ export default {
   'Was möchtest du loswerden?': 'What would you like to tell us?',
   'Danke, dein Feedback ist angekommen.': 'Thanks, we received your feedback.',
   'Senden fehlgeschlagen: {error}': 'Sending failed: {error}',
-  'Mit dem Text gehen App-Version und macOS-Version mit. Schreib bitte keine vertraulichen Inhalte hinein.':
-    'The app and macOS versions are sent along with the text. Please do not include confidential content.',
+  'App- und macOS-Version gehen mit. Bitte nichts Vertrauliches.': 'Includes the app and macOS version. Please leave out anything confidential.',
   'Lieber als GitHub-Issue': 'Prefer a GitHub issue',
   'Wird gesendet …': 'Sending…',
   'Senden': 'Send',
   '{account} abmelden und entfernen?': 'Sign out of {account} and remove it?',
   'Entfernen': 'Remove',
   'Mandanten konnten nicht geladen werden ({error}).': 'Could not load organizations ({error}).',
-  'Weitere Mandanten, in denen du Gast bist. Eingeschaltete erscheinen als eigener Block in der Chatliste.':
-    'Other organizations where you are a guest. Turned-on ones appear as their own section in the chat list.',
   'Gast': 'Guest',
   'Mitglied': 'Member',
   'in Teams ausgeblendet': 'hidden in Teams',
   'In der Chatliste': 'In chat list',
+  'Gastmandanten': 'Guest organizations',
+  '{tenant} in der Chatliste': '{tenant} in chat list',
 
   // renderer/src/components/McpSettings.tsx
   'Kopiert': 'Copied',
@@ -146,10 +132,9 @@ export default {
   'Startet …': 'Starting…',
   'Befehl kopieren': 'Copy command',
   'Andere Clients und Konfigurationsdateien': 'Other clients and config files',
-  '.mcp.json, ~/.claude.json und andere Clients mit JSON-Konfiguration': '.mcp.json, ~/.claude.json and other clients with JSON config',
+  'JSON-Konfiguration (.mcp.json, ~/.claude.json)': 'JSON config (.mcp.json, ~/.claude.json)',
   'Kopieren': 'Copy',
-  'Die Adresse enthält einen geheimen Schlüssel. Wer ihn kennt, kann auf diesem Gerät deine Teams-Daten lesen.':
-    'The address contains a secret key. Anyone who knows it can read your Teams data on this device.',
+  'Wer die Adresse kennt, kann auf diesem Gerät deine Teams-Daten lesen.': 'Anyone with this address can read your Teams data on this device.',
   'Neuer Schlüssel': 'New key',
 
   // renderer/src/components/PermissionSettings.tsx
@@ -163,12 +148,9 @@ export default {
   'Gesperrt': 'Restricted',
   'Nicht erlaubt': 'Not allowed',
   'Abgelehnt': 'Denied',
-  'Eine Geräteverwaltung oder die Bildschirmzeit sperrt den Zugriff. Nur deren Verwaltung kann ihn freigeben.':
-    'Device management or Screen Time blocks access. Only whoever manages it can allow it.',
-  'Kam keine Rückfrage, hat macOS schon einmal gefragt. Schalte Plenum in den Systemeinstellungen unter Bildschirmaufnahme ein. macOS bietet danach an, die App neu zu starten, erst dann greift die Freigabe.':
-    'If no prompt appeared, macOS has asked before. Turn on Plenum in System Settings under Screen Recording. macOS then offers to restart the app, and access only takes effect after that.',
-  '„Anfragen“ trägt Plenum in die Systemeinstellungen ein und fragt beim ersten Mal nach.': '“Request” adds Plenum to System Settings and asks the first time.',
-  'macOS fragt nicht noch einmal. Schalte Plenum in den Systemeinstellungen ein.': 'macOS will not ask again. Turn on Plenum in System Settings.',
+  'Gesperrt durch eine Geräteverwaltung oder die Bildschirmzeit.': 'Blocked by device management or Screen Time.',
+  'Schalte Plenum in den Systemeinstellungen unter Bildschirmaufnahme ein und starte die App neu.': 'Turn on Plenum in System Settings under Screen Recording, then restart the app.',
+  'Schalte Plenum in den Systemeinstellungen ein.': 'Turn on Plenum in System Settings.',
   'Wird angefragt …': 'Requesting…',
   'Anfragen': 'Request',
   'Erlauben': 'Allow',
@@ -176,14 +158,10 @@ export default {
   'Mitteilungen': 'Notifications',
   'Mitteilungen von macOS': 'macOS notifications',
   'Testmitteilung wird gesendet …': 'Sending test notification…',
-  'macOS zeigt keine Mitteilungen dieser App an ({error}). Erlaube sie in den Systemeinstellungen unter Mitteilungen.':
-    'macOS does not show notifications from this app ({error}). Allow them in System Settings under Notifications.',
-  'macOS zeigt keine Mitteilungen dieser App an. Erlaube sie in den Systemeinstellungen unter Mitteilungen.':
-    'macOS does not show notifications from this app. Allow them in System Settings under Notifications.',
-  'Testmitteilung gesendet. Kam kein Banner, sind Mitteilungen für diese App in den Systemeinstellungen aus oder ein Fokus ist aktiv.':
-    'Test notification sent. If no banner appeared, notifications for this app are off in System Settings or a Focus is on.',
-  'macOS meldet nicht, ob Mitteilungen erlaubt sind. „Testen“ fragt beim ersten Mal nach und zeigt ein Banner.':
-    'macOS does not report whether notifications are allowed. “Test” asks the first time and shows a banner.',
+  'Mitteilungen kommen nicht an ({error}).': 'Notifications are not getting through ({error}).',
+  'Mitteilungen kommen nicht an.': 'Notifications are not getting through.',
+  'Gesendet. Kein Banner? Dann sind Mitteilungen in den Systemeinstellungen aus oder ein Fokus ist aktiv.': 'Sent. No banner? Then notifications are off in System Settings or a Focus is on.',
+  'Ob sie erlaubt sind, zeigt nur ein Test.': 'Only a test shows whether they are allowed.',
   'Testen': 'Test',
 
   // renderer/src/components/TitleBar.tsx
