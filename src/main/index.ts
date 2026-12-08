@@ -675,6 +675,8 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       if (!ic) throw new Error(t('Termine in Microsoft-Konten lassen sich nicht in einen anderen Kalender verschieben.'))
       await ic.moveEvent(eventId, calendarId)
     },
+    respondToEvent: (id, eventId, r) => microsoft(id).respondToEvent(eventId, r),
+    getEventSeriesId: async (id, eventId) => (await microsoft(id).getEventSeriesId(eventId)) ?? null,
     getMailFolders: (id, background) => source(id).getMailFolders(background),
     getMailUnread: (id) => source(id).getMailUnread(),
     listMail: (id, folderId, next, background) => source(id).listMail(folderId, next, background),

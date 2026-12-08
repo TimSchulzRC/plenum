@@ -24,9 +24,10 @@ import {
 } from '@fluentui/react-icons'
 import { addDays, startOfWeek, isSameDay } from 'date-fns'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
-import type { AccountInfo, AttendeeResponse, CalendarEvent, CalendarInfo, EventAttendees } from '@shared/types'
+import type { AccountInfo, AttendeeResponse, CalendarEvent, CalendarInfo, EventAttendees, EventReply } from '@shared/types'
 import { t, tn, type Msg } from '@shared/i18n'
 import { countResponses, eventAttendees, ownResponse, type OwnResponse } from '@shared/attendees'
+import { REPLY_RESPONSE, replySources } from '@shared/rsvp'
 import { api } from '../api'
 import { clock, fmt } from '../lib/format'
 import { accountTitle } from '@shared/accounts'
@@ -53,6 +54,7 @@ import { mailAccounts, useMailAccounts, usePrimaryAccount, useStore } from '../s
 import { NewEventDialog, type EventDraft } from '../components/NewEventDialog'
 import { MailAvatar } from '../components/Avatars'
 import { CalendarSidebar, type CalendarList } from '../components/CalendarSidebar'
+import { EventReplyBox } from '../components/EventReply'
 
 const HOUR = 48
 // Früher Schalter je Konto, heute nur noch gelesen: Ein ausgeblendetes Konto startet ohne Kalender
@@ -126,6 +128,9 @@ export function CalendarView(): JSX.Element {
   const [sel, setSel] = useState<{ day: number; from: number; to: number } | null>(null)
   const drag = useRef<{ day: number; from: number; y: number; moved: boolean } | null>(null)
   const [reload, setReload] = useState(0)
+  // Eigene Antworten der letzten zwei Minuten je Konto|Termin. Graph nimmt sie mit 202 an und schreibt
+  // sie später, ein Abruf direkt danach kann noch die alte Antwort liefern.
+  const [replies, setReplies] = useState<Record<string, { myResponse: string; at: number }>>({})
   const [now, setNow] = useState(Date.now())
   const wrap = useRef<HTMLDivElement>(null)
   const days = workWeek ? 5 : 7
@@ -275,11 +280,25 @@ export function CalendarView(): JSX.Element {
           .filter((a) => wanted[a.id]?.length)
           .map((a) => {
             const on = new Set(wanted[a.id])
-            return { accountId: a.id, events: (results[a.id]?.events ?? []).filter((e) => on.has(e.calendarId ?? 'default')) }
+            const now = Date.now()
+            const own = (e: CalendarEvent) => {
+              const r = replies[`${a.id}|${e.id}`]
+              return r && now - r.at < 120_000 ? { ...e, myResponse: r.myResponse } : e
+            }
+            return { accountId: a.id, events: (results[a.id]?.events ?? []).filter((e) => on.has(e.calendarId ?? 'default')).map(own) }
           })
       ),
-    [results, accounts, wanted]
+    [results, accounts, wanted, replies]
   )
+  // Der offene Termin folgt neuen Daten, etwa der eigenen Antwort. Fehlt er danach, ist er weg
+  // (abgelehnt, Woche gewechselt, Kalender abgewählt), dann schließt das Fenster.
+  useEffect(() => {
+    setOpen((o) => {
+      if (!o) return o
+      const m = merged.find((x) => x.key === o.m.key)
+      return !m ? null : m === o.m ? o : { ...o, m }
+    })
+  }, [merged])
   const loading = visible.some((a) => !results[a.id])
   const failed = visible.filter((a) => results[a.id]?.error && !results[a.id]?.events)
   const allFailed = visible.length > 0 && failed.length === visible.length
@@ -337,6 +356,20 @@ export function CalendarView(): JSX.Element {
     if (url) void api.joinMeeting(accountId, url, { video: true, audio: true })
     setOpen(null)
   }
+
+  // Nach einer Antwort gleich die neue zeigen (replies), der Kalender lädt danach neu. Antwortet man für eine
+  // ganze Serie, kommen die übrigen Termine mit dem Neuladen.
+  const replied = (accountId: string, eventId: string, reply: EventReply) => {
+    setReplies((x) => ({ ...x, [`${accountId}|${eventId}`]: { myResponse: REPLY_RESPONSE[reply], at: Date.now() } }))
+    setReload((n) => n + 1)
+  }
+  const replyable = (m: Merged) =>
+    replySources(
+      m.sources,
+      (id) => !!byId(id) && byId(id)?.kind !== 'icloud',
+      (id) => ({ address: byId(id)?.upn, name: byId(id)?.displayName }),
+      preferred(m).accountId
+    )
 
   const defaultAccount = () => {
     const ready = accounts.filter((a) => a.status === 'ready')
@@ -606,6 +639,7 @@ export function CalendarView(): JSX.Element {
               {joinUrlFor(open.m, preferred(open.m).accountId) && <JoinButton m={open.m} active={primaryId} byId={byId} onJoin={(id) => join(open.m, id)} />}
               <ChatButton m={open.m} preferred={preferred(open.m).accountId} onOpen={openChat} />
             </div>
+            {replyable(open.m).length > 0 && <EventReplyBox key={open.m.key} sources={replyable(open.m)} name={(id) => name(byId(id))} onReplied={replied} />}
           </PopoverSurface>
         </Popover>
       )}

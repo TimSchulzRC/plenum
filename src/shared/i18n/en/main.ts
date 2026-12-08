@@ -152,6 +152,7 @@ export default {
   'OneDrive ist noch nicht bereit. Versuch es in einer Minute noch einmal.': 'OneDrive is not ready yet. Try again in a minute.',
   'Kalender nicht abrufbar ({errors})': 'Could not load the calendar ({errors})',
   'Teilnehmer nicht abrufbar ({errors})': 'Could not load the attendees ({errors})',
+  'Termin nicht abrufbar ({errors})': 'Could not load the event ({errors})',
   'kein Token': 'no token',
   'Ungültige Folgeseite': 'Invalid next page',
   'Kein Entwurf angelegt': 'No draft was created',
@@ -160,6 +161,11 @@ export default {
   'Termin nicht angelegt: Für dieses Konto gibt es noch keinen Kalenderzugriff. Versuche es in ein paar Minuten erneut.':
     'Event not created: There is no calendar access for this account yet. Try again in a few minutes.',
   'Termin nicht angelegt': 'Event not created',
+  'Antwort nicht gespeichert: Für dieses Konto gibt es noch keinen Kalenderzugriff. Versuche es in ein paar Minuten erneut.':
+    'Response not saved: There is no calendar access for this account yet. Try again in a few minutes.',
+  'Antwort nicht gespeichert': 'Response not saved',
+  'Unklar, ob die Antwort gespeichert wurde ({errors}). Sieh im Kalender nach, bevor du es noch einmal versuchst.':
+    'Not sure whether the response was saved ({errors}). Check your calendar before you try again.',
   'Unklar, ob der Termin angelegt wurde ({errors}). Sieh im Kalender nach, bevor du es noch einmal versuchst.':
     'Not sure whether the event was created ({errors}). Check your calendar before you try again.',
 

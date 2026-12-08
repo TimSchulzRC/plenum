@@ -5,6 +5,7 @@ import type {
   AppSettings,
   BridgeMessage,
   CalendarEvent,
+  EventResponse,
   CalendarInfo,
   EventAttendees,
   ChatFile,
@@ -104,6 +105,10 @@ export interface ApiMethods {
   createEvent(accountId: string, event: NewCalendarEvent): void
   // Termin in einen anderen Kalender desselben Kontos verschieben (bisher nur iCloud, bei einer Serie alle Termine)
   moveEvent(accountId: string, eventId: string, calendarId: string): void
+  // Auf eine Einladung antworten. eventId ist der einzelne Termin oder die Serie (getEventSeriesId).
+  respondToEvent(accountId: string, eventId: string, response: EventResponse): void
+  // Serie, zu der ein Termin gehört, null für einzelne Termine
+  getEventSeriesId(accountId: string, eventId: string): string | null
   // E-Mail über Graph. Gastmandanten haben kein Postfach.
   // background: vorgeladen, Geöffnetes geht vor
   getMailFolders(accountId: string, background?: boolean): MailFolder[]

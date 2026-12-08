@@ -37,6 +37,7 @@ import type {
   Availability,
   CalendarEvent,
   CalendarInfo,
+  EventResponse,
   EventAttendees,
   NewCalendarEvent,
   MailDraft,
@@ -1723,6 +1724,15 @@ export class AccountService extends EventEmitter<AccountEvents> {
     if (!(ev.end > ev.start)) throw new Error(t('Das Ende muss nach dem Beginn liegen'))
     const { source } = await this.api.createEvent(ev)
     log.info(`[calendar] Termin angelegt über ${source}`)
+  }
+
+  async respondToEvent(eventId: string, r: EventResponse): Promise<void> {
+    const { source } = await this.api.respondToEvent(eventId, r)
+    log.info(`[calendar] Antwort ${r.reply} über ${source}${r.sendResponse ? '' : ' (ohne Mail an den Organisator)'}`)
+  }
+
+  getEventSeriesId(eventId: string): Promise<string | undefined> {
+    return this.api.eventSeriesId(eventId)
   }
 
   // ---------- E-Mail ----------

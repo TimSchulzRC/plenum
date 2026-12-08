@@ -257,6 +257,17 @@ export interface EventAttendee {
   response: AttendeeResponse
 }
 
+// Antwort auf eine Einladung wie in Outlook: Zusagen, mit Vorbehalt, Ablehnen. Ohne sendResponse
+// ändert sich nur der eigene Kalender, der Organisator bekommt keine Mail (und keine Nachricht).
+export type EventReply = 'accept' | 'tentative' | 'decline'
+
+export interface EventResponse {
+  reply: EventReply
+  // Klartext an den Organisator, nur mit sendResponse
+  comment?: string
+  sendResponse: boolean
+}
+
 // Neuer Termin im Kalender eines Kontos. Mit Teilnehmern verschickt das Konto Einladungen.
 export interface NewCalendarEvent {
   subject: string

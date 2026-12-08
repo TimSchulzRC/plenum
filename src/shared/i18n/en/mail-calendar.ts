@@ -129,6 +129,17 @@ export default {
   'Du hast noch nicht geantwortet': 'You haven’t responded yet',
   'Du organisierst diesen Termin': 'You’re the organizer',
 
+  // components/EventReply.tsx
+  'Zusagen': 'Accept',
+  'Mit Vorbehalt zusagen': 'Tentatively accept',
+  'Antwort für die ganze Serie': 'Respond to the whole series',
+  'Antwort für diesen Termin': 'Respond to this event',
+  'Antworten##Einladung': 'Respond',
+  'Mail an Organisator': 'Email organizer',
+  'Als {name}': 'As {name}',
+  'Optionale Nachricht an den Organisator': 'Optional message to organizer',
+  'Der Organisator bekommt keine Mail': 'The organizer won’t get an email',
+
   // components/NewEventDialog.tsx
   'Titel fehlt': 'Add a title',
   'Das Ende muss nach dem Beginn liegen': 'The end must be after the start',

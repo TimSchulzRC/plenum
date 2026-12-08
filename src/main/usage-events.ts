@@ -108,6 +108,11 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   }),
   moveEvent: () => ({ event: 'calendar_event_moved' }),
 
+  respondToEvent: ([, , r]) => ({
+    event: 'calendar_event_responded',
+    props: { reply: r.reply, send_response: r.sendResponse, has_comment: !!(r.sendResponse && r.comment?.trim()) }
+  }),
+
   joinMeeting: () => ({ event: 'meeting_join_clicked' }),
   startCall: ([, target, video]) => ({
     event: 'call_start_clicked',
