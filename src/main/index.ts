@@ -721,7 +721,8 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     archiveMail: (id, mid) => source(id).archiveMail(mid),
     setMailFlag: (id, mid, flagged) => source(id).setMailFlag(mid, flagged),
     sendMail: (id, draft, reply) => microsoft(id).sendMail(draft, reply),
-    findSignaturesWithModel: (parts) => (settings.mailSignatureModel === false ? null : signatureModel.find(parts)),
+    // Nur für das Experiment Mail als Chat, ohne es klappt die App keine Signatur ein
+    findSignaturesWithModel: (parts) => (!settings.mailChatLab || settings.mailSignatureModel === false ? null : signatureModel.find(parts)),
     signatureModelAvailable: () => signatureModel.available(),
     getActivity: (id) => get(id).getActivity(),
     markActivityRead: (id) => get(id).markActivityRead(),

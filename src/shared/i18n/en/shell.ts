@@ -75,6 +75,11 @@ export default {
   'Datenschutz': 'Privacy',
   'Feedback': 'Feedback',
   'Diagnose': 'Diagnostics',
+  'Experimente': 'Labs',
+  'Funktionen, die noch nicht fertig sind. Sie können Fehler haben, sich ändern oder wieder wegfallen.': 'Features that are not finished yet. They may have bugs, change or go away again.',
+  'Mails als Chat anzeigen und Signaturen ausblenden': 'Show emails as a chat and hide signatures',
+  'Zeigt den Verlauf einer Mail als Chat und klappt Signaturen und die Kopfzeilen zitierter Nachrichten ein. Über der Mail schaltest du zwischen Chat und Mail um.':
+    'Shows the thread of an email as a chat and collapses signatures and the headers of quoted messages. Switch between chat and email above the message.',
   'Einstellungen': 'Settings',
   'Zurück': 'Back',
   'Eine Freigabe fehlt': 'A permission is missing',

@@ -3,6 +3,7 @@ import {
   Alert20Regular,
   ArrowLeft20Regular,
   ArrowSync20Regular,
+  Beaker20Regular,
   Headset20Regular,
   LockClosed20Regular,
   Mail20Regular,
@@ -67,6 +68,12 @@ const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
         label: msg('Claude Code und Codex'),
         icon: PlugConnected20Regular,
         intro: msg('MCP-Clients auf diesem Gerät lesen darüber Daten aller Konten, etwa Chats, Mails und Kalender. Senden oder ändern können sie nichts.')
+      },
+      {
+        id: 'labs',
+        label: msg('Experimente'),
+        icon: Beaker20Regular,
+        intro: msg('Funktionen, die noch nicht fertig sind. Sie können Fehler haben, sich ändern oder wieder wegfallen.')
       },
       { id: 'privacy', label: msg('Datenschutz'), icon: LockClosed20Regular },
       { id: 'feedback', label: msg('Feedback'), icon: PersonFeedback20Regular },
@@ -162,6 +169,7 @@ export function SettingsDialog(): JSX.Element | null {
           {current.id === 'permissions' && <PermissionSettings perms={perms} onChange={setPerms} />}
           {current.id === 'updates' && <UpdatesPage />}
           {current.id === 'mcp' && <McpSettings />}
+          {current.id === 'labs' && <LabsPage />}
           {current.id === 'privacy' && analyticsInfo && <PrivacyPage available={analyticsInfo.available} installId={analyticsInfo.installId} />}
           {current.id === 'feedback' && <FeedbackSection />}
           {current.id === 'diagnostics' && <DiagnosticsPage />}
@@ -380,6 +388,26 @@ function MailPage(): JSX.Element | null {
   const settings = useStore((s) => s.settings)
   const accounts = useStore((s) => s.accounts)
   const set = useSet()
+  if (!settings) return null
+  const main = accounts.filter((a) => !a.parentId)
+  return (
+    <section>
+      {main.map((a) => (
+        <SignatureRow key={a.id} account={a} multi={main.length > 1} />
+      ))}
+      <div className="hint">
+        {t('Die Signaturen kommen aus Outlook. Du bearbeitest sie dort unter Einstellungen › Konten › Signaturen.')}
+      </div>
+      <SwipeRow label={t('Nach links wischen')} value={settings.mailSwipeLeft ?? MAIL_SWIPE_DEFAULTS.left} onChange={(mailSwipeLeft) => set({ mailSwipeLeft })} />
+      <SwipeRow label={t('Nach rechts wischen')} value={settings.mailSwipeRight ?? MAIL_SWIPE_DEFAULTS.right} onChange={(mailSwipeRight) => set({ mailSwipeRight })} />
+    </section>
+  )
+}
+
+// Funktionen, die erst eingeschaltet werden müssen. Ohne sie zeigt die App Mails wie Outlook.
+function LabsPage(): JSX.Element | null {
+  const settings = useStore((s) => s.settings)
+  const set = useSet()
   // Apple Intelligence für Signaturen: null, solange die App noch nachsieht
   const [sigModel, setSigModel] = useState<boolean | null>(null)
   useEffect(() => {
@@ -391,14 +419,17 @@ function MailPage(): JSX.Element | null {
       .catch(() => setSigModel(false))
   }, [])
   if (!settings) return null
-  const main = accounts.filter((a) => !a.parentId)
+  const chat = !!settings.mailChatLab
   return (
     <section>
-      {main.map((a) => (
-        <SignatureRow key={a.id} account={a} multi={main.length > 1} />
-      ))}
-      <div className="hint">
-        {t('Die Signaturen kommen aus Outlook. Du bearbeitest sie dort unter Einstellungen › Konten › Signaturen.')}
+      <div className="row">
+        <div className="grow">
+          {t('Mails als Chat anzeigen und Signaturen ausblenden')}
+          <div className="hint">
+            {t('Zeigt den Verlauf einer Mail als Chat und klappt Signaturen und die Kopfzeilen zitierter Nachrichten ein. Über der Mail schaltest du zwischen Chat und Mail um.')}
+          </div>
+        </div>
+        <Switch checked={chat} onChange={(_e, d) => set({ mailChatLab: d.checked })} />
       </div>
       {isMac && (
         <div className="row">
@@ -411,14 +442,12 @@ function MailPage(): JSX.Element | null {
             </div>
           </div>
           <Switch
-            checked={sigModel === true && settings.mailSignatureModel !== false}
-            disabled={sigModel !== true}
+            checked={chat && sigModel === true && settings.mailSignatureModel !== false}
+            disabled={!chat || sigModel !== true}
             onChange={(_e, d) => set({ mailSignatureModel: d.checked })}
           />
         </div>
       )}
-      <SwipeRow label={t('Nach links wischen')} value={settings.mailSwipeLeft ?? MAIL_SWIPE_DEFAULTS.left} onChange={(mailSwipeLeft) => set({ mailSwipeLeft })} />
-      <SwipeRow label={t('Nach rechts wischen')} value={settings.mailSwipeRight ?? MAIL_SWIPE_DEFAULTS.right} onChange={(mailSwipeRight) => set({ mailSwipeRight })} />
     </section>
   )
 }
