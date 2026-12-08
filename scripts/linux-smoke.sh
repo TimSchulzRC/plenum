@@ -13,7 +13,7 @@ chmod +x "$app"
 
 # Eigene Prozessgruppe, damit am Ende App, Xvfb und Hilfsprozesse zusammen enden. Die entpackte
 # AppImage landet in TMPDIR und verschwindet mit dem Arbeitsordner.
-APPIMAGE_EXTRACT_AND_RUN=1 TMPDIR="$work" TE_USER_DATA_DIR="$work/data" TM_DEBUG_PORT="$port" \
+APPIMAGE_EXTRACT_AND_RUN=1 TMPDIR="$work" PLENUM_USER_DATA_DIR="$work/data" TM_DEBUG_PORT="$port" \
   setsid xvfb-run -a -s "-screen 0 1400x1000x24" "$app" >"$log" 2>&1 &
 pid=$!
 
