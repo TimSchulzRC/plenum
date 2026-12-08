@@ -26,6 +26,7 @@ import { listTime } from '../lib/format'
 import { prefetchChannel, prefetchChat, useHoverPrefetch } from '../lib/prefetch'
 import { AccountScope, useCurrent, useScopedAccountId, useStore, type Selection } from '../store'
 import { ChannelView } from './TeamsView'
+import { shortcut } from '../lib/platform'
 
 type Filter = 'all' | 'unread' | 'meetings' | 'chats'
 
@@ -90,7 +91,7 @@ function ChatList(): JSX.Element {
             </MenuList>
           </MenuPopover>
         </Menu>
-        <Tooltip content={t('Neuer Chat (⌘N)')} relationship="label">
+        <Tooltip content={t('Neuer Chat ({shortcut})', { shortcut: shortcut('N') })} relationship="label">
           <button className="icon-btn" onClick={() => startNewChat()}>
             <Compose20Regular />
           </button>

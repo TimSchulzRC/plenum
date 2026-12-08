@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "Desktop-Client für Microsoft Teams mit Mail und Kalender, der die Teams-Web-App als Datenquelle nutzt",
   "main": "./out/main/index.js",
+  "desktopName": "plenum.desktop",
   "author": "Tim Schulz",
   "license": "MIT",
   "homepage": "https://github.com/TimSchulzRC/plenum",
@@ -28,6 +29,8 @@
     "dist": "electron-vite build && node scripts/native.mjs && electron-builder --mac --dir",
     "dist:dmg": "electron-vite build && node scripts/native.mjs && electron-builder --mac dmg",
     "dist:release": "electron-vite build && node scripts/native.mjs && electron-builder --mac dmg zip --arm64 --x64 --publish never",
+    "dist:linux": "electron-vite build && electron-builder --linux AppImage",
+    "dist:linux:release": "electron-vite build && electron-builder --linux AppImage deb --x64 --arm64 --publish never",
     "icons": "node scripts/icons.mjs",
     "teams-emoji": "node scripts/teams-emoji.mjs"
   },
@@ -57,7 +60,6 @@
   "build": {
     "appId": "io.github.timschulzrc.teamseverywhere",
     "productName": "Plenum",
-    "artifactName": "Plenum-${version}-mac-${arch}.${ext}",
     "copyright": "Copyright © 2026 Tim Schulz",
     "directories": {
       "output": "release",
@@ -68,23 +70,24 @@
       "package.json"
     ],
     "asar": true,
-    "extraResources": [
-      {
-        "from": "out/native",
-        "to": "native",
-        "filter": [
-          "mail-signatures"
-        ]
-      }
-    ],
     "mac": {
       "category": "public.app-category.business",
       "icon": "build/icon.icns",
+      "artifactName": "Plenum-${version}-mac-${arch}.${ext}",
       "target": [
         {
           "target": "dir",
           "arch": [
             "arm64"
+          ]
+        }
+      ],
+      "extraResources": [
+        {
+          "from": "out/native",
+          "to": "native",
+          "filter": [
+            "mail-signatures"
           ]
         }
       ],
@@ -102,6 +105,31 @@
     },
     "dmg": {
       "title": "Plenum ${version}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "executableName": "plenum",
+      "artifactName": "Plenum-${version}-linux-${arch}.${ext}",
+      "syncDesktopName": true,
+      "category": "Network",
+      "synopsis": "Microsoft Teams, Mail und Kalender in einer App",
+      "maintainer": "Plenum <TimSchulzRC@users.noreply.github.com>",
+      "extraResources": [
+        {
+          "from": "build/icon.png",
+          "to": "icon.png"
+        }
+      ],
+      "desktop": {
+        "entry": {
+          "Keywords": "Teams;Chat;Mail;Calendar;Outlook;"
+        }
+      }
+    },
+    "toolsets": {
+      "appimage": "1.0.3"
     }
   }
 }

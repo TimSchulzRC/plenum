@@ -34,6 +34,9 @@ for (const type of ['dragover', 'drop'] as const) {
   })
 }
 
+// Linux und Windows: Fensterrahmen vom System, ohne Ampel links und ohne Vibrancy (styles.css, call.css)
+document.documentElement.dataset.platform = window.teams.platform
+
 installErrorReporting()
 
 // Medienfenster eines Anrufs: unsichtbar, ohne Oberfläche

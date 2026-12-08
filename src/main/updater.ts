@@ -2,11 +2,13 @@
 // voraus, die Builds haben aber nur ein eigenes Zertifikat. Deshalb lädt der Updater die ZIP selbst,
 // prüft die SHA256-Summe und tauscht das App-Bundle nach dem Beenden per Shell-Skript aus.
 // Bleibt die Electron-Version gleich, reicht das Patch-ZIP ohne Frameworks (wenige MB statt >100).
+// Unter Linux aktualisiert sich nur die AppImage: neue AppImage laden, Summe prüfen, nach dem
+// Beenden die Datei ersetzen. Das Debian-Paket aktualisiert sich nicht selbst.
 import { app, net } from 'electron'
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { accessSync, constants, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { accessSync, chmodSync, constants, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
@@ -76,6 +78,36 @@ fi
 rm -rf "$workdir"
 `
 
+// Linux: Wartet, bis die App beendet ist, und ersetzt die AppImage. Die neue Datei kommt erst neben
+// die alte (gleiches Dateisystem), dann ersetzt mv sie in einem Schritt. Klappt das Kopieren nicht,
+// startet die alte Version. Die Variablen der laufenden AppImage gelten nicht für die neue.
+const LINUX_INSTALL_SCRIPT = `
+pid="$1"; target="$2"; source="$3"; workdir="$4"
+i=0
+while kill -0 "$pid" 2>/dev/null; do
+  i=$((i + 1))
+  if [ "$i" -gt 600 ]; then echo "App wurde nicht beendet, Update abgebrochen"; exit 1; fi
+  sleep 0.1
+done
+unset APPDIR APPIMAGE ARGV0 OWD
+next="$target.update-new"
+if cp "$source" "$next" && chmod 755 "$next" && mv -f "$next" "$target"; then
+  echo "Update installiert: $target"
+else
+  echo "Neue Version ließ sich nicht ablegen, alte Version startet wieder"
+  rm -f "$next"
+fi
+rm -rf "$workdir"
+setsid "$target" >/dev/null 2>&1 < /dev/null &
+`
+
+const isLinux = process.platform === 'linux'
+
+// Pfad der laufenden AppImage. Fehlt er, läuft die App aus dem Debian-Paket oder entpackt.
+function appImagePath(): string | undefined {
+  return isLinux ? process.env.APPIMAGE || undefined : undefined
+}
+
 // Wartet, bis die App beendet ist, benennt das Bundle um und startet es unter dem neuen Pfad.
 // Klappt das Umbenennen nicht, startet die App unter dem alten Pfad und versucht es in diesem
 // Lauf nicht erneut.
@@ -134,7 +166,7 @@ export class Updater {
     const currentVersion = app.getVersion()
     const variant = appVariant(app.isPackaged, currentVersion)
     // Dev-Builds aus Pull Requests ersetzt kein Release, den nächsten gibt es im Pull Request.
-    const supported = app.isPackaged && process.platform === 'darwin' && variant !== 'dev'
+    const supported = app.isPackaged && variant !== 'dev' && (process.platform === 'darwin' || !!appImagePath())
     this.state = {
       status: supported ? 'idle' : 'disabled',
       currentVersion,
@@ -184,7 +216,7 @@ export class Updater {
       const res = await net.fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(CHECK_TIMEOUT) })
       if (!res.ok && !(stable && res.status === 404)) throw new Error(t('GitHub antwortet mit {status}', { status: res.status }))
       const releases: GithubRelease[] = !res.ok ? [] : stable ? [(await res.json()) as GithubRelease] : ((await res.json()) as GithubRelease[])
-      this.candidate = pickUpdate(releases, this.state.currentVersion, process.arch)
+      this.candidate = pickUpdate(releases, this.state.currentVersion, process.arch, process.platform)
       if (this.candidate) {
         log.info(`Update verfügbar: ${this.candidate.version}`)
         const changes = changesSince(releases, this.state.currentVersion, this.candidate.version)
@@ -223,7 +255,8 @@ export class Updater {
       // Erst das kleine Patch-ZIP mit den Frameworks der installierten App. Passen die nicht
       // mehr (neue Electron-Version), scheitert die Prüfung und es kommt die volle ZIP.
       let staged: string | null = null
-      if (c.patch) {
+      if (isLinux) staged = await this.stageAppImage(c.zip, sums, dir)
+      if (c.patch && !staged) {
         try {
           staged = await this.stage(c.patch, sums, join(dir, 'patch'))
           await addFrameworks(currentBundlePath(), staged)
@@ -254,6 +287,17 @@ export class Updater {
     }
   }
 
+  // Linux: lädt die AppImage, gleicht sie mit SHA256SUMS.txt ab und macht sie ausführbar
+  private async stageAppImage(asset: GithubAsset, sums: string, into: string): Promise<string> {
+    const expected = checksumFor(sums, asset.name)
+    if (!expected) throw new Error(t('Keine Prüfsumme für {file}', { file: asset.name }))
+    const file = join(into, asset.name)
+    const hash = await this.fetchToFile(asset.browser_download_url, file, asset.size)
+    if (expected !== hash) throw new Error(t('Prüfsumme stimmt nicht, Download verworfen'))
+    chmodSync(file, 0o755)
+    return file
+  }
+
   // Lädt ein ZIP, gleicht es mit SHA256SUMS.txt ab, entpackt es und liefert den Pfad zum App-Bundle.
   private async stage(asset: GithubAsset, sums: string, into: string): Promise<string> {
     const expected = checksumFor(sums, asset.name)
@@ -279,7 +323,9 @@ export class Updater {
     }
     const logFile = join(app.getPath('userData'), 'logs', 'update.log')
     log.info(`Installiere Update ${this.state.downloadedVersion}, Protokoll in ${logFile}`)
-    const child = spawn('/bin/sh', ['-c', `{ : >>"$5"; } 2>/dev/null && exec >>"$5" 2>&1\n${INSTALL_SCRIPT}`, 'sh', String(process.pid), currentBundlePath(), this.stagedApp, this.workdir, logFile], {
+    const script = isLinux ? LINUX_INSTALL_SCRIPT : INSTALL_SCRIPT
+    const target = appImagePath() ?? currentBundlePath()
+    const child = spawn('/bin/sh', ['-c', `{ : >>"$5"; } 2>/dev/null && exec >>"$5" 2>&1\n${script}`, 'sh', String(process.pid), target, this.stagedApp, this.workdir, logFile], {
       detached: true,
       stdio: 'ignore'
     })
@@ -290,6 +336,16 @@ export class Updater {
 
   // Liefert einen Grund, warum sich die App nicht selbst ersetzen kann.
   private installBlocker(): string | null {
+    const image = appImagePath()
+    if (image) {
+      try {
+        accessSync(dirname(image), constants.W_OK)
+        accessSync(image, constants.W_OK)
+      } catch {
+        return t('Keine Schreibrechte für {path}. Bitte die neue Version von GitHub laden und von Hand installieren.', { path: image })
+      }
+      return null
+    }
     const bundle = currentBundlePath()
     if (bundle.includes('/AppTranslocation/') || bundle.startsWith('/Volumes/')) {
       return t('Verschiebe {app} in den Ordner Programme und starte die App von dort, dann klappt das Update.', { app: BASE_NAME })
@@ -363,9 +419,9 @@ export class Updater {
 
 // Warum sich diese Installation nicht selbst aktualisiert
 function disabledReason(channel: UpdateState['channel']): string {
-  return app.isPackaged && channel === 'dev'
-    ? t('PR-Builds aktualisieren sich nicht selbst. Den neuesten Build gibt es im Pull Request.')
-    : t('Updates gibt es nur in der installierten App für macOS.')
+  if (app.isPackaged && channel === 'dev') return t('PR-Builds aktualisieren sich nicht selbst. Den neuesten Build gibt es im Pull Request.')
+  if (app.isPackaged && isLinux) return t('Das Debian-Paket aktualisiert sich nicht selbst. Die neue Version gibt es bei GitHub, die AppImage aktualisiert sich selbst.')
+  return isLinux ? t('Updates gibt es nur in der installierten AppImage.') : t('Updates gibt es nur in der installierten App für macOS.')
 }
 
 // Downloads aus früheren Sitzungen, die nie installiert wurden.

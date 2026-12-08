@@ -22,6 +22,7 @@ import { readyMailAccounts, useMailUnread, useMailUnreadPolling } from '../lib/m
 import { warmMail } from '../lib/mail-lists'
 import { hoverIntent } from '../lib/cache'
 import { HOVER_DELAY } from '../lib/prefetch'
+import { shortcut } from '../lib/platform'
 
 interface Item {
   view: View
@@ -32,11 +33,11 @@ interface Item {
 }
 
 const ITEMS: Item[] = [
-  { view: 'activity', label: msg('Aktivität'), shortcut: '⌘ 1', icon: Alert24Regular, active: Alert24Filled },
-  { view: 'chat', label: msg('Chat'), shortcut: '⌘ 2', icon: Chat24Regular, active: Chat24Filled },
-  { view: 'mail', label: msg('E-Mail'), shortcut: '⌘ 3', icon: Mail24Regular, active: Mail24Filled },
-  { view: 'calendar', label: msg('Kalender'), shortcut: '⌘ 4', icon: CalendarLtr24Regular, active: CalendarLtr24Filled },
-  { view: 'calls', label: msg('Anrufe'), shortcut: '⌘ 5', icon: Call24Regular, active: Call24Filled }
+  { view: 'activity', label: msg('Aktivität'), shortcut: '1', icon: Alert24Regular, active: Alert24Filled },
+  { view: 'chat', label: msg('Chat'), shortcut: '2', icon: Chat24Regular, active: Chat24Filled },
+  { view: 'mail', label: msg('E-Mail'), shortcut: '3', icon: Mail24Regular, active: Mail24Filled },
+  { view: 'calendar', label: msg('Kalender'), shortcut: '4', icon: CalendarLtr24Regular, active: CalendarLtr24Filled },
+  { view: 'calls', label: msg('Anrufe'), shortcut: '5', icon: Call24Regular, active: Call24Filled }
 ]
 
 export function Rail(): JSX.Element {
@@ -63,7 +64,7 @@ export function Rail(): JSX.Element {
         const active = view === it.view && !settingsOpen
         const Icon = active ? it.active : it.icon
         const badge = badges[it.view] ?? 0
-        const name = `${t(it.label)} (${it.shortcut})`
+        const name = `${t(it.label)} (${shortcut(it.shortcut)})`
         return (
           <Tooltip key={it.view} content={name} relationship="inaccessible" positioning="after">
             <button
@@ -80,7 +81,7 @@ export function Rail(): JSX.Element {
       })}
       <div className="rail-spacer" />
       <UpdateButton />
-      <Tooltip content={t('Einstellungen (⌘ ,)')} relationship="label" positioning="after">
+      <Tooltip content={t('Einstellungen ({shortcut})', { shortcut: shortcut(',') })} relationship="label" positioning="after">
         <button
           className={`rail-item ${settingsOpen ? 'active' : ''}`}
           onClick={() => (settingsOpen ? useStore.getState().closeSettings() : useStore.getState().openSettings())}

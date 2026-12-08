@@ -22,6 +22,7 @@ import { CallsView } from './views/CallsView'
 import { MailView } from './views/MailView'
 import { ChatView } from './views/ChatView'
 import { TeamsView } from './views/TeamsView'
+import { mod } from './lib/platform'
 
 initStore()
 
@@ -48,7 +49,7 @@ function MainContent(): JSX.Element {
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (!e.metaKey) return
+      if (!mod(e)) return
       if (KEYS[e.key] && !e.shiftKey) {
         e.preventDefault()
         useStore.getState().setView(KEYS[e.key])

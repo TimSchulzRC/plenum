@@ -9,7 +9,7 @@ export default {
   'Ungelesen': 'Unread',
   'Chats': 'Chats',
   'Besprechungen': 'Meetings',
-  'Neuer Chat (⌘N)': 'New chat (⌘N)',
+  'Neuer Chat ({shortcut})': 'New chat ({shortcut})',
   'Favoriten': 'Favorites',
   'Angeheftet': 'Pinned',
   'Meeting-Chats': 'Meeting chats',

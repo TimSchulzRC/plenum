@@ -26,6 +26,7 @@ import { fileSize } from '../lib/mail'
 import { releaseGuards, useStore } from '../store'
 import { PersonAvatar } from './Avatars'
 import { GifPicker } from './GifPicker'
+import { mod } from '../lib/platform'
 
 export interface ComposerHandle {
   focus(): void
@@ -599,13 +600,13 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
               // Zeilenumbruch: Kürzel davor noch umwandeln, der Umbruch selbst passiert danach wie gewohnt
               replaceShortcut(0)
-            } else if (e.metaKey && e.key === 'b') {
+            } else if (mod(e) && e.key === 'b') {
               e.preventDefault()
               document.execCommand('bold')
-            } else if (e.metaKey && e.key === 'i') {
+            } else if (mod(e) && e.key === 'i') {
               e.preventDefault()
               document.execCommand('italic')
-            } else if (e.metaKey && e.key === 'u') {
+            } else if (mod(e) && e.key === 'u') {
               e.preventDefault()
               document.execCommand('underline')
             } else if (e.key === 'Escape' && replyTo) {

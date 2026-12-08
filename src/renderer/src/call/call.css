@@ -978,3 +978,27 @@ button.cw-person:disabled {
 .cw-consent span {
   flex: 1;
 }
+
+/* ---------- Linux und Windows ---------- */
+/* Das System zeichnet Rahmen und Titelzeile, links ist kein Platz für die Ampel nötig */
+:root:not([data-platform='darwin']) .cw-bar {
+  padding-left: 10px;
+}
+:root:not([data-platform='darwin']) .cw-compact-top {
+  padding-left: 10px;
+}
+:root:not([data-platform='darwin']) .cw-popout-bar {
+  padding-left: 10px;
+}
+/* Ohne Compositor wäre ein durchsichtiges Fenster schwarz: Die Karte füllt das Fenster */
+:root:not([data-platform='darwin']) body[data-route='incoming'],
+:root:not([data-platform='darwin']) body[data-route='incoming'] #root {
+  background: #292929;
+}
+:root:not([data-platform='darwin']) .cw-incoming {
+  padding: 0;
+}
+:root:not([data-platform='darwin']) .cw-incoming-card {
+  border-radius: 0;
+  box-shadow: none;
+}

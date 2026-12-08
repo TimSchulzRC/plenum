@@ -34,6 +34,13 @@ export default {
   'Im Dock ablegen': 'Minimize',
   'Zoomen': 'Zoom',
   'Alle nach vorne bringen': 'Bring all to front',
+  'Datei##Menü': 'File',
+  'Fenster schließen': 'Close window',
+  'Minimieren': 'Minimize',
+  'Hilfe##Menü': 'Help',
+  // main/tray.ts
+  '{app} öffnen': 'Open {app}',
+  '{app}: {count} ungelesen': '{app}: {count} unread',
   'Bitte beende zuerst „{name}“': 'Please quit “{name}” first',
   '{app} übernimmt beim ersten Start die Konten und Anmeldungen aus „{name}“. Das geht nur, solange die alte App nicht läuft. Beende „{name}“ und starte {app} dann erneut.':
     'On first launch, {app} takes over the accounts and sign-ins from “{name}”. This only works while the old app is not running. Quit “{name}” and then start {app} again.',
@@ -72,6 +79,9 @@ export default {
   'PR-Builds aktualisieren sich nicht selbst. Den neuesten Build gibt es im Pull Request.':
     'PR builds do not update themselves. Get the latest build from the pull request.',
   'Updates gibt es nur in der installierten App für macOS.': 'Updates are only available in the installed macOS app.',
+  'Updates gibt es nur in der installierten AppImage.': 'Updates are only available in the installed AppImage.',
+  'Das Debian-Paket aktualisiert sich nicht selbst. Die neue Version gibt es bei GitHub, die AppImage aktualisiert sich selbst.':
+    'The Debian package does not update itself. Get the new version from GitHub, or use the AppImage, which updates itself.',
   'GitHub antwortet mit {status}': 'GitHub responded with {status}',
   'Prüfung fehlgeschlagen: {error}': 'Check failed: {error}',
   'Der Release enthält keine SHA256SUMS.txt': 'The release has no SHA256SUMS.txt',
