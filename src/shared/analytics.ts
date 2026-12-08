@@ -221,10 +221,9 @@ export function groupedByAccount(screen: string, settings: Pick<AppSettings, 'gr
 }
 
 // Stand aller Einstellungen als Eigenschaften der Installation ($set), beim Start und nach jeder
-// Änderung. setting_changed zählt nur, wer etwas ändert. Erst mit dem Stand sieht man, wie viele
-// aktive Installationen eine Einstellung an haben, und ob ein Standardwert passt.
-// Fehlende Werte stehen als der Standard da, der in der App gilt. Schlüssel: setting_ und der Name
-// wie in setting_changed. Ohne Konto-IDs und Gerätenamen.
+// Änderung. setting_changed zählt nur Änderungen, erst der Stand zeigt, wie viele Installationen eine
+// Einstellung an haben. Fehlende Werte stehen als der Standard der App da. Schlüssel: setting_ und der
+// Name wie in setting_changed. Ohne Konto-IDs und Gerätenamen.
 export interface SettingsContext {
   // Hauptkonten (ohne Gastmandanten), für die Terminerinnerung
   mainAccountIds: string[]

@@ -30,11 +30,9 @@ export function wallHours(ms: number): number {
   return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600
 }
 
-// Lage eines Termins in der Tagesspalte in Pixeln. Die Höhe entspricht genau der Dauer, damit eine
-// Viertelstunde halb so hoch ist wie eine halbe Stunde. Darunter bleibt ein Pixel Abstand zum nächsten
-// Termin. Nur Termine unter einer Viertelstunde stehen so hoch wie eine, damit man sie noch trifft.
-// Endet der Termin erst an einem späteren Tag, reicht er bis Mitternacht, nie darüber hinaus. Ein
-// kurzer Termin kurz vor Mitternacht rückt dafür etwas nach oben.
+// Lage eines Termins in der Tagesspalte in Pixeln. Höhe genau nach Dauer minus EVENT_GAP, mindestens
+// eine Viertelstunde, damit man kurze Termine noch trifft. Unten endet er spätestens um Mitternacht,
+// ein kurzer Termin kurz davor rückt dafür nach oben.
 export const EVENT_GAP = 1
 export const MIN_EVENT_MS = 15 * 60_000
 export function eventBox(ev: { start: number; end: number }, day: Date, hourPx: number): { top: number; height: number } {
@@ -133,8 +131,8 @@ export function mergeCalendars<E extends MergeableEvent>(lists: { accountId: str
   return merged.sort((a, b) => a.event.start - b.event.start || b.event.end - a.event.end)
 }
 
-// Farbe je Konto, nach der Reihenfolge der Konten. Das erste Konto behält die Markenfarbe, damit der
-// Kalender mit nur einem Konto aussieht wie bisher. Töne aus der Fluent-Palette, lesbar hell und dunkel.
+// Farbe je Konto, nach der Reihenfolge der Konten. Das erste Konto hat die Markenfarbe. Töne aus der
+// Fluent-Palette, lesbar hell und dunkel.
 export const ACCOUNT_COLORS = ['#5b5fc7', '#038387', '#ca5010', '#c239b3', '#0078d4', '#498205', '#8764b8', '#d13438']
 
 export function accountColor(accountIds: string[], accountId: string): string {
@@ -147,8 +145,8 @@ export function accountColor(accountIds: string[], accountId: string): string {
 export type CalendarChoice = Record<string, boolean>
 export const calendarKey = (accountId: string, calendarId: string): string => `${accountId}|${calendarId}`
 
-// Ohne eigene Wahl wie bisher: Microsoft zeigt den Hauptkalender, iCloud alle. Ein Konto, das früher über
-// die Kontoschalter ausgeblendet war, startet ohne Kalender.
+// Ohne eigene Wahl zeigt Microsoft den Hauptkalender, iCloud alle. Konten in hiddenAccounts (alte
+// Kontoschalter) starten ohne Kalender.
 export function calendarShown(
   choice: CalendarChoice,
   hiddenAccounts: string[],
@@ -187,10 +185,9 @@ export function parseAttendees(text: string): { valid: string[]; invalid: string
   return { valid, invalid }
 }
 
-// Getippten oder eingefügten Text im Teilnehmerfeld in fertige Adressen und den Rest teilen. Fertig ist
-// eine Adresse, hinter der schon ein Trenner steht (Komma, Semikolon, Leerzeichen, Zeilenumbruch), mit
-// final auch die letzte (Enter, Tab, Feld verlassen). „Name <adresse>“ zählt als fertig. Ohne fertige
-// Adresse bleibt der Text, wie er ist, damit ein Name mit Leerzeichen („Max Mu“) weiter suchbar bleibt.
+// Text im Teilnehmerfeld in fertige Adressen und den Rest teilen. Fertig ist eine Adresse mit Trenner
+// dahinter oder in „Name <adresse>“, mit final auch die letzte (Enter, Tab, Feld verlassen). Ohne fertige
+// Adresse bleibt der Text unverändert, damit „Max Mu“ weiter suchbar bleibt.
 export function takeAddresses(text: string, final = false): { addresses: string[]; rest: string } {
   const flat = text.replace(/[^,;<>]*<([^>]*)>/g, ' $1, ')
   const tokens = flat.split(/[,;\s]+/)

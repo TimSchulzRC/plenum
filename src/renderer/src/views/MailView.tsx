@@ -878,9 +878,8 @@ const modelCache = new Map<string, SigRange[]>()
 // die Chat-Ansicht zeigt sie trotzdem unter dem Verlauf.
 const sentCache = new Map<string, SentMail[]>()
 
-// Chat-Ansicht und Einklappen gibt es nur mit dem Experiment in Einstellungen › Experimente
-// (mailChatLab). Ohne steht jede Mail da wie in Outlook. Mit ihm gelten die Schalter über der Mail,
-// einmal eingestellt für alle Mails, und sie sind zu Beginn an.
+// Chat-Ansicht und Einklappen nur mit dem Experiment mailChatLab (Einstellungen › Experimente), sonst
+// steht jede Mail da wie in Outlook. Die Schalter über der Mail gelten für alle Mails und sind zu Beginn an.
 // Signaturen ausblenden
 const HIDE_SIG_KEY = 'mail.hideSignatures'
 // Kopfzeilen zitierter Nachrichten einklappen: eigener Schalter

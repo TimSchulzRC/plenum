@@ -1,10 +1,8 @@
 // Neue Mails im Posteingang für Mitteilungen. Ohne Electron-Abhängigkeit, damit `pnpm test` die Logik prüfen kann.
 //
 // Für Mail gibt es keinen Echtzeit-Kanal wie den Trouter für Chats: Das Konto fragt jede Minute die
-// ungelesenen Mails im Posteingang ab (query), seit dem ersten erfolgreichen Abruf (mit etwas Puffer
-// für eine abweichende Uhr). Der erste Abruf merkt sich nur, was schon da war. Danach meldet update,
-// was neu ist. Eine ältere Mail, die man wieder als ungelesen markiert, liegt vor dem Start und kommt
-// nicht.
+// ungelesenen Mails seit dem ersten erfolgreichen Abruf ab. Der erste Abruf merkt sich nur, was schon da
+// war. Eine ältere Mail, die man wieder als ungelesen markiert, kommt darum nicht.
 import type { MailSummary } from '@shared/types'
 import type { MailQuery } from './engine/mail'
 

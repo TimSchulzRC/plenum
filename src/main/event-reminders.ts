@@ -1,11 +1,7 @@
-// Erinnerungen an Termine, wie in Outlook. Ohne Electron-Abhängigkeit, damit `pnpm test` die Logik prüfen kann.
-//
-// Der Hauptprozess holt alle paar Minuten die nächsten Stunden aus den Kalendern der Hauptkonten
-// (fetchRange) und gibt sie hier ab (setEvents). Ein Takt fragt alle 15 s, was fällig ist (due). Fällig ist
-// eine Erinnerung ab der eingestellten Vorlaufzeit bis zum Beginn. Startet die App fünf Minuten vor einem
-// Termin, kommt sie also sofort, wie in Outlook. Zum Beginn kommt eine zweite, wie in Teams, außer jemand hat
-// die Besprechung schon vorher gestartet (started). Derselbe Termin in mehreren Konten (Einladung an beide,
-// Blocker-Kopie) erinnert nur einmal, über das Konto, dessen Vorlaufzeit zuerst erreicht ist.
+// Terminerinnerungen wie in Outlook. Ohne Electron-Abhängigkeit, damit `pnpm test` die Logik prüfen kann.
+// Fällig ab der Vorlaufzeit bis zum Beginn, startet die App kurz vorher, kommt sie also sofort. Zum Beginn kommt
+// eine zweite wie in Teams, außer die Besprechung wurde schon gestartet. Derselbe Termin in mehreren Konten
+// (Einladung an beide, Blocker-Kopie) erinnert nur einmal, über das Konto, dessen Vorlaufzeit zuerst erreicht ist.
 import { intlLocale, t, tn, uses12Hours } from '@shared/i18n'
 import { meetingLink, normalizeJoinUrl } from '@shared/meeting-links'
 import { parseMeetingLink } from './calling/ngc'
@@ -120,8 +116,8 @@ export class EventReminders {
     return out
   }
 
-  // Jemand hat die Besprechung gestartet: Termin dazu (über Chat oder Teilnahmelink), und die Erinnerung zum
-  // Beginn entfällt, die Mitteilung zum Start ersetzt sie. Ohne passenden Termin undefined.
+  // Termin zur gestarteten Besprechung (über Chat oder Teilnahmelink); seine Erinnerung zum Beginn entfällt,
+  // die Mitteilung zum Start ersetzt sie. Ohne passenden Termin undefined.
   started(ref: MeetingRef, now: number): DueReminder | undefined {
     const link = ref.joinUrl ? normalizeJoinUrl(ref.joinUrl) : undefined
     const matches: Omit<DueReminder, 'stage'>[] = []
@@ -182,7 +178,6 @@ function time(ms: number): string {
   return new Date(ms).toLocaleTimeString(intlLocale(), { hour: h12 ? 'numeric' : '2-digit', minute: '2-digit', hour12: h12 })
 }
 
-// Text der Mitteilung: wann es losgeht, Uhrzeit und Ort
 export function reminderBody(e: CalendarEvent, now: number): string {
   const mins = Math.round((e.start - now) / 60_000)
   const when =
@@ -194,13 +189,12 @@ export function reminderBody(e: CalendarEvent, now: number): string {
   return [`${when} · ${time(e.start)} – ${time(e.end)}`, place(e)].filter(Boolean).join('\n')
 }
 
-// Ort für die Mitteilung. Ein Ort, der nur aus einem Link besteht, fällt weg.
+// Ein Ort, der nur aus einem Link besteht, fällt weg.
 function place(e: CalendarEvent): string | undefined {
   const location = e.location?.trim()
   return location && !/^https?:\/\/\S+$/.test(location) ? location : undefined
 }
 
-// Text der Mitteilung, wenn jemand die Besprechung gestartet hat: wer, und mit Termin dessen Uhrzeit und Ort
 export function startedBody(name: string | undefined, e: CalendarEvent | undefined): string {
   const who = name ? t('{name} hat die Besprechung gestartet', { name }) : t('Die Besprechung hat begonnen')
   if (!e) return who

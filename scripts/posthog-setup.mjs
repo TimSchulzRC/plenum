@@ -542,9 +542,7 @@ async function configureProject(project) {
   const filters = project.test_account_filters ?? []
   const hasDev = filters.some((f) => f.type === 'event' && f.key === 'app_channel' && f.operator === 'is_not' && [f.value].flat().includes('dev'))
   await api('PATCH', `/api/environments/${project.id}/`, {
-    // IP-Adressen nicht speichern
     anonymize_ips: true,
-    // Tage in deutscher Zeit zählen
     timezone: 'Europe/Berlin',
     test_account_filters: hasDev ? filters : [...filters, devFilter],
     test_account_filters_default_checked: true,

@@ -353,7 +353,6 @@ export interface MailMessage extends MailSummary {
   inlineImages: Record<string, string>
 }
 
-// Anhänge einer Mail im selben Verlauf, damit die Chat-Ansicht sie an die Blase hängt, mit der sie kamen
 // Eigene gesendete Mail im Verlauf. body ist nur der Teil, der in ihr neu ist (uniqueBody), ohne Zitat.
 export interface MailReply {
   id: string
@@ -401,7 +400,7 @@ export interface MailThreadFiles {
 }
 
 // Link auf einen Anhang in der Chat-Ansicht der Mail. Das iframe öffnet ihn als Pop-up, der
-// Hauptprozess reicht ihn an die Oberfläche weiter. Die Domain .invalid gibt es nie wirklich.
+// Hauptprozess reicht ihn an die Oberfläche weiter. .invalid löst nie auf.
 export const MAIL_FILE_LINK = 'https://plenum.invalid/mail-file/'
 
 // Nachgeladene eingebettete Bilder einer Mail
@@ -686,8 +685,7 @@ export function eventReminderFor(settings: Pick<AppSettings, 'eventReminders'>, 
   return v === false || (typeof v === 'number' && v >= 0) ? v : DEFAULT_EVENT_REMINDER
 }
 
-// Was Wischen über eine Mail tut, dieselbe Auswahl wie in Outlook für Mac (Einstellungen › Lesen).
-// Standard wie in Outlook: nach links archivieren, nach rechts löschen.
+// Dieselbe Auswahl wie in Outlook für Mac (Einstellungen › Lesen), Standard ebenso.
 export type MailSwipeAction = 'delete' | 'archive' | 'read' | 'flag' | 'none'
 export const MAIL_SWIPE_DEFAULTS: { left: MailSwipeAction; right: MailSwipeAction } = { left: 'archive', right: 'delete' }
 

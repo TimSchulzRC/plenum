@@ -1,5 +1,4 @@
-// iCloud-Kalender über CalDAV: Konto finden (Principal, Kalender-Ordner, eigene Adressen), Kalender
-// auflisten und Termine eines Zeitraums laden. Anmeldung mit Apple-ID und app-spezifischem Passwort.
+// iCloud-Kalender über CalDAV, angemeldet mit Apple-ID und app-spezifischem Passwort.
 // Ohne Electron-Abhängigkeit, fetch kommt von außen, damit die Tests die Datei direkt laden.
 import { find, findAll, parseXml, textOf, type XmlNode } from './xml'
 import { eventsInRange, type IcsEvent } from './ics'

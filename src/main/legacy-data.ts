@@ -1,6 +1,5 @@
 // Übernahme von Datenordner und App-Bundle aus der Zeit vor der Umbenennung in Plenum
-// (vorher „Teams Everywhere“, davor „Teams Mac“).
-// Ohne Electron-Abhängigkeiten, damit `pnpm test` die Logik prüfen kann.
+// (vorher „Teams Everywhere“, davor „Teams Mac“). Ohne Electron-Abhängigkeiten für `pnpm test`.
 import { existsSync, readlinkSync, renameSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 
@@ -25,8 +24,7 @@ export function legacyAppRunning(dir: string): boolean {
   }
 }
 
-// Verschiebt den alten Ordner einmalig an den neuen Ort. Läuft die alte App noch,
-// bleibt alles, wie es ist, sonst würde ihr der Ordner unter den Füßen weggezogen.
+// Läuft die alte App noch, bleibt der Ordner, wo er ist, sonst würde er ihr unter den Füßen weggezogen.
 export function migrateLegacyUserData(legacyDir: string, targetDir: string): LegacyMigration {
   if (existsSync(targetDir) || !existsSync(legacyDir)) return 'none'
   if (legacyAppRunning(legacyDir)) return 'legacy-running'
@@ -38,10 +36,8 @@ export function migrateLegacyUserData(legacyDir: string, targetDir: string): Leg
   }
 }
 
-// Das erste Update auf Plenum installiert noch der Updater von Teams Everywhere. Er legt die
-// neue Version unter den alten Pfad, etwa /Applications/Teams Everywhere.app. Liefert für so ein
-// Bundle den Pfad mit dem neuen Namen, falls dort noch nichts liegt. Andere Namen, etwa von Hand
-// umbenannte Apps, bleiben, wie sie sind.
+// Das erste Update auf Plenum installiert noch der Updater von Teams Everywhere, unter dem alten Pfad
+// (/Applications/Teams Everywhere.app). Von Hand umbenannte Apps bleiben, wie sie sind.
 const LEGACY_BUNDLES = ['Teams Everywhere.app', 'Teams Everywhere (nightly).app']
 
 export function renamedBundlePath(bundle: string, name: string): string | null {

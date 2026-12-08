@@ -1,7 +1,6 @@
-// Navigation im Hauptfenster ohne Kontowechsel. Alle Konten stehen nebeneinander in den Listen.
-// Was rechts offen ist (Chat, Kanal, neuer Chat), gehört zu genau einem Konto: dem Konto der Auswahl.
-// Es folgt dem, was man anklickt, und ist kein sichtbarer Zustand. Das Hauptkonto ist davon getrennt
-// eine Einstellung (shared/accounts primaryAccountId).
+// Alle Konten stehen nebeneinander in den Listen. Was rechts offen ist, gehört zum Konto der Auswahl.
+// Es folgt dem Klick und ist kein sichtbarer Zustand. Das Hauptkonto ist eine eigene Einstellung
+// (shared/accounts primaryAccountId).
 import type { NavigateRequest, Team } from '@shared/types'
 
 export type View = 'activity' | 'chat' | 'teams' | 'mail' | 'calendar' | 'calls'
@@ -22,7 +21,6 @@ export interface NavEntry {
 }
 
 export interface NavState {
-  // Konto der aktuellen Auswahl
   currentAccountId?: string
   view: View
   // Letzte Auswahl je Konto

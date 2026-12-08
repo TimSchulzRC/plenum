@@ -32,7 +32,7 @@ interface RawGiphy {
   fieldValues?: { fieldName?: unknown; fieldValue?: unknown }[] | null
 }
 
-// Antwort in GIFs umwandeln. Die Treffer stecken in einem Raster:
+// Die Treffer stecken in einem Raster:
 // { result: [{ templateType: 'Grid', result: [{ composeValue, fieldValues: [{ fieldName, fieldValue }] }] }] }
 export function parseGiphys(res: unknown): Gif[] {
   const grid = (res as { result?: unknown } | null)?.result

@@ -236,11 +236,9 @@ interface Fold {
 function wrapFolds(root: Element, lines: DomLine[], folds: Fold[]): void {
   const doc = root.ownerDocument
   for (const r of [...folds].sort((a, b) => a.start - b.start)) {
-    // Platzhalter an der Stelle der ersten Zeile (etwa in ihrer Tabellenzelle). Nach dem
-    // Herauslösen läge der Anfang der Range sonst eine Ebene höher, bei Tabellen direkt in <tbody>.
-    // Beginnt die Zeile mit einem Link oder einer Formatierung, kommt der Platzhalter davor: <details>
-    // in einem <a> setzt der Parser im iframe auseinander. Nur wenn die Zeile das Element beginnt,
-    // sonst geriete Text davor mit in den Bereich.
+    // Platzhalter an der Stelle der ersten Zeile, sonst läge der Anfang nach dem Herauslösen eine Ebene
+    // höher (bei Tabellen direkt in <tbody>). Beginnt die Zeile ein Inline-Element wie <a>, kommt er davor:
+    // <details> in einem <a> setzt der Parser im iframe auseinander.
     let first: Node = lines[r.start].first
     while (first.parentNode && first.parentNode !== root && INLINE.has(first.parentNode.nodeName) && startsWith(first.parentNode, first)) first = first.parentNode
     const mark = doc.createElement('span')
@@ -671,11 +669,9 @@ export function cleanSignature(sig: { html: string; text: string }): string {
   })
   const allowed = (url: string) => /^(?:data:image\/|https:)/i.test(url.trim())
   for (const img of div.querySelectorAll('img')) if (!allowed(img.getAttribute('src') ?? '')) img.remove()
-  // Ebenso Bilder aus CSS. Den Stil liest der CSS-Parser des Browsers (Escapes, Zeilenumbrüche, Kurzformen),
-  // dann schreibt die App ihn aus dem geparsten Ergebnis neu: Was der Parser nicht versteht, fällt weg.
-  // Eine Eigenschaft mit nicht erlaubter Quelle oder mit image-set() und Co. fällt ganz weg, eigene
-  // Variablen auch. Was am Ende zurückgeschrieben würde, muss dieselbe Prüfung bestehen: Mit var() in
-  // einer Kurzform melden die Einzelwerte leer, der Text behält die Kurzform. Sonst fällt der ganze Stil weg.
+  // Ebenso Bilder aus CSS: Der Stil wird aus dem Ergebnis des Browser-Parsers neu geschrieben, Eigenschaften
+  // mit fremder Quelle, image-set() und Co. oder eigene Variablen fallen weg. Auch cssText muss die Prüfung
+  // bestehen: Mit var() in einer Kurzform melden die Einzelwerte leer, der Text behält die Kurzform.
   const cssOk = (value: string) => {
     if (/(?:var|env|attr|image-set|cross-fade|element|paint)\(/i.test(value)) return false
     const urls = [...value.matchAll(/url\(\s*"((?:[^"\\]|\\.)*)"\s*\)/gi)].map((m) => m[1].replace(/\\(.)/g, '$1'))

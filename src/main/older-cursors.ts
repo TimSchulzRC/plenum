@@ -1,7 +1,6 @@
-// Merkt sich pro Chat, wo es mit älteren Nachrichten weitergeht.
-// Schlüssel ist die Zeit der ältesten Nachricht einer Seite. Die Oberfläche fragt mit genau dieser
-// Zeit nach (älteste angezeigte Nachricht). So setzt ein Neuladen der neuesten Seite den Cursor
-// nicht mehr auf Seite 2 zurück, wenn schon weiter zurückgeblättert wurde.
+// Merkt sich pro Chat, wo es mit älteren Nachrichten weitergeht. Schlüssel ist die Zeit der ältesten
+// Nachricht einer Seite, mit der die Oberfläche nachfragt. So setzt ein Neuladen der neuesten Seite den
+// Cursor nicht auf Seite 2 zurück, wenn schon weiter zurückgeblättert wurde.
 const MAX_PER_CHAT = 50
 
 export class OlderCursors {

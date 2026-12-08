@@ -24,11 +24,9 @@ export function attendeeAddresses(value: Attendee[], text: string): string[] {
   return [...chips, ...parseAttendees(text).valid.filter((v) => !chips.some((c) => c.toLowerCase() === v.toLowerCase()))]
 }
 
-// Teilnehmerfeld im Dialog „Neuer Termin“ und Empfängerfeld beim Verfassen von Mails, wie in Teams und Outlook: Jeder Eingeladene steht als Chip
-// mit Kreuz zum Entfernen im Feld. Beim Tippen eines Namens schlägt das Verzeichnis des Kontos Personen
-// vor, die Wahl wird ein Chip mit Bild. Adressen von außerhalb werden ein Chip, sobald ein Komma,
-// Semikolon oder Leerzeichen folgt, mit Enter oder beim Verlassen des Felds. Was keine Adresse ist,
-// bleibt als Text stehen. text gehört dem Dialog, damit er Reste als Fehler melden kann.
+// Teilnehmer- bzw. Empfängerfeld mit Chips wie in Teams und Outlook, Vorschläge aus dem Verzeichnis des Kontos.
+// Getippte Adressen werden ein Chip nach Komma, Semikolon, Leerzeichen, Enter oder beim Verlassen des Felds,
+// anderes bleibt als Text. text gehört dem Dialog, damit er Reste als Fehler melden kann.
 export function AttendeesInput({
   accountId,
   ownAddress,

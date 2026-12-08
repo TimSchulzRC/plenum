@@ -252,7 +252,6 @@ function AccountRow({
   )
 }
 
-// Was früher im Menü „…“ und im Kontowechsler stand und ein Konto braucht
 function AccountActions({ account: a, onDone }: { account: AccountInfo; onDone: () => void }): JSX.Element {
   const run = (fn: () => unknown) => () => {
     void fn()

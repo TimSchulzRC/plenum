@@ -1,7 +1,6 @@
 // Baut den Hilfsprozess für Signaturen mit Apple Foundation Models (native/mail-signatures.swift)
-// nach out/native/mail-signatures. Nur auf macOS mit einem SDK, das FoundationModels enthält
-// (Xcode 26 oder neuer). Sonst ohne Fehler überspringen: Die App erkennt Signaturen dann nur mit
-// Regeln. Läuft vor electron-builder (siehe package.json) und vor `pnpm run dev`.
+// nach out/native/mail-signatures. Braucht macOS mit Xcode 26 oder neuer (FoundationModels), sonst
+// übersprungen, die App erkennt Signaturen dann nur mit Regeln. Läuft vor electron-builder und `pnpm run dev`.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -34,6 +33,5 @@ try {
   execFileSync('xcrun', ['--sdk', 'macosx', 'swiftc', '-O', '-parse-as-library', '-target', 'arm64-apple-macos26.0', src, '-o', out], { stdio: 'inherit' })
   console.log(`[native] ${out}`)
 } catch (e) {
-  // Lieber ohne Helfer bauen als gar nicht: Die App nutzt dann nur die Regeln
   console.warn(`[native] Signatur-Helfer nicht gebaut: ${e.message}`)
 }

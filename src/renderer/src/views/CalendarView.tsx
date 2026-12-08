@@ -60,7 +60,7 @@ import { CalendarSidebar, type CalendarList } from '../components/CalendarSideba
 import { EventReplyBox } from '../components/EventReply'
 
 const HOUR = 48
-// Früher Schalter je Konto, heute nur noch gelesen: Ein ausgeblendetes Konto startet ohne Kalender
+// Alter Schalter je Konto, nur noch gelesen: Ein ausgeblendetes Konto startet ohne Kalender
 const HIDDEN_KEY = 'calendar.hiddenAccounts'
 const CHOICE_KEY = 'calendar.shownCalendars'
 const SIDEBAR_KEY = 'calendar.sidebar'
@@ -103,7 +103,6 @@ export function CalendarView(): JSX.Element {
   // dort landen im Kalender des Kontos, zu dem der Gastzugang gehört.
   // iCloud-Konten zeigen ihren Kalender mit und nehmen neue Termine auf, nur ohne Einladungen
   const accounts = useMailAccounts()
-  // Ist gerade ein Gastmandant aktiv, zählt sein Konto
   // Hauptkonto: Standard für neue Termine und bevorzugt beim Beitreten
   const primaryId = usePrimaryAccount()?.id
   const [anchor, setAnchor] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }))
@@ -338,7 +337,7 @@ export function CalendarView(): JSX.Element {
     return placed
   }
 
-  // Konto für Teilnehmen und Chat: das aktive, wenn es eingeladen ist, sonst das erste
+  // Konto für Teilnehmen und Chat: das Hauptkonto, wenn es eingeladen ist, sonst das erste
   const preferred = (m: Merged) => m.sources.find((s) => s.accountId === primaryId) ?? m.sources[0]
 
   const openChat = (target: { accountId: string; chatId: string }) => {
@@ -1023,7 +1022,6 @@ function EventActions({
   // Schon gelöschte Kopien, falls eine andere scheiterte und man es noch einmal versucht
   const [gone, setGone] = useState<string[]>([])
   const deletable = all.filter((s) => !gone.includes(s.accountId))
-  // Vorgewählt: der angezeigte Termin und Kopien derselben Besprechung
   const [picked, setPicked] = useState(() => all.filter((s) => s.event === m.event || sameMeetingId(s.event, m.event)).map((s) => s.accountId))
   const chosen = deletable.length > 1 ? deletable.filter((s) => picked.includes(s.accountId)) : deletable
   if (!confirm || !deletable.length) {

@@ -33,7 +33,6 @@ export function renderMessageHtml(html: string, accountId: string, ctx: MentionC
   })
   // Neue Emoji-Syntax <emoji alt="👍">
   s = s.replace(/<emoji\b[^>]*\balt="([^"]*)"[^>]*>(?:<\/emoji>)?/gi, '$1')
-  // Code-Blöcke
   s = s.replace(/<codeblock\b[^>]*>/gi, '<pre>').replace(/<\/codeblock>/gi, '</pre>')
   // Emoticons: Bild durch Unicode-Alt-Text ersetzen, wenn vorhanden
   s = s.replace(/<span[^>]*class="animated-emoticon[^"]*"[^>]*>\s*<img[^>]*\balt="([^"]+)"[^>]*>\s*<\/span>/gi, '$1')

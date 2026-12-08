@@ -232,7 +232,6 @@ function conversationRequest(o: StartOptions, suppressDialout: boolean, links: r
   }
 }
 
-// Zustand beim Start: Stummschaltung nur, wenn gesetzt
 function initialEndpointState(muted: boolean | undefined) {
   return muted ? { endpointStateSequenceNumber: 0, state: { isMuted: true } } : { endpointStateSequenceNumber: 0 }
 }
@@ -410,9 +409,9 @@ export function renegotiationRejectBody(from: LocalParticipant, end: Transaction
   return { mediaNegotiationFailure: { sender: participant(from), ...end } }
 }
 
-// Weitere Personen einladen wie die Web-App: mit den Rückruf-Links für Erfolg und Fehler, in Meetings und
-// Gruppenchats (über links.addParticipantAndModality) zusätzlich mit dem Chat. Ohne die Links lehnte der Dienst
-// im Live-Test mit 400 ab. invitation: participantInvitationData, etwa botData für den Aufnahme-Bot.
+// Weitere Personen einladen wie die Web-App, in Meetings und Gruppenchats (links.addParticipantAndModality)
+// mit dem Chat. Ohne die Rückruf-Links antwortet der Dienst mit 400. invitation: participantInvitationData,
+// etwa botData für den Aufnahme-Bot.
 export function addParticipantBody(o: { surl: string; session: string; from: LocalParticipant; to: Recipient[]; groupChat?: GroupChat | null; invitation?: object }) {
   return {
     participants: { from: participant(o.from), to: recipients(o.to) },

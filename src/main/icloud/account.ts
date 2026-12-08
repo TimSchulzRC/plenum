@@ -275,9 +275,8 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
   }
 
   // Suche über alle Ordner: jede Bedingung als eigene IMAP-Suche, Treffer sind die Schnittmenge. next ist
-  // die Zahl schon gelieferter Treffer. Je Ordner nach Datum die neuesten next + top (dafür erst nur das
-  // Datum aller Treffer), zusammen in derselben Reihenfolge davon die Seite. Ein Ordner, den der Server
-  // nicht durchsuchen kann, fällt weg (auch aus der Zahl der Treffer), solange ein anderer klappt.
+  // die Zahl schon gelieferter Treffer; je Ordner werden nur die neuesten next + top ganz geladen. Ein Ordner,
+  // den der Server nicht durchsuchen kann, fällt weg (auch aus der Trefferzahl), solange ein anderer klappt.
   async searchMail(query: string, next?: string, top = 25): Promise<MailPage> {
     const terms = parseMailSearch(query)
     if (!terms.length) return { items: [] }

@@ -722,7 +722,6 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       return { folder, inDownloads: folder === downloadsDir(), paths, skipped }
     },
     showSavedFile: (path) => showSavedFile(path),
-    // Signaturen aus Outlook laden und als zuletzt geladene Fassung des Kontos speichern
     loadMailSignatures: async (id) => {
       const sigs = await microsoft(id).getMailSignatures()
       settings = { ...settings, mailSignatures: { ...settings.mailSignatures, [id]: sigs } }
@@ -812,7 +811,6 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     testNotification: () => testNotification(),
     testEventReminder: () => testEventReminder(),
     openNotificationSettings: () => {
-      // Öffnet Systemeinstellungen › Mitteilungen direkt beim Eintrag der App
       // Dev läuft mit eigener Bundle-ID, siehe scripts/dev-app.mjs und .github/workflows/pr-build.yml
       const id = variant === 'dev' ? `${BUNDLE_ID}.dev` : BUNDLE_ID
       void shell.openExternal(`x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=${id}`)
@@ -880,7 +878,6 @@ function startMcp(): void {
   void mcp.start()
 }
 
-// Bevorzugte Geräte aus den Einstellungen für Anrufe
 function pushPrefs(): void {
   calls?.setPreferredDevices({ camera: settings.preferredCamera, mic: settings.preferredMic, speaker: settings.preferredSpeaker })
 }
@@ -1107,7 +1104,7 @@ app.on('before-quit', () => {
   signatureModel.stop()
 })
 // Wartende Nutzungsdaten noch senden, höchstens zwei Sekunden lang. Ohne PostHog-Client
-// (kein Schlüssel) beendet sich die App wie bisher in einem Durchgang.
+// (kein Schlüssel) beendet sich die App in einem Durchgang.
 let analyticsDrain: 'idle' | 'running' | 'done' = 'idle'
 let shutdownWork: Promise<void> | undefined
 app.on('will-quit', (e) => {
@@ -1115,9 +1112,8 @@ app.on('will-quit', (e) => {
   e.preventDefault()
   if (analyticsDrain === 'running') return
   analyticsDrain = 'running'
-  // Ist nichts mehr zu senden, löst shutdown() noch während dieses Ereignisses auf. Ein app.quit()
-  // an dieser Stelle ignoriert Electron, weil es das Beenden gerade erst abbricht. Deshalb erst
-  // in der nächsten Runde der Ereignisschleife.
+  // Ist nichts mehr zu senden, löst shutdown() noch während dieses Ereignisses auf. Ein app.quit() hier
+  // ignoriert Electron, weil es das Beenden gerade erst abbricht, deshalb erst in der nächsten Runde.
   const unregister = Promise.race([shutdownWork, new Promise((r) => setTimeout(r, 2_000))])
   void Promise.all([analytics.shutdown(), unregister]).finally(() => {
     analyticsDrain = 'done'
@@ -1146,8 +1142,7 @@ void app.whenReady().then(() => {
     return
   }
   app.setAboutPanelOptions({ applicationName: appName, applicationVersion: app.getVersion(), iconPath: windowIcon() })
-  // Dev läuft als Electron.app aus node_modules und hätte sonst deren Icon. Das Dev-Icon
-  // zeigen Dock, App-Umschalter und Über-Fenster. Erzeugt von `pnpm run icons`.
+  // Dev läuft als Electron.app aus node_modules und hätte sonst deren Icon. Erzeugt von `pnpm run icons`,
   // PR-Builds bringen das Dev-Icon im Bundle mit.
   if (variant === 'dev' && !app.isPackaged) app.dock?.setIcon(join(app.getAppPath(), 'build/icon-dev.png'))
   refreshNotificationIcon()

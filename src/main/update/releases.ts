@@ -97,7 +97,7 @@ export function appImageAssetName(version: string, arch: string): string {
   return `Plenum-${version}-linux-${arch === 'x64' ? 'x86_64' : arch}.AppImage`
 }
 
-// Release passt zum Kanal der Installation: Stable-Installationen nehmen keine Vorabversionen.
+// Stable-Installationen nehmen keine Vorabversionen.
 function fitsChannel(r: GithubRelease, version: string, channel: UpdateChannel): boolean {
   return channelOf(version) === 'nightly' ? channel === 'nightly' : !r.prerelease
 }
@@ -152,7 +152,7 @@ export function releaseChangeItems(body: string | null | undefined): string[] {
 }
 
 // Änderungen aller Releases nach der installierten Version bis einschließlich `targetVersion`,
-// neueste zuerst. Wer mehrere Nightlies übersprungen hat, sieht so alles, was dazukommt.
+// neueste zuerst.
 // Ein Punkt, der schon in einem neueren Release steht, erscheint nur dort.
 export function changesSince(releases: GithubRelease[], currentVersion: string, targetVersion: string): ReleaseChanges[] {
   const channel = channelOf(currentVersion)

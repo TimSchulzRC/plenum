@@ -431,7 +431,7 @@ export class TeamsApi {
     // Die Graph- und Outlook-Tokens des Teams-Clients dürfen Calendars.ReadWrite. Graph legt die
     // Teams-Besprechung selbst an. Die Outlook-Felder dafür gibt es nur in der Beta-API.
     const tokens = this.engine.tokens
-    // Ein weiterer Kalender über seine ID, der Hauptkalender wie bisher über /me/events
+    // Ein weiterer Kalender über seine ID, der Hauptkalender über /me/events
     const path = ev.calendarId && ev.calendarId !== 'default' ? `me/calendars/${encodeURIComponent(ev.calendarId)}/events` : 'me/events'
     if (tokens.has('graph') || tokens.findBearer('graph.microsoft.com')) {
       tries.push(['graph', () => this.json('graph', `https://graph.microsoft.com/v1.0/${path}`, { method: 'POST', body: graphEventBody(ev) })])
@@ -536,8 +536,7 @@ export class TeamsApi {
   }
 
   // Outlook mit dem Mail-Token (nicht dem Such-Token), Anfrage in PascalCase, Antwort in camelCase.
-  // Bei 401 noch einmal mit dem Token, den SilentAuth inzwischen erneuert hat.
-  // Mit genau dem geprüften Token des eigenen Mandanten (Graph: Adresse oder App-ID als Audience). Vor
+  // Nur mit dem geprüften Token des eigenen Mandanten (Graph: Adresse oder App-ID als Audience). Vor
   // jedem Versuch prüfen, ob die Sitzung inzwischen als Gast läuft: dann kein fremdes Postfach. Bei 401
   // noch einmal mit dem Token, den SilentAuth inzwischen erneuert hat.
   private async mailRequest<T = any>(api: MailApi, url: string, init: { method?: string; body?: unknown } = {}): Promise<T> {

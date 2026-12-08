@@ -1,8 +1,6 @@
-// Hauptfenster. Schließen versteckt es nur, Plenum läuft im Hintergrund weiter. Bleibt es eine Weile
-// versteckt, gibt Plenum seinen Renderer frei (der größte Prozess der App) und baut es beim nächsten
-// Öffnen neu. Mitteilungen, Dock-Zahl, Synchronisierung und Anrufe laufen ohne die Oberfläche.
-// Was offen war (Ansicht, Auswahl), hebt diese Klasse auf. Navigation, die kommt, während die neue
-// Oberfläche noch lädt, wartet hier, bis sie restoreMainState aufruft.
+// Hauptfenster. Schließen versteckt es nur. Bleibt es eine Weile versteckt, gibt Plenum seinen Renderer
+// frei (der größte Prozess der App) und baut es beim nächsten Öffnen neu. Was offen war (Ansicht, Auswahl),
+// hebt diese Klasse auf; Navigation während des Ladens wartet, bis die Oberfläche restoreMainState aufruft.
 import type { BrowserWindow } from 'electron'
 import type { MainRestore, NavigateRequest, SavedNav } from '@shared/types'
 
@@ -55,7 +53,6 @@ export class MainWindow {
     return !!this.win && !this.win.isDestroyed() && this.win.isFocused()
   }
 
-  // Fenster zeigen und dort etwas öffnen
   navigate(nav: NavigateRequest): void {
     this.show()
     if (this.ready) this.opts.broadcast('navigate', nav)

@@ -1,8 +1,6 @@
-// Erzeugt die App-Icons der drei Kanäle aus einer gemeinsamen Marke: eine Scheibe mit
-// abgesetztem Punkt. Die Kanäle folgen dem System von Obtion (scripts/generate-icons.ts dort):
-// gleiche Marke, eigene Kachel und Akzentfarbe, Nightly unter einem Nachthimmel, Dev auf einer
-// Blaupause. Jeder Kanal hat eine dunkle und eine helle Fassung. Die App-Icons sind die dunklen,
-// die hellen zeigt die README im hellen GitHub-Theme.
+// Erzeugt die App-Icons der drei Kanäle (Stable, Nightly, Dev) nach dem System von Obtion
+// (scripts/generate-icons.ts dort). App-Icons sind die dunklen Fassungen, die hellen zeigt die
+// README im hellen GitHub-Theme.
 //
 // Aufruf: pnpm run icons. Schreibt assets/icons/*.svg, build/icon.icns (Stable),
 // build/icon-nightly.icns, build/icon-dev.icns (Bundle-Icon bei `pnpm run dev`) und die PNGs

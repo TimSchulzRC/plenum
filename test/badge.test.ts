@@ -19,6 +19,6 @@ test('Dock-Symbol zeigt die Summe der Punkte in der Leiste aller Konten', () => 
   const other = { unread: 0, teamsUnread: 4, activityUnread: 0 }
   assert.equal(chatBadge(work), 3)
   assert.equal(accountBadge(work), 6)
-  // vorher fehlten die Teams: 2 + 3 + 0 + 0 = 5 statt 10
+  // Mit Teams: 2 + 1 + 3 + 0 + 4 + 0 = 10, ohne sie nur 5
   assert.equal(dockBadge([work, other]), 10)
 })

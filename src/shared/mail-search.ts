@@ -52,7 +52,6 @@ export function exchangeMailSearch(query: string): string {
     })
 }
 
-// Alle Mails von und an eine Person
 export const personMailSearch = (address: string): string => `participants:${address.trim()}`
 
 // IMAP-Bedingung (Suchobjekt von imapflow) für eine Bedingung

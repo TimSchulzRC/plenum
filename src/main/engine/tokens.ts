@@ -96,7 +96,6 @@ export class TokenStore {
   // des Hauptkontos.
   ownTenant?: string
 
-  // Selbst geholten Token übernehmen (siehe SilentAuth)
   addOwn(t: { token: string; exp: number; aud: string; tid?: string }): void {
     if (!this.inOwnTenant(t.tid)) return
     this.own.set(`${t.aud}|${t.tid ?? ''}`, { ...t, at: Date.now() })

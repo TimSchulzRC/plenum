@@ -65,7 +65,6 @@ export async function chooseFolder(win: BrowserWindow | null): Promise<string | 
   return res.canceled || !res.filePaths[0] ? null : res.filePaths[0]
 }
 
-// Mehrere Anhänge in einen Ordner schreiben, ohne vorhandene Dateien zu überschreiben.
 export async function saveAttachmentsTo(dir: string, files: AttachmentFile[]): Promise<string[]> {
   const paths: string[] = []
   for (const f of files) paths.push(await writeNew(dir, f.name, f.data))

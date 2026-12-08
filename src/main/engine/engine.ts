@@ -95,7 +95,6 @@ export class Engine extends EventEmitter<EngineEvents> {
   checkReady(): void {
     if (this.status === 'ready' || this.quitting || !this.tokens.canSync()) return
     this.setStatus('ready')
-    // Anmelde-Cookies sofort auf die Platte schreiben
     void this.ses.cookies.flushStore().catch(() => undefined)
     this.emit('ready')
   }

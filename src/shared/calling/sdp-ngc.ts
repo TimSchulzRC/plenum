@@ -191,12 +191,9 @@ export function localToNgc(sdp: string, opts: LocalToNgcOptions): string {
     if (!has(s.lines, 'rtcp-mux')) s.lines.push('a=rtcp-mux')
     s.lines.push('a=x-data-protocol:sctp', 'a=sendrecv')
   }
-  // Bandbreite der Sitzung
   d.session = d.session.filter((l) => !l.startsWith('b='))
   d.session.push(`b=CT:${MAX_BANDWIDTH_KBPS}`)
-  // Labels
   for (const s of d.media) setAttr(s.lines, 'label', labelOf(s))
-  // CN/16000 raus
   removeCodec(firstOfType(d, 'audio'), { codec: 'CN', rate: 16000 })
   // Folgeangebot: ausgehandelte DTLS-Rolle statt actpass
   if (offer && opts.dtlsRole) for (const s of d.media) if (s.port !== 0 && value(s.lines, 'setup') === 'actpass') setAttr(s.lines, 'setup', opts.dtlsRole)

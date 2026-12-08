@@ -1203,8 +1203,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       hit = entry
     }
     // Namen jedes Mal aus dem Personenspeicher: Fehlte beim ersten Mal das Token, kommen sie beim
-    // nächsten @. Nicht auflösbare nicht bei jedem Tastendruck neu anfragen. Ohne Namen ließe sich
-    // niemand finden.
+    // nächsten @. Nicht auflösbare nicht bei jedem Tastendruck neu anfragen.
     const mris = await hit.mris
     await this.getPeople(mris.filter((m) => !this.unresolvable.has(m)))
     return mris
@@ -1562,8 +1561,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       contenttype: 'text',
       amsreferences: amsImageIds(images.html),
       imdisplayname: this.me?.displayName ?? '',
-      // Teams ersetzt beim Bearbeiten alle properties: die bisherigen mitschicken, dazu die
-      // Erwähnungen. Unbekannte Nachricht ohne Erwähnung: wie bisher ganz ohne properties.
+      // Teams ersetzt beim Bearbeiten alle properties: die bisherigen mitschicken, dazu die Erwähnungen.
       ...(kept || mentions.entries.length ? { properties: { ...kept, mentions: JSON.stringify(mentions.entries) } } : {})
     })
   }
@@ -1759,12 +1757,11 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return mailMatches(list, res?.value ?? [])
   }
 
-  // Welche Ordner-ID zu welchem Standardordner gehört, ändert sich nicht: einmal je Sitzung fragen
-  // Die Abfragen laufen nacheinander: Exchange drosselt schon bei wenigen gleichzeitigen Anfragen je
-  // Postfach (429, im Live-Test bei sieben). Was dabei scheitert, fragt der nächste Abruf erneut,
-  // was es nicht gibt (404, z. B. kein Archiv), nicht mehr. Die Zuordnung ändert sich nicht.
+  // Welche Ordner-ID zu welchem Standardordner gehört, ändert sich nicht: einmal je Sitzung fragen.
+  // Was scheitert, fragt der nächste Abruf erneut, was es nicht gibt (404, z. B. kein Archiv), nicht mehr.
   private mailKinds = new Map<string, MailFolderKind>()
-  // Alle Lesezugriffe auf das Postfach teilen sich vier Plätze, Geöffnetes vor Vorgeladenem
+  // Alle Lesezugriffe auf das Postfach teilen sich vier Plätze, Geöffnetes vor Vorgeladenem. Exchange
+  // drosselt schon bei wenigen gleichzeitigen Anfragen je Postfach (429, im Live-Test bei sieben).
   private mailLimit = new Limiter(4)
   private mailImages = new MailImageStore({
     list: (id, high) => this.mailLimit.run(() => listAttachments(this.api, id), high, id).then((att) => inlineToLoad(att.map(mapAttachment))),
@@ -1936,10 +1933,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
     void this.mailImages.load(id, false).catch(() => undefined)
   }
 
-  // Verlauf für die Chat-Ansicht, über alle Ordner: Anhänge je Mail, damit die Ansicht sie an die Blase
-  // hängt, mit der sie kamen (eingebettete Bilder zählen nicht, Mails ohne Anhang fragt die App nicht weiter
-  // ab), und die eigenen gesendeten Mails mit ihrem neuen Teil, damit die Ansicht auch Antworten zeigt, die
-  // nicht in der geöffneten Mail stehen.
+  // Verlauf für die Chat-Ansicht über alle Ordner: Anhänge je Mail für die passende Blase (ohne eingebettete
+  // Bilder, nur Mails mit Anhang) und die eigenen gesendeten Mails mit ihrem neuen Teil, damit auch Antworten
+  // erscheinen, die nicht in der geöffneten Mail stehen.
   async getMailThread(conversationId: string, background = false): Promise<MailThread> {
     const high = !background
     const [res] = await Promise.all([this.mailLimit.run(() => this.api.mailConversation(conversationId), high), this.resolveMailKinds()])

@@ -1,11 +1,8 @@
-// Auswertung der Prozessmessung (resource_usage): ordnet die Prozesse aus app.getAppMetrics()
-// den Fenstern in der Sitzung eines Kontos (Anmeldefenster), den eigenen Fenstern und den Hilfsprozessen
-// von Electron zu und
-// rechnet RAM und CPU je Rolle aus. Ohne Electron, damit die Tests sie direkt aufrufen können.
+// Auswertung der Prozessmessung (resource_usage) je Rolle: Anmeldefenster der Konten, eigene Fenster,
+// Hilfsprozesse von Electron. Ohne Electron, damit die Tests sie direkt aufrufen können.
 // Die Messung selbst steht in resource-monitor.ts, die Eigenschaften in docs/analytics.md.
 import type { AnalyticsProps } from '@shared/analytics'
 
-// Ein Prozess zu einem Zeitpunkt, aus Electrons ProcessMetric
 export interface ProcSample {
   pid: number
   // Startzeit in ms, unterscheidet einen wiederverwendeten pid

@@ -1,6 +1,5 @@
-// Kleiner XML-Leser für die Antworten von CalDAV (WebDAV multistatus). Namensräume zählen nicht:
-// Jedes Element heißt nach seinem lokalen Namen, „D:href“ und „href“ sind dasselbe. Für die paar
-// Eigenschaften, die die App liest, reicht das. Ohne Electron-Abhängigkeit, damit die Tests sie laden.
+// Kleiner XML-Leser für CalDAV-Antworten (WebDAV multistatus). Namensräume zählen nicht: „D:href“ und „href“
+// sind dasselbe. Ohne Electron-Abhängigkeit, damit die Tests ihn laden.
 
 export interface XmlNode {
   name: string
