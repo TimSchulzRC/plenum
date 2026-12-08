@@ -1,14 +1,18 @@
 import { Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Tooltip } from '@fluentui/react-components'
-import { ArrowLeft20Regular, ArrowRight20Regular, Search20Regular, MoreHorizontal20Regular, Settings20Regular, ArrowSync20Regular } from '@fluentui/react-icons'
+import { ArrowLeft20Regular, ArrowRight20Regular, Search20Regular, MoreHorizontal20Regular, Settings20Regular, ArrowSync20Regular, Mail20Regular } from '@fluentui/react-icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { orderAccounts, primaryAccountId } from '@shared/accounts'
 import { interleave, searchChannels, searchChats } from '@shared/search'
-import type { Person } from '@shared/types'
+import { personMailSearch } from '@shared/mail-search'
+import type { MailSummary, Person } from '@shared/types'
 import { t } from '@shared/i18n'
 import { api } from '../api'
-import { AccountScope, useStore } from '../store'
+import { listTime } from '../lib/format'
+import { addressLabel } from '../lib/mail'
+import { requestMailSearch, type MailSearchRequest } from '../lib/mail-open'
+import { AccountScope, useMailAccounts, useStore } from '../store'
 import { AccountTag, useAccounts } from './AccountGroups'
-import { ChatAvatar, PersonAvatar, TeamAvatar } from './Avatars'
+import { ChatAvatar, MailAvatar, PersonAvatar, TeamAvatar } from './Avatars'
 import { ProfileMenu } from './ProfileMenu'
 
 export function TitleBar(): JSX.Element {
@@ -74,6 +78,9 @@ export function statusText(s: string): string {
 
 type PersonHit = { accountId: string; item: Person }
 
+// Wie viele Mails die Suchleiste zeigt, der Rest steht im Mail-Bereich
+const MAIL_HITS = 5
+
 // Sucht in allen Konten und Gastmandanten. Treffer öffnen im Konto, aus dem sie stammen.
 function GlobalSearch(): JSX.Element {
   const { accounts, multi, color, byId } = useAccounts()
@@ -89,6 +96,15 @@ function GlobalSearch(): JSX.Element {
     return [...ready.filter((a) => a.id === primary), ...ready.filter((a) => a.id !== primary)].map((a) => a.id)
   }, [accounts])
   const searchKey = searchable.join(',')
+  // Postfächer: Microsoft-Konten ohne Gastzugänge und iCloud. Farben und Namen kennt useAccounts nur für
+  // Microsoft, iCloud-Treffer zeigen ihr Konto daher nicht.
+  const mailboxes = useMailAccounts()
+  const mailKey = mailboxes
+    .filter((a) => a.status === 'ready')
+    .map((a) => a.id)
+    .join(',')
+  // Mit der Eingabe, zu der sie gehören: Ältere Treffer bleiben nicht stehen, während die neue Suche läuft
+  const [mailHits, setMailHits] = useState<{ query: string; items: MailSummary[] }>({ query: '', items: [] })
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -121,6 +137,23 @@ function GlobalSearch(): JSX.Element {
     }
   }, [q, searchKey])
 
+  // Mails aller Postfächer, die neuesten zuerst. Exchange sucht im ganzen Postfach, darum erst ab drei Zeichen.
+  useEffect(() => {
+    const ids = mailKey.split(',').filter(Boolean)
+    const query = q.trim()
+    if (!ids.length || query.length < 3) return
+    let alive = true
+    const timer = setTimeout(() => {
+      void Promise.all(ids.map((id) => api.searchMail(id, query, undefined, MAIL_HITS).then((p) => p.items, () => [] as MailSummary[]))).then(
+        (lists) => alive && setMailHits({ query, items: lists.flat().sort((a, b) => b.received - a.received).slice(0, MAIL_HITS) })
+      )
+    }, 350)
+    return () => {
+      alive = false
+      clearTimeout(timer)
+    }
+  }, [q, mailKey])
+
   const sources = useMemo(() => orderAccounts(accounts).flatMap((a) => (snapshots[a.id] ? [{ accountId: a.id, chats: snapshots[a.id].chats, teams: snapshots[a.id].teams }] : [])), [accounts, snapshots])
   const chats = useMemo(() => searchChats(sources, q), [q, sources])
   const channels = useMemo(() => searchChannels(sources, q), [q, sources])
@@ -140,6 +173,13 @@ function GlobalSearch(): JSX.Element {
     useStore.getState().open(accountId, { chatId, newChat: false, channelId: undefined }, 'chat')
     close()
   }
+  const showMail = (request: MailSearchRequest) => {
+    close()
+    requestMailSearch(request)
+    useStore.getState().setView('mail')
+  }
+  const canSearchMail = mailKey.length > 0 && q.trim().length >= 2
+  const mails = mailHits.query === q.trim() ? mailHits.items : []
   const tag = (accountId: string) => (multi ? <AccountTag account={byId(accountId)} color={color(accountId)} /> : null)
 
   return (
@@ -161,11 +201,12 @@ function GlobalSearch(): JSX.Element {
             if (e.key === 'Enter') {
               if (chats[0]) openChat(chats[0].accountId, chats[0].item.id)
               else if (people[0]) void openPerson(people[0])
+              else if (canSearchMail) showMail({ query: q })
             }
           }}
         />
       </div>
-      {open && q.trim().length > 0 && (chats.length > 0 || people.length > 0 || channels.length > 0) && (
+      {open && q.trim().length > 0 && (chats.length > 0 || people.length > 0 || channels.length > 0 || canSearchMail) && (
         <div className="search-results" onMouseDown={(e) => e.preventDefault()}>
           {chats.length > 0 && <div className="group-title">{t('Chats')}</div>}
           {chats.map(({ accountId, item: c }) => (
@@ -205,8 +246,40 @@ function GlobalSearch(): JSX.Element {
                 <div className="p-sub">{[p.item.jobTitle, p.item.email].filter(Boolean).join(' · ')}</div>
               </div>
               {tag(p.accountId)}
+              {mailKey && p.item.email && (
+                <button
+                  className="icon-btn row-action"
+                  title={t('E-Mails mit {name}', { name: p.item.displayName })}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    showMail({ query: personMailSearch(p.item.email!), label: t('E-Mails mit {name}', { name: p.item.displayName }) })
+                  }}
+                >
+                  <Mail20Regular />
+                </button>
+              )}
             </div>
           ))}
+          {canSearchMail && <div className="group-title">{t('E-Mails')}</div>}
+          {canSearchMail &&
+            mails.map((m) => (
+              <div key={`${m.accountId}|${m.id}`} className="person-row" onClick={() => showMail({ query: q, open: m })}>
+                <MailAvatar accountId={m.accountId} address={m.from} size={24} />
+                <div className="grow">
+                  <div className="p-name">{m.subject}</div>
+                  <div className="p-sub">{[addressLabel(m.from), listTime(m.received)].filter(Boolean).join(' · ')}</div>
+                </div>
+                {byId(m.accountId) ? tag(m.accountId) : null}
+              </div>
+            ))}
+          {canSearchMail && (
+            <div className="person-row" onClick={() => showMail({ query: q })}>
+              <span className="row-icon">
+                <Search20Regular />
+              </span>
+              <div className="p-name grow">{t('Alle E-Mails zu „{query}“', { query: q.trim() })}</div>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -37,7 +37,9 @@ import {
   WeatherMoon20Regular,
   WeatherSunny20Regular,
   Chat20Regular,
-  DocumentText20Regular
+  DocumentText20Regular,
+  Search20Regular,
+  Dismiss16Regular
 } from '@fluentui/react-icons'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { MAIL_FILE_LINK, MAIL_SWIPE_DEFAULTS, type AccountInfo, type MailAddress, type MailAttachment, type MailFolder, type MailFolderKind, type MailImages, type MailMessage, type MailReplyKind, type MailSummary } from '@shared/types'
@@ -54,7 +56,7 @@ import { HOVER_DELAY } from '../lib/prefetch'
 import { mailDocument, type ChatFile, type ChatOptions } from '../lib/mail-html'
 import { modelRanges, modelRequest, type SigRange } from '../lib/mail-signature'
 import { setMailUnread } from '../lib/mail-unread'
-import { useMailOpenRequest } from '../lib/mail-open'
+import { useMailOpenRequest, useMailSearchRequest } from '../lib/mail-open'
 import { useMailSwipe, type SwipeAction, type SwipeSide } from '../lib/mail-swipe'
 import { keyBelongsElsewhere, mailKeyAction, type MailKeyAction } from '@shared/mail-keys'
 import { track } from '../analytics'
@@ -66,9 +68,13 @@ import { PaneResizer } from '../components/PaneResizer'
 import { COLUMNS } from '../lib/pane-width'
 import { MailAvatar } from '../components/Avatars'
 
-type Sel = { kind: 'all' } | { kind: 'folder'; accountId: string; folderId: string; name: string; folderKind?: MailFolderKind }
+type Place = { kind: 'all' } | { kind: 'folder'; accountId: string; folderId: string; name: string; folderKind?: MailFolderKind }
+// Suche in allen Konten und Ordnern. back: wohin Leeren der Suche zurückführt.
+type Sel = Place | { kind: 'search'; query: string; label?: string; back: Place }
+// search: Suchergebnisse statt eines Ordners (folderId ist dann nur der Schlüssel der Quelle)
+type Want = { accountId: string; folderId: string; search?: string }
 // older: über „mehr laden“ geholte ältere Zeilen. Nur die bleiben beim Abgleich der ersten Seite stehen.
-type Source = { accountId: string; folderId: string; items: MailSummary[]; next?: string; error?: string; older?: MailSummary[] }
+type Source = Want & { items: MailSummary[]; next?: string; error?: string; older?: MailSummary[] }
 // draft: Entwurf, immer frisch laden
 // conversationId aus der Liste: Die Anhänge des Verlaufs laden dann gleichzeitig mit der Mail
 type Open = { accountId: string; id: string; draft?: boolean; conversationId?: string }
@@ -165,10 +171,12 @@ export function MailView(): JSX.Element {
   }, [readyKey])
   const loadFolders = (force = false) => folderLoads.current(force)
 
-  const wanted = useMemo<{ accountId: string; folderId: string }[]>(() => {
+  const wanted = useMemo<Want[]>(() => {
+    // Gesucht wird in allen verbundenen Konten
+    if (sel.kind === 'search') return readyKey.split(',').filter(Boolean).map((accountId) => ({ accountId, folderId: `search:${sel.query}`, search: sel.query }))
     if (sel.kind === 'all') return inboxKey.split(',').filter(Boolean).map((accountId) => ({ accountId, folderId: 'inbox' }))
     return [{ accountId: sel.accountId, folderId: sel.folderId }]
-  }, [sel, inboxKey])
+  }, [sel, inboxKey, readyKey])
   const wantedKey = wanted.map((w) => `${w.accountId}:${w.folderId}`).join(',')
 
   // Liste laden. Gespeicherte Listen stehen sofort da, dann der aktuelle Stand (ein frischer gespeicherter
@@ -218,7 +226,8 @@ export function MailView(): JSX.Element {
       }
       const k = `${w.accountId}|${w.folderId}`
       try {
-        const p = await loadList(w.accountId, w.folderId, force)
+        // Suchergebnisse kommen immer frisch, ohne Speicher
+        const p = w.search !== undefined ? await api.searchMail(w.accountId, w.search) : await loadList(w.accountId, w.folderId, force)
         if (!alive) return
         put({ ...w, items: p.items, next: p.next })
         retries.delete(k)
@@ -249,7 +258,8 @@ export function MailView(): JSX.Element {
     // Neu laden (Knopf) holt immer den aktuellen Stand
     load(reload !== lastReload.current, true)
     lastReload.current = reload
-    const timer = setInterval(() => load(true), 60_000)
+    // Suchergebnisse bleiben stehen, bis man neu sucht oder neu lädt
+    const timer = wanted.some((w) => w.search !== undefined) ? undefined : setInterval(() => load(true), 60_000)
     return () => {
       alive = false
       clearInterval(timer)
@@ -312,16 +322,17 @@ export function MailView(): JSX.Element {
   // Ältere Mails nachladen. Jede Seite landet nur in ihrer Quelle, und nur, wenn die noch denselben
   // Cursor hat: Nach einem Ordnerwechsel oder Neuladen fällt die Antwort weg, und zwischendurch
   // gelesene oder gelöschte Mails bleiben, wie sie sind.
-  const loadMore = async () => {
+  // auto: ohne Scrollen nachgeladen, dann keine Quelle mit Fehler, sonst ginge es endlos weiter
+  const loadMore = async (auto = false) => {
     if (!sources || loadingMore) return
     setLoadingMore(true)
     await Promise.all(
       sources
-        .filter((s) => s.next)
-        .map(async ({ accountId, folderId, next: cursor }) => {
+        .filter((s) => s.next && !(auto && s.error))
+        .map(async ({ accountId, folderId, search, next: cursor }) => {
           const same = (s: Source) => s.accountId === accountId && s.folderId === folderId && s.next === cursor
           try {
-            const p = await api.listMail(accountId, folderId, cursor)
+            const p = search !== undefined ? await api.searchMail(accountId, search, cursor) : await api.listMail(accountId, folderId, cursor)
             setSources(
               (prev) =>
                 prev &&
@@ -357,6 +368,35 @@ export function MailView(): JSX.Element {
   // (auch wenn man während des Sendens dorthin gewechselt hat)
   const selRef = useRef(sel)
   selRef.current = sel
+
+  // Suche: Tippen sucht nach einer kurzen Pause, Enter sofort, Leeren führt zum Ordner davor zurück
+  const [searchText, setSearchText] = useState('')
+  const runSearch = (text: string, from: 'mail' | 'global' | 'person' = 'mail', label?: string) => {
+    const query = text.trim()
+    const cur = selRef.current
+    if (!query) {
+      if (cur.kind === 'search') setSel(cur.back)
+      return
+    }
+    if (cur.kind === 'search' && cur.query === query && (label === undefined || cur.label === label)) return
+    track('mail_searched', { from })
+    setSel({ kind: 'search', query, label, back: cur.kind === 'search' ? cur.back : cur })
+    setOpen(null)
+  }
+  const clearSearch = () => {
+    setSearchText('')
+    runSearch('')
+  }
+  useEffect(() => {
+    const cur = selRef.current
+    const query = searchText.trim()
+    if (cur.kind === 'search' ? cur.query === query : !query) return
+    if (!query) return runSearch('')
+    if (query.length < 2) return
+    const timer = setTimeout(() => runSearch(query), 500)
+    return () => clearTimeout(timer)
+    // Nur auf die Eingabe reagieren
+  }, [searchText])
   const refreshFolder = (accountId: string, kind: MailFolderKind) => {
     const id = staleFolder(accountId, kind)
     const cur = selRef.current
@@ -366,8 +406,16 @@ export function MailView(): JSX.Element {
 
   // Ungelesen-Zahl im Ordner und an der Seitenleiste sofort anpassen, der nächste Abruf bestätigt sie
   // pending: Die Änderung auf dem Server läuft noch, die zurückgegebene Funktion meldet ihr Ende
-  const bumpUnread = (accountId: string, delta: number, pending = false) => {
-    const folderId = sel.kind === 'folder' ? sel.folderId : 'inbox'
+  // In der Suche zählt der Ordner des Treffers. Ist er unbekannt (Unterordner), zählt erst der nächste Abruf.
+  const bumpUnread = (m: { accountId: string; id: string }, delta: number, pending = false) => {
+    const accountId = m.accountId
+    let folderId = sel.kind === 'folder' ? sel.folderId : 'inbox'
+    if (sel.kind === 'search') {
+      const hit = items.find((x) => key(x) === key(m))
+      const f = hit && folderOf(hit)
+      if (!f) return () => undefined
+      folderId = f.kind === 'inbox' ? 'inbox' : f.id
+    }
     const bump = (cur: MailFolder[]) => cur.map((x) => (x.id === folderId || (folderId === 'inbox' && x.kind === 'inbox') ? { ...x, unread: Math.max(0, x.unread + delta) } : x))
     const settle = noteUnreadBump(accountId, folderId, delta, pending)
     setFolders((f) => {
@@ -385,12 +433,12 @@ export function MailView(): JSX.Element {
     setCompose(null)
     setOpen({ accountId: m.accountId, id: m.id, draft: m.isDraft || undefined, conversationId: m.conversationId })
     if (!m.isRead && !m.isDraft) {
-      const done = [patchItem(m, { isRead: true }, true), bumpUnread(m.accountId, -1, true)]
+      const done = [patchItem(m, { isRead: true }, true), bumpUnread(m, -1, true)]
       void api
         .setMailRead(m.accountId, m.id, true)
         .catch(() => {
           patchItem(m, { isRead: false })
-          bumpUnread(m.accountId, 1)
+          bumpUnread(m, 1)
         })
         .finally(() => {
           done.forEach((f) => f())
@@ -408,6 +456,7 @@ export function MailView(): JSX.Element {
     if (!mailRequest || !byId(mailRequest.accountId)) return
     useMailOpenRequest.setState({ request: null })
     const { accountId, id } = mailRequest
+    setSearchText('')
     if (multi) setSel((cur) => (cur.kind === 'all' ? cur : { kind: 'all' }))
     else setSel({ kind: 'folder', accountId, folderId: 'inbox', name: t('Posteingang'), folderKind: 'inbox' })
     const known = items.find((m) => m.accountId === accountId && m.id === id)
@@ -416,17 +465,28 @@ export function MailView(): JSX.Element {
     // Nur auf neue Anfragen reagieren, Liste und Konten gelten so, wie sie gerade sind
   }, [mailRequest])
 
+  // Suche aus der globalen Suche (⌘E): Ergebnisse zeigen, eine angeklickte Mail gleich öffnen
+  const searchRequest = useMailSearchRequest((s) => s.request)
+  useEffect(() => {
+    if (!searchRequest) return
+    useMailSearchRequest.setState({ request: null })
+    setSearchText(searchRequest.query)
+    runSearch(searchRequest.query, searchRequest.label ? 'person' : 'global', searchRequest.label)
+    if (searchRequest.open && byId(searchRequest.open.accountId)) openMail(searchRequest.open)
+    // Nur auf neue Anfragen reagieren
+  }, [searchRequest])
+
   // Gelesen/ungelesen umschalten, auch per Wischen: sofort in Liste und Zahlen, bei Fehler zurück
   const toggleRead = (m: MailSummary) => {
     const isRead = !m.isRead
     // Wie „Als ungelesen markieren“ im Lesebereich: Die Mail schließt, sonst wäre sie gleich wieder gelesen
     if (!isRead && open && key(open) === key(m)) setOpen(null)
-    const done = [patchItem(m, { isRead }, true), bumpUnread(m.accountId, isRead ? -1 : 1, true)]
+    const done = [patchItem(m, { isRead }, true), bumpUnread(m, isRead ? -1 : 1, true)]
     void api
       .setMailRead(m.accountId, m.id, isRead)
       .catch(() => {
         patchItem(m, { isRead: m.isRead })
-        bumpUnread(m.accountId, isRead ? 1 : -1)
+        bumpUnread(m, isRead ? 1 : -1)
       })
       .finally(() => {
         done.forEach((f) => f())
@@ -460,7 +520,7 @@ export function MailView(): JSX.Element {
     void (action === 'delete' ? api.deleteMail(m.accountId, m.id) : api.archiveMail(m.accountId, m.id))
       .then(() => {
         removeItem(m)
-        if (!m.isRead) bumpUnread(m.accountId, -1)
+        if (!m.isRead) bumpUnread(m, -1)
         refreshFolder(m.accountId, action === 'delete' ? 'deleteditems' : 'archive')
       })
       .catch(() => undefined)
@@ -509,12 +569,20 @@ export function MailView(): JSX.Element {
   }, [])
 
   const scrollRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  // Suchseiten können kurz sein (Teams-Einträge fallen weg). Füllen sie die Liste nicht, gibt es nichts zu
+  // scrollen, also gleich die nächste Seite holen. Nur Quellen ohne Fehler, sonst ginge es endlos weiter.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (sel.kind === 'search' && el && !loadingMore && (sources ?? []).some((s) => s.next && !s.error) && el.scrollHeight <= el.clientHeight) void loadMore(true)
+  })
   const swipeLeft = useStore((s) => s.settings?.mailSwipeLeft ?? MAIL_SWIPE_DEFAULTS.left)
   const swipeRight = useStore((s) => s.settings?.mailSwipeRight ?? MAIL_SWIPE_DEFAULTS.right)
   const swipeActions = useMemo(() => ({ left: swipeLeft, right: swipeRight }), [swipeLeft, swipeRight])
   const swiping = useMailSwipe(scrollRef, swipeActions, onSwipe)
 
-  const selectFolder = (next: Sel) => {
+  const selectFolder = (next: Place) => {
+    setSearchText('')
     setSel(next)
     setOpen(null)
   }
@@ -522,8 +590,11 @@ export function MailView(): JSX.Element {
   const defaultAccount = () =>
     (senders.find((a) => a.id === primaryId && a.status === 'ready') ?? senders.find((a) => a.status === 'ready') ?? senders[0])?.id ?? ''
 
-  const listTitle = sel.kind === 'all' ? t('Alle Posteingänge') : sel.name
-  const showTo = sel.kind === 'folder' && (sel.folderKind === 'sentitems' || sel.folderKind === 'drafts')
+  const listTitle = sel.kind === 'all' ? t('Alle Posteingänge') : sel.kind === 'search' ? (sel.label ?? t('Suchergebnisse')) : sel.name
+  // Ordner eines Treffers (die Suche geht über alle Ordner)
+  const folderOf = (m: MailSummary) => (m.folderId ? folders[m.accountId]?.list?.find((f) => f.id === m.folderId) : undefined)
+  const toKinds: (MailFolderKind | undefined)[] = ['sentitems', 'drafts']
+  const showTo = (m: MailSummary) => toKinds.includes(sel.kind === 'folder' ? sel.folderKind : sel.kind === 'search' ? folderOf(m)?.kind : undefined)
 
   if (!accounts.length) {
     return (
@@ -621,6 +692,30 @@ export function MailView(): JSX.Element {
             </span>
           )}
         </div>
+        <div className="mail-search">
+          <div className="search-box">
+            <Search20Regular />
+            <input
+              ref={searchRef}
+              value={searchText}
+              placeholder={t('In E-Mails suchen')}
+              title={t('Wörter oder Felder wie von:anna, an:kunde.de, betreff:Angebot')}
+              onChange={(e) => setSearchText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') runSearch(searchText)
+                if (e.key === 'Escape') {
+                  e.stopPropagation()
+                  clearSearch()
+                }
+              }}
+            />
+            {searchText && (
+              <button className="clear" title={t('Suche leeren')} onClick={clearSearch}>
+                <Dismiss16Regular />
+              </button>
+            )}
+          </div>
+        </div>
         {errors.length > 0 && (
           <div className="banner mail-banner">
             <Warning20Regular />
@@ -642,12 +737,14 @@ export function MailView(): JSX.Element {
           )}
           {sources && !items.length && !errors.length && !pending && (
             <div className="folder-note" style={{ padding: 24, textAlign: 'center' }}>
-              {wanted.length ? t('Keine Mails') : t('Kein Konto verbunden')}
+              {!wanted.length ? t('Kein Konto verbunden') : sel.kind === 'search' ? t('Keine Treffer') : t('Keine Mails')}
             </div>
           )}
           {items.map((m, i) => {
             const selected = !!open && open.accountId === m.accountId && open.id === m.id
-            const who = showTo ? m.to.map(addressLabel).join(', ') || t('(Keine Empfänger)') : addressLabel(m.from) || t('(Unbekannt)')
+            const toRow = showTo(m)
+            const who = toRow ? m.to.map(addressLabel).join(', ') || t('(Keine Empfänger)') : addressLabel(m.from) || t('(Unbekannt)')
+            const folder = sel.kind === 'search' ? folderOf(m) : undefined
             const group = groups[i]
             return (
               <Fragment key={key(m)}>
@@ -659,11 +756,12 @@ export function MailView(): JSX.Element {
                       return action === 'none' ? null : <SwipePane key={side} side={side} action={action} m={m} />
                     })}
                   <div className={`mail-item ${m.isRead ? '' : 'unread'} ${selected ? 'selected' : ''}`} onClick={() => openMail(m)} {...hoverProps(m)}>
-                    {multi && sel.kind === 'all' && <span className="acct-bar" style={{ background: color(m.accountId) }} />}
-                    <MailAvatar accountId={m.accountId} address={showTo ? m.to[0] : m.from} name={who} />
+                    {multi && sel.kind !== 'folder' && <span className="acct-bar" style={{ background: color(m.accountId) }} />}
+                    <MailAvatar accountId={m.accountId} address={toRow ? m.to[0] : m.from} name={who} />
                     <div className="mail-main">
                       <div className="row1">
                         <span className="name">{m.isDraft ? <span className="draft">{t('[Entwurf]')} </span> : null}{who}</span>
+                        {folder && <span className="mail-folder">{folder.name}</span>}
                         <span className="time">{listTime(m.received)}</span>
                       </div>
                       <div className="row2">
@@ -719,19 +817,19 @@ export function MailView(): JSX.Element {
             onSent={(at, forward) => {
               // Hinweis „beantwortet“ oder „weitergeleitet“ im Posteingang gleich, der nächste Abruf bestätigt ihn
               const cur = selRef.current
-              if (!open.draft && (cur.kind === 'all' || cur.folderKind === 'inbox')) patchItem(open, { repliedAt: at, repliedForward: forward })
+              if (!open.draft && (cur.kind === 'all' || (cur.kind === 'folder' && cur.folderKind === 'inbox'))) patchItem(open, { repliedAt: at, repliedForward: forward })
               refreshFolder(open.accountId, 'sentitems')
             }}
             onUnread={async (m) => {
               await api.setMailRead(m.accountId, m.id, false)
               patchItem(m, { isRead: false })
-              bumpUnread(m.accountId, 1)
+              bumpUnread(m, 1)
               setOpen(null)
             }}
             onDelete={async (m) => {
               await api.deleteMail(m.accountId, m.id)
               removeItem(m)
-              if (!m.isRead) bumpUnread(m.accountId, -1)
+              if (!m.isRead) bumpUnread(m, -1)
               refreshFolder(m.accountId, 'deleteditems')
               setOpen(null)
             }}

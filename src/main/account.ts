@@ -8,7 +8,7 @@ import { TeamsApi, ApiError, clientMessageId } from './engine/api'
 import { amsImageIds, replaceInlineImages } from './engine/ams'
 import { channelFilesTarget, chatFilesTarget, filesEntry, inviteMembers, inviteRecipients, uploadDriveFile, type UploadTarget } from './engine/chat-files'
 import { inlineToLoad, Limiter, MailImageStore, type ImageEntry } from './engine/mail-images'
-import { contentId, mapAttachment, mapFolder, mapMessage, mapReply, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
+import { contentId, isTeamsItem, mapAttachment, mapFolder, mapMessage, mapReply, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
 import { mailSignatures, parseSignatureBodies, parseSignatureList, signatureBodiesUrl, signatureListUrl } from './engine/outlook-signatures'
 import { MailDirectory, mailMatches } from './engine/mail-people'
 import { MAIL_WATCH_INTERVAL, MailWatch } from './mail-watch'
@@ -64,6 +64,7 @@ import type {
   Team,
   TenantInfo
 } from '@shared/types'
+import { exchangeMailSearch } from '@shared/mail-search'
 import { unreadChats, unreadTeams } from '@shared/badge'
 import { log } from './log'
 import { analytics } from './analytics'
@@ -1867,6 +1868,23 @@ export class AccountService extends EventEmitter<AccountEvents> {
       log.warn(`[${this.id}] Gesendete Mails für den Posteingang nicht geladen: ${errorSummary(e)}`)
       return items
     }
+  }
+
+  // Suche der App im ganzen Postfach (alle Ordner), Exchange sortiert die Treffer nach Datum. Teams-Einträge
+  // (Anrufprotokolle, Chats) fallen weg. Bleibt davon zu wenig übrig, die nächsten Seiten dazu, höchstens vier.
+  async searchMail(query: string, next?: string, top = 25): Promise<MailPage> {
+    const search = exchangeMailSearch(query)
+    if (!search) return { items: [] }
+    const items: MailSummary[] = []
+    let cursor = next
+    for (let page = 0; page < 4 && items.length < top; page++) {
+      const res = await this.mailLimit.run(() => this.api.mailQuery({ search, top, messageClass: true }, cursor), true)
+      const raw: any[] = res?.value ?? []
+      items.push(...raw.filter((m) => !isTeamsItem(m)).map((m) => mapSummary(m, this.id)))
+      cursor = res?.['@odata.nextLink'] || undefined
+      if (!cursor) break
+    }
+    return { items, next: cursor }
   }
 
   // Für den MCP-Server: Ordner oder ganzes Postfach, neueste zuerst
