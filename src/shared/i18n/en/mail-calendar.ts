@@ -75,7 +75,6 @@ export default {
   'Verwerfen': 'Discard',
   'Von': 'From',
   'An': 'To',
-  'name@firma.de, …': 'name@company.com, …',
   'Betreff': 'Subject',
   'Betreff hinzufügen': 'Add a subject',
   'Entfernen': 'Remove',

@@ -1,9 +1,9 @@
 import { Popover, PopoverSurface, Tag, TagGroup, useFieldControlProps_unstable } from '@fluentui/react-components'
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Person } from '@shared/types'
 import { t } from '@shared/i18n'
 import { api } from '../api'
-import { takeAddresses } from '../lib/calendar'
+import { parseAttendees, takeAddresses } from '../lib/calendar'
 import { PersonAvatar } from './Avatars'
 
 const MAX = 6
@@ -18,7 +18,13 @@ export interface Attendee {
   accountId?: string
 }
 
-// Teilnehmerfeld im Dialog „Neuer Termin“, wie in Teams und Outlook: Jeder Eingeladene steht als Chip
+// Alle Adressen des Felds: die Chips und was an fertigen Adressen noch als Text dasteht
+export function attendeeAddresses(value: Attendee[], text: string): string[] {
+  const chips = value.map((a) => a.address)
+  return [...chips, ...parseAttendees(text).valid.filter((v) => !chips.some((c) => c.toLowerCase() === v.toLowerCase()))]
+}
+
+// Teilnehmerfeld im Dialog „Neuer Termin“ und Empfängerfeld beim Verfassen von Mails, wie in Teams und Outlook: Jeder Eingeladene steht als Chip
 // mit Kreuz zum Entfernen im Feld. Beim Tippen eines Namens schlägt das Verzeichnis des Kontos Personen
 // vor, die Wahl wird ein Chip mit Bild. Adressen von außerhalb werden ein Chip, sobald ein Komma,
 // Semikolon oder Leerzeichen folgt, mit Enter oder beim Verlassen des Felds. Was keine Adresse ist,
@@ -31,7 +37,10 @@ export function AttendeesInput({
   text,
   onTextChange,
   disabled,
-  placeholder
+  placeholder,
+  label = t('Teilnehmer##Termin'),
+  autoFocus,
+  after
 }: {
   accountId?: string
   ownAddress?: string
@@ -41,6 +50,11 @@ export function AttendeesInput({
   onTextChange: (text: string) => void
   disabled?: boolean
   placeholder?: string
+  // Name der Chip-Liste für Bildschirmleser
+  label?: string
+  autoFocus?: boolean
+  // Am Ende des Felds, etwa der Knopf für Cc
+  after?: ReactNode
 }): JSX.Element {
   // Beschriftung und Hinweis des umgebenden Field ans Textfeld binden
   const field = useFieldControlProps_unstable({}, { supportsLabelFor: true })
@@ -160,7 +174,7 @@ export function AttendeesInput({
         }}
       >
         {value.length > 0 && (
-          <TagGroup className="attendee-chips" size="small" disabled={disabled} onDismiss={(_e, d) => remove(String(d.value))} aria-label={t('Teilnehmer##Termin')}>
+          <TagGroup className="attendee-chips" size="small" disabled={disabled} onDismiss={(_e, d) => remove(String(d.value))} aria-label={label}>
             {value.map((a) => (
               <Tag
                 key={a.address}
@@ -180,6 +194,7 @@ export function AttendeesInput({
         <input
           ref={inputRef}
           className="attendee-text"
+          autoFocus={autoFocus}
           disabled={disabled}
           value={text}
           placeholder={value.length ? undefined : placeholder}
@@ -202,6 +217,7 @@ export function AttendeesInput({
           }}
           onKeyDown={onKeyDown}
         />
+        {after}
       </div>
       <Popover
         open={open}
