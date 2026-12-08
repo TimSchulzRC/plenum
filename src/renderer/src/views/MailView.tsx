@@ -1022,14 +1022,15 @@ function MailReader({
   const modelSig = modelOn ? modelCache.get(modelKey) : undefined
   // Verlauf (nur Chat-Ansicht): Anhänge der übrigen Mails für die Blasen der zitierten Nachrichten und
   // eigene Antworten, die nicht in dieser Mail stehen. Schon geladen: gleich im ersten Dokument, sonst
-  // lüde das iframe kurz nach dem Öffnen noch einmal. threadTick > 0: nach dem Senden neu vom Server.
+  // lüde das iframe kurz nach dem Öffnen noch einmal. Beim Öffnen und nach dem Senden (threadTick) trotzdem
+  // neu vom Server: Eine Antwort kann inzwischen aus Outlook dazugekommen sein.
   const conversationId = target.conversationId ?? base?.conversationId
   const [thread, setThread] = useState(() => (conversationId ? cachedThread(target.accountId, conversationId) : undefined))
   const [threadTick, setThreadTick] = useState(0)
   useEffect(() => {
     if (!chat || !conversationId) return
     let alive = true
-    loadThread(target.accountId, conversationId, { fresh: threadTick > 0 }).then(
+    loadThread(target.accountId, conversationId, { fresh: true }).then(
       (f) => alive && setThread(f),
       () => undefined
     )
