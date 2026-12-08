@@ -30,8 +30,8 @@ export function wallHours(ms: number): number {
   return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600
 }
 
-// Lage eines Termins in der Tagesspalte in Pixeln. Höhe genau nach Dauer minus EVENT_GAP, mindestens
-// eine Viertelstunde, damit man kurze Termine noch trifft. Unten endet er spätestens um Mitternacht,
+// Lage eines Termins in der Tagesspalte in Pixeln. Höhe genau nach Dauer, mindestens eine
+// Viertelstunde, damit man kurze Termine noch trifft, danach minus EVENT_GAP. Unten endet er spätestens um Mitternacht,
 // ein kurzer Termin kurz davor rückt dafür nach oben.
 export const EVENT_GAP = 1
 export const MIN_EVENT_MS = 15 * 60_000

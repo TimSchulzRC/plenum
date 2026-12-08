@@ -1,8 +1,8 @@
 // Angezeigte Systemmitteilungen. Ohne Electron-Abhängigkeit, damit `pnpm test` die Logik prüfen kann.
 //
 // Electron entfernt eine Mitteilung aus der Mitteilungszentrale, sobald das Notification-Objekt eingesammelt
-// wird. Diese Liste hält die Objekte darum fest, bis die Unterhaltung gelesen (dann verschwindet die Mitteilung
-// wie in Teams), angeklickt oder geschlossen ist. Bei Mails ist conversationId die ID der Mail, bei
+// wird. Diese Liste hält die Objekte darum fest, bis die Unterhaltung gelesen ist (dann verschwindet die
+// Mitteilung wie in Teams) oder die Mitteilung angeklickt oder geschlossen wurde. Bei Mails ist conversationId die ID der Mail, bei
 // Terminerinnerungen die des Termins (sie bleiben bis zu seinem Ende).
 
 export interface NotificationKey {

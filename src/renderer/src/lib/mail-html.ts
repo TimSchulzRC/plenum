@@ -238,7 +238,8 @@ function wrapFolds(root: Element, lines: DomLine[], folds: Fold[]): void {
   for (const r of [...folds].sort((a, b) => a.start - b.start)) {
     // Platzhalter an der Stelle der ersten Zeile, sonst läge der Anfang nach dem Herauslösen eine Ebene
     // höher (bei Tabellen direkt in <tbody>). Beginnt die Zeile ein Inline-Element wie <a>, kommt er davor:
-    // <details> in einem <a> setzt der Parser im iframe auseinander.
+    // <details> in einem <a> setzt der Parser im iframe auseinander. Nur wenn die Zeile das Element beginnt,
+    // sonst geriete Text davor mit in den Bereich.
     let first: Node = lines[r.start].first
     while (first.parentNode && first.parentNode !== root && INLINE.has(first.parentNode.nodeName) && startsWith(first.parentNode, first)) first = first.parentNode
     const mark = doc.createElement('span')

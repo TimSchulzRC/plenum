@@ -1,5 +1,5 @@
-// Läuft vor `pnpm run dev` und `pnpm start`. macOS nimmt Name, Bundle-ID und Icon aus der
-// Info.plist von Electron.app in node_modules, app.setName und app.dock.setIcon ändern daran
+// Läuft vor `pnpm run dev` und `pnpm start`. macOS nimmt Name, Bundle-ID und Icon aus Info.plist
+// und Resources von Electron.app in node_modules, app.setName und app.dock.setIcon ändern daran
 // nichts. Das Skript macht daraus „Plenum (dev)“ mit eigener Bundle-ID und Dev-Icon, damit
 // Mitteilungen getrennt von der installierten App freigegeben werden. Danach signiert es ad hoc
 // neu, ohne gültige Signatur lehnt macOS Mitteilungen ab (UNErrorDomain error 1).
