@@ -1,5 +1,5 @@
 // Gemeinsame Typen für Hauptprozess, Preloads und Oberfläche.
-import type { LanguageSetting } from './i18n'
+import type { LanguageSetting, TimeFormat } from './i18n'
 
 export type AccountStatus = 'starting' | 'login-required' | 'connecting' | 'ready' | 'error'
 
@@ -523,6 +523,8 @@ export interface AppSettings {
   theme: 'system' | 'light' | 'dark'
   // Sprache der Oberfläche. Fehlt sie, gilt die Systemsprache.
   language?: LanguageSetting
+  // Uhrzeiten mit 24 oder 12 Stunden, unabhängig von der Sprache. Fehlt: wie die Sprache.
+  timeFormat?: TimeFormat
   notifications: boolean
   notificationSound: boolean
   showMessagePreview: boolean

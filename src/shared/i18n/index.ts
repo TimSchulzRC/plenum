@@ -54,6 +54,28 @@ export function getLocale(): Locale {
   return current
 }
 
+// Uhrzeiten mit 24 oder 12 Stunden. 'auto' folgt der Sprache: Deutsch 24, Englisch 12 Stunden.
+export type TimeFormat = 'auto' | '24h' | '12h'
+
+let timeFormat: TimeFormat = 'auto'
+
+export function isTimeFormat(v: unknown): v is TimeFormat {
+  return v === 'auto' || v === '24h' || v === '12h'
+}
+
+export function setTimeFormat(format: TimeFormat | undefined): void {
+  timeFormat = isTimeFormat(format) ? format : 'auto'
+}
+
+export function getTimeFormat(): TimeFormat {
+  return timeFormat
+}
+
+// true, wenn Uhrzeiten mit AM/PM erscheinen
+export function uses12Hours(locale: Locale = current): boolean {
+  return timeFormat === 'auto' ? locale === 'en' : timeFormat === '12h'
+}
+
 // Sprachkennung für Intl und toLocale…String
 export function intlLocale(locale: Locale = current): string {
   return locale === 'de' ? 'de-DE' : 'en-US'

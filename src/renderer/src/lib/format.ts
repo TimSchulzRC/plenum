@@ -1,26 +1,28 @@
 import { addDays, addMonths, addWeeks, format, isSameDay, isSameYear, isToday, isYesterday, differenceInCalendarDays, startOfDay, startOfMonth, startOfWeek, startOfYear } from 'date-fns'
 import { de, enUS } from 'date-fns/locale'
-import { getLocale, t } from '@shared/i18n'
+import { getLocale, t, uses12Hours } from '@shared/i18n'
+import type { Locale as DateLocale } from 'date-fns'
 
-// Datumsformate je Sprache. Englisch folgt den Gewohnheiten aus den USA (12 Stunden, Monat zuerst).
+// Datumsformate je Sprache. Englisch folgt den Gewohnheiten aus den USA (Monat zuerst).
+// {time} steht für die Uhrzeit, deren Format die Einstellung „Zeitformat“ wählt, unabhängig von der Sprache.
 const PATTERNS = {
-  time: { de: 'HH:mm', en: 'h:mm a' },
+  time: { de: '{time}', en: '{time}' },
   weekday: { de: 'EEEE', en: 'EEEE' },
   day: { de: 'd', en: 'd' },
   dayMonth: { de: 'd.M.', en: 'MMM d' },
   dayMonthYearShort: { de: 'd.M.yy', en: 'M/d/yy' },
-  dayMonthTime: { de: 'd.M. HH:mm', en: 'MMM d, h:mm a' },
-  dateTime: { de: 'd.M.yyyy HH:mm', en: 'M/d/yyyy h:mm a' },
+  dayMonthTime: { de: 'd.M. {time}', en: 'MMM d, {time}' },
+  dateTime: { de: 'd.M.yyyy {time}', en: 'M/d/yyyy {time}' },
   longDay: { de: 'EEEE, d. MMMM', en: 'EEEE, MMMM d' },
   longDayYear: { de: 'EEEE, d. MMMM yyyy', en: 'EEEE, MMMM d, yyyy' },
   dayMonthLong: { de: 'd. MMMM', en: 'MMMM d' },
   dayMonthLongYear: { de: 'd. MMMM yyyy', en: 'MMMM d, yyyy' },
-  mailDate: { de: 'EEE dd.MM.yyyy HH:mm', en: 'EEE, MMM d, yyyy h:mm a' },
-  mailQuoteDate: { de: 'dd.MM.yyyy HH:mm', en: 'MMM d, yyyy h:mm a' },
+  mailDate: { de: 'EEE dd.MM.yyyy {time}', en: 'EEE, MMM d, yyyy {time}' },
+  mailQuoteDate: { de: 'dd.MM.yyyy {time}', en: 'MMM d, yyyy {time}' },
   // Kopfzeilen im Verlauf: „Dienstag, 24. November 2026 11:03“
-  longDateTime: { de: 'EEEE, d. MMMM yyyy HH:mm', en: 'EEEE, MMMM d, yyyy h:mm a' },
+  longDateTime: { de: 'EEEE, d. MMMM yyyy {time}', en: 'EEEE, MMMM d, yyyy {time}' },
   // Stundenbeschriftung im Kalender: „08:00“ oder „8 AM“
-  hour: { de: 'HH:mm', en: 'h a' },
+  hour: { de: '{hour}', en: '{hour}' },
   // Gruppen in der Mailliste: „Oktober“, „2025“
   month: { de: 'LLLL', en: 'LLLL' },
   year: { de: 'yyyy', en: 'yyyy' }
@@ -28,9 +30,14 @@ const PATTERNS = {
 
 export type DatePattern = keyof typeof PATTERNS
 
+// Mit 12 Stunden steht auch auf Deutsch AM/PM hinter der Uhrzeit wie in macOS, nicht „nachm.“
+const de12: DateLocale = { ...de, localize: { ...de.localize, dayPeriod: enUS.localize.dayPeriod } }
+
 export function fmt(ms: number, pattern: DatePattern): string {
   const locale = getLocale()
-  return format(new Date(ms), PATTERNS[pattern][locale], { locale: locale === 'de' ? de : enUS })
+  const h12 = uses12Hours(locale)
+  const text = PATTERNS[pattern][locale].replace('{time}', h12 ? 'h:mm a' : 'HH:mm').replace('{hour}', h12 ? 'h a' : 'HH:mm')
+  return format(new Date(ms), text, { locale: locale === 'en' ? enUS : h12 ? de12 : de })
 }
 
 export function listTime(ms: number): string {

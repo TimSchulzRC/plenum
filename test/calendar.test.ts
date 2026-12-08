@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ACCOUNT_COLORS, accountColor, allDayOn, attendeeSegment, dragRange, findMeetingChat, insertAttendee, ipcErrorText, joinSources, localTime, meetingLink, mergeCalendars, parseAttendees, planEvents, splitLinks, wallHours } from '../src/renderer/src/lib/calendar.ts'
+import { ACCOUNT_COLORS, EVENT_GAP, accountColor, allDayOn, attendeeSegment, dragRange, eventBox, findMeetingChat, shownSpan, insertAttendee, ipcErrorText, joinSources, localTime, meetingLink, mergeCalendars, parseAttendees, planEvents, splitLinks, wallHours } from '../src/renderer/src/lib/calendar.ts'
 
 process.env.TZ = 'Europe/Berlin'
 
@@ -289,4 +289,33 @@ test('Besprechungslink im Ort: nur bekannte Anbieter und https', () => {
   assert.equal(meetingLink('http://zoom.us/j/1'), undefined)
   assert.equal(meetingLink('https://zoom.us.evil.com/j/1'), undefined)
   assert.equal(meetingLink(undefined), undefined)
+})
+
+test('Terminhöhe entspricht der Dauer', () => {
+  const day = new Date(2026, 11, 8)
+  const at = (h: number, m = 0) => new Date(2026, 11, 8, h, m).getTime()
+  const box = (s: number, e: number) => eventBox({ start: s, end: e }, day, 48)
+  const quarter = box(at(10), at(10, 15))
+  const half = box(at(10), at(10, 30))
+  const hour = box(at(10), at(11))
+  assert.equal(quarter.top, 480)
+  assert.equal(quarter.height + EVENT_GAP, 12)
+  assert.equal(half.height + EVENT_GAP, 2 * (quarter.height + EVENT_GAP), 'eine halbe Stunde ist doppelt so hoch wie eine Viertelstunde')
+  assert.equal(hour.height + EVENT_GAP, 48)
+  // Aufeinanderfolgende Termine überlappen nicht
+  assert.ok(quarter.top + quarter.height <= box(at(10, 15), at(10, 30)).top)
+  // Kürzer als eine Viertelstunde: so hoch wie eine, damit man ihn trifft
+  assert.equal(box(at(10), at(10, 5)).height + EVENT_GAP, 12)
+  // Über Mitternacht hinaus: endet am Tagesende
+  const late = box(at(23), new Date(2026, 11, 9, 1).getTime())
+  assert.equal(late.top + late.height + EVENT_GAP, 24 * 48)
+  // Kurz vor Mitternacht: volle Mindesthöhe, ohne über das Raster hinauszuragen
+  const lastMinutes = box(at(23, 55), new Date(2026, 11, 9, 0, 10).getTime())
+  assert.equal(lastMinutes.height + EVENT_GAP, 12)
+  assert.equal(lastMinutes.top + lastMinutes.height + EVENT_GAP, 24 * 48)
+  // Der belegte Zeitraum passt zum Kasten, damit die Spalten stimmen
+  const span = shownSpan({ start: at(23, 55), end: new Date(2026, 11, 9, 0, 10).getTime() }, day)
+  assert.equal(span.start, at(23, 45))
+  assert.ok(span.start < at(23, 50), 'überlappt einen Termin bis 23:50')
+  assert.deepEqual(shownSpan({ start: at(10), end: at(10, 5) }, day), { start: at(10), end: at(10, 15) })
 })

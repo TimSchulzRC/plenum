@@ -1817,6 +1817,31 @@ button {
 .cal-event .ev-title {
   font-weight: 600;
 }
+/* Unter einer halben Stunde: eine Zeile, die Höhe bleibt die der Dauer */
+.cal-event.short {
+  border-radius: 4px;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: 11px;
+  line-height: 11px;
+  display: flex;
+  align-items: center;
+}
+.cal-event.short::before {
+  top: 2px;
+  bottom: 2px;
+}
+.cal-event.short .acct-dots {
+  order: 1;
+  margin: 0 0 0 4px;
+}
+.cal-event.short .ev-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .cal-now {
   position: absolute;
   left: 0;
