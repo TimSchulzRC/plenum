@@ -268,10 +268,11 @@ function AccountChats({
       pinned.forEach((c) => used.add(c.id))
       if (pinned.length) out.push({ key: 'pinned', title: t('Angeheftet'), rows: pinned.map((c) => ({ type: 'chat', chat: c })) })
     }
-    const recent = snapshot.chats
-      .filter((c) => !used.has(c.id) && c.kind !== 'channel' && c.kind !== 'system' && (!c.hidden || c.id === selection.chatId))
-      .map((c): Row => ({ type: 'chat', chat: c }))
-    out.push({ key: 'recent', title: t('Chats'), rows: recent })
+    const rest = snapshot.chats.filter((c) => !used.has(c.id) && c.kind !== 'channel' && c.kind !== 'system' && (!c.hidden || c.id === selection.chatId))
+    // Chats zu Terminen bekommen einen eigenen Abschnitt, damit sie die Chats mit Personen nicht verdrängen
+    const row = (c: ChatSummary): Row => ({ type: 'chat', chat: c })
+    out.push({ key: 'recent', title: t('Chats'), rows: rest.filter((c) => c.kind !== 'meeting').map(row) })
+    out.push({ key: 'meetings', title: t('Meeting-Chats'), rows: rest.filter((c) => c.kind === 'meeting').map(row) })
     out.push({ key: 'teams', title: t('Teams und Kanäle'), rows: [], teams: true })
     return out
   }, [snapshot, channelIndex, selection.chatId])
@@ -471,7 +472,7 @@ function AccountChats({
                 {isCollapsed ? <ChevronRight16Regular /> : <ChevronDown16Regular />}
                 {sec.title}
               </button>
-              {!isCollapsed && (sec.teams ? teamsSection() : rows.slice(0, sec.key === 'recent' ? limit : undefined).map((r) => renderRow(r, sec)))}
+              {!isCollapsed && (sec.teams ? teamsSection() : rows.slice(0, sec.key === 'recent' || sec.key === 'meetings' ? limit : undefined).map((r) => renderRow(r, sec)))}
               {!isCollapsed && sec.folder && /UserDefined/i.test(sec.folder.sort) && drag && !sec.folder.items.includes(drag.id) && (
                 <div
                   className="drop-zone"

@@ -12,6 +12,7 @@ export default {
   'Neuer Chat (⌘N)': 'New chat (⌘N)',
   'Favoriten': 'Favorites',
   'Angeheftet': 'Pinned',
+  'Meeting-Chats': 'Meeting chats',
   'Teams und Kanäle': 'Teams and channels',
   'Teams hat die Änderung abgelehnt: {error}': 'Teams rejected the change: {error}',
   'Als gelesen markieren': 'Mark as read',
