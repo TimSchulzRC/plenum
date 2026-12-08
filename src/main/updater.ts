@@ -18,6 +18,7 @@ import { t } from '@shared/i18n'
 import { log } from './log'
 import { appVariant, BASE_NAME } from './variant'
 import { frameworksMatchSeal } from './update/frameworks'
+import { appImageExtracted } from './update/appimage'
 import { changesSince, checksumFor, pickUpdate, type GithubAsset, type GithubRelease, type UpdateCandidate } from './update/releases'
 
 const execFileAsync = promisify(execFile)
@@ -80,9 +81,10 @@ rm -rf "$workdir"
 
 // Linux: Wartet, bis die App beendet ist, und ersetzt die AppImage. Die neue Datei kommt erst neben
 // die alte (gleiches Dateisystem), dann ersetzt mv sie in einem Schritt. Klappt das Kopieren nicht,
-// startet die alte Version. Die Variablen der laufenden AppImage gelten nicht für die neue.
+// startet die alte Version. Die Variablen der laufenden AppImage gelten nicht für die neue. Lief
+// sie entpackt (ohne FUSE, --appimage-extract-and-run), startet auch die neue so. $5 ist das Protokoll.
 const LINUX_INSTALL_SCRIPT = `
-pid="$1"; target="$2"; source="$3"; workdir="$4"
+pid="$1"; target="$2"; source="$3"; workdir="$4"; extract="$6"
 i=0
 while kill -0 "$pid" 2>/dev/null; do
   i=$((i + 1))
@@ -98,6 +100,7 @@ else
   rm -f "$next"
 fi
 rm -rf "$workdir"
+[ "$extract" = 1 ] && export APPIMAGE_EXTRACT_AND_RUN=1
 setsid "$target" >/dev/null 2>&1 < /dev/null &
 `
 
@@ -325,7 +328,7 @@ export class Updater {
     log.info(`Installiere Update ${this.state.downloadedVersion}, Protokoll in ${logFile}`)
     const script = isLinux ? LINUX_INSTALL_SCRIPT : INSTALL_SCRIPT
     const target = appImagePath() ?? currentBundlePath()
-    const child = spawn('/bin/sh', ['-c', `{ : >>"$5"; } 2>/dev/null && exec >>"$5" 2>&1\n${script}`, 'sh', String(process.pid), target, this.stagedApp, this.workdir, logFile], {
+    const child = spawn('/bin/sh', ['-c', `{ : >>"$5"; } 2>/dev/null && exec >>"$5" 2>&1\n${script}`, 'sh', String(process.pid), target, this.stagedApp, this.workdir, logFile, appImageExtracted(process.env.APPDIR) ? '1' : ''], {
       detached: true,
       stdio: 'ignore'
     })
