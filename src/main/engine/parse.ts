@@ -11,7 +11,7 @@ import type {
   MessageMention,
   Reaction
 } from '@shared/types'
-import { intlLocale, t } from '@shared/i18n'
+import { intlLocale, t, uses12Hours } from '@shared/i18n'
 
 export function mriFromLink(from: string | undefined): string {
   if (!from) return ''
@@ -367,7 +367,8 @@ function formatLocation(v: unknown): string | undefined {
     const s = new Date(start[1])
     const e = end ? new Date(end[1]) : undefined
     const day = s.toLocaleDateString(intlLocale(), { weekday: 'short', day: 'numeric', month: 'short' })
-    const time = (d: Date) => d.toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' })
+    const h12 = uses12Hours()
+    const time = (d: Date) => d.toLocaleTimeString(intlLocale(), { hour: h12 ? 'numeric' : '2-digit', minute: '2-digit', hour12: h12 })
     return e ? `${day}, ${time(s)} – ${time(e)}` : `${day}, ${time(s)}`
   }
   if (/^[{[]/.test(str.trim())) return undefined

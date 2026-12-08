@@ -29,7 +29,7 @@ import { defaultSignature, useMailSignatures } from '../lib/mail-signatures'
 import { SignaturePreview } from './SignaturePreview'
 import { UpdateChanges } from './UpdateChanges'
 import { accountTitle, primaryAccountId } from '@shared/accounts'
-import { LOCALES, intlLocale, msg, t, tn, type LanguageSetting, type Locale, type Msg } from '@shared/i18n'
+import { LOCALES, getLocale, intlLocale, msg, t, tn, type LanguageSetting, type Locale, type Msg, type TimeFormat } from '@shared/i18n'
 
 interface PageInfo {
   id: SettingsPage
@@ -245,6 +245,7 @@ function AppearancePage(): JSX.Element | null {
   return (
     <section>
       <LanguageRow value={settings.language ?? 'system'} onChange={(language) => set({ language })} />
+      <TimeFormatRow value={settings.timeFormat ?? 'auto'} onChange={(timeFormat) => set({ timeFormat })} />
       <div className="row">
         <div className="grow">{t('Farbschema')}</div>
         <RadioGroup layout="horizontal" value={settings.theme} onChange={(_e, d) => set({ theme: d.value as AppSettings['theme'] })}>
@@ -290,6 +291,34 @@ function LanguageRow({ value, onChange }: { value: LanguageSetting; onChange: (v
         value={options.find((o) => o.id === value)?.label ?? ''}
         selectedOptions={[value]}
         onOptionSelect={(_e, d) => d.optionValue && onChange(d.optionValue as LanguageSetting)}
+      >
+        {options.map((o) => (
+          <Option key={o.id} value={o.id}>
+            {o.label}
+          </Option>
+        ))}
+      </Dropdown>
+    </div>
+  )
+}
+
+// 24 oder 12 Stunden für alle Uhrzeiten, unabhängig von der Sprache. Jede Wahl zeigt ein Beispiel.
+function TimeFormatRow({ value, onChange }: { value: TimeFormat; onChange: (v: TimeFormat) => void }): JSX.Element {
+  const h24 = '14:30'
+  const h12 = '2:30 PM'
+  const options: { id: TimeFormat; label: string }[] = [
+    { id: 'auto', label: t('Wie Sprache ({example})', { example: getLocale() === 'en' ? h12 : h24 }) },
+    { id: '24h', label: t('24 Stunden ({example})', { example: h24 }) },
+    { id: '12h', label: t('12 Stunden ({example})', { example: h12 }) }
+  ]
+  return (
+    <div className="row">
+      <div className="grow">{t('Zeitformat')}</div>
+      <Dropdown
+        aria-label={t('Zeitformat')}
+        value={options.find((o) => o.id === value)?.label ?? ''}
+        selectedOptions={[value]}
+        onOptionSelect={(_e, d) => d.optionValue && onChange(d.optionValue as TimeFormat)}
       >
         {options.map((o) => (
           <Option key={o.id} value={o.id}>

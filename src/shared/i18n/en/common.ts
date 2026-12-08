@@ -5,6 +5,10 @@ export default {
   'Die App folgt der Sprache von macOS. Spricht das System keine der Sprachen, läuft sie auf Englisch.':
     'The app follows the macOS language. If the system uses a language the app does not support, it runs in English.',
   'Systemsprache': 'System language',
+  'Zeitformat': 'Time format',
+  'Wie Sprache ({example})': 'Same as language ({example})',
+  '24 Stunden ({example})': '24-hour ({example})',
+  '12 Stunden ({example})': '12-hour ({example})',
   'Farbschema': 'Color scheme',
   'Wie System': 'Same as system',
   'Hell': 'Light',

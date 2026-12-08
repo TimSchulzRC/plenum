@@ -3,7 +3,7 @@ import { lazy, Suspense } from 'react'
 import { routeInfo } from './api'
 import { installErrorReporting, reactErrorHandlers } from './analytics'
 import { ThemeRoot } from './theme'
-import { initLocale, useLocale } from './i18n'
+import { initLocale, useLocale, useTimeFormat } from './i18n'
 import './styles.css'
 
 const MainApp = lazy(() => import('./MainApp'))
@@ -12,9 +12,10 @@ const PopoutApp = lazy(() => import('./call/PopoutApp'))
 const IncomingApp = lazy(() => import('./call/IncomingApp'))
 
 function Root(): JSX.Element {
-  // Nach einem Sprachwechsel baut sich die Oberfläche neu auf. Der Zustand im Store bleibt.
+  // Nach einem Wechsel der Sprache oder des Zeitformats baut sich die Oberfläche neu auf. Der Zustand im Store bleibt.
   const locale = useLocale()
-  return <Screen key={locale} />
+  const timeFormat = useTimeFormat()
+  return <Screen key={`${locale}|${timeFormat}`} />
 }
 
 function Screen(): JSX.Element {

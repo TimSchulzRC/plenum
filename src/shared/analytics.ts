@@ -186,6 +186,7 @@ export function settingsChanges(prev: AppSettings, next: AppSettings): TrackedEv
   const add = (setting: string, value: AnalyticsValue) => out.push({ event: 'setting_changed', props: { setting, value } })
   if (prev.theme !== next.theme) add('theme', next.theme)
   if ((prev.language ?? 'system') !== (next.language ?? 'system')) add('language', next.language ?? 'system')
+  if ((prev.timeFormat ?? 'auto') !== (next.timeFormat ?? 'auto')) add('timeFormat', next.timeFormat ?? 'auto')
   if (prev.callVideoFit !== next.callVideoFit) add('callVideoFit', next.callVideoFit ?? 'contain')
   if (prev.mailSwipeLeft !== next.mailSwipeLeft) add('mailSwipeLeft', next.mailSwipeLeft ?? 'default')
   if (prev.mailSwipeRight !== next.mailSwipeRight) add('mailSwipeRight', next.mailSwipeRight ?? 'default')

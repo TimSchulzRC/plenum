@@ -26,6 +26,30 @@ export function wallHours(ms: number): number {
   return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600
 }
 
+// Lage eines Termins in der Tagesspalte in Pixeln. Die Höhe entspricht genau der Dauer, damit eine
+// Viertelstunde halb so hoch ist wie eine halbe Stunde. Darunter bleibt ein Pixel Abstand zum nächsten
+// Termin. Nur Termine unter einer Viertelstunde stehen so hoch wie eine, damit man sie noch trifft.
+// Endet der Termin erst an einem späteren Tag, reicht er bis Mitternacht, nie darüber hinaus. Ein
+// kurzer Termin kurz vor Mitternacht rückt dafür etwas nach oben.
+export const EVENT_GAP = 1
+export const MIN_EVENT_MS = 15 * 60_000
+export function eventBox(ev: { start: number; end: number }, day: Date, hourPx: number): { top: number; height: number } {
+  const nextDay = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime()
+  const min = (MIN_EVENT_MS / 3600_000) * hourPx
+  const top = Math.min(wallHours(ev.start) * hourPx, 24 * hourPx - min)
+  const bottom = ev.end >= nextDay ? 24 * hourPx : wallHours(ev.end) * hourPx
+  const height = Math.max(bottom - top, min) - EVENT_GAP
+  return { top, height }
+}
+
+// Zeitraum, den der Termin im Raster belegt, wie eventBox ihn zeichnet: mindestens eine Viertelstunde,
+// kurz vor Mitternacht etwas früher. Danach richtet sich, welche Termine nebeneinander stehen müssen.
+export function shownSpan(ev: { start: number; end: number }, day: Date): { start: number; end: number } {
+  const lastStart = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 24).getTime() - MIN_EVENT_MS
+  const start = Math.min(ev.start, lastStart)
+  return { start, end: Math.max(ev.end, start + MIN_EVENT_MS) }
+}
+
 // ---------- Ein Kalender für alle Konten ----------
 
 // Minimale Form eines Termins, damit die Tests ohne die App-Typen auskommen.

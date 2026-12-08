@@ -13,7 +13,7 @@ import {
   ChatMultiple20Regular
 } from '@fluentui/react-icons'
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { intlLocale, t } from '@shared/i18n'
+import { intlLocale, t, uses12Hours } from '@shared/i18n'
 import type { Message } from '@shared/types'
 import { api } from '../api'
 import { clock, messageTime } from '../lib/format'
@@ -254,7 +254,7 @@ export const MessageItem = memo(function MessageItem({ msg, accountId, myMri, my
               ) : (
                 <b>{author}</b>
               ))}
-            <span title={new Date(msg.time).toLocaleString(intlLocale())}>{messageTime(msg.time)}</span>
+            <span title={new Date(msg.time).toLocaleString(intlLocale(), { hour12: uses12Hours() })}>{messageTime(msg.time)}</span>
             {msg.pending && <span>{t('Wird gesendet …')}</span>}
             {msg.failed && <span style={{ color: 'var(--danger-fg)' }}>{t('Fehler beim Senden')}</span>}
           </div>

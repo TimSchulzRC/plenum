@@ -23,7 +23,7 @@ import { countResponses, eventAttendees } from '@shared/attendees'
 import { api } from '../api'
 import { clock, fmt } from '../lib/format'
 import { accountTitle } from '@shared/accounts'
-import { accountColor, allDayOn, dragRange, findMeetingChat, ipcErrorText, joinSources, meetingLink, mergeCalendars, splitLinks, wallHours, type MergedEvent } from '../lib/calendar'
+import { accountColor, allDayOn, dragRange, eventBox, shownSpan, findMeetingChat, ipcErrorText, joinSources, meetingLink, mergeCalendars, splitLinks, wallHours, type MergedEvent } from '../lib/calendar'
 import { usePrimaryAccount, useStore } from '../store'
 import { NewEventDialog, type EventDraft } from '../components/NewEventDialog'
 import { MailAvatar } from '../components/Avatars'
@@ -128,9 +128,12 @@ export function CalendarView(): JSX.Element {
   const timed = merged.filter((m) => !m.event.isAllDay)
 
   const layout = (day: Date) => {
-    const evs = timed.filter((m) => isSameDay(new Date(m.event.start), day))
-    // Überlappungen nebeneinander anordnen
-    const placed: { m: Merged; col: number; cols: number }[] = []
+    const evs = timed
+      .filter((m) => isSameDay(new Date(m.event.start), day))
+      .map((m) => ({ m, span: shownSpan(m.event, day) }))
+      .sort((a, b) => a.span.start - b.span.start)
+    // Überlappungen nebeneinander anordnen, so wie die Termine gezeichnet sind
+    const placed: { m: Merged; span: { start: number; end: number }; col: number; cols: number }[] = []
     let group: typeof placed = []
     let groupEnd = 0
     const flush = () => {
@@ -138,15 +141,15 @@ export function CalendarView(): JSX.Element {
       for (const g of group) g.cols = n
       group = []
     }
-    for (const m of evs) {
-      if (m.event.start >= groupEnd) flush()
-      const used = new Set(group.filter((g) => g.m.event.end > m.event.start).map((g) => g.col))
+    for (const { m, span } of evs) {
+      if (span.start >= groupEnd) flush()
+      const used = new Set(group.filter((g) => g.span.end > span.start).map((g) => g.col))
       let col = 0
       while (used.has(col)) col++
-      const p = { m, col, cols: 1 }
+      const p = { m, span, col, cols: 1 }
       group.push(p)
       placed.push(p)
-      groupEnd = Math.max(groupEnd, m.event.end)
+      groupEnd = Math.max(groupEnd, span.end)
     }
     flush()
     return placed
@@ -364,18 +367,20 @@ export function CalendarView(): JSX.Element {
                     {isSameDay(d, new Date(now)) && <div className="cal-now" style={{ top: wallHours(now) * HOUR }} />}
                     {layout(d).map(({ m, col, cols: n }) => {
                       const ev = m.event
-                      const top = wallHours(ev.start) * HOUR
-                      const height = Math.max(20, ((ev.end - ev.start) / 3600_000) * HOUR - 2)
+                      const { top, height } = eventBox(ev, d, HOUR)
+                      // Unter einer halben Stunde passt nur eine Zeile, Titel und Zeit stehen dann im Tooltip
+                      const short = ev.end - ev.start < 30 * 60_000
                       return (
                         <div
                           key={m.key}
-                          className={`cal-event ${multi ? 'acct' : ''} ${ev.isCancelled ? 'cancelled' : ''} ${ev.showAs === 'free' || ev.showAs === 'Free' ? 'free' : ''}`}
+                          className={`cal-event ${short ? 'short' : ''} ${multi ? 'acct' : ''} ${ev.isCancelled ? 'cancelled' : ''} ${ev.showAs === 'free' || ev.showAs === 'Free' ? 'free' : ''}`}
                           style={{ ...eventStyle(m), top, height, left: `calc(${(col / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 6px)`, right: 'auto' }}
+                          title={short ? `${ev.subject ?? ''}\n${clock(ev.start)} – ${clock(ev.end)}` : undefined}
                           onClick={(e) => setOpen({ m, el: e.currentTarget })}
                         >
                           {dots(m)}
                           <div className="ev-title">{ev.subject}</div>
-                          {height > 34 && (
+                          {height > 36 && (
                             <div style={{ color: 'var(--fg-3)' }}>
                               {clock(ev.start)} – {clock(ev.end)}
                               {ev.location ? ` · ${ev.location}` : ''}

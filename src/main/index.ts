@@ -31,7 +31,7 @@ import { saveMcpFile } from './mcp/files'
 import { openPermissionSettings, permissions, requestPermission } from './permissions'
 import { settingsChanges, updateEvents } from '@shared/analytics'
 import type { ApiMethods } from '@shared/ipc'
-import { getLocale, resolveLocale, setLocale, t, type Locale } from '@shared/i18n'
+import { getLocale, resolveLocale, setLocale, setTimeFormat, t, type Locale } from '@shared/i18n'
 import type { AppSettings, DebugInfo, NavigateRequest, UpdateState } from '@shared/types'
 
 // ---------- Chromium-Schalter (vor app.ready) ----------
@@ -454,6 +454,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       for (const c of settingsChanges(prev, settings)) analytics.track(c.event, c.props, { active: true })
       if (patch.theme) nativeTheme.themeSource = settings.theme
       if ('language' in patch) applyLocale()
+      if ('timeFormat' in patch) setTimeFormat(settings.timeFormat)
       broadcast('settings', settings)
       pushPrefs()
       return settings
@@ -710,6 +711,7 @@ app.on('window-all-closed', () => {
 void app.whenReady().then(() => {
   settings = store.loadSettings()
   setLocale(resolveLocale(settings.language, app.getPreferredSystemLanguages()))
+  setTimeFormat(settings.timeFormat)
   if (migration === 'legacy-running' && legacyDataDir) {
     const legacyName = basename(legacyDataDir)
     dialog.showMessageBoxSync({
