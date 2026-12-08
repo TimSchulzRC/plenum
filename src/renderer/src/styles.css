@@ -2675,6 +2675,9 @@ button {
 .mail-read.reply-sized .mail-compose.docked {
   flex: 0 1 auto;
   height: var(--reply-share);
+  /* Wie MIN_REPLY in ReplySplit, auch wenn das Fenster später niedriger wird. Nur in sehr niedrigen
+     Fenstern weniger, damit vom Verlauf etwas bleibt. */
+  min-height: min(250px, 50%);
   max-height: none;
 }
 .mail-read.reply-sized .mail-body {
