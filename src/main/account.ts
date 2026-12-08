@@ -1195,9 +1195,14 @@ export class AccountService extends EventEmitter<AccountEvents> {
       hit = entry
     }
     // Namen jedes Mal aus dem Personenspeicher: Fehlte beim ersten Mal das Token, kommen sie beim
-    // nächsten @. Ohne aufgelösten Namen ließe sich niemand finden.
-    const found = await this.getPeople((await hit.mris).filter((m) => !this.unresolvable.has(m)))
-    return found.filter((p) => p.displayName && p.displayName !== p.mri).sort((a, b) => compareText(a.displayName, b.displayName))
+    // nächsten @. Nicht auflösbare nicht bei jedem Tastendruck neu anfragen. Ohne Namen ließe sich
+    // niemand finden.
+    const mris = await hit.mris
+    await this.getPeople(mris.filter((m) => !this.unresolvable.has(m)))
+    return mris
+      .map((m) => this.people.get(m))
+      .filter((p): p is Person => !!p?.displayName && p.displayName !== p.mri)
+      .sort((a, b) => compareText(a.displayName, b.displayName))
   }
 
   // GIFs für den GIF-Knopf im Eingabefeld. Ein leerer Suchbegriff liefert, was Giphy gerade beliebt findet.
