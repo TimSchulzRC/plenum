@@ -1,17 +1,20 @@
 name: Release
 
-# Nightly: automatisch, sobald der letzte Nightly mindestens 6 Stunden alt ist und es
-# seitdem neue Commits gibt. Der Zeitplan prüft das alle 30 Minuten.
+# Nightly: automatisch alle 6 Stunden, sofern main seitdem neue Commits hat. Nach jedem
+# Nightly startet der Workflow nightly-timer.yml, der 6 Stunden ohne Runner wartet und dann
+# den nächsten auslöst. Ein Push auf main baut sofort, wenn der letzte Nightly älter ist.
 # Stable: per Tag-Push (git tag v1.2.3 && git push origin v1.2.3) oder manuell über
 # "Run workflow" mit Kanal "stable" und einer Version. Details: docs/releasing.md
 
 on:
-  schedule:
-    # Alle 30 Minuten prüfen, ob ein Nightly fällig ist (siehe „Version und Tag bestimmen“).
-    # Fällt bei GitHub ein geplanter Lauf aus, holt der nächste ihn nach. Minute 0 meiden,
-    # da sind die geplanten Jobs bei GitHub am vollsten.
-    - cron: "8,38 * * * *"
+  # Vom Nightly-Takt (nightly-timer.yml) 6 Stunden nach dem letzten Nightly.
+  repository_dispatch:
+    types: [nightly-due]
+  # Fängt die Fälle ab, in denen der Takt endet: kein Commit in den 6 Stunden davor oder
+  # ein fehlgeschlagener Build.
   push:
+    branches:
+      - main
     tags:
       - "v*.*.*"
       - "!v*-nightly.*"
@@ -28,12 +31,19 @@ on:
         description: Version für Stable-Releases, z. B. 0.2.0 (bei Nightly leer lassen)
         type: string
         required: false
+  # Nur ein Netz, falls der Takt abreißt. GitHub startet geplante Läufe unzuverlässig, als
+  # einziger Auslöser kam oft nur alle 10 Stunden ein Nightly. Minute 0 meiden, da sind die
+  # geplanten Jobs bei GitHub am vollsten.
+  schedule:
+    - cron: "23 * * * *"
 
-# Nightlies laufen nacheinander, ein laufender Release wird nie abgebrochen. Stable hat
-# eine eigene Gruppe: GitHub verwirft in einer Gruppe den wartenden Lauf, sobald ein neuer
-# kommt, und die halbstündlichen Prüfläufe sollen nie einen wartenden Stable-Release verdrängen.
+# Automatische Nightlies laufen nacheinander, ein laufender Release wird nie abgebrochen. So
+# prüft ein Push, der während eines Nightly-Builds kommt, erst danach und baut nicht doppelt.
+# Manuelle Nightlies und Stable haben eigene Gruppen: GitHub verwirft in einer Gruppe den
+# wartenden Lauf, sobald ein neuer kommt, und ein Push auf main soll nie einen von Hand
+# gestarteten Release verdrängen.
 concurrency:
-  group: release-${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.channel == 'nightly')) && 'nightly' || 'stable' }}
+  group: release-${{ ((github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.channel == 'stable')) && 'stable' || github.event_name == 'workflow_dispatch' && 'nightly-manual' || 'nightly' }}
   cancel-in-progress: false
 
 permissions:
@@ -43,7 +53,7 @@ jobs:
   prepare:
     name: Version bestimmen
     # Forks sollen keine eigenen Nightlies bauen.
-    if: github.event_name != 'schedule' || github.repository == 'TimSchulzRC/plenum'
+    if: github.repository == 'TimSchulzRC/plenum' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -68,13 +78,19 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          sha="$(git rev-parse HEAD)"
-          short="${sha:0:12}"
           skip=false
 
           channel=nightly
-          [[ "$EVENT" == "push" ]] && channel=stable
+          [[ "$EVENT" == "push" && "$GITHUB_REF_TYPE" == "tag" ]] && channel=stable
           [[ "$EVENT" == "workflow_dispatch" ]] && channel="${INPUT_CHANNEL:-nightly}"
+          auto=true
+          [[ "$EVENT" == "workflow_dispatch" || "$channel" == "stable" ]] && auto=false
+
+          # Automatische Läufe bauen immer den neuesten Stand von main, auch wenn sie hinter
+          # einem anderen Nightly gewartet haben.
+          [[ "$auto" == true ]] && git checkout -q --detach origin/main
+          sha="$(git rev-parse HEAD)"
+          short="${sha:0:12}"
 
           releases="$(gh release list --limit 100 --exclude-drafts --json tagName,createdAt,publishedAt)"
           last_nightly="$(jq -r '[.[] | select(.tagName | test("-nightly\\."))] | sort_by(.createdAt) | last | .tagName // ""' <<<"$releases")"
@@ -92,13 +108,14 @@ jobs:
             name="Plenum Nightly $version ($short)"
             previous="$last_nightly"
 
-            # Geplante Läufe bauen höchstens alle 6 Stunden und nur bei neuen Commits.
+            # Automatische Läufe bauen höchstens alle 6 Stunden und nur bei neuen Commits.
+            # 5 Minuten Spielraum, damit der Nightly-Takt nicht an Sekunden scheitert.
             # Manuell gestartete Nightlies bauen immer.
-            if [[ "$EVENT" == "schedule" && -n "$last_nightly" ]]; then
+            if [[ "$auto" == true && -n "$last_nightly" ]]; then
               published="$(jq -r --arg tag "$last_nightly" '.[] | select(.tagName == $tag) | .publishedAt // .createdAt' <<<"$releases")"
               age=$(( $(date -u +%s) - $(date -u -d "$published" +%s) ))
-              if (( age < 6 * 3600 )); then
-                echo "::notice::$last_nightly ist erst $(( age / 60 )) Minuten alt, nächster Nightly frühestens nach 6 Stunden."
+              if (( age < 6 * 3600 - 5 * 60 )); then
+                echo "::notice::$last_nightly ist erst $(( age / 60 )) Minuten alt. Den nächsten Nightly startet der Nightly-Takt 6 Stunden danach."
                 skip=true
               elif [[ "$(git rev-list -n 1 "refs/tags/$last_nightly")" == "$sha" ]]; then
                 echo "::notice::Keine neuen Commits seit $last_nightly, kein neuer Nightly."
@@ -306,6 +323,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      # Für „Nächsten Nightly planen“.
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       CHANNEL: ${{ needs.prepare.outputs.channel }}
@@ -385,3 +404,10 @@ jobs:
             --title "$NAME" \
             --notes-file notes.md \
             "${flags[@]}"
+
+      # Startet den Takt für den nächsten Nightly: nightly-timer.yml wartet 6 Stunden, ohne
+      # einen Runner zu belegen, und löst dann diesen Workflow aus. Gibt es bis dahin keine
+      # neuen Commits, endet der Takt, und der nächste Push auf main baut sofort.
+      - name: Nächsten Nightly planen
+        if: env.CHANNEL == 'nightly' && github.repository == 'TimSchulzRC/plenum'
+        run: gh workflow run nightly-timer.yml --repo "$GITHUB_REPOSITORY" --ref main

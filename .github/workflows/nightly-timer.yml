@@ -1,0 +1,34 @@
+name: Nightly-Takt
+
+# Wartet 6 Stunden und löst dann den nächsten automatischen Nightly aus. release.yml startet
+# diesen Workflow nach jedem veröffentlichten Nightly. Die Wartezeit kommt vom Environment
+# „nightly-delay“ (Wait timer 360 Minuten): Bis sie abgelaufen ist, belegt der Job keinen
+# Runner. Ob es neue Commits gibt, prüft release.yml im Schritt „Version bestimmen“.
+# Details: docs/releasing.md
+
+on:
+  workflow_dispatch:
+
+# Ein neuer Takt, etwa nach einem manuellen Nightly, ersetzt den wartenden.
+concurrency:
+  group: nightly-timer
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  due:
+    name: Nächsten Nightly auslösen
+    if: github.repository == 'TimSchulzRC/plenum'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: nightly-delay
+    permissions:
+      # repository_dispatch braucht Schreibrecht auf den Inhalt.
+      contents: write
+    steps:
+      - name: Release-Workflow auslösen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=nightly-due
