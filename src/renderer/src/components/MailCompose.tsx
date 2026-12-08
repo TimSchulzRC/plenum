@@ -121,7 +121,7 @@ export function MailCompose({
   const ccList = attendeeAddresses(cc, ccText)
   // Auch die Chips prüfen, jeden als genau eine Adresse: Antworten übernehmen die Adressen der Mail ungeprüft
   const invalid = [
-    ...[...to, ...cc].map((a) => a.address).filter((a) => parseAttendees(a).valid.length !== 1 || parseAttendees(a).invalid.length > 0),
+    ...[...to, ...cc].map((a) => a.address).filter((a) => parseAttendees(a).valid[0] !== a),
     ...parseAttendees(toText).invalid,
     ...parseAttendees(ccText).invalid
   ]
