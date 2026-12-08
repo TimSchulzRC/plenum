@@ -8,7 +8,7 @@ import { TeamsApi, ApiError, clientMessageId } from './engine/api'
 import { amsImageIds, replaceInlineImages } from './engine/ams'
 import { channelFilesTarget, chatFilesTarget, filesEntry, inviteMembers, inviteRecipients, uploadDriveFile, type UploadTarget } from './engine/chat-files'
 import { inlineToLoad, Limiter, MailImageStore, type ImageEntry } from './engine/mail-images'
-import { contentId, isTeamsItem, mapAttachment, mapFolder, mapMessage, mapReply, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
+import { contentId, isTeamsItem, mapAttachment, mapFolder, mapMessage, mapReactions, mapReply, REACTION_GAP_MS, reactionSettled, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
 import { mailSignatures, parseSignatureBodies, parseSignatureList, signatureBodiesUrl, signatureListUrl } from './engine/outlook-signatures'
 import { MailDirectory, mailMatches } from './engine/mail-people'
 import { MAIL_WATCH_INTERVAL, MailWatch } from './mail-watch'
@@ -50,6 +50,8 @@ import type {
   MailReply,
   MailThread,
   MailThreadFiles,
+  MailReactions,
+  MailReactionType,
   MailReplyKind,
   CallLogEntry,
   Channel,
@@ -2005,6 +2007,67 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   async setMailFlag(id: string, flagged: boolean): Promise<void> {
     await this.api.setMailFlag(id, flagged)
+  }
+
+  // Reaktionen wie in Outlook. null: Entwurf, oder der Absender hat Reaktionen abgeschaltet.
+  async getMailReactions(id: string): Promise<MailReactions | null> {
+    const [m, own] = await Promise.all([this.mailLimit.run(() => this.api.mailReactions(id), true), this.ownMailAddresses()])
+    return mapReactions(m, own)
+  }
+
+  // Anmeldename und Absender der neuesten gesendeten Mail (siehe ownAddressUrl), einmal je Sitzung
+  private ownAddresses?: Promise<string[]>
+  private ownMailAddresses(): Promise<string[]> {
+    const upn = this.record.upn ? [this.record.upn] : []
+    this.ownAddresses ??= this.mailLimit
+      .run(() => this.api.mailOwnAddress(), true)
+      .then((res) => [...upn, ...((res?.value ?? []) as any[]).map((m) => String(m?.from?.emailAddress?.address ?? '')).filter(Boolean)])
+      .catch((e) => {
+        log.warn(`[${this.id}] Eigene Mailadresse nicht gelesen: ${errorSummary(e)}`)
+        this.ownAddresses = undefined
+        return upn
+      })
+    return this.ownAddresses
+  }
+
+  // Je Mail nacheinander und mit Abstand (REACTION_GAP_MS): Schnelle Wechsel verwirft Exchange sonst still.
+  // Danach der Stand vom Server, null wenn er sich nicht lesen ließ (gesetzt ist die Reaktion trotzdem).
+  private reacting = new Map<string, Promise<unknown>>()
+  private reactedAt = new Map<string, number>()
+  setMailReaction(id: string, reaction: MailReactionType | null): Promise<MailReactions | null> {
+    const run = (this.reacting.get(id) ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(async () => {
+        const wait = (this.reactedAt.get(id) ?? 0) + REACTION_GAP_MS - Date.now()
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+        try {
+          await this.api.reactToMail(id, reaction)
+        } finally {
+          this.reactedAt.set(id, Date.now())
+        }
+        // Die neue Reaktion steht nicht immer sofort in allen Eigenschaften. Ließ sich nichts lesen: null
+        let r: MailReactions | null = null
+        let settled = false
+        for (const delay of [0, 1_000, 2_000]) {
+          if (delay) await new Promise((x) => setTimeout(x, delay))
+          try {
+            r = await this.getMailReactions(id)
+            settled = reactionSettled(r, reaction)
+            if (settled) break
+          } catch (e) {
+            log.warn(`[${this.id}] Reaktionen nicht neu geladen: ${errorSummary(e)}`)
+          }
+        }
+        // Exchange hat die Änderung verworfen: Andere sehen weiter die alte Reaktion
+        if (r && !settled) {
+          log.warn(`[${this.id}] Reaktion von Exchange verworfen`)
+          throw new Error(t('Exchange hat die Reaktion nicht übernommen. Versuche es in ein, zwei Minuten noch einmal.'))
+        }
+        return r
+      })
+    this.reacting.set(id, run)
+    void run.finally(() => this.reacting.get(id) === run && this.reacting.delete(id)).catch(() => undefined)
+    return run
   }
 
   async sendMail(draft: MailDraft, reply?: { id: string; kind: MailReplyKind }): Promise<void> {

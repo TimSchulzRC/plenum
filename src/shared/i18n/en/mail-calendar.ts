@@ -337,5 +337,9 @@ export default {
   'Kalender in {name}: {calendar}': 'Calendar in {name}: {calendar}',
   'Kalender: {calendar}': 'Calendar: {calendar}',
   'In einen anderen Kalender verschieben. Bei einer Serie wandern alle Termine mit.': 'Move to another calendar. For a series, all its events move.',
-  'Wird verschoben …': 'Moving…'
+  'Wird verschoben …': 'Moving…',
+
+  // components/MailReactions.tsx
+  'Feiern': 'Celebrate',
+  'Reagieren': 'React'
 } satisfies Record<string, string>
