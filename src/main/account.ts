@@ -64,6 +64,7 @@ import type {
   Team,
   TenantInfo
 } from '@shared/types'
+import { exchangeMailSearch } from '@shared/mail-search'
 import { unreadChats, unreadTeams } from '@shared/badge'
 import { log } from './log'
 import { analytics } from './analytics'
@@ -1867,6 +1868,15 @@ export class AccountService extends EventEmitter<AccountEvents> {
       log.warn(`[${this.id}] Gesendete Mails für den Posteingang nicht geladen: ${errorSummary(e)}`)
       return items
     }
+  }
+
+  // Suche der App im ganzen Postfach (alle Ordner), Exchange sortiert die Treffer nach Datum
+  async searchMail(query: string, next?: string, top = 25): Promise<MailPage> {
+    const search = exchangeMailSearch(query)
+    if (!search) return { items: [] }
+    const res = await this.mailLimit.run(() => this.api.mailQuery({ search, top }, next), true)
+    const items: any[] = res?.value ?? []
+    return { items: items.map((m) => mapSummary(m, this.id)), next: res?.['@odata.nextLink'] || undefined }
   }
 
   // Für den MCP-Server: Ordner oder ganzes Postfach, neueste zuerst

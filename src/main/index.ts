@@ -188,6 +188,7 @@ interface MailCalendarSource {
   getMailFolders: AccountService['getMailFolders']
   getMailUnread: AccountService['getMailUnread']
   listMail: AccountService['listMail']
+  searchMail: AccountService['searchMail']
   getMail: AccountService['getMail']
   getMailImageIndex: AccountService['getMailImageIndex']
   getMailThread: AccountService['getMailThread']
@@ -663,6 +664,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     getMailFolders: (id, background) => source(id).getMailFolders(background),
     getMailUnread: (id) => source(id).getMailUnread(),
     listMail: (id, folderId, next, background) => source(id).listMail(folderId, next, background),
+    searchMail: (id, q, next, top) => source(id).searchMail(q, next, top),
     promoteMailList: (id, folderId) => accounts.get(id)?.promoteMailList(folderId),
     getMail: (id, mid, background) => source(id).getMail(mid, background),
     getMailImageIndex: (id, mid) => source(id).getMailImageIndex(mid),

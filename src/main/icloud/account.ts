@@ -5,7 +5,8 @@ import { EventEmitter } from 'node:events'
 import { ImapFlow, type FetchMessageObject } from 'imapflow'
 import PostalMime from 'postal-mime'
 import type { Email } from 'postal-mime'
-import type { AccountInfo, AccountStatus, CalendarEvent, CalendarInfo, EventAttendees, MailFolder, MailMessage, MailPage, MailThread } from '@shared/types'
+import type { AccountInfo, AccountStatus, CalendarEvent, CalendarInfo, EventAttendees, MailFolder, MailMessage, MailPage, MailSummary, MailThread } from '@shared/types'
+import { imapCriteria, parseMailSearch } from '@shared/mail-search'
 import { msg, t } from '@shared/i18n'
 import { AuthError, CalDav, type Fetch } from './caldav'
 import { contentIdOf, folderPath, mapFolder, mapMessage, mapSummary, parseMessageId, previewPart, previewText, specialPaths } from './imap-map'
@@ -267,6 +268,43 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
       },
       !background
     )
+  }
+
+  // Suche über alle Ordner: jede Bedingung als eigene IMAP-Suche, Treffer sind die Schnittmenge. Je Ordner
+  // die neuesten top Treffer, zusammen die neuesten top. Ohne Folgeseite. Ein Ordner, den der Server
+  // nicht durchsuchen kann, fällt weg, solange ein anderer klappt.
+  async searchMail(query: string, _next?: string, top = 25): Promise<MailPage> {
+    const terms = parseMailSearch(query)
+    if (!terms.length) return { items: [] }
+    const folders = await this.getMailFolders()
+    const items: MailSummary[] = []
+    let failed: unknown
+    let searched = 0
+    for (const f of folders) {
+      const path = folderPath(f.id)
+      try {
+        const found = await this.box(path, async (c) => {
+          let uids: number[] | undefined
+          for (const term of terms) {
+            const hit = new Set((await c.search(imapCriteria(term) as Parameters<ImapFlow['search']>[0], { uid: true })) || [])
+            uids = (uids ?? [...hit]).filter((u) => hit.has(u))
+            if (!uids.length) return []
+          }
+          const pick = (uids ?? []).sort((a, b) => a - b).slice(-top)
+          if (!pick.length) return []
+          const msgs = await c.fetchAll(pick, { uid: true, flags: true, envelope: true, internalDate: true, bodyStructure: true, headers: ['subject'] }, { uid: true })
+          const previews = await this.previews(c, msgs)
+          return msgs.map((m) => ({ ...mapSummary(m, this.id, path, previews.get(m.uid)), folderId: f.id }))
+        })
+        items.push(...found)
+        searched++
+      } catch (e) {
+        if (isAuth(e)) throw e
+        failed ??= e
+      }
+    }
+    if (!searched && failed) throw failed
+    return { items: items.sort((a, b) => b.received - a.received).slice(0, top) }
   }
 
   // Vorschautexte: der Anfang des ersten Textteils, gebündelt je Teilnummer

@@ -107,6 +107,8 @@ export interface ApiMethods {
   getMailFolders(accountId: string, background?: boolean): MailFolder[]
   getMailUnread(accountId: string): number | null
   listMail(accountId: string, folderId: string, next?: string, background?: boolean): MailPage
+  // Suche in allen Ordnern: Wörter und KQL (from:, to:, subject:, participants: …), neueste zuerst
+  searchMail(accountId: string, query: string, next?: string, top?: number): MailPage
   // Vorgeladene Liste nach vorn holen, weil man den Ordner jetzt öffnet
   promoteMailList(accountId: string, folderId: string): void
   // background: nur vorgeladen, geöffnete Mails gehen vor
