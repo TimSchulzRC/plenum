@@ -107,7 +107,8 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
   const folder: DriveFolder | undefined = page?.folder
 
   const loadMore = () => {
-    if (!page?.next || loadingMore) return
+    // Während die erste Seite neu lädt, gehört der Cursor noch zum alten Stand
+    if (!page?.next || loadingMore || loading) return
     const from = loads.current
     setLoadingMore(true)
     api
@@ -375,7 +376,7 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
         })}
         {page?.next && (
           <div style={{ padding: 12, display: 'flex', justifyContent: 'center' }}>
-            <Button size="small" disabled={loadingMore} onClick={loadMore}>
+            <Button size="small" disabled={loadingMore || loading} onClick={loadMore}>
               {loadingMore ? <Spinner size="extra-tiny" /> : t('Mehr laden')}
             </Button>
           </div>
