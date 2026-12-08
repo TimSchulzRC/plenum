@@ -259,11 +259,11 @@ Zeile 2</pre></div></body></html>`
 test('Eigene Signatur unter dem Text, Logo als eingebetteter Anhang', () => {
   const d = { to: ['kim@fabrikam.de'], cc: [], subject: 'Angebot', text: 'Hi', attachments: [], signature: '<p>Alex Beispiel</p><img src="cid:logo@sig">' }
   const n = newDraftBody(d) as { body: { content: string } }
-  assert.match(n.body.content, /Hi<\/div><div><br><\/div><div class="te-signature"><p>Alex Beispiel<\/p><img src="cid:logo@sig"><\/div>$/)
+  assert.match(n.body.content, /Hi<\/div><div><br><\/div><div class="plenum-signature"><p>Alex Beispiel<\/p><img src="cid:logo@sig"><\/div>$/)
   const r = replyDraftBody(d, 'reply') as { comment: string }
-  assert.match(r.comment, /Hi<\/div>.*te-signature.*Alex Beispiel/)
+  assert.match(r.comment, /Hi<\/div>.*plenum-signature.*Alex Beispiel/)
   // Ohne Signatur bleibt es beim Text
-  assert.doesNotMatch((replyDraftBody({ ...d, signature: undefined }, 'reply') as { comment: string }).comment, /te-signature/)
+  assert.doesNotMatch((replyDraftBody({ ...d, signature: undefined }, 'reply') as { comment: string }).comment, /plenum-signature/)
   const inline = attachmentBody({ name: 'logo.png', contentType: 'image/png', data: 'AAA', contentId: 'logo@sig' })
   assert.equal(inline.isInline, true)
   assert.equal(inline.contentId, 'logo@sig')

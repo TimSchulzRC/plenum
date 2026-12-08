@@ -61,8 +61,11 @@ app.setName(dataName(variant))
 
 // Bis November 2026 hieß die App „Teams Everywhere“, davor „Teams Mac“. Der alte Datenordner
 // enthält Konten, Einstellungen und die Anmeldungen (Partitions) und zieht einmalig um.
-// TE_USER_DATA_DIR startet die App mit einem eigenen Datenordner, z. B. zum Testen von Updates.
-const customUserDataDir = process.env.TE_USER_DATA_DIR
+// PLENUM_USER_DATA_DIR startet die App mit einem eigenen Datenordner, z. B. zum Testen von Updates.
+// TE_USER_DATA_DIR ist der alte Name, den der Updater von Teams Everywhere beim Neustart setzt.
+const customUserDataDir = process.env.PLENUM_USER_DATA_DIR || process.env.TE_USER_DATA_DIR
+// Die Skripte in updater.ts erben die Umgebung und geben nur PLENUM_USER_DATA_DIR weiter
+if (customUserDataDir) process.env.PLENUM_USER_DATA_DIR = customUserDataDir
 const userDataDir = customUserDataDir || join(app.getPath('appData'), dataName(variant))
 const legacyDataDir = customUserDataDir
   ? undefined
