@@ -1188,7 +1188,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     const source = mentionMembersThread(teamId, channelId, this.channelIndex.get(channelId))
     let hit = this.channelMembers.get(source)
     if (!hit || Date.now() - hit.at >= 10 * 60_000) {
-      const entry = { at: Date.now(), mris: this.api.thread(source).then((t) => threadMemberMris(t, this.record.mri)) }
+      const entry = { at: Date.now(), mris: this.loadThreadMembers(source) }
       this.channelMembers.set(source, entry)
       // Fehler nicht merken, der nächste Versuch fragt neu
       entry.mris.catch(() => this.channelMembers.get(source) === entry && this.channelMembers.delete(source))
@@ -1203,6 +1203,18 @@ export class AccountService extends EventEmitter<AccountEvents> {
       .map((m) => this.people.get(m))
       .filter((p): p is Person => !!p?.displayName && p.displayName !== p.mri)
       .sort((a, b) => compareText(a.displayName, b.displayName))
+  }
+
+  // Große Teams: nur die ersten 1000 Mitglieder, weitere findet die Verzeichnissuche
+  private async loadThreadMembers(threadId: string): Promise<string[]> {
+    const mris = new Set<string>()
+    let next: string | undefined
+    do {
+      const page = await this.api.threadMembers(threadId, next)
+      for (const m of threadMemberMris(page, this.record.mri)) mris.add(m)
+      next = typeof page?.nextLink === 'string' && page.nextLink !== next ? page.nextLink : undefined
+    } while (next && mris.size < 1000)
+    return [...mris].slice(0, 1000)
   }
 
   // GIFs für den GIF-Knopf im Eingabefeld. Ein leerer Suchbegriff liefert, was Giphy gerade beliebt findet.

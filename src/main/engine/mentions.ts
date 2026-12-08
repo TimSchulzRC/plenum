@@ -42,9 +42,7 @@ export function mentionMembersThread(teamId: string, channelId: string, channel:
   return channel?.membershipType === 'private' || channel?.membershipType === 'shared' ? channelId : teamId
 }
 
-// Personen aus den Mitgliedern eines Threads (GET /v1/threads/{id}), ohne mich selbst und ohne Bots.
-// Große Teams: nur die ersten `limit`, weitere findet die Verzeichnissuche.
-export function threadMemberMris(thread: { members?: { id?: unknown }[] } | undefined, myMri: string | undefined, limit = 1000): string[] {
-  const mris = (thread?.members ?? []).map((m) => String(m?.id ?? '')).filter((m) => m.startsWith('8:') && m !== myMri)
-  return [...new Set(mris)].slice(0, limit)
+// Personen aus einer Seite von GET /v1/threads/{id}/members, ohne mich selbst und ohne Bots
+export function threadMemberMris(page: { members?: { id?: unknown }[] } | undefined, myMri: string | undefined): string[] {
+  return (page?.members ?? []).map((m) => String(m?.id ?? '')).filter((m) => m.startsWith('8:') && m !== myMri)
 }

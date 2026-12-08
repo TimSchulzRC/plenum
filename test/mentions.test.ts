@@ -96,10 +96,9 @@ test('Kanal: Erwähnbare kommen aus dem Team, bei privaten und geteilten Kanäle
   assert.equal(mentionMembersThread('19:team@thread.tacv2', '19:ch@thread.tacv2', ch('shared')), '19:ch@thread.tacv2')
 })
 
-test('Mitglieder eines Threads ohne mich, Bots und Doppelte', () => {
-  const thread = { members: [{ id: '8:orgid:me' }, { id: '8:orgid:a' }, { id: '28:bot' }, { id: '8:orgid:b' }, { id: '8:orgid:a' }, {}] }
-  assert.deepEqual(threadMemberMris(thread, '8:orgid:me'), ['8:orgid:a', '8:orgid:b'])
-  assert.deepEqual(threadMemberMris(thread, '8:orgid:me', 1), ['8:orgid:a'])
+test('Mitglieder einer Seite ohne mich und ohne Bots', () => {
+  const page = { members: [{ id: '8:orgid:me' }, { id: '8:orgid:a' }, { id: '28:bot' }, { id: '8:orgid:b' }, {}], nextLink: 'x' }
+  assert.deepEqual(threadMemberMris(page, '8:orgid:me'), ['8:orgid:a', '8:orgid:b'])
   assert.deepEqual(threadMemberMris(undefined, '8:orgid:me'), [])
 })
 

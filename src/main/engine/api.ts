@@ -117,6 +117,15 @@ export class TeamsApi {
     return this.json('chatsvc', this.chatsvc(`/v1/threads/${encodeURIComponent(conversationId)}/consumptionhorizons`))
   }
 
+  // Mitglieder eines Threads seitenweise, wie die Web-App sie für Teams und Kanäle lädt (GET auf den
+  // Thread selbst liefert dort nur mich). `next` ist der nextLink der vorigen Seite, davon geht nur
+  // der Pfad an den eigenen Chat-Service.
+  threadMembers(threadId: string, next?: string): Promise<any> {
+    const at = next?.indexOf('v1/threads/') ?? -1
+    const path = next && at >= 0 ? `/${next.slice(at)}` : `/v1/threads/${encodeURIComponent(threadId)}/members?view=msnp24Equivalent&selectMemberRoles=User|Admin|Guest&pageSize=100`
+    return this.json('chatsvc', this.chatsvc(path))
+  }
+
   thread(conversationId: string): Promise<any> {
     return this.json('chatsvc', this.chatsvc(`/v1/threads/${encodeURIComponent(conversationId)}?view=msnp24Equivalent`))
   }
