@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events'
 import { ImapFlow, type FetchMessageObject } from 'imapflow'
 import PostalMime from 'postal-mime'
 import type { Email } from 'postal-mime'
-import type { AccountInfo, AccountStatus, CalendarEvent, EventAttendees, MailFolder, MailMessage, MailPage, MailThreadFiles } from '@shared/types'
+import type { AccountInfo, AccountStatus, CalendarEvent, CalendarInfo, EventAttendees, MailFolder, MailMessage, MailPage, MailThreadFiles } from '@shared/types'
 import { msg, t } from '@shared/i18n'
 import { AuthError, CalDav, type Fetch } from './caldav'
 import { contentIdOf, folderPath, mapFolder, mapMessage, mapSummary, parseMessageId, previewPart, previewText, specialPaths } from './imap-map'
@@ -419,9 +419,18 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
 
   // ---------- Kalender ----------
 
-  async getCalendar(start: number, end: number): Promise<CalendarEvent[]> {
+  async getCalendars(): Promise<CalendarInfo[]> {
     try {
-      const list = await this.caldav.events(start, end)
+      return (await this.caldav.calendars()).map((c) => ({ id: c.href, name: c.name || t('Kalender'), color: c.color }))
+    } catch (e) {
+      if (isAuth(e)) this.failed(e)
+      throw e
+    }
+  }
+
+  async getCalendar(start: number, end: number, calendarIds?: string[]): Promise<CalendarEvent[]> {
+    try {
+      const list = await this.caldav.events(start, end, calendarIds)
       for (const e of list) this.details.set(e.event.id, e.details)
       while (this.details.size > 2000) this.details.delete(this.details.keys().next().value as string)
       return list.map((e) => e.event).sort((a, b) => a.start - b.start)

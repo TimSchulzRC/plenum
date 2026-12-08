@@ -36,6 +36,7 @@ import type {
   ActivityItem,
   Availability,
   CalendarEvent,
+  CalendarInfo,
   EventAttendees,
   NewCalendarEvent,
   MailDraft,
@@ -70,6 +71,7 @@ import { TEAMS_CLIENT_VERSION } from './engine/teams-auth'
 import { CHAT_APP, openSocket, stableEndpointId, Trouter } from './calling/trouter'
 import { isActive, PresenceReporter } from './presence-reporter'
 import { mapAttendees } from '@shared/attendees'
+import { mapCalendars } from './engine/calendars'
 import { advanceHorizon, isActivityRead } from '@shared/activity-read'
 import { OlderCursors } from './older-cursors'
 import { ORGANIZATIONS, OwnTokens, type OwnFailure } from './own-tokens'
@@ -1650,57 +1652,56 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   // ---------- Kalender, Aktivität, Anrufe ----------
 
-  async getCalendar(start: number, end: number): Promise<CalendarEvent[]> {
-    const { source, data } = await this.api.calendarView(new Date(start).toISOString(), new Date(end).toISOString())
-    const items: any[] = data?.value ?? data?.events ?? (Array.isArray(data) ? data : [])
-    return items
-      .map((e: any): CalendarEvent => {
-        if (source === 'graph' || source === 'outlook') {
-          const s = e.start?.dateTime ?? e.Start?.DateTime
-          const en = e.end?.dateTime ?? e.End?.DateTime
-          const organizerEmail: string | undefined = e.organizer?.emailAddress?.address ?? e.Organizer?.EmailAddress?.Address
-          return {
-            id: e.id ?? e.Id,
-            subject: e.subject ?? e.Subject ?? t('(Kein Titel)'),
-            start: Date.parse(s + (/[zZ]|[+-]\d\d:\d\d$/.test(s) ? '' : 'Z')),
-            end: Date.parse(en + (/[zZ]|[+-]\d\d:\d\d$/.test(en) ? '' : 'Z')),
-            isAllDay: !!(e.isAllDay ?? e.IsAllDay),
-            location: e.location?.displayName ?? e.Location?.DisplayName,
-            organizer: e.organizer?.emailAddress?.name ?? e.Organizer?.EmailAddress?.Name,
-            organizerEmail,
-            joinUrl: e.onlineMeeting?.joinUrl ?? e.OnlineMeeting?.JoinUrl ?? e.onlineMeetingUrl ?? undefined,
-            isOnlineMeeting: !!(e.isOnlineMeeting ?? e.IsOnlineMeeting),
-            isCancelled: !!(e.isCancelled ?? e.IsCancelled),
-            showAs: e.showAs ?? e.ShowAs,
-            myResponse: e.responseStatus?.response ?? e.ResponseStatus?.Response,
-            isPrivate: (e.sensitivity ?? '') === 'private',
-            iCalUId: e.iCalUId ?? e.ICalUId ?? undefined,
-            attendees: mapAttendees(e.attendees ?? e.Attendees, organizerEmail)
-          }
+  // Kalender für die Seitenleiste, zehn Minuten zwischengespeichert. Ohne Graph- und Outlook-Token
+  // oder wenn beide scheitern, steht nur der Hauptkalender da (den lädt die App auch über Teams).
+  private calendarList?: { at: number; list: Promise<CalendarInfo[]> }
+
+  getCalendars(): Promise<CalendarInfo[]> {
+    const c = this.calendarList
+    if (c && Date.now() - c.at < 10 * 60_000) return c.list
+    const only: CalendarInfo[] = [{ id: 'default', name: t('Kalender'), isDefault: true }]
+    const list = this.api.calendars().then((r) => {
+      if (!r) return undefined
+      return mapCalendars(r.list, { defaultId: r.defaultId, upn: this.record.upn, defaultName: t('Kalender') })
+    })
+    const entry = {
+      at: Date.now(),
+      list: list.then(
+        (l) => {
+          // Nur eine echte Liste merken, ohne Token kommt sie vielleicht gleich
+          if (!l && this.calendarList === entry) this.calendarList = undefined
+          return l ?? only
+        },
+        (e) => {
+          if (this.calendarList === entry) this.calendarList = undefined
+          log.warn(`[calendar] Kalenderliste nicht abrufbar: ${(e as Error).message}`)
+          return only
         }
-        return {
-          id: e.objectId ?? e.id ?? e.iCalUID ?? String(Math.random()),
-          subject: e.subject ?? t('(Kein Titel)'),
-          start: toMs(e.startTime ?? e.start),
-          end: toMs(e.endTime ?? e.end),
-          isAllDay: !!(e.isAllDayEvent ?? e.isAllDay),
-          location: e.location ?? undefined,
-          organizer: e.organizerName ?? undefined,
-          organizerEmail: e.organizerAddress ?? undefined,
-          joinUrl: e.skypeTeamsMeetingUrl || e.onlineMeetingUrl || e.joinUrl || undefined,
-          isOnlineMeeting: !!(e.isOnlineMeeting || e.skypeTeamsMeetingUrl),
-          isCancelled: !!e.isCancelled,
-          showAs: e.showAs,
-          myResponse: e.myResponseType ?? e.responseType,
-          threadId: e.skypeTeamsData ? safeThreadId(e.skypeTeamsData) : undefined,
-          isPrivate: !!e.isPrivate,
-          iCalUId: e.iCalUID ?? e.iCalUId ?? e.icalUid ?? undefined,
-          // mt-beta liefert Teilnehmer mit, mt-v2.1 nicht (dann lädt getEventAttendees sie nach)
-          attendees: mapAttendees(e.attendees, e.organizerAddress)
-        }
-      })
-      .filter((e) => e.start && e.end)
-      .sort((a, b) => a.start - b.start)
+      )
+    }
+    this.calendarList = entry
+    return entry.list
+  }
+
+  // Termine der gewählten Kalender, ohne Auswahl des Hauptkalenders. Nacheinander, weil Exchange schon bei
+  // wenigen gleichzeitigen Anfragen je Postfach drosselt. Ein Kalender, der scheitert, fehlt nur selbst.
+  async getCalendar(start: number, end: number, calendarIds: string[] = ['default']): Promise<CalendarEvent[]> {
+    const from = new Date(start).toISOString()
+    const to = new Date(end).toISOString()
+    const out: CalendarEvent[] = []
+    let firstError: unknown
+    let answered = 0
+    for (const id of new Set(calendarIds)) {
+      try {
+        const { source, data } = id === 'default' ? await this.api.calendarView(from, to) : await this.api.calendarViewOf(id, from, to)
+        for (const e of mapCalendarItems(source, data)) out.push({ ...e, calendarId: id })
+        answered++
+      } catch (e) {
+        firstError ??= e
+      }
+    }
+    if (calendarIds.length && !answered) throw firstError
+    return out.sort((a, b) => a.start - b.start)
   }
 
   async getEventAttendees(eventId: string): Promise<EventAttendees> {
@@ -2083,4 +2084,56 @@ function chain(prev: (() => void) | undefined, next: () => void): () => void {
     prev?.()
     next()
   }
+}
+
+// Termine aus Teams (mt), Graph oder Outlook in die gemeinsame Form
+function mapCalendarItems(source: string, data: any): CalendarEvent[] {
+  const items: any[] = data?.value ?? data?.events ?? (Array.isArray(data) ? data : [])
+  return items
+    .map((e: any): CalendarEvent => {
+      if (source === 'graph' || source === 'outlook') {
+        const s = e.start?.dateTime ?? e.Start?.DateTime
+        const en = e.end?.dateTime ?? e.End?.DateTime
+        const organizerEmail: string | undefined = e.organizer?.emailAddress?.address ?? e.Organizer?.EmailAddress?.Address
+        return {
+          id: e.id ?? e.Id,
+          subject: e.subject ?? e.Subject ?? t('(Kein Titel)'),
+          start: Date.parse(s + (/[zZ]|[+-]\d\d:\d\d$/.test(s) ? '' : 'Z')),
+          end: Date.parse(en + (/[zZ]|[+-]\d\d:\d\d$/.test(en) ? '' : 'Z')),
+          isAllDay: !!(e.isAllDay ?? e.IsAllDay),
+          location: e.location?.displayName ?? e.Location?.DisplayName,
+          organizer: e.organizer?.emailAddress?.name ?? e.Organizer?.EmailAddress?.Name,
+          organizerEmail,
+          joinUrl: e.onlineMeeting?.joinUrl ?? e.OnlineMeeting?.JoinUrl ?? e.onlineMeetingUrl ?? undefined,
+          isOnlineMeeting: !!(e.isOnlineMeeting ?? e.IsOnlineMeeting),
+          isCancelled: !!(e.isCancelled ?? e.IsCancelled),
+          showAs: e.showAs ?? e.ShowAs,
+          myResponse: e.responseStatus?.response ?? e.ResponseStatus?.Response,
+          isPrivate: (e.sensitivity ?? '') === 'private',
+          iCalUId: e.iCalUId ?? e.ICalUId ?? undefined,
+          attendees: mapAttendees(e.attendees ?? e.Attendees, organizerEmail)
+        }
+      }
+      return {
+        id: e.objectId ?? e.id ?? e.iCalUID ?? String(Math.random()),
+        subject: e.subject ?? t('(Kein Titel)'),
+        start: toMs(e.startTime ?? e.start),
+        end: toMs(e.endTime ?? e.end),
+        isAllDay: !!(e.isAllDayEvent ?? e.isAllDay),
+        location: e.location ?? undefined,
+        organizer: e.organizerName ?? undefined,
+        organizerEmail: e.organizerAddress ?? undefined,
+        joinUrl: e.skypeTeamsMeetingUrl || e.onlineMeetingUrl || e.joinUrl || undefined,
+        isOnlineMeeting: !!(e.isOnlineMeeting || e.skypeTeamsMeetingUrl),
+        isCancelled: !!e.isCancelled,
+        showAs: e.showAs,
+        myResponse: e.myResponseType ?? e.responseType,
+        threadId: e.skypeTeamsData ? safeThreadId(e.skypeTeamsData) : undefined,
+        isPrivate: !!e.isPrivate,
+        iCalUId: e.iCalUID ?? e.iCalUId ?? e.icalUid ?? undefined,
+        // mt-beta liefert Teilnehmer mit, mt-v2.1 nicht (dann lädt getEventAttendees sie nach)
+        attendees: mapAttendees(e.attendees, e.organizerAddress)
+      }
+    })
+    .filter((e) => e.start && e.end)
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ACCOUNT_COLORS, EVENT_GAP, accountColor, allDayOn, dragRange, eventBox, findMeetingChat, shownSpan, ipcErrorText, joinSources, localTime, meetingLink, mergeCalendars, parseAttendees, planEvents, splitLinks, takeAddresses, wallHours } from '../src/renderer/src/lib/calendar.ts'
+import { ACCOUNT_COLORS, EVENT_GAP, accountColor, allDayOn, calendarKey, calendarShown, monthGrid, dragRange, eventBox, findMeetingChat, shownSpan, ipcErrorText, joinSources, localTime, meetingLink, mergeCalendars, parseAttendees, planEvents, splitLinks, takeAddresses, wallHours } from '../src/renderer/src/lib/calendar.ts'
 
 process.env.TZ = 'Europe/Berlin'
 
@@ -312,4 +312,30 @@ test('Terminhöhe entspricht der Dauer', () => {
   assert.equal(span.start, at(23, 45))
   assert.ok(span.start < at(23, 50), 'überlappt einen Termin bis 23:50')
   assert.deepEqual(shownSpan({ start: at(10), end: at(10, 5) }, day), { start: at(10), end: at(10, 15) })
+})
+
+test('Kalenderauswahl: ohne eigene Wahl Microsoft nur der Hauptkalender, iCloud alle', () => {
+  const ms = { id: 'a1' }
+  const icloud = { id: 'i1', kind: 'icloud' }
+  assert.equal(calendarShown({}, [], ms, { id: 'default', isDefault: true }), true)
+  assert.equal(calendarShown({}, [], ms, { id: 'birthdays' }), false)
+  assert.equal(calendarShown({}, [], icloud, { id: 'https://h/c/privat/' }), true)
+  // Eigene Wahl gilt in beide Richtungen
+  const choice = { [calendarKey('a1', 'birthdays')]: true, [calendarKey('i1', 'https://h/c/privat/')]: false }
+  assert.equal(calendarShown(choice, [], ms, { id: 'birthdays' }), true)
+  assert.equal(calendarShown(choice, [], icloud, { id: 'https://h/c/privat/' }), false)
+  // Früher über den Kontoschalter ausgeblendet: startet ohne Kalender, bis man einen wählt
+  assert.equal(calendarShown({}, ['a1'], ms, { id: 'default', isDefault: true }), false)
+  assert.equal(calendarShown({ [calendarKey('a1', 'default')]: true }, ['a1'], ms, { id: 'default', isDefault: true }), true)
+})
+
+test('Monatsübersicht: sechs volle Wochen ab Montag', () => {
+  const days = monthGrid(new Date(2026, 11, 1))
+  assert.equal(days.length, 42)
+  // Dezember 2026 beginnt an einem Dienstag, davor steht Montag, der 30. November
+  assert.deepEqual([days[0].getMonth(), days[0].getDate(), days[0].getDay()], [10, 30, 1])
+  assert.deepEqual([days[1].getMonth(), days[1].getDate()], [11, 1])
+  assert.deepEqual([days[41].getMonth(), days[41].getDate()], [0, 10])
+  // Über die Zeitumstellung hinweg bleibt jeder Tag Mitternacht
+  assert.ok(monthGrid(new Date(2026, 2, 1)).every((d) => d.getHours() === 0))
 })

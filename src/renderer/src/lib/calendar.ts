@@ -141,6 +141,33 @@ export function accountColor(accountIds: string[], accountId: string): string {
   return ACCOUNT_COLORS[(i < 0 ? 0 : i) % ACCOUNT_COLORS.length]
 }
 
+// Auswahl der Kalender in der Seitenleiste: Schlüssel Konto|Kalender, gespeichert wird nur, was man
+// selbst umgeschaltet hat
+export type CalendarChoice = Record<string, boolean>
+export const calendarKey = (accountId: string, calendarId: string): string => `${accountId}|${calendarId}`
+
+// Ohne eigene Wahl wie bisher: Microsoft zeigt den Hauptkalender, iCloud alle. Ein Konto, das früher über
+// die Kontoschalter ausgeblendet war, startet ohne Kalender.
+export function calendarShown(
+  choice: CalendarChoice,
+  hiddenAccounts: string[],
+  account: { id: string; kind?: string },
+  calendar: { id: string; isDefault?: boolean }
+): boolean {
+  const own = choice[calendarKey(account.id, calendar.id)]
+  if (own !== undefined) return own
+  if (hiddenAccounts.includes(account.id)) return false
+  return account.kind === 'icloud' || !!calendar.isDefault
+}
+
+// Tage der Monatsübersicht: volle Wochen ab Montag, immer sechs Zeilen, damit die Höhe gleich bleibt
+export function monthGrid(month: Date): Date[] {
+  const first = new Date(month.getFullYear(), month.getMonth(), 1)
+  const start = new Date(first)
+  start.setDate(1 - ((first.getDay() + 6) % 7))
+  return Array.from({ length: 42 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))
+}
+
 const isAddress = (s: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s)
 
 // Teilnehmerfeld im Dialog „Neuer Termin“: Adressen getrennt durch Komma, Semikolon oder Leerzeichen.

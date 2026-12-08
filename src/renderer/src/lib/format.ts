@@ -25,6 +25,9 @@ const PATTERNS = {
   hour: { de: '{hour}', en: '{hour}' },
   // Gruppen in der Mailliste: „Oktober“, „2025“
   month: { de: 'LLLL', en: 'LLLL' },
+  // Monatsübersicht in der Kalender-Seitenleiste: „Dezember 2026“, Wochentage „M“, „D“ …
+  monthYear: { de: 'LLLL yyyy', en: 'LLLL yyyy' },
+  weekdayNarrow: { de: 'EEEEE', en: 'EEEEE' },
   year: { de: 'yyyy', en: 'yyyy' }
 } satisfies Record<string, { de: string; en: string }>
 

@@ -1,4 +1,4 @@
-import { Button, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Popover, PopoverSurface, Spinner, SplitButton, ToggleButton, type MenuButtonProps } from '@fluentui/react-components'
+import { Button, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Popover, PopoverSurface, Spinner, SplitButton, ToggleButton, Tooltip, type MenuButtonProps } from '@fluentui/react-components'
 import {
   Add20Regular,
   ChevronLeft20Regular,
@@ -8,6 +8,7 @@ import {
   Location16Regular,
   Person16Regular,
   CalendarToday20Regular,
+  PanelLeft20Regular,
   CalendarLtr16Regular,
   CheckmarkCircle16Filled,
   DismissCircle16Filled,
@@ -17,19 +18,40 @@ import {
 } from '@fluentui/react-icons'
 import { addDays, startOfWeek, isSameDay } from 'date-fns'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
-import type { AccountInfo, AttendeeResponse, CalendarEvent, EventAttendees } from '@shared/types'
+import type { AccountInfo, AttendeeResponse, CalendarEvent, CalendarInfo, EventAttendees } from '@shared/types'
 import { t, tn, type Msg } from '@shared/i18n'
 import { countResponses, eventAttendees } from '@shared/attendees'
 import { api } from '../api'
 import { clock, fmt } from '../lib/format'
 import { accountTitle } from '@shared/accounts'
-import { accountColor, allDayOn, dragRange, eventBox, shownSpan, findMeetingChat, ipcErrorText, joinSources, meetingLink, mergeCalendars, splitLinks, wallHours, type MergedEvent } from '../lib/calendar'
+import {
+  accountColor,
+  allDayOn,
+  calendarKey,
+  calendarShown,
+  dragRange,
+  eventBox,
+  shownSpan,
+  findMeetingChat,
+  ipcErrorText,
+  joinSources,
+  meetingLink,
+  mergeCalendars,
+  splitLinks,
+  wallHours,
+  type CalendarChoice,
+  type MergedEvent
+} from '../lib/calendar'
 import { mailAccounts, useMailAccounts, usePrimaryAccount, useStore } from '../store'
 import { NewEventDialog, type EventDraft } from '../components/NewEventDialog'
 import { MailAvatar } from '../components/Avatars'
+import { CalendarSidebar, type CalendarList } from '../components/CalendarSidebar'
 
 const HOUR = 48
+// Früher Schalter je Konto, heute nur noch gelesen: Ein ausgeblendetes Konto startet ohne Kalender
 const HIDDEN_KEY = 'calendar.hiddenAccounts'
+const CHOICE_KEY = 'calendar.shownCalendars'
+const SIDEBAR_KEY = 'calendar.sidebar'
 
 type Merged = MergedEvent<CalendarEvent>
 type Result = { events?: CalendarEvent[]; error?: string }
@@ -43,8 +65,27 @@ function loadHidden(): string[] {
   }
 }
 
-// Ein Kalender für alle Konten. Jedes Konto hat eine Farbe, Termine, zu denen mehrere Konten
-// eingeladen sind, stehen nur einmal da. Neue Termine landen im gewählten Konto.
+function loadChoice(): CalendarChoice {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(CHOICE_KEY) ?? '{}')
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
+    return Object.fromEntries(Object.entries(v).filter(([, on]) => typeof on === 'boolean')) as CalendarChoice
+  } catch {
+    return {}
+  }
+}
+
+function store(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    /* ignore */
+  }
+}
+
+// Ein Kalender für alle Konten. Die Seitenleiste wählt je Konto die Kalender, jeder hat seine Farbe
+// (ohne eigene die des Kontos). Termine, zu denen mehrere Konten eingeladen sind, stehen nur einmal da.
+// Neue Termine landen im Hauptkalender des gewählten Kontos.
 export function CalendarView(): JSX.Element {
   // Gastmandanten haben im fremden Mandanten kein Postfach und damit keinen Kalender. Besprechungen
   // dort landen im Kalender des Kontos, zu dem der Gastzugang gehört.
@@ -55,9 +96,24 @@ export function CalendarView(): JSX.Element {
   // Hauptkonto: Standard für neue Termine und bevorzugt beim Beitreten
   const primaryId = usePrimaryAccount()?.id
   const [anchor, setAnchor] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }))
+  // Woche zeigen, die diesen Tag enthält. Dieselbe Woche bleibt dasselbe Objekt, sonst wären die
+  // Termine weg, ohne dass neu geladen wird.
+  const showWeek = (day: Date) => {
+    const week = startOfWeek(day, { weekStartsOn: 1 })
+    setAnchor((a) => (a.getTime() === week.getTime() ? a : week))
+  }
   const [workWeek, setWorkWeek] = useState(true)
   const [results, setResults] = useState<Record<string, Result>>({})
-  const [hidden, setHidden] = useState<string[]>(loadHidden)
+  const [hidden] = useState<string[]>(loadHidden)
+  const [choice, setChoice] = useState<CalendarChoice>(loadChoice)
+  const [lists, setLists] = useState<Record<string, CalendarList>>({})
+  const [sidebar, setSidebar] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) !== 'false'
+    } catch {
+      return true
+    }
+  })
   const [open, setOpen] = useState<{ m: Merged; el: HTMLElement } | null>(null)
   const [draft, setDraft] = useState<EventDraft | null>(null)
   // Gezogener Zeitraum: Tag und Stunden ab Mitternacht. Bleibt stehen, solange der Dialog dazu offen ist.
@@ -73,52 +129,125 @@ export function CalendarView(): JSX.Element {
   const multi = accounts.length > 1
   const color = (id: string) => accountColor(ids, id)
   const byId = (id: string) => accounts.find((a) => a.id === id)
+  const calendarOf = (accountId: string, calendarId = 'default') => lists[accountId]?.list?.find((c) => c.id === calendarId)
+  // Farbe des Kalenders, ohne eigene die des Kontos
+  const calColor = (accountId: string, calendar?: CalendarInfo) => calendar?.color ?? color(accountId)
+  const eventColor = (accountId: string, ev: CalendarEvent) => calColor(accountId, calendarOf(accountId, ev.calendarId))
   // Neu laden, wenn ein Konto dazukommt oder fertig verbunden ist
   const statusKey = accounts.map((a) => `${a.id}:${a.status}`).join(',')
 
-  // Neue Woche: alte Termine weg. Bei Statuswechseln bleiben sie stehen, bis die neuen da sind.
-  useEffect(() => setResults({}), [anchor])
-
+  // Kalenderliste je Konto, jede Minute mit den Terminen. Der Hauptprozess merkt sie sich zehn Minuten.
   useEffect(() => {
     let alive = true
     const load = () => {
       for (const a of mailAccounts()) {
         api
-          .getCalendar(a.id, anchor.getTime(), addDays(anchor, 7).getTime())
-          .then((events) => alive && setResults((r) => ({ ...r, [a.id]: { events } })))
-          .catch((e) => alive && setResults((r) => ({ ...r, [a.id]: { ...r[a.id], error: ipcErrorText(e) } })))
+          .getCalendars(a.id)
+          .then((list) => alive && setLists((l) => (sameList(l[a.id]?.list, list) ? l : { ...l, [a.id]: { list } })))
+          .catch((e) => alive && setLists((l) => ({ ...l, [a.id]: { ...l[a.id], error: ipcErrorText(e) } })))
       }
     }
     load()
-    const timer = setInterval(() => {
-      setNow(Date.now())
-      load()
-    }, 60_000)
+    const timer = setInterval(load, 60_000)
     return () => {
       alive = false
       clearInterval(timer)
     }
-  }, [statusKey, anchor, reload])
+  }, [statusKey])
+
+  const shown = (a: AccountInfo, c: CalendarInfo) => calendarShown(choice, hidden, a, c)
+  // Gewählte Kalender je Konto, undefined solange die Liste fehlt
+  const wanted = useMemo(() => {
+    const out: Record<string, string[] | undefined> = {}
+    for (const a of accounts) out[a.id] = lists[a.id]?.list?.filter((c) => calendarShown(choice, hidden, a, c)).map((c) => c.id)
+    return out
+  }, [accounts, lists, choice, hidden])
+  const wantKey = accounts.map((a) => `${a.id}:${wanted[a.id]?.join('+') ?? (lists[a.id]?.error ? '!' : '?')}`).join(',')
+  const wantedRef = useRef(wanted)
+  wantedRef.current = wanted
+
+  // Neue Woche: alte Termine weg. Bei Statuswechseln bleiben sie stehen, bis die neuen da sind.
+  useEffect(() => setResults({}), [anchor])
+
+  // Termine der gewählten Kalender. Kommt ein Kalender dazu, lädt nur sein Konto neu, ein abgewählter
+  // verschwindet ohne Abruf. Eine ältere Antwort überschreibt nie eine neuere (seq je Konto).
+  const fetched = useRef<Record<string, { base: string; ids: string[] }>>({})
+  const seq = useRef<Record<string, number>>({})
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  useEffect(() => {
+    const base = `${anchor.getTime()}|${reload}|${statusKey}`
+    const load = (force: boolean) => {
+      for (const a of mailAccounts()) {
+        const want = wantedRef.current[a.id]
+        const listError = lists[a.id]?.error && !lists[a.id]?.list
+        if (!want && !listError) continue
+        const last = fetched.current[a.id]
+        if (!force && last?.base === base && (want ?? []).every((id) => last.ids.includes(id))) continue
+        fetched.current[a.id] = { base, ids: want ?? [] }
+        const n = (seq.current[a.id] = (seq.current[a.id] ?? 0) + 1)
+        const apply = (r: Result) => mounted.current && seq.current[a.id] === n && setResults((x) => ({ ...x, [a.id]: r }))
+        if (!want) {
+          apply({ error: lists[a.id]?.error })
+          continue
+        }
+        if (!want.length) {
+          apply({ events: [] })
+          continue
+        }
+        api
+          .getCalendar(a.id, anchor.getTime(), addDays(anchor, 7).getTime(), want)
+          .then((events) => apply({ events }))
+          .catch((e) => mounted.current && seq.current[a.id] === n && setResults((x) => ({ ...x, [a.id]: { ...x[a.id], error: ipcErrorText(e) } })))
+      }
+    }
+    load(false)
+    const timer = setInterval(() => {
+      setNow(Date.now())
+      load(true)
+    }, 60_000)
+    return () => clearInterval(timer)
+    // lists nur über wantKey: Eine neu geladene, gleiche Liste soll nichts neu abrufen
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusKey, anchor, reload, wantKey])
 
   useEffect(() => {
     if (wrap.current) wrap.current.scrollTop = HOUR * 7.5
   }, [])
 
-  const toggle = (id: string) => {
-    const next = hidden.includes(id) ? hidden.filter((h) => h !== id) : [...hidden, id]
-    setHidden(next)
-    try {
-      localStorage.setItem(HIDDEN_KEY, JSON.stringify(next))
-    } catch {
-      /* ignore */
-    }
+  const setShown = (changes: { accountId: string; calendarId: string; on: boolean }[]) => {
+    const next = { ...choice }
+    for (const c of changes) next[calendarKey(c.accountId, c.calendarId)] = c.on
+    setChoice(next)
+    store(CHOICE_KEY, next)
+  }
+  const toggle = (a: AccountInfo, c: CalendarInfo) => setShown([{ accountId: a.id, calendarId: c.id, on: !shown(a, c) }])
+
+  const toggleSidebar = () => {
+    setSidebar(!sidebar)
+    store(SIDEBAR_KEY, !sidebar)
   }
 
-  const visible = accounts.filter((a) => !multi || !hidden.includes(a.id))
-  const visibleKey = visible.map((a) => a.id).join(',')
+  // Konten mit mindestens einem gewählten Kalender, solange die Liste fehlt, zählen sie mit
+  const visible = accounts.filter((a) => wanted[a.id]?.length !== 0)
+  // Mehr als ein Kalender zu sehen: Termine in der Farbe ihres Kalenders
+  const colored = multi || accounts.reduce((n, a) => n + (wanted[a.id]?.length ?? 0), 0) > 1
   const merged = useMemo(
-    () => mergeCalendars(visibleKey.split(',').filter(Boolean).map((id) => ({ accountId: id, events: results[id]?.events ?? [] }))),
-    [results, visibleKey]
+    () =>
+      mergeCalendars(
+        accounts
+          .filter((a) => wanted[a.id]?.length)
+          .map((a) => {
+            const on = new Set(wanted[a.id])
+            return { accountId: a.id, events: (results[a.id]?.events ?? []).filter((e) => on.has(e.calendarId ?? 'default')) }
+          })
+      ),
+    [results, accounts, wanted]
   )
   const loading = visible.some((a) => !results[a.id])
   const failed = visible.filter((a) => results[a.id]?.error && !results[a.id]?.events)
@@ -229,22 +358,42 @@ export function CalendarView(): JSX.Element {
     newEvent(d.getTime())
   }
 
-  const eventStyle = (m: Merged): CSSProperties => ({ ['--acct' as string]: color(preferred(m).accountId) })
+  // Farbe am Termin, sobald mehrere Kalender zu sehen sind oder sein Kalender eine eigene hat
+  const tinted = (m: Merged) => colored || !!calendarOf(preferred(m).accountId, preferred(m).event.calendarId)?.color
+  const eventStyle = (m: Merged): CSSProperties => ({ ['--acct' as string]: eventColor(preferred(m).accountId, preferred(m).event) })
 
   const dots = (m: Merged) =>
-    multi && (
+    colored && (
       <span className="acct-dots" aria-hidden>
         {m.sources.map((s) => (
-          <span key={s.accountId} style={{ background: color(s.accountId) }} />
+          <span key={s.accountId} style={{ background: eventColor(s.accountId, s.event) }} />
         ))}
       </span>
     )
 
   return (
+    <div className="cal-wrap">
+      {sidebar && (
+        <CalendarSidebar
+          accounts={accounts}
+          lists={lists}
+          shown={shown}
+          colorOf={calColor}
+          onToggle={toggle}
+          from={anchor}
+          days={days}
+          onPick={showWeek}
+        />
+      )}
     <div className="calendar">
       <div className="cal-toolbar">
-        <h1>{t('Kalender')}</h1>
-        <Button size="small" icon={<CalendarToday20Regular />} onClick={() => setAnchor(startOfWeek(new Date(), { weekStartsOn: 1 }))}>
+        <Tooltip content={sidebar ? t('Kalenderliste ausblenden') : t('Kalenderliste einblenden')} relationship="label">
+          <button className="icon-btn" onClick={toggleSidebar} aria-pressed={sidebar}>
+            <PanelLeft20Regular />
+          </button>
+        </Tooltip>
+        {!sidebar && <h1>{t('Kalender')}</h1>}
+        <Button size="small" icon={<CalendarToday20Regular />} onClick={() => showWeek(new Date())}>
           {t('Heute')}
         </Button>
         <button className="icon-btn" onClick={() => setAnchor(addDays(anchor, -7))} title={t('Vorherige Woche')}>
@@ -264,28 +413,6 @@ export function CalendarView(): JSX.Element {
           {t('Neuer Termin')}
         </Button>
       </div>
-      {multi && (
-        <div className="cal-accounts" role="group" aria-label={t('Kalender der Konten')}>
-          {accounts.map((a) => {
-            const on = !hidden.includes(a.id)
-            const r = results[a.id]
-            return (
-              <button
-                key={a.id}
-                className={`cal-acct ${on ? 'on' : ''}`}
-                style={{ ['--acct' as string]: color(a.id) } as CSSProperties}
-                aria-pressed={on}
-                title={r?.error ? `${a.upn ?? a.label}: ${r.error}` : on ? t('{name} ausblenden', { name: a.upn ?? a.label }) : t('{name} einblenden', { name: a.upn ?? a.label })}
-                onClick={() => toggle(a.id)}
-              >
-                <span className="dot" />
-                {accountTitle(a).name}
-                {on && r?.error && !r.events && <span className="warn">!</span>}
-              </button>
-            )
-          })}
-        </div>
-      )}
       {allFailed ? (
         <div className="empty-state">
           <h2>{t('Kalender nicht verfügbar')}</h2>
@@ -328,7 +455,7 @@ export function CalendarView(): JSX.Element {
                   {allDay
                     .filter((m) => allDayOn(m.event, d))
                     .map((m) => (
-                      <div key={m.key} className={`ev ${multi ? 'acct' : ''}`} style={eventStyle(m)} title={m.event.subject} onClick={(e) => setOpen({ m, el: e.currentTarget })}>
+                      <div key={m.key} className={`ev ${tinted(m) ? 'acct' : ''}`} style={eventStyle(m)} title={m.event.subject} onClick={(e) => setOpen({ m, el: e.currentTarget })}>
                         {dots(m)}
                         {m.event.subject}
                       </div>
@@ -375,7 +502,7 @@ export function CalendarView(): JSX.Element {
                       return (
                         <div
                           key={m.key}
-                          className={`cal-event ${short ? 'short' : ''} ${multi ? 'acct' : ''} ${ev.isCancelled ? 'cancelled' : ''} ${ev.showAs === 'free' || ev.showAs === 'Free' ? 'free' : ''}`}
+                          className={`cal-event ${short ? 'short' : ''} ${tinted(m) ? 'acct' : ''} ${ev.isCancelled ? 'cancelled' : ''} ${ev.showAs === 'free' || ev.showAs === 'Free' ? 'free' : ''}`}
                           style={{ ...eventStyle(m), top, height, left: `calc(${(col / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 6px)`, right: 'auto' }}
                           title={short ? `${ev.subject ?? ''}\n${clock(ev.start)} – ${clock(ev.end)}` : undefined}
                           onClick={(e) => setOpen({ m, el: e.currentTarget })}
@@ -401,7 +528,15 @@ export function CalendarView(): JSX.Element {
       {open && (
         <Popover open onOpenChange={(_e, d) => !d.open && setOpen(null)} positioning={{ target: open.el, position: 'after' }} withArrow>
           <PopoverSurface style={{ width: 360 }}>
-            <EventDetails key={open.m.key} m={open.m} multi={multi} byId={byId} color={color} accountId={preferred(open.m).accountId} />
+            <EventDetails
+              key={open.m.key}
+              m={open.m}
+              multi={colored}
+              where={(s) => [calendarOf(s.accountId, s.event.calendarId)?.name, multi && name(byId(s.accountId))].filter(Boolean).join(' · ') || name(byId(s.accountId))}
+              color={(s) => eventColor(s.accountId, s.event)}
+              addressOf={(id) => byId(id)?.upn}
+              accountId={preferred(open.m).accountId}
+            />
             <div style={{ display: 'flex', gap: 8 }}>
               {joinUrlFor(open.m, preferred(open.m).accountId) && <JoinButton m={open.m} active={primaryId} byId={byId} onJoin={(id) => join(open.m, id)} />}
               <ChatButton m={open.m} preferred={preferred(open.m).accountId} onOpen={openChat} />
@@ -421,34 +556,34 @@ export function CalendarView(): JSX.Element {
           onCreated={(created) => {
             setDraft(null)
             setSel(null)
-            const show = hidden.filter((h) => !created.includes(h))
-            if (show.length !== hidden.length) {
-              setHidden(show)
-              try {
-                localStorage.setItem(HIDDEN_KEY, JSON.stringify(show))
-              } catch {
-                /* ignore */
-              }
-            }
+            // Neue Termine landen im Hauptkalender: einblenden, falls er abgewählt war
+            const show = accounts.filter((a) => created.includes(a.id) && !shown(a, { id: 'default', isDefault: true, name: '' }))
+            if (show.length) setShown(show.map((a) => ({ accountId: a.id, calendarId: 'default', on: true })))
             setReload((n) => n + 1)
           }}
         />
       )}
     </div>
+    </div>
   )
 }
+
+const sameList = (a: CalendarInfo[] | undefined, b: CalendarInfo[]) => !!a && JSON.stringify(a) === JSON.stringify(b)
 
 function EventDetails({
   m,
   multi,
-  byId,
+  where,
   color,
+  addressOf,
   accountId
 }: {
   m: Merged
   multi: boolean
-  byId: (id: string) => AccountInfo | undefined
-  color: (id: string) => string
+  // Kalender und Konto einer Kopie, mit ihrer Farbe
+  where: (s: Merged['sources'][number]) => string
+  color: (s: Merged['sources'][number]) => string
+  addressOf: (id: string) => string | undefined
   accountId: string
 }): JSX.Element {
   const ev = m.event
@@ -467,15 +602,15 @@ function EventDetails({
           <LinkedText className="ev-location" text={ev.location} />
         </div>
       )}
-      <Attendees m={m} details={details} accountId={accountId} addressOf={(id) => byId(id)?.upn} />
+      <Attendees m={m} details={details} accountId={accountId} addressOf={addressOf} />
       {multi && (
         <div style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'flex-start', marginBottom: 4 }}>
           <CalendarLtr16Regular style={{ flexShrink: 0, marginTop: 2 }} />
           <div>
             {m.sources.map((s) => (
               <div key={s.accountId} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <span className="acct-dot" style={{ background: color(s.accountId) }} />
-                {name(byId(s.accountId))}
+                <span className="acct-dot" style={{ background: color(s) }} />
+                {where(s)}
               </div>
             ))}
           </div>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseXml, find, findAll, textOf } from '../src/main/icloud/xml.ts'
 import { eventsInRange } from '../src/main/icloud/ics.ts'
-import { AuthError, CalDav, parseCalendars, type Fetch } from '../src/main/icloud/caldav.ts'
+import { AuthError, CalDav, davColor, parseCalendars, type Fetch } from '../src/main/icloud/caldav.ts'
 import { folderKind, hasAttachments, mapAttachments, mapFolder, messageId, parseMessageId, previewPart, previewText, subjectHeader, specialPaths } from '../src/main/icloud/imap-map.ts'
 
 process.env.TZ = 'Europe/Berlin'
@@ -241,9 +241,13 @@ test('CalDAV: folgt der Weiterleitung mit Anmeldung, findet Principal, Adressen 
   assert.equal(p.home, 'https://p42-caldav.icloud.com/123/calendars/')
   const events = await dav.events(day('2026-12-07T00:00:00Z'), day('2026-12-14T00:00:00Z'))
   assert.deepEqual(
-    events.map((e) => e.event.subject),
-    ['Termin']
+    events.map((e) => [e.event.subject, e.event.calendarId]),
+    [['Termin', 'https://p42-caldav.icloud.com/123/calendars/home/']]
   )
+  // Abgewählte Kalender fragt die App gar nicht erst
+  const before = calls.length
+  assert.deepEqual(await dav.events(day('2026-12-07T00:00:00Z'), day('2026-12-14T00:00:00Z'), []), [])
+  assert.equal(calls.length, before)
   // Die Anmeldung geht auch nach der Weiterleitung mit
   assert.ok(calls.every((c) => c.auth === `Basic ${Buffer.from('sam@example.org:abcd-efgh-ijkl-mnop').toString('base64')}`))
 })
@@ -276,6 +280,27 @@ test('Kalenderliste: nur Kalender mit Terminen', () => {
     parseCalendars(xml, 'https://h.icloud.com/c/').map((c) => c.href),
     ['https://h.icloud.com/c/a/']
   )
+})
+
+test('Kalenderliste: Farbe und Reihenfolge aus Apple Kalender', () => {
+  const cal = (href: string, extra: string) =>
+    `<d:response><d:href>${href}</d:href><d:propstat><d:prop><d:resourcetype><c:calendar/></d:resourcetype><d:displayname>${href}</d:displayname>${extra}</d:prop></d:propstat></d:response>`
+  const xml = parseXml(
+    ms(
+      cal('/c/ohne/', '') +
+        cal('/c/arbeit/', '<a:calendar-color>#FFCC00FF</a:calendar-color><a:calendar-order>2</a:calendar-order>') +
+        cal('/c/privat/', '<a:calendar-color symbolic-color="blue">#1BADF8</a:calendar-color><a:calendar-order>1</a:calendar-order>')
+    )
+  )
+  assert.deepEqual(
+    parseCalendars(xml, 'https://h.icloud.com/').map((c) => [c.name, c.color]),
+    [
+      ['/c/privat/', '#1badf8'],
+      ['/c/arbeit/', '#ffcc00'],
+      ['/c/ohne/', undefined]
+    ]
+  )
+  assert.equal(davColor('blue'), undefined)
 })
 
 // ---------- IMAP ----------

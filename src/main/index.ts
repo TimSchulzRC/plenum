@@ -194,6 +194,7 @@ interface MailCalendarSource {
   deleteMail: AccountService['deleteMail']
   archiveMail: AccountService['archiveMail']
   setMailFlag: AccountService['setMailFlag']
+  getCalendars: AccountService['getCalendars']
   getCalendar: AccountService['getCalendar']
   getEventAttendees: AccountService['getEventAttendees']
 }
@@ -652,7 +653,8 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     reorderFolder: (id, folderId, order) => get(id).folderActions([{ action: 'ReorderItems', folderId, newItemsOrder: order }]),
     addToFolder: (id, folderId, itemId, index) => get(id).folderActions([{ action: 'AddItem', folderId, itemId, itemIndex: index ?? 0 }]),
     removeFromFolder: (id, folderId, itemId) => get(id).folderActions([{ action: 'RemoveItem', folderId, itemId }]),
-    getCalendar: (id, s, e) => source(id).getCalendar(s, e),
+    getCalendars: (id) => source(id).getCalendars(),
+    getCalendar: (id, s, e, calendarIds) => source(id).getCalendar(s, e, calendarIds),
     getEventAttendees: (id, eventId) => source(id).getEventAttendees(eventId),
     createEvent: (id, ev) => microsoft(id).createEvent(ev),
     getMailFolders: (id, background) => source(id).getMailFolders(background),

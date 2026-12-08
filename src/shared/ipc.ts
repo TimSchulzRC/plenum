@@ -5,6 +5,7 @@ import type {
   AppSettings,
   BridgeMessage,
   CalendarEvent,
+  CalendarInfo,
   EventAttendees,
   ChatFile,
   NewCalendarEvent,
@@ -94,7 +95,10 @@ export interface ApiMethods {
   reorderFolder(accountId: string, folderId: string, order: string[]): void
   addToFolder(accountId: string, folderId: string, itemId: string, index?: number): void
   removeFromFolder(accountId: string, folderId: string, itemId: string): void
-  getCalendar(accountId: string, start: number, end: number): CalendarEvent[]
+  // Kalender eines Kontos für die Seitenleiste
+  getCalendars(accountId: string): CalendarInfo[]
+  // Termine der genannten Kalender (CalendarInfo.id). Ohne Angabe: Microsoft den Hauptkalender, iCloud alle.
+  getCalendar(accountId: string, start: number, end: number, calendarIds?: string[]): CalendarEvent[]
   // Teilnehmer eines Termins, wenn die Liste aus getCalendar keine hatte
   getEventAttendees(accountId: string, eventId: string): EventAttendees
   createEvent(accountId: string, event: NewCalendarEvent): void
