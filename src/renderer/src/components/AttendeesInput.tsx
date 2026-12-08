@@ -116,10 +116,10 @@ export function AttendeesInput({
     inputRef.current?.focus()
   }
 
-  // Eine fertig getippte Adresse geht vor, außer der markierte Vorschlag ist genau diese Person oder
-  // mit den Pfeiltasten gewählt
-  const typed = takeAddresses(text, true).addresses.length > 0 && text.trim()
-  const pickable = open && (navigated || !typed || address(found[current])!.toLowerCase() === text.trim().toLowerCase())
+  // Eine fertig getippte Adresse geht vor, außer ein Vorschlag ist mit den Pfeiltasten gewählt. So hängt
+  // es nicht davon ab, ob die Suche schon geantwortet hat.
+  const typed = takeAddresses(text, true).addresses.length > 0
+  const pickable = open && (navigated || !typed)
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
