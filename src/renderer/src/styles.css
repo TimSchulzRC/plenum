@@ -3039,9 +3039,10 @@ button {
 }
 /* Kleiner bei niedrigem Fenster: auch bei der Mindesthöhe der App passen Text, Signatur und Senden in
    die 55 % unter dem Verlauf */
-.mail-compose.docked .compose-text textarea {
+.mail-compose.docked .mail-editor-text {
   min-height: 64px;
   height: clamp(64px, 17vh, 140px);
+  flex: 0 0 auto;
   resize: vertical;
 }
 /* Griff zwischen Verlauf und Antwort: Ziehen ändert die Höhe der Antwort (ReplySplit). Er liegt über der
@@ -3097,8 +3098,9 @@ button {
   flex: 1 1 0;
   min-height: 72px;
 }
-.mail-read.reply-sized .mail-compose.docked .compose-text textarea {
-  height: 100%;
+.mail-read.reply-sized .mail-compose.docked .mail-editor-text {
+  flex: 1 1 0;
+  height: auto;
   min-height: 0;
   resize: none;
 }
@@ -3249,11 +3251,112 @@ button {
   min-height: 160px;
   padding: 6px 20px 16px;
 }
-.compose-text {
+/* Text der Mail mit Formatierung: Leiste oben im Rahmen, darunter das Feld */
+.mail-editor {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
 }
-.compose-text textarea {
-  max-height: none;
+.mail-editor:hover {
+  border-color: var(--border-strong);
+}
+.mail-editor:focus-within {
+  border-color: var(--brand);
+}
+.mail-editor.disabled {
+  opacity: 0.6;
+}
+.mail-format {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.mail-format-gap {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--border);
+}
+.mail-link-popover form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mail-link-popover .fui-Input {
+  width: 260px;
+}
+.mail-editor-text {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 12px;
+  outline: none;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.mail-editor-text.empty::before {
+  content: attr(data-placeholder);
+  color: var(--fg-3);
+  pointer-events: none;
+}
+.mail-editor-text :is(ul, ol) {
+  margin: 0;
+  padding-left: 28px;
+}
+.mail-editor-text :is(h1, h2, h3, h4, h5, h6, p) {
+  margin: 0;
+}
+.mail-editor-text h1 {
+  font-size: 1.45em;
+}
+.mail-editor-text h2 {
+  font-size: 1.27em;
+}
+.mail-editor-text h3 {
+  font-size: 1.1em;
+}
+.mail-editor-text :is(h4, h5, h6) {
+  font-size: 1em;
+}
+.mail-editor-text blockquote:not([style]) {
+  margin: 0 0 0 4px;
+  padding-left: 10px;
+  border-left: 3px solid var(--border-strong);
+  color: var(--fg-2);
+}
+.mail-editor-text pre {
+  margin: 0;
+  padding: 8px;
+  border-radius: 4px;
+  background: var(--hover);
+  white-space: pre-wrap;
+}
+.mail-editor-text :is(pre, code) {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+.mail-editor-text table {
+  border-collapse: collapse;
+}
+.mail-editor-text :is(th, td) {
+  border: 1px solid var(--border-strong);
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+.mail-editor-text a {
+  color: var(--brand-fg);
 }
 .compose-quote {
   margin: 0 20px 16px;

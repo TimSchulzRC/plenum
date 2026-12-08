@@ -102,6 +102,13 @@ test('Entwürfe: neue Mail und Antwort mit den Empfängern aus der Oberfläche',
   assert.deepEqual(recipientsPatch(d), { toRecipients: n.toRecipients, ccRecipients: n.ccRecipients })
 })
 
+test('Formatierter Text geht als HTML in Outlook-Schrift raus, mit Signatur darunter', () => {
+  const d = { to: ['kim@fabrikam.de'], cc: [], subject: 'Stand', text: '#38: erledigt', html: '<div><b>#38:</b> erledigt</div>', attachments: [], signature: '<p>Alex</p>' }
+  const n = newDraftBody(d) as { body: { content: string } }
+  assert.equal(n.body.content, '<div style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 11pt"><div><b>#38:</b> erledigt</div></div><div><br></div><div class="plenum-signature"><p>Alex</p></div>')
+  assert.match((replyDraftBody(d, 'reply') as { comment: string }).comment, /^<div style="[^"]+"><div><b>#38:<\/b> erledigt<\/div><\/div>/)
+})
+
 test('Content-ID ohne spitze Klammern', () => {
   assert.equal(contentId('<image001.png@01DA>'), 'image001.png@01DA')
   assert.equal(contentId(''), undefined)

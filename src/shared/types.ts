@@ -413,6 +413,8 @@ export interface MailDraft {
   cc: string[]
   subject: string
   text: string
+  // Text mit Formatierung aus dem Editor (HTML ohne Rahmen). Fehlt er, geht text als Klartext raus.
+  html?: string
   attachments: MailFile[]
   // Eigene Signatur als HTML, kommt unter den Text. Bilder darin als cid: mit Anhang in attachments.
   signature?: string

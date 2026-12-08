@@ -1,4 +1,4 @@
-import { Button, Dropdown, Field, Input, Option, Textarea } from '@fluentui/react-components'
+import { Button, Dropdown, Field, Input, Option } from '@fluentui/react-components'
 import { Attach20Regular, Dismiss12Regular, Send20Regular } from '@fluentui/react-icons'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { AccountInfo, MailFile, MailMessage, MailReplyKind } from '@shared/types'
@@ -9,6 +9,8 @@ import { ipcErrorText, parseAttendees } from '../lib/calendar'
 import { addressLabel, fileSize, replyDraft } from '../lib/mail'
 import { fmt } from '../lib/format'
 import { cleanSignature, signatureForSend } from '../lib/mail-html'
+import { mailHtmlForSend } from '../lib/mail-editor'
+import { MailEditor } from './MailEditor'
 import { defaultSignature, findSignature, useMailSignatures } from '../lib/mail-signatures'
 import { ComposeSignature, type SignatureChoice } from './ComposeSignature'
 import { AttendeesInput, attendeeAddresses, type Attendee } from './AttendeesInput'
@@ -21,6 +23,8 @@ export interface SentMail {
   to: string[]
   cc: string[]
   text: string
+  // Text mit Formatierung (HTML), wie er rausging
+  html?: string
   files: number
   at: number
   // mitgesendete Signatur (HTML)
@@ -79,6 +83,7 @@ export function MailCompose({
   const [showCc, setShowCc] = useState(initial.cc.length > 0)
   const [subject, setSubject] = useState(initial.subject)
   const [text, setText] = useState('')
+  const [html, setHtml] = useState('')
   const [files, setFiles] = useState<(MailFile & { size: number })[]>([])
   const [busy, setBusy] = useState(false)
   // Dateien werden noch eingelesen: so lange kein Senden, sonst fehlten sie in der Mail
@@ -145,7 +150,7 @@ export function MailCompose({
           ? t('{name} ist nicht verbunden', { name: accountTitle(account).name })
           : undefined
 
-  const addFiles = async (list: FileList | null) => {
+  const addFiles = async (list: FileList | File[] | null) => {
     if (!list?.length) return
     const all = [...list]
     const tooBig = all.filter((f) => f.size > MAX_BYTES)
@@ -171,18 +176,20 @@ export function MailCompose({
       // Nur was unter dem Text zu sehen ist: Signatur dieses Kontos
       const sigHtml = sig?.name && sig.accountId === accountId ? cleanSignature({ html: sig.html, text: '' }) : ''
       const sent = sigHtml ? signatureForSend(sigHtml) : undefined
+      const body = html ? mailHtmlForSend(html) : ''
       const draft = {
         to: toList,
         cc: ccList,
         subject,
         text,
+        html: body || undefined,
         signature: sent?.html,
         attachments: [...files.map(({ name, contentType, data }) => ({ name, contentType, data })), ...(sent?.files ?? [])]
       }
       await api.sendMail(accountId, draft, source && state.kind !== 'new' ? { id: source.id, kind: state.kind } : undefined)
       const names = new Map([...to, ...cc].map((a) => [a.address.toLowerCase(), a.name]))
       const forward = state.kind === 'forward' ? [...toList, ...ccList].map((a) => names.get(a.toLowerCase()) || a) : undefined
-      onSent({ accountId, to: draft.to, cc: draft.cc, text, files: files.length, at: Date.now(), signature: sigHtml || undefined, forward })
+      onSent({ accountId, to: draft.to, cc: draft.cc, text, html: body || undefined, files: files.length, at: Date.now(), signature: sigHtml || undefined, forward })
     } catch (e) {
       setError(ipcErrorText(e))
       setBusy(false)
@@ -305,13 +312,15 @@ export function MailCompose({
         )}
       </div>
       <div className="compose-body">
-        <Textarea
-          className="compose-text"
+        <MailEditor
           autoFocus={state.kind === 'reply' || state.kind === 'replyAll'}
-          value={text}
-          onChange={(_e, d) => setText(d.value)}
+          disabled={busy}
+          onChange={(h, x) => {
+            setHtml(h)
+            setText(x)
+          }}
+          onFiles={(list) => void addFiles(list)}
           placeholder={source ? (docked ? t('Deine Antwort. Der bisherige Verlauf kommt automatisch darunter.') : t('Deine Nachricht. Die ursprüngliche Mail hängt die App darunter.')) : t('Deine Nachricht')}
-          resize="none"
         />
       </div>
       <ComposeSignature sigs={sigs} status={sigStatus} value={sig} onChange={setSig} onRetry={retrySigs} />
