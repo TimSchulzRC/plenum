@@ -222,6 +222,20 @@ export interface CalendarEvent {
   iCalUId?: string
   // Eingeladene ohne den Organisator. Fehlt, wenn die Quelle keine Teilnehmer liefert.
   attendees?: EventAttendee[]
+  // Kalender des Kontos, aus dem der Termin kommt (CalendarInfo.id)
+  calendarId?: string
+}
+
+// Ein Kalender eines Kontos für die Seitenleiste. Der Hauptkalender eines Microsoft-Kontos heißt
+// immer 'default', damit die Auswahl auch ohne Graph- oder Outlook-Token (nur Teams) gilt.
+export interface CalendarInfo {
+  id: string
+  name: string
+  // #RRGGBB, fehlt, wenn der Dienst keine Farbe nennt (dann gilt die Kontofarbe)
+  color?: string
+  isDefault?: boolean
+  // Name der Person, der ein geteilter Kalender gehört
+  owner?: string
 }
 
 // Was ein Termin beim Öffnen nachlädt: Teilnehmer und den Einladungstext (Klartext, Links als URL)

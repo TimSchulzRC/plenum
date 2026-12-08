@@ -1925,49 +1925,153 @@ button {
   text-overflow: ellipsis;
 }
 
-/* Ein Kalender für alle Konten: Farbe je Konto (--acct), Schalter zum Ein- und Ausblenden */
-.cal-accounts {
+/* Ein Kalender für alle Konten: Seitenleiste mit den Kalendern je Konto wie in Apple Kalender.
+   Farbe je Kalender (--cal), Termine nehmen sie als --acct. */
+.cal-wrap {
+  flex: 1;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px 16px 8px 20px;
-  border-bottom: 1px solid var(--border);
+  min-width: 0;
+  min-height: 0;
 }
-.cal-acct {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px 0 8px;
-  border-radius: 13px;
-  border: 1px solid var(--border-strong);
-  background: transparent;
+.cal-wrap > .calendar {
+  min-width: 0;
+}
+.cal-side {
+  width: 230px;
+  min-width: 200px;
+}
+.cal-side-list {
+  padding-right: 4px;
+}
+.cal-side-group + .cal-side-group {
+  margin-top: 10px;
+}
+.cal-side-head {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   color: var(--fg-3);
-  font: inherit;
-  font-size: 12px;
+  padding: 8px 10px 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cal-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  font-size: 13.5px;
+  color: var(--fg);
   cursor: pointer;
 }
-.cal-acct:hover {
+.cal-check:hover {
+  background: var(--hover-soft);
+}
+.cal-check input {
+  appearance: none;
+  -webkit-appearance: none;
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  border-radius: 4px;
+  border: 2px solid var(--cal);
+  background: transparent;
+  display: grid;
+  place-content: center;
+  cursor: pointer;
+}
+.cal-check input:checked {
+  background: var(--cal);
+}
+/* Häkchen als Rahmen-Ecke, damit es ohne Bild in jeder Farbe weiß bleibt */
+.cal-check input:checked::after {
+  content: '';
+  width: 3px;
+  height: 7px;
+  margin-top: -2px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.cal-check input:focus-visible {
+  outline: 2px solid var(--brand-fg);
+  outline-offset: 2px;
+}
+.cal-check .name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cal-check .cal-shared {
+  flex-shrink: 0;
+  color: var(--fg-3);
+}
+.cal-mini {
+  flex-shrink: 0;
+  padding: 10px 12px 14px;
+  border-top: 1px solid var(--border);
+}
+.cal-mini-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.cal-mini-title {
+  flex: 1;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+}
+.cal-mini-grid {
+  display: grid;
+  grid-template-columns: 20px repeat(7, 1fr);
+  row-gap: 2px;
+  font-size: 11.5px;
+  text-align: center;
+}
+.cal-mini-grid .wd {
+  color: var(--fg-3);
+  font-weight: 600;
+  padding-bottom: 2px;
+}
+.cal-mini-grid .wk {
+  color: var(--fg-4);
+  font-size: 10.5px;
+  line-height: 24px;
+  border-right: 1px solid var(--border);
+  margin-right: 2px;
+}
+.cal-mini-grid .day {
+  height: 24px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+  border-radius: 12px;
+}
+.cal-mini-grid .day:hover {
   background: var(--hover);
 }
-.cal-acct .dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 2px solid var(--acct);
-  box-sizing: border-box;
+.cal-mini-grid .day.other {
+  color: var(--fg-4);
 }
-.cal-acct.on {
-  color: var(--fg);
-  border-color: color-mix(in srgb, var(--acct) 45%, var(--border-strong));
-  background: color-mix(in srgb, var(--acct) 10%, transparent);
+.cal-mini-grid .day.shown {
+  background: var(--selected);
+  border-radius: 0;
 }
-.cal-acct.on .dot {
-  background: var(--acct);
-}
-.cal-acct .warn {
+.cal-mini-grid .day.today {
+  background: var(--brand);
+  color: #fff;
   font-weight: 700;
-  color: var(--danger-fg);
+  border-radius: 12px;
 }
 .cal-banner {
   margin: 8px 16px 0 20px;

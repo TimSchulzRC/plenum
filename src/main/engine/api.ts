@@ -322,6 +322,60 @@ export class TeamsApi {
     throw new ApiError(0, t('Kalender nicht abrufbar ({errors})', { errors: errors.join('; ') || t('kein Token') }))
   }
 
+  // Alle Kalender des Postfachs (eigene, Geburtstage, Feiertage, geteilte) über Graph, sonst Outlook.
+  // Teams selbst kennt nur den Hauptkalender. Outlook nennt den Hauptkalender nicht in der Liste,
+  // dafür fragt die App /me/calendar nach seiner ID.
+  async calendars(): Promise<{ source: 'graph' | 'outlook'; list: any[]; defaultId?: string } | undefined> {
+    const tokens = this.engine.tokens
+    const errors: string[] = []
+    if (tokens.has('graph') || tokens.findBearer('graph.microsoft.com')) {
+      try {
+        const data = await this.json('graph', 'https://graph.microsoft.com/v1.0/me/calendars?$top=100')
+        return { source: 'graph', list: data?.value ?? [] }
+      } catch (e) {
+        errors.push(`graph: ${(e as Error).message}`)
+      }
+    }
+    const outlook = tokens.bearerFor(OUTLOOK_AUDIENCES)
+    if (outlook) {
+      try {
+        const headers = { authorization: `Bearer ${outlook}` }
+        const data = await this.json('outlook', 'https://outlook.office.com/api/v2.0/me/calendars?$top=100', { headers })
+        const main = await this.json('outlook', 'https://outlook.office.com/api/v2.0/me/calendar?$select=Id', { headers }).catch(() => undefined)
+        return { source: 'outlook', list: data?.value ?? [], defaultId: main?.Id ?? main?.id }
+      } catch (e) {
+        errors.push(`outlook: ${(e as Error).message}`)
+      }
+    }
+    if (errors.length) throw new ApiError(0, t('Kalender nicht abrufbar ({errors})', { errors: errors.join('; ') }))
+    return undefined
+  }
+
+  // Termine eines weiteren Kalenders. Den Hauptkalender lädt calendarView, auch über Teams.
+  async calendarViewOf(calendarId: string, startIso: string, endIso: string): Promise<{ source: string; data: any }> {
+    const tokens = this.engine.tokens
+    const id = encodeURIComponent(calendarId)
+    const range = `startDateTime=${encodeURIComponent(startIso)}&endDateTime=${encodeURIComponent(endIso)}&$top=200`
+    const prefer = 'outlook.timezone="UTC"'
+    const tries: [string, () => Promise<any>][] = []
+    if (tokens.has('graph') || tokens.findBearer('graph.microsoft.com')) {
+      tries.push(['graph', () => this.json('graph', `https://graph.microsoft.com/v1.0/me/calendars/${id}/calendarView?${range}&$orderby=start/dateTime`, { headers: { prefer } })])
+    }
+    const outlook = tokens.bearerFor(OUTLOOK_AUDIENCES)
+    if (outlook) {
+      tries.push(['outlook', () => this.json('outlook', `https://outlook.office.com/api/v2.0/me/calendars/${id}/calendarview?${range}`, { headers: { prefer, authorization: `Bearer ${outlook}` } })])
+    }
+    const errors: string[] = []
+    for (const [name, fn] of tries) {
+      try {
+        return { source: name, data: await fn() }
+      } catch (e) {
+        errors.push(`${name}: ${(e as Error).message}`)
+      }
+    }
+    throw new ApiError(0, t('Kalender nicht abrufbar ({errors})', { errors: errors.join('; ') || t('kein Token') }))
+  }
+
   // Ein Termin mit Teilnehmern. Die Liste aus mt-v2.1 hat keine, die Teams-Web-App lädt sie wie hier je
   // Termin nach. Die ID aus mt (objectId) gilt auch bei Outlook und Graph.
   async eventDetails(eventId: string, skipMt = false): Promise<{ source: string; data: any }> {

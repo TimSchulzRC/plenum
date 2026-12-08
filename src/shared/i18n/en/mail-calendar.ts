@@ -91,8 +91,14 @@ export default {
   'Arbeitswoche': 'Work week',
   'Neuer Termin': 'New event',
   'Kalender der Konten': 'Account calendars',
-  '{name} ausblenden': 'Hide {name}',
-  '{name} einblenden': 'Show {name}',
+  'Kalenderliste ausblenden': 'Hide calendar list',
+  'Kalenderliste einblenden': 'Show calendar list',
+
+  // components/CalendarSidebar.tsx
+  'Kalender nicht geladen': 'Calendars not loaded',
+  'Geteilt von {name}': 'Shared by {name}',
+  'Vorheriger Monat': 'Previous month',
+  'Nächster Monat': 'Next month',
   'Kalender nicht verfügbar': 'Calendar not available',
   'Neu verbinden ({name})': 'Reconnect ({name})',
   'Nicht geladen: {list}. Die übrigen Konten sind zu sehen.': 'Not loaded: {list}. The other accounts are shown.',

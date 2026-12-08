@@ -23,12 +23,16 @@ export interface Principal {
   home: string
 }
 
-export interface CalendarInfo {
+export interface DavCalendar {
   href: string
   name: string
+  // #RRGGBB aus apple:calendar-color, fehlt ohne Angabe
+  color?: string
+  // Reihenfolge wie in Apple Kalender (apple:calendar-order)
+  order?: number
 }
 
-const NS = 'xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"'
+const NS = 'xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="http://apple.com/ns/ical/"'
 const ICLOUD_DOMAINS = /@(icloud|me|mac)\.com$/i
 const CALENDARS_TTL = 10 * 60_000
 
@@ -37,7 +41,7 @@ const utc = (ms: number) => new Date(ms).toISOString().replace(/[-:]/g, '').repl
 
 export class CalDav {
   private principalRun?: Promise<Principal>
-  private calendarList?: { at: number; list: Promise<CalendarInfo[]> }
+  private calendarList?: { at: number; list: Promise<DavCalendar[]> }
 
   private readonly opts: { user: string; password: string; fetch: Fetch; base?: string }
 
@@ -110,7 +114,7 @@ export class CalDav {
     }
   }
 
-  calendars(): Promise<CalendarInfo[]> {
+  calendars(): Promise<DavCalendar[]> {
     const c = this.calendarList
     if (c && Date.now() - c.at < CALENDARS_TTL) return c.list
     const list = this.listCalendars()
@@ -121,21 +125,21 @@ export class CalDav {
     return list
   }
 
-  private async listCalendars(): Promise<CalendarInfo[]> {
+  private async listCalendars(): Promise<DavCalendar[]> {
     const { home } = await this.principal()
     const r = await this.dav(
       'PROPFIND',
       home,
-      `<d:propfind ${NS}><d:prop><d:resourcetype/><d:displayname/><c:supported-calendar-component-set/></d:prop></d:propfind>`,
+      `<d:propfind ${NS}><d:prop><d:resourcetype/><d:displayname/><c:supported-calendar-component-set/><a:calendar-color/><a:calendar-order/></d:prop></d:propfind>`,
       '1'
     )
     return parseCalendars(r.xml, r.url)
   }
 
-  // Termine aller Kalender im Zeitraum. Ein Kalender, der nicht antwortet, fehlt nur selbst.
-  async events(from: number, to: number): Promise<IcsEvent[]> {
+  // Termine der Kalender im Zeitraum, ohne Auswahl aller. Ein Kalender, der nicht antwortet, fehlt nur selbst.
+  async events(from: number, to: number, only?: string[]): Promise<IcsEvent[]> {
     const { addresses } = await this.principal()
-    const cals = await this.calendars()
+    const cals = (await this.calendars()).filter((c) => !only || only.includes(c.href))
     const body =
       `<c:calendar-query ${NS}><d:prop><d:getetag/><c:calendar-data/></d:prop>` +
       `<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">` +
@@ -149,7 +153,7 @@ export class CalDav {
           answered++
           return findAll(r.xml, 'calendar-data').flatMap((d) => {
             try {
-              return eventsInRange(d.text, from, to, cal.href, addresses)
+              return eventsInRange(d.text, from, to, cal.href, addresses).map((e) => ({ ...e, event: { ...e.event, calendarId: cal.href } }))
             } catch {
               // Ein kaputtes Objekt kostet nur sich selbst
               return []
@@ -175,8 +179,8 @@ function sameSite(a: URL, b: URL): boolean {
 }
 
 // Kalender mit Terminen aus der Antwort auf PROPFIND (Depth 1) des Kalender-Ordners
-export function parseCalendars(xml: XmlNode, baseUrl: string): CalendarInfo[] {
-  const out: CalendarInfo[] = []
+export function parseCalendars(xml: XmlNode, baseUrl: string): DavCalendar[] {
+  const out: DavCalendar[] = []
   for (const r of findAll(xml, 'response')) {
     const type = find(r, 'resourcetype')
     if (!type || !find(type, 'calendar')) continue
@@ -186,7 +190,20 @@ export function parseCalendars(xml: XmlNode, baseUrl: string): CalendarInfo[] {
     if (names.length && !names.includes('VEVENT')) continue
     const href = textOf(find(r, 'href'))
     if (!href) continue
-    out.push({ href: new URL(href, baseUrl).toString(), name: textOf(find(r, 'displayname')) })
+    const order = Number(textOf(find(r, 'calendar-order')))
+    out.push({
+      href: new URL(href, baseUrl).toString(),
+      name: textOf(find(r, 'displayname')),
+      color: davColor(textOf(find(r, 'calendar-color'))),
+      order: textOf(find(r, 'calendar-order')) && Number.isFinite(order) ? order : undefined
+    })
   }
-  return out
+  // Ohne Angabe ans Ende, sonst wie in Apple Kalender
+  return out.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity))
+}
+
+// Apple schreibt #RRGGBBAA, andere Server #RRGGBB
+export function davColor(v: string): string | undefined {
+  const m = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(v.trim())
+  return m ? `#${m[1].toLowerCase()}` : undefined
 }
