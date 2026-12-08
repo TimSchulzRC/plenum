@@ -309,6 +309,17 @@ export function isSilentMessage(raw: any): boolean {
   return /CallRecording|CallTranscript/i.test(type) && !previewText(raw)
 }
 
+// Anrufereignis „Besprechung gestartet“ (Event/Call mit <partlist type="started">): wer gestartet hat, sonst
+// undefined. Der Name steht im Ereignis, die Kennung im Teilnehmer oder im Absender.
+export function meetingStart(raw: any): { mri: string; name?: string } | undefined {
+  const type: string = raw?.messagetype || raw?.messageType || ''
+  const content: string = raw?.content || ''
+  if (!/^Event\/Call/i.test(type) || !/<partlist\b[^>]*\btype="started"/i.test(content)) return undefined
+  const mri = unescapeXml(xmlAttr(content, 'part', 'identity') || mriFromLink(raw.from) || '')
+  const name = xmlValue(content, 'name')
+  return { mri, name: name ? unescapeXml(name).trim() || undefined : raw.imdisplayname || raw.imDisplayName || undefined }
+}
+
 export function conversationKind(id: string, tp: any, csa?: any): ConversationKind {
   const pt = String(tp?.productThreadType || '')
   const tt = String(tp?.threadType || csa?.threadType || '')

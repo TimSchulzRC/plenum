@@ -226,5 +226,7 @@ export default {
   'In {n} Stunde': 'In {n} hour',
   'In {n} Stunden': 'In {n} hours',
   'Beispieltermin': 'Sample event',
-  'Microsoft Teams-Besprechung': 'Microsoft Teams meeting'
+  'Microsoft Teams-Besprechung': 'Microsoft Teams meeting',
+  '{name} hat die Besprechung gestartet': '{name} started the meeting',
+  'Die Besprechung hat begonnen': 'The meeting has started'
 } satisfies Record<string, string>
