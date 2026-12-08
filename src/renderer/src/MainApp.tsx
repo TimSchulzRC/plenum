@@ -79,7 +79,7 @@ function MainContent(): JSX.Element {
   if (accounts.length === 0 && icloud.length === 0) return <Welcome />
 
   // Mail, Aktivität und Anrufe zeigen alle Konten und warten nicht auf das ausgewählte. Der Kalender auch,
-  // sobald ein iCloud-Kalender dabei ist. Mit nur einem Konto bleibt die Ladeanzeige mit Anmeldeknopf wie bisher.
+  // sobald ein iCloud-Kalender dabei ist. Mit nur einem Konto bleibt es bei der Ladeanzeige mit Anmeldeknopf.
   const allAccounts = view === 'mail' || (view === 'calendar' && icloud.length > 0) || (accounts.length > 1 && (view === 'activity' || view === 'calls'))
   let content: JSX.Element
   if (view === 'mail') content = <MailView />
@@ -99,8 +99,8 @@ function MainContent(): JSX.Element {
       <Rail />
       <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}>
         <CallBanner />
-        {/* Ohne Kontowechsel sieht man ein Konto nie „von innen“: Hinweise für jedes Konto, nicht nur das ausgewählte.
-            Gastmandanten nur, wenn gerade etwas aus ihnen offen ist, ihr Zustand steht sonst im Kopf ihres Blocks. */}
+        {/* Hinweise für jedes Konto, nicht nur das ausgewählte. Gastmandanten nur, wenn gerade etwas aus
+            ihnen offen ist, ihr Zustand steht sonst im Kopf ihres Blocks. */}
         {accounts
           .filter((a) => (!a.parentId || a.id === current) && (a.status === 'login-required' || a.status === 'error'))
           .map((a) => (

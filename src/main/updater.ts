@@ -337,7 +337,6 @@ export class Updater {
     this.quit()
   }
 
-  // Liefert einen Grund, warum sich die App nicht selbst ersetzen kann.
   private installBlocker(): string | null {
     const image = appImagePath()
     if (image) {
@@ -420,7 +419,6 @@ export class Updater {
   }
 }
 
-// Warum sich diese Installation nicht selbst aktualisiert
 function disabledReason(channel: UpdateState['channel']): string {
   if (app.isPackaged && channel === 'dev') return t('PR-Builds aktualisieren sich nicht selbst. Den neuesten Build gibt es im Pull Request.')
   if (app.isPackaged && isLinux) return t('Das Debian-Paket aktualisiert sich nicht selbst. Die neue Version gibt es bei GitHub, die AppImage aktualisiert sich selbst.')

@@ -1,12 +1,8 @@
-// Läuft vor `pnpm run dev` und `pnpm start`. Im Dev-Modus läuft die App als Electron.app aus
-// node_modules. Name, Bundle-ID und Icon nimmt macOS aus deren Info.plist und Resources,
-// app.setName und app.dock.setIcon ändern daran nichts. Das Skript macht daraus
-// „Plenum (dev)“ mit eigener Bundle-ID und dem Dev-Icon:
-// - Dock, Finder und Mitteilungen zeigen das Dev-Icon, schon bevor die App läuft.
-// - macOS fragt die Mitteilungen für Dev getrennt von der installierten App ab.
-// Danach signiert es das Bundle ad hoc neu. Ohne gültige Signatur lehnt macOS die
-// Mitteilungen ab (UNErrorDomain error 1). Die Hilfsprozesse findet Electron weiter über
-// „Electron Helper.app“.
+// Läuft vor `pnpm run dev` und `pnpm start`. macOS nimmt Name, Bundle-ID und Icon aus Info.plist
+// und Resources von Electron.app in node_modules, app.setName und app.dock.setIcon ändern daran
+// nichts. Das Skript macht daraus „Plenum (dev)“ mit eigener Bundle-ID und Dev-Icon, damit
+// Mitteilungen getrennt von der installierten App freigegeben werden. Danach signiert es ad hoc
+// neu, ohne gültige Signatur lehnt macOS Mitteilungen ab (UNErrorDomain error 1).
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'

@@ -8,7 +8,6 @@ export async function saveMcpFile(name: string, data: Uint8Array): Promise<strin
   const safe = name.replace(/[^\p{L}\p{N} ._()-]/gu, '_').replace(/^\.+/, '').slice(0, 150) || 'datei'
   const base = join(app.getPath('temp'), 'Plenum MCP')
   await mkdir(base, { recursive: true, mode: 0o700 })
-  // Eigener Ordner je Abruf, nur für den Nutzer lesbar
   const dir = await mkdtemp(join(base, 'datei-'))
   const path = join(dir, safe)
   await writeFile(path, data, { mode: 0o600 })

@@ -1,9 +1,7 @@
-// Mitteilungen zeigen das App-Icon, das Notification Center beim ersten Bedarf geladen hat.
-// Finder und Dock laden es nach einem Update neu (siehe INSTALL_SCRIPT in updater.ts),
-// Notification Center aber erst, wenn der Prozess neu startet, also meist beim nächsten Anmelden.
-// Ändert sich das Icon im Bundle, startet die App Notification Center deshalb einmal neu.
-// launchd startet den Prozess sofort wieder. Offene Banner verschwinden dabei, die Einträge
-// in der Mitteilungszentrale bleiben.
+// Finder und Dock laden das App-Icon nach einem Update neu (siehe INSTALL_SCRIPT in updater.ts),
+// Notification Center erst beim Neustart seines Prozesses, meist beim nächsten Anmelden. Ändert sich das
+// Icon im Bundle, startet die App Notification Center deshalb einmal neu; launchd startet es sofort wieder.
+// Offene Banner verschwinden dabei, die Einträge in der Mitteilungszentrale bleiben.
 import { app } from 'electron'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'

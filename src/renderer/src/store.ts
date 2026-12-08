@@ -80,7 +80,7 @@ export const useStore = create<MainState>((set, get) => ({
 }))
 
 // Die Unterhaltung hinter dem Einstellungsfenster gilt als nicht sichtbar: Sie markiert nichts
-// als gelesen, und ihre Mitteilungen kommen wieder. Früher ersetzte die Einstellungsseite sie ganz.
+// als gelesen, und ihre Mitteilungen kommen wieder.
 let focusContext: { accountId?: string; conversationId?: string } = {}
 export function setConversationFocus(ctx: { accountId?: string; conversationId?: string }): void {
   focusContext = ctx

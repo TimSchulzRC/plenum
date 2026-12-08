@@ -2,9 +2,8 @@
 //
 // - Der Projektschlüssel kommt beim Bauen aus POSTHOG_KEY (Release-Workflow). Ohne Schlüssel,
 //   etwa bei `pnpm run dev` oder in Forks, ist alles aus.
-// - Mit Schlüssel sendet die App, solange Einstellungen › Datenschutz es nicht ausschaltet
-//   (usageData, Standard: an). Feedback aus den Einstellungen geht auch dann raus, das schickt
-//   die Person selbst ab.
+// - Mit Schlüssel sendet die App, solange Einstellungen › Datenschutz (usageData, Standard an)
+//   es nicht ausschaltet. Feedback geht auch dann raus, das schickt die Person selbst ab.
 // - Kennung ist eine zufällige ID pro Installation, nie Name, Mailadresse oder Konto.
 import { app, net } from 'electron'
 import { randomUUID } from 'node:crypto'
@@ -110,7 +109,6 @@ class Analytics {
       electron_version: process.versions.electron,
       locale: app.getLocale()
     }
-    // Ohne Schlüssel keine ID und keine Datei
     if (!this.available) return { firstLaunch: false }
     const file = join(app.getPath('userData'), 'analytics.json')
     let stored: Partial<StoredState> = {}

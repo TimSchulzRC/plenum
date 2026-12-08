@@ -71,7 +71,6 @@ export function getTimeFormat(): TimeFormat {
   return timeFormat
 }
 
-// true, wenn Uhrzeiten mit AM/PM erscheinen
 export function uses12Hours(locale: Locale = current): boolean {
   return timeFormat === 'auto' ? locale === 'en' : timeFormat === '12h'
 }

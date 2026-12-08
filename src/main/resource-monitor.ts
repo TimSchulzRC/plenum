@@ -1,10 +1,9 @@
 // Misst RAM und CPU der App in festen Fenstern: je Konto mit offenem Fenster in seiner Sitzung (heute nur
-// das Anmeldefenster), eigene Fenster, Hauptprozess, GPU- und Hilfsprozesse. Ergebnis als Ereignis resource_usage und als
-// Zeile im Log (Dev- und PR-Builds senden keine Nutzungsdaten).
+// das Anmeldefenster), eigene Fenster, Hauptprozess, GPU- und Hilfsprozesse. Ergebnis als Ereignis
+// resource_usage und als Logzeile (Dev- und PR-Builds senden keine Nutzungsdaten).
 //
-// Messfenster: app.getAppMetrics() zu Beginn und am Ende, CPU aus der Differenz der CPU-Sekunden
-// je Prozess, RAM am Ende. Dazwischen nur ein billiger Blick alle 30 s, ob ein Anruf lief, die
-// Person den Rechner bediente oder ein Fenster sichtbar war.
+// CPU aus der Differenz der CPU-Sekunden je Prozess zwischen Anfang und Ende, RAM am Ende. Dazwischen nur
+// alle 30 s ein billiger Blick, ob ein Anruf lief, die Person den Rechner bediente oder ein Fenster sichtbar war.
 // PLENUM_RESOURCE_WINDOW_S setzt die Länge des Fensters (zum Testen, mindestens 10 s).
 import { app, powerMonitor, webContents, type BrowserWindow, type WebContents } from 'electron'
 import type { AccountService } from './account'

@@ -16,7 +16,7 @@ export const TEAMS_WEB_CLIENT_ID = '5e3ce6c0-2b1f-4285-8d4b-75ee78787346'
 export const TEAMS_WEB_REDIRECT_URIS = ['https://teams.microsoft.com/v2', 'https://teams.microsoft.com/v2/', 'https://teams.microsoft.com/go', 'https://teams.microsoft.com/']
 export const LOGIN_ORIGIN = 'https://login.microsoftonline.com'
 
-// Audiences, die die App heute selbst holt
+// Audiences, die die App selbst holt
 export const GRAPH_AUDIENCE = 'https://graph.microsoft.com'
 export const OUTLOOK_AUDIENCE = 'https://outlook.office.com'
 
@@ -165,8 +165,6 @@ class AuthFailure extends Error {
   }
 }
 
-// Eigene Tokens eines Kontos in einem Mandanten, je Audience. Gleichzeitige Anfragen für dieselbe Audience
-// teilen sich eine Anmeldung, ein Refresh-Token im Speicher bedient alle Audiences.
 // Gehört der Token aus dem Anmeldefenster zu einer anderen Person als die Identität der Sitzung (aus den
 // eigenen Tokens, TokenStore.identity)? Objekt-IDs gelten je Mandant, ein anderer Mandant ist also auch eine
 // andere Person. Ohne Identität (neues Konto, noch kein eigener Token): nein.
@@ -176,6 +174,8 @@ export function otherAccount(t: OwnToken, me: { oid?: string; tid?: string }): b
   return decodeJwt(t.token)?.oid !== me.oid
 }
 
+// Eigene Tokens eines Kontos in einem Mandanten, je Audience. Gleichzeitige Anfragen für dieselbe Audience
+// teilen sich eine Anmeldung, ein Refresh-Token im Speicher bedient alle Audiences.
 export class SilentAuth {
   private readonly tokens = new Map<string, OwnToken>()
   private readonly running = new Map<string, Promise<OwnToken | undefined>>()

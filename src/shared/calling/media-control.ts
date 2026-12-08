@@ -54,9 +54,6 @@ const FRAME_VERSION = 1
 const BASE_HEADER = 11
 const MCP_VERSION = 1
 
-// ---------------------------------------------------------------------------------------------------------------
-// Rahmen
-
 export interface DataMessage {
   dataId: number
   sourceId: number
@@ -193,9 +190,6 @@ function concat(parts: Uint8Array[]): Uint8Array {
   return out
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// MCP-Nachrichten
-
 export type McpMessage = { type: string; [key: string]: unknown }
 
 export function encodeMcpPayload(messages: McpMessage[]): Uint8Array {
@@ -221,9 +215,6 @@ const CLIENT_CAPABILITIES = ['dsh', 'bwe', 'sr']
 
 // Teams wartet 5 s auf das ack
 const HANDSHAKE_TIMEOUT_MS = 5000
-
-// ---------------------------------------------------------------------------------------------------------------
-// Videoabos (Quellanfragen)
 
 // Empfangsgrenzen einer Anfrage wie bei Teams: Kamera 720p mit 30 fps, Bildschirm 1080p mit 15 fps. max-fs in
 // Makroblöcken (16 × 16), max-fps in Hundertstel Bildern pro Sekunde, max-mbps auf Teams' Stufen aufgerundet
@@ -256,9 +247,6 @@ interface SourceRequest {
 
 // Warum Quellanfragen verworfen werden. unsupported: Der Server nimmt sie laut ack nicht über die MCP an.
 type DropReason = 'timeout' | 'unsupported' | 'closed' | 'send-failed'
-
-// ---------------------------------------------------------------------------------------------------------------
-// Steuerung
 
 export type McpState = 'idle' | 'handshaking' | 'active' | 'timed-out' | 'closed'
 
@@ -351,7 +339,6 @@ export class MediaControl {
     this.drop(dropped, this.dropReason())
   }
 
-  // Kanal zu: Timer stoppen, wartende Anfragen verwerfen
   close(): void {
     if (this.state === 'closed') return
     clearTimeout(this.handshakeTimer)

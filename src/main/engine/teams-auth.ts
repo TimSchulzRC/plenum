@@ -106,9 +106,8 @@ function baseFor(family: Family, value: unknown): string | undefined {
   return cls.base
 }
 
-// Header einer eigenen Anfrage an eine Familie, solange die Web-App keine Vorlage geliefert hat. So wie
-// die Web-App: Chat-Dienst mit Skype-Token, CSA nur mit Bearer (chatsvcagg), Middle Tier mit Bearer
-// (api.spaces.skype.com) und Skype-Token, Präsenz mit Bearer.
+// Header einer eigenen Anfrage an eine Familie, so wie die Web-App: Chat-Dienst mit Skype-Token, CSA nur
+// mit Bearer (chatsvcagg), Middle Tier mit Bearer (api.spaces.skype.com) und Skype-Token, Präsenz mit Bearer.
 export function ownHeaders(family: Family, creds: { skype?: string; bearer?: string; clientVersion?: string }): Record<string, string> | undefined {
   const h: Record<string, string> = {}
   switch (family) {
@@ -149,8 +148,7 @@ export function ownHeaders(family: Family, creds: { skype?: string; bearer?: str
   return h
 }
 
-// Versionskennung, mit der sich die App gegenüber den Diensten von Teams meldet, bis die Web-App ihre
-// eigene gezeigt hat (Stand der Web-App 2026-12)
+// Versionskennung, mit der sich die App gegenüber den Diensten von Teams meldet (Stand der Web-App 2026-12)
 export const TEAMS_CLIENT_VERSION = '1415/26110100716'
 
 // Header für /authz wie bei der Web-App: erste Anmeldung oder Erneuerung

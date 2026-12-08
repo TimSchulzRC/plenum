@@ -353,7 +353,6 @@ export class Roster {
     return this.people.get(mri.toLowerCase())
   }
 
-  // Wer im Wartebereich auf Einlass wartet
   lobby(): RosterParticipant[] {
     return this.participants().filter((p) => p.inLobby)
   }
@@ -448,7 +447,6 @@ export class Roster {
     let changed = false
 
     if (type === 'Delta') {
-      // Älter als die letzte volle Liste: verwerfen
       if (seq < this.lastFullSeq) return false
       if (full) {
         // Wer in der vollen Liste fehlt, ist weg, außer ein neueres Delta kennt ihn schon
@@ -491,8 +489,6 @@ export class Roster {
     return changed
   }
 }
-
-// ---- Bodies für die Aktions-URLs der Unterhaltung ----
 
 // Absender, wie Teams ihn in jede Anfrage schreibt
 export interface CallFrom {

@@ -30,7 +30,6 @@ export interface Download {
   contentType: string
 }
 
-// Ein Konto aus Sicht des MCP-Servers.
 export interface McpAccount {
   id: string
   info(): AccountInfo
@@ -471,10 +470,9 @@ function formatMailSummary(m: MailSummary, a: McpAccount, folderName?: string): 
   }
 }
 
-// Ein Konto, das als Gast in weiteren Mandanten angemeldet ist, liest dort dasselbe Heimatpostfach (die
-// Mail-Tokens gehören zum Heimatmandanten). Ergebnisse zählen deshalb je Postfach nur einmal, und der
-// Fehler eines Mandanten ohne Postfach (404) fällt weg, sobald dasselbe Postfach über ein anderes Konto
-// antwortet.
+// Gastkonten in weiteren Mandanten lesen dasselbe Heimatpostfach (die Mail-Tokens gehören zum
+// Heimatmandanten). Ergebnisse zählen deshalb je Postfach nur einmal, und der 404 eines Mandanten ohne
+// Postfach fällt weg, sobald dasselbe Postfach über ein anderes Konto antwortet.
 const mailbox = (a: McpAccount) => (a.info().upn || a.id).toLowerCase()
 
 class MailErrors {

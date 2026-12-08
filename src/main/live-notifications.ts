@@ -1,10 +1,9 @@
 // Angezeigte Systemmitteilungen. Ohne Electron-Abhängigkeit, damit `pnpm test` die Logik prüfen kann.
 //
-// Electron entfernt eine Mitteilung aus der Mitteilungszentrale, sobald das Notification-Objekt
-// vom Garbage Collector eingesammelt wird. Diese Liste hält die Objekte deshalb fest, bis die
-// Unterhaltung gelesen ist (dann verschwindet die Mitteilung wie in Teams) oder bis sie
-// angeklickt oder geschlossen wurde. Bei Mails ist conversationId die ID der Mail, bei Terminerinnerungen
-// die des Termins (sie bleiben bis zu seinem Ende).
+// Electron entfernt eine Mitteilung aus der Mitteilungszentrale, sobald das Notification-Objekt eingesammelt
+// wird. Diese Liste hält die Objekte darum fest, bis die Unterhaltung gelesen ist (dann verschwindet die
+// Mitteilung wie in Teams) oder die Mitteilung angeklickt oder geschlossen wurde. Bei Mails ist conversationId die ID der Mail, bei
+// Terminerinnerungen die des Termins (sie bleiben bis zu seinem Ende).
 
 export interface NotificationKey {
   accountId: string
@@ -33,7 +32,6 @@ export class LiveNotifications<T extends Closable> {
 
   add(item: T, key: NotificationKey): void {
     this.live.push({ item, key })
-    // Die ältesten fallen heraus, damit die Liste nicht endlos wächst
     while (this.live.length > this.max) this.live.shift()?.item.close()
   }
 
@@ -42,7 +40,6 @@ export class LiveNotifications<T extends Closable> {
     this.live = this.live.filter((l) => l.item !== item)
   }
 
-  // Schließt die Mitteilungen, auf die match zutrifft
   closeWhere(match: (key: NotificationKey) => boolean): void {
     this.closeRead((k) => !match(k))
   }

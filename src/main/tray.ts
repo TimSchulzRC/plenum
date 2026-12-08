@@ -1,7 +1,6 @@
-// Symbol in der Statusleiste unter Linux und Windows. Plenum läuft nach dem Schließen des
-// Fensters weiter wie Teams. Auf dem Mac holt das Dock das Fenster zurück, ohne Dock zeigt dieses
-// Symbol, dass die App läuft, öffnet das Fenster und beendet die App. GNOME zeigt es nur mit der
-// Erweiterung für AppIndicator, dort öffnet ein erneuter Start der App das Fenster.
+// Symbol in der Statusleiste unter Linux und Windows, wo kein Dock zeigt, dass die App nach dem Schließen
+// des Fensters weiterläuft. GNOME zeigt es nur mit der Erweiterung für AppIndicator, dort öffnet ein
+// erneuter Start der App das Fenster.
 import { Menu, nativeImage, Tray } from 'electron'
 import { t } from '@shared/i18n'
 import { windowIcon } from './windows'

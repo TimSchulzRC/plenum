@@ -306,10 +306,10 @@ const recipients = (list: string[]) => list.map((address) => ({ emailAddress: { 
 // über Outlook (dort hat der Token Mail.Send, bei Graph fehlt es). Scheitert das Senden, bleibt
 // die Mail unter „Entwürfe“.
 
-// POST /me/messages: neue Mail als Entwurf
 // Eigene Signatur unter dem Text, mit einer Leerzeile dazwischen
 const withSignature = (d: MailDraft) => (d.html ? mailBody(d.html) : textToHtml(d.text)) + (d.signature ? `<div><br></div><div class="plenum-signature">${d.signature}</div>` : '')
 
+// POST /me/messages: neue Mail als Entwurf
 export function newDraftBody(d: MailDraft): Record<string, unknown> {
   return { subject: d.subject, body: { contentType: 'HTML', content: withSignature(d) }, toRecipients: recipients(d.to), ccRecipients: recipients(d.cc) }
 }
@@ -529,10 +529,10 @@ export const MAIL_TEXTS: WriteTexts = {
   unclear: msg('Unklar, ob die Mail gesendet wurde ({errors}). Sieh unter „Gesendete Elemente“ nach, bevor du sie noch einmal schickst.')
 }
 
-// Eigener Text aus dem Eingabefeld als HTML: Zeilenumbrüche bleiben, nichts wird als Markup gelesen
 // Schrift wie bei Outlook
 const mailBody = (html: string) => `<div style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 11pt">${html}</div>`
 
+// Eigener Text aus dem Eingabefeld als HTML: Zeilenumbrüche bleiben, nichts wird als Markup gelesen
 export function textToHtml(text: string): string {
   const esc = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
   return mailBody(esc.replace(/\r?\n/g, '<br>'))

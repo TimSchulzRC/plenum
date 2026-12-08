@@ -26,7 +26,6 @@ export interface VideoTileProps {
   person?: { accountId: string; name: string; external?: boolean }
 }
 
-// Zeigt an, ob ein Stream tatsächlich Bilder liefert.
 function useHasFrames(media: MediaStream | null, video: HTMLVideoElement | null): boolean {
   const [hasFrames, setHasFrames] = useState(false)
   useEffect(() => {

@@ -1,6 +1,5 @@
-// Nachrichten zwischen Hauptprozess und dem versteckten Medienfenster eines Anrufs (Route /media).
-// Das Medienfenster hält die WebRTC-Verbindung zu Teams, Mikrofon, Kamera, Freigabe und den Ton. Die Anruf-
-// und Pop-out-Fenster bekommen die Videos wie bisher über die Medienbrücke (BridgeMessage).
+// Nachrichten zwischen Hauptprozess und dem versteckten Medienfenster eines Anrufs (Route /media), das
+// WebRTC-Verbindung, Geräte und Ton hält. Videos gehen über die Medienbrücke (BridgeMessage) an die Fenster.
 import type { BridgeMessage, CallDevices, MediaStreamInfo } from '../types'
 import type { VideoSubscription } from './media-control'
 import type { BotData } from './transcript'

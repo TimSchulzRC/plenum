@@ -92,8 +92,6 @@ export function botCommand(action: 'start' | 'stop', o: BotContext & { self: { i
   }
 }
 
-// ---------- Zeilen vom Datenkanal ----------
-
 export interface BotData {
   recognitionResults: unknown[]
   events: unknown[]

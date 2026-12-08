@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Anrufe ohne Teams-Web-App. Signalisierung je Konto in src/main/calling (eigener Trouter, Anrufdienst),
 // Medien im versteckten Medienfenster (src/renderer/src/media/host.ts). Anruf- und Pop-out-Fenster bekommen
-// die Videos über die Medienbrücke, Zustand und Befehle laufen wie bisher über call-state und callAction.
+// die Videos über die Medienbrücke, Zustand und Befehle laufen über call-state und callAction.
 import { BrowserWindow, desktopCapturer, dialog, ipcMain, screen, session, shell, systemPreferences, webContents, type DesktopCapturerSource } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { release } from 'node:os'
@@ -513,7 +513,6 @@ export class CallManager {
 
   // ---------- Starten ----------
 
-  // Thread-ID aus einem Besprechungslink lesen
   static threadFromJoinUrl(url: string): string | undefined {
     return parseMeetingLink(url)?.threadId ?? decodeURIComponent(url).match(/(19:meeting_[^/@]+@thread\.v2)/)?.[1]
   }
@@ -1063,7 +1062,7 @@ export class CallManager {
     const labels: Record<string, StreamLabel> = {}
     const videoMids = call.midInfo.filter((m) => m.kind === 'video' && !m.disabled)
     const multi = call.meeting || !!call.session?.multiParty
-    // Namen der Streams bleiben deutsch wie bei der alten Engine: Das Anruffenster übersetzt sie (layout.ts tileLabel)
+    // Namen der Streams sind deutsch, das Anruffenster übersetzt sie (layout.ts tileLabel)
     if (!multi) {
       const name = call.roster.participants()[0]?.displayName || call.remote?.name || 'Teilnehmer'
       for (const m of videoMids) labels[remoteStreamId(m.mid)] = m.label === 'applicationsharing-video' ? { label: `${name} (Bildschirm)`, kind: 'screen' } : { label: name, kind: 'camera', speaking: call.levels.remote > 0.1 }

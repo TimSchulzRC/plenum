@@ -3,7 +3,7 @@
 // Die Signalisierung macht der Hauptprozess (src/main/calling). Er schickt Befehle (media-cmd) und bekommt
 // SDP in Chromiums Form zurück; die Umwandlung in den Dialekt von Teams passiert dort.
 //
-// Die Videos gehen wie bisher über die Medienbrücke an das Anruffenster und die Pop-outs: je Empfänger eine
+// Die Videos gehen über die Medienbrücke an das Anruffenster und die Pop-outs: je Empfänger eine
 // lokale WebRTC-Verbindung, auf der dieses Fenster die gewünschten Tracks sendet.
 import { acceptsChannelId, MAIN_CHANNEL_LABEL, MAIN_CHANNEL_OPTIONS, MediaControl } from '@shared/calling/media-control'
 import { cameraConstraints, micConstraints, SHARE_CONSTRAINTS } from '@shared/calling/capture'

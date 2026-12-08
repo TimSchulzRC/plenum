@@ -6,7 +6,7 @@ process.env.TZ = 'Europe/Berlin'
 
 test('Ganztägiger Termin aus Graph (Mitternacht UTC) steht nur an seinem Tag', () => {
   const ev = { start: Date.parse('2026-11-18T00:00:00Z'), end: Date.parse('2026-11-19T00:00:00Z') }
-  // Alte Prüfung: Ende 19.11. 01:00 Berlin liegt nach Beginn des 19.11. und zählte doppelt
+  // Ende 19.11. 01:00 Berlin liegt nach Beginn des 19.11., ein naiver Vergleich zählt den Tag doppelt
   const nov19 = new Date(2026, 10, 19)
   assert.equal(ev.end > nov19.getTime(), true)
   assert.equal(allDayOn(ev, new Date(2026, 10, 17)), false)

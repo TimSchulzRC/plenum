@@ -47,7 +47,6 @@ for (const cat of de) {
     const search = [...new Set([...words(e.description?.split(/\s+/)), ...words(e.keywords), ...words(en?.description?.split(/\s+/)), ...words(en?.keywords)])]
     const name = e.description ?? en?.description ?? e.id
     const nameEn = en?.description ?? name
-    // Englischer Name nur, wenn er sich vom deutschen unterscheidet
     items.push(nameEn === name ? [e.id, e.unicode, name, search.join(' ')] : [e.id, e.unicode, name, search.join(' '), nameEn])
   }
   const titleEn = en.find((c) => c.id === cat.id)?.title ?? cat.title

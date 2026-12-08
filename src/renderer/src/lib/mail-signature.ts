@@ -104,7 +104,6 @@ const PS = /^p\.?\s?(?:p\.?\s?)?s\.?(?:[\s:]|$)/i
 const IMPERATIVE =
   /^(?:please|kindly|bitte|could you|can you|would you|kannst du|könntest du|können sie|könnten sie|call|send|hold|let|see|check|ask|tell|use|read|note|ruf|rufe|schick|schicke|melde|gib|sag|bring|komm|denk|beachte|prüf|prüfe|siehe)\b/i
 
-// Rechts- oder Hinweistext aus einer Fußzeile: Copyright, oder ein langer Satz mit einschlägigem Begriff
 // Wendungen, die nur in Fußzeilen stehen, und einzelne Wörter, die auch im Inhalt vorkommen („unser
 // Datenschutz-Team“): Letztere zählen erst zu zweit.
 const FOOTER_PHRASE =
@@ -279,7 +278,6 @@ export function bodyStart(lines: SigLine[], from: number, to: number): number {
   return headerEnd(lines, from, to)
 }
 
-// Beginn der Signatur in einem Teil [from, to), oder undefined
 // Wörter eines Namens zum Vergleich („Fabrik, Kim (Fabrikam)“ → fabrik, kim, fabrikam)
 const nameTokens = (t: string) => new Set((t.toLowerCase().match(/[a-zäöüßéèáó]{2,}/g) ?? []))
 
@@ -307,11 +305,10 @@ function signer(l: SigLine): boolean {
   return !(PHONE.test(t) || ADDRESS.test(t) || LEGAL.test(t))
 }
 
-// Lange Fußzeilen (Abwesenheit, Werbespruch, Hinweis mit Link, Vertraulichkeit in eigener Formulierung)
-// enthalten oft Zeilen, die keine Regel kennt. Steht direkt am Anfang ein eindeutiger Kontaktblock mit
-// mindestens drei Arten von Angaben (Rolle, Firma, Anschrift, Telefon, Mailadresse, Register), gehört
-// der Rest des Teils trotzdem zur Signatur. Er endet vor einem P.S., einer neuen Anrede, einem Gruß
-// oder einem Kopf: Das ist eine weitere Nachricht, deren Kopf wir nicht erkannt haben.
+// Lange Fußzeilen enthalten oft Zeilen, die keine Regel kennt (Abwesenheit, Werbespruch, eigene
+// Vertraulichkeitsformel). Beginnt der Rest mit einem Kontaktblock aus mindestens drei Arten von Angaben,
+// gehört er bis vor ein P.S., eine Anrede, einen Gruß oder einen Kopf zur Signatur. Dort beginnt eine
+// weitere Nachricht, deren Kopf nicht erkannt wurde.
 const OPENER = /^(?:hallo|hi|hey|hello|dear|liebe[rs]?|sehr geehrte[rs]?|guten (?:morgen|tag|abend)|moin|servus)\b/i
 // Absenderfeld eines Kopfes auch in Sprachen, deren Kopf partStarts() nicht erkennt
 const FROM_ANY = /^(?:van|od|fra|från|frá|lähettäjä|feladó)\s*:\s*\S/i
@@ -341,6 +338,7 @@ function tailEnd(lines: SigLine[], start: number, to: number): number | undefine
   return end
 }
 
+// Signatur in einem Teil [from, to), oder undefined
 function inPart(lines: SigLine[], from: number, to: number, sender?: string): SigRange | undefined {
   // Kopfzeilen eines zitierten Teils gehören nicht zum Inhalt, den wir schützen
   const body = bodyStart(lines, from, to)
@@ -515,8 +513,7 @@ export function findHeaders(lines: SigLine[]): HeaderRange[] {
 }
 
 // ---------- Verlauf als Chat ----------
-// Verlauf einer Mail als Folge von Nachrichten, für die Chat-Ansicht. Jede Nachricht kennt ihren Absender und ihr Datum aus dem zitierten Kopf, die
-// oberste aus den Angaben der Mail selbst.
+// Absender und Datum jeder Nachricht stammen aus ihrem zitierten Kopf, bei der obersten aus der Mail selbst.
 
 export interface Person {
   name?: string

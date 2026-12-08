@@ -258,20 +258,20 @@ test('Zweite Messung: „Besten Gruß“, Dank vor dem Gruß, Fußzeile des Serv
 })
 
 test('Review Runde 3: Überschriften, P.S. mit Datenschutz, kurze Anweisungen, Jahreszahl mit Ort', () => {
-  // S10: „Project Release“ ist keine Rolle
+  // „Project Release“ ist keine Rolle
   assert.deepEqual(hidden(L('Hi,', 'Thanks, See Below', 'Project Release')), [])
   // Echte Rolle ohne Kontakt reicht weiter
   assert.deepEqual(hidden(L('Hallo,', 'passt.', 'Viele Grüße', 'Alex', 'Senior Consultant')), [['Senior Consultant']])
-  // S11: langes P.S. mit „data protection“ nach der markierten Signatur bleibt
+  // Langes P.S. mit „data protection“ nach der markierten Signatur bleibt
   const ps = L('Hallo,', 'anbei.', { text: 'Alex', marker: 1 }, { text: 'Tel. +49 123 456789', marker: 1 }, 'P.S. Please also read the new data protection notice before you sign the contract next week.')
   assert.equal(findSignatures(ps)[0].end, 4)
-  // S11: Anweisung mit Link unter der markierten Signatur ist keine Server-Fußzeile
+  // Anweisung mit Link unter der markierten Signatur ist keine Server-Fußzeile
   const cancel = L('Hallo,', 'anbei.', { text: 'Alex', marker: 1 }, { text: 'Tel. +49 123 456789', marker: 1 }, 'Please cancel the transfer.', 'https://example.com/transfer/123')
   assert.equal(findSignatures(cancel)[0].end, 4)
-  // S12: Modell beginnt bei einer kurzen Anweisung
+  // Modell beginnt bei einer kurzen Anweisung
   const p = open(0, 'Hi Kim', 'An update', 'Hold the release', 'Escalation contact: kim@example.com')
   assert.deepEqual(modelRanges([3], { of: [0], parts: [{ first: 1, lines: [] }] }, [p]), [])
-  // S13: „2026 Berlin shipment“ ist keine Anschrift
+  // „2026 Berlin shipment“ ist keine Anschrift
   assert.deepEqual(hidden(L('Hi,', 'Status:', '2026 Berlin shipment', 'Tracking: https://example.com/track')), [])
   assert.deepEqual(hidden(L('Hallo,', 'anbei.', 'Viele Grüße', 'Alex', 'Contoso AG', '60311 Frankfurt am Main')), [['Contoso AG', '60311 Frankfurt am Main']])
 })
@@ -291,17 +291,17 @@ test('Dritte Messung: Standardsätze aus Fußzeilen gehören zur Signatur', () =
 })
 
 test('Review Runde 4: jede ausgeblendete Zeile braucht einen Beleg', () => {
-  // S13: Jahr und Ort sind keine Postleitzahl
+  // Jahr und Ort sind keine Postleitzahl
   assert.deepEqual(hidden(L('Hi,', 'Status:', '2026 Berlin Summit', 'Tracking: https://example.com/track')), [])
-  // S14: P.S. nach „-- “ und Name bleibt
+  // P.S. nach „-- “ und Name bleibt
   assert.deepEqual(hidden(L('The draft is attached.', { text: '--', sep: true }, 'Alex Doe', 'P.S. Do not send the draft.')), [])
-  // S15: kurze Anweisung vor einer Mailadresse
+  // Kurze Anweisung vor einer Mailadresse
   assert.deepEqual(hidden(L('The draft is attached.', 'Thanks,', 'Alex Doe', 'Call me tomorrow', 'alex@example.com')), [])
   assert.deepEqual(hidden(L('The draft is attached.', 'Thanks,', 'Alex Doe', 'Call me tomorrow', 'Tel. +49 170 1234567')), [])
-  // S16: Anweisung mit „unsubscribe“ unter der markierten Signatur
+  // Anweisung mit „unsubscribe“ unter der markierten Signatur
   const marked = L('I attached the draft.', { text: 'Alex Doe', marker: 1 }, 'Please unsubscribe the test account before migration.')
   assert.deepEqual(hidden(marked), [])
-  // S18: Liste aus Firmen und Links
+  // Liste aus Firmen und Links
   assert.deepEqual(hidden(L('I found two vendors for the migration.', 'Northwind GmbH', 'https://northwind.example.com', 'Contoso GmbH', 'https://contoso.example.com')), [])
 })
 
@@ -316,7 +316,7 @@ test('Review Runde 4: Modell blendet keine Linkliste und keine Anweisung aus, ei
 })
 
 test('Review Runde 5: Satz mit „privacy“ ist kein Fußzeilentext, fremder Kontakt keine Signatur', () => {
-  // S20: nach markierter Signatur und nach „-- “
+  // Nach markierter Signatur und nach „-- “
   const sentence = 'One more thing: our privacy team still needs to approve the draft before Friday.'
   const question = 'Does the privacy team need to approve the updated draft before Friday?'
   assert.deepEqual(hidden(L('Draft attached.', { text: 'Alex Doe', marker: 1 }, { text: 'Tel. +49 170 1234567', marker: 1 }, sentence)), [['Tel. +49 170 1234567']])
@@ -325,7 +325,7 @@ test('Review Runde 5: Satz mit „privacy“ ist kein Fußzeilentext, fremder Ko
   // Echte Fußzeilen bleiben Hinweistext
   const footer = L('Hallo,', 'anbei.', { text: 'Alex', marker: 1 }, { text: 'Tel. +49 123 456789', marker: 1 }, 'This e-mail may contain confidential information. If you are not the intended recipient, please notify the sender.', 'Vorstand: Kim Fabrik (Vors.), Jo Beispiel · Aufsichtsrat: Max Muster · weitere Angaben im Impressum unserer Webseite')
   assert.equal(findSignatures(footer)[0].end, footer.length)
-  // S21: Kontakt, den die Mail mitteilt
+  // Kontakt, den die Mail mitteilt
   const contact = L('I found the on-call contact for tonight.', 'Alex Doe', 'Tel. +49 170 1234567')
   assert.deepEqual(hidden(contact, 'Kim Fabrik'), [])
   assert.deepEqual(hidden(contact), [])
@@ -386,23 +386,23 @@ test('Kopfzeilen zitierter Nachrichten: Bereich und Kurzform', () => {
 })
 
 test('Review Kopfzeilen: Inhalt nach dem Kopf, Weiterleitung, zwei Köpfe, nur Adresse', () => {
-  // S1: „An: …“ nach dem Kopf ist Inhalt, auch wenn der Kopf selbst kein „An:“ hatte
+  // „An: …“ nach dem Kopf ist Inhalt, auch wenn der Kopf selbst kein „An:“ hatte
   assert.equal(findHeaders(L('Ok', 'Von: Kim Fabrik', 'Gesendet: Montag', 'Betreff: x', 'An: Bitte bis Freitag weiterleiten.', 'Gruß'))[0].end, 4)
   const s1 = L('Danke!', 'Von: Kim Fabrik <kim@fabrikam.de>', 'Gesendet: Montag', 'An: Alex Beispiel', 'Betreff: Angebot', 'An: Bitte bis Freitag weiterleiten.', 'Gruß Kim')
   assert.deepEqual(findHeaders(s1), [{ start: 1, end: 5, label: 'Kim Fabrik · Montag' }])
   // Wichtigkeit darf nach dem Betreff stehen, „Von:“ allein ist kein Kopf
   assert.equal(findHeaders(L('Ok', 'Von: Kim Fabrik', 'Gesendet: Montag', 'Betreff: x', 'Wichtigkeit: Hoch', 'Text'))[0].end, 5)
   assert.deepEqual(findHeaders(L('Ok', { text: 'Von: Kim', boundary: true }, 'Text')), [])
-  // S3: Weiterleitung ohne eigenen Text
+  // Weiterleitung ohne eigenen Text
   const s3 = L('---------- Forwarded message ---------', 'From: Kim Fabrik <kim@fabrikam.de>', 'Date: Mon, Nov 23, 2026', 'Subject: Angebot', 'To: Alex', 'Hallo Alex.')
   assert.deepEqual(findHeaders(s3), [{ start: 0, end: 5, label: 'Kim Fabrik · Mon, Nov 23, 2026' }])
-  // S4: „On … wrote:“ direkt unter einem Outlook-Kopf beginnt eine eigene Nachricht und bleibt stehen
+  // „On … wrote:“ direkt unter einem Outlook-Kopf beginnt eine eigene Nachricht und bleibt stehen
   const s4 = L('Danke!', 'From: Kim Fabrik', 'Sent: Monday', 'Subject: x', 'On Mon, Nov 23, 2026 at 9:00 AM Alex Doe <alex@example.com> wrote:', 'Erste Nachricht.')
   assert.deepEqual(partStarts(s4), [0, 1, 4])
   assert.deepEqual(findHeaders(s4), [{ start: 1, end: 4, label: 'Kim Fabrik · Monday' }])
   // Markiertes Zitat direkt nach „Am … schrieb …:“ ist derselbe Teil
   assert.deepEqual(partStarts(L('Ok', { text: 'Am 23.11.2026 um 09:00 schrieb Kim Fabrik <kim@fabrikam.de>:', boundary: true }, { text: 'Hallo.', boundary: true })), [0, 1])
-  // S5: nur Adresse
+  // Nur Adresse
   assert.equal(findHeaders(L('Ok', 'From: <kim@example.com>', 'Sent: Monday', 'Subject: x', 'Text'))[0].label, 'kim@example.com · Monday')
 })
 
