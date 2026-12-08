@@ -394,7 +394,7 @@ LIMIT 200`,
       {
         name: 'Stand der Einstellungen (aktive Installationen, 30 Tage)',
         description:
-          'Je Einstellung, wie viele aktive Installationen (Fenster hatte den Fokus) welchen Wert haben. Die App sendet für nicht gesetzte Einstellungen ihren Standard. Installationen mit älteren Versionen, die den Stand nicht senden, fehlen (vor Dezember 2026). Steht ein Wert fast überall auf dem Standard, ist die Einstellung ein Kandidat zum Entfernen; weichen viele ab, ein Kandidat für einen neuen Standard.',
+          'Je Einstellung, wie viele aktive Installationen welchen Wert haben. Nicht gesetzte Einstellungen meldet die App als Standard, ältere Versionen ohne Stand fehlen. Fast alle auf dem Standard: Kandidat zum Entfernen. Viele abweichend: Kandidat für einen neuen Standard.',
         query: table(
           `SELECT einstellung, wert, installationen, round(100 * installationen / sum(installationen) OVER (PARTITION BY einstellung)) AS anteil
 FROM (
