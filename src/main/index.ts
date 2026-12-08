@@ -260,12 +260,11 @@ function showNotification(n: NotifyPayload): void {
   const focused = mainWindow.isFocused()
   if (focused && focusContext.accountId === n.accountId && focusContext.conversationId === n.conversationId) return
   const acct = accounts.get(n.accountId)
-  const multi = accounts.size > 1
   const presence = acct?.record.mri ? acct.presence.get(acct.record.mri) : undefined
   if (presence?.availability === 'DoNotDisturb') return
   const notif = createNotification({
     title: n.title,
-    subtitle: multi ? [acct?.record.displayName || acct?.record.upn, acct?.record.parentId && acct.record.tenantName].filter(Boolean).join(' · ') : undefined,
+    subtitle: notificationSubtitle(acct),
     // Bei Terminen nur Uhrzeit und Ort, die Vorschau-Einstellung gilt für Nachrichten und Mails
     body: settings.showMessagePreview || n.kind === 'event' ? n.body : n.kind === 'mail' ? t('Neue E-Mail') : t('Neue Nachricht'),
     silent: !settings.notificationSound,
@@ -299,6 +298,12 @@ function showNotification(n: NotifyPayload): void {
   log.info(`Benachrichtigung angezeigt (${n.kind})`)
 }
 
+// Mit mehreren Konten steht das Konto unter dem Titel
+function notificationSubtitle(acct: AccountService | undefined): string | undefined {
+  if (accounts.size < 2) return undefined
+  return [acct?.record.displayName || acct?.record.upn, acct?.record.parentId && acct.record.tenantName].filter(Boolean).join(' · ')
+}
+
 // Legt eine Mitteilung an und merkt sich, ob macOS sie angenommen hat. show() ruft der Aufrufer,
 // nachdem er seine eigenen Listener angehängt hat.
 function createNotification(opts: Electron.NotificationConstructorOptions): Notification {
@@ -321,8 +326,41 @@ function createNotification(opts: Electron.NotificationConstructorOptions): Noti
 // Die Referenz hält sie in der Mitteilungszentrale, bis die nächste Testmitteilung kommt.
 let testNotif: Notification | undefined
 function testNotification(): Promise<{ ok: boolean; error?: string }> {
+  return showTestNotification(createNotification({ title: appName, body: t('So sehen Mitteilungen von neuen Nachrichten aus.'), silent: !settings.notificationSound }))
+}
+
+// Beispiel-Erinnerung aus den Einstellungen (nur Dev-Variante): ein Termin in 15 Minuten mit Teilnehmen-Knopf.
+// Teilnehmen und Klick öffnen beide nur den Kalender, im Test gibt es keine Besprechung.
+function testEventReminder(): Promise<{ ok: boolean; error?: string }> {
+  const now = Date.now()
+  const acct = accounts.get(primaryAccountId([...accounts.values()].map((a) => a.record), settings.primaryAccountId) ?? '')
+  const event = {
+    id: 'test',
+    subject: t('Beispieltermin'),
+    start: now + 15 * 60_000,
+    end: now + 45 * 60_000,
+    isAllDay: false,
+    isOnlineMeeting: true,
+    location: t('Microsoft Teams-Besprechung')
+  }
+  const notif = createNotification({
+    title: event.subject,
+    subtitle: notificationSubtitle(acct),
+    body: reminderBody(event, now),
+    silent: !settings.notificationSound,
+    actions: [{ type: 'button', text: t('Teilnehmen') }]
+  })
+  const open = () => mainWindow.navigate({ accountId: acct?.id ?? '', view: 'calendar' })
+  notif.on('click', open)
+  notif.on('action', () => {
+    log.info('Testerinnerung: Teilnehmen geklickt')
+    open()
+  })
+  return showTestNotification(notif)
+}
+
+function showTestNotification(notif: Notification): Promise<{ ok: boolean; error?: string }> {
   return new Promise((resolve) => {
-    const notif = createNotification({ title: appName, body: t('So sehen Mitteilungen von neuen Nachrichten aus.'), silent: !settings.notificationSound })
     testNotif = notif
     // Ohne Rückmeldung von Electron gilt der Test als nicht bestätigt
     const timer = setTimeout(() => resolve({ ok: false, error: t('keine Rückmeldung von macOS') }), 5000)
@@ -564,6 +602,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     },
     getNotificationStatus: () => ({ supported: Notification.isSupported(), error: notificationError }),
     testNotification: () => testNotification(),
+    testEventReminder: () => testEventReminder(),
     openNotificationSettings: () => {
       // Öffnet Systemeinstellungen › Mitteilungen direkt beim Eintrag der App
       // Dev läuft mit eigener Bundle-ID, siehe scripts/dev-app.mjs und .github/workflows/pr-build.yml

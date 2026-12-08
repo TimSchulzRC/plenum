@@ -225,5 +225,7 @@ export default {
   'In {n} Minute': 'In {n} minute',
   'In {n} Minuten': 'In {n} minutes',
   'In {n} Stunde': 'In {n} hour',
-  'In {n} Stunden': 'In {n} hours'
+  'In {n} Stunden': 'In {n} hours',
+  'Beispieltermin': 'Sample event',
+  'Microsoft Teams-Besprechung': 'Microsoft Teams meeting'
 } satisfies Record<string, string>

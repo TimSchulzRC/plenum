@@ -436,6 +436,7 @@ function SignatureRow({ account, multi }: { account: AccountInfo; multi: boolean
 function NotificationsPage(): JSX.Element | null {
   const settings = useStore((s) => s.settings)
   const accounts = useStore((s) => s.accounts)
+  const dev = useStore((s) => s.update?.channel === 'dev')
   const set = useSet()
   if (!settings) return null
   const main = accounts.filter((a) => !a.parentId)
@@ -481,9 +482,36 @@ function NotificationsPage(): JSX.Element | null {
                 : t('Erinnerungen kommen erst, wenn Benachrichtigungen an sind.')}
             </div>
           </div>
+          {dev && <TestReminderRow />}
         </section>
       )}
     </>
+  )
+}
+
+// Nur in der Dev-Variante: zeigt, wie eine Erinnerung aussieht, ohne auf einen Termin zu warten
+function TestReminderRow(): JSX.Element {
+  const [state, setState] = useState<{ testing?: boolean; ok?: boolean; error?: string }>({})
+  const test = async () => {
+    setState({ testing: true })
+    setState(await api.testEventReminder().catch((e: Error) => ({ ok: false, error: e.message })))
+  }
+  return (
+    <div className="row">
+      <div className="grow">
+        <div>{t('Testerinnerung')}</div>
+        <div className="hint">
+          {state.testing
+            ? t('Testmitteilung wird gesendet …')
+            : state.ok === false
+              ? t('Mitteilungen kommen nicht an ({error}).', { error: state.error ?? '' })
+              : t('Ein Beispieltermin in 15 Minuten. Teilnehmen öffnet hier nur den Kalender.')}
+        </div>
+      </div>
+      <Button size="small" disabled={state.testing} onClick={() => void test()}>
+        {t('Testen')}
+      </Button>
+    </div>
   )
 }
 

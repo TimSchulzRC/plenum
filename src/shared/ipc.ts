@@ -167,6 +167,8 @@ export interface ApiMethods {
   // Systemmitteilungen: Zustand, Testmitteilung, Systemeinstellungen öffnen
   getNotificationStatus(): { supported: boolean; error?: string }
   testNotification(): { ok: boolean; error?: string }
+  // Beispiel-Erinnerung an einen Termin, nur in der Dev-Variante angeboten
+  testEventReminder(): { ok: boolean; error?: string }
   openNotificationSettings(): void
   // Mikrofon, Kamera, Bildschirmaufnahme: Zustand lesen, vorab anfragen, Systemeinstellungen öffnen
   getPermissions(): PermissionsInfo
