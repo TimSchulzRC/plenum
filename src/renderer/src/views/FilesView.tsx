@@ -9,6 +9,8 @@ import { accountColor, ipcErrorText } from '../lib/calendar'
 import { driveKey } from '../lib/drive'
 import { usePrimaryAccount, useStore } from '../store'
 import { DriveBrowser } from '../components/DriveBrowser'
+import { PaneResizer } from '../components/PaneResizer'
+import { COLUMNS } from '../lib/pane-width'
 
 type Sel = { accountId: string; loc: DriveLocation; name: string }
 
@@ -188,6 +190,7 @@ export function FilesView(): JSX.Element {
             )
           })}
         </div>
+        <PaneResizer column={COLUMNS.mailFolders} />
       </div>
       {sel && (
         <DriveBrowser
