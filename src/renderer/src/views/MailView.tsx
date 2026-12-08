@@ -1214,6 +1214,7 @@ function MailReader({
         return {
           name: from?.displayName || from?.upn || t('Du'),
           text: x.text,
+          html: x.html,
           time: messageTime(x.at),
           files: x.files,
           signature: x.signature,

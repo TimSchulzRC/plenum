@@ -308,7 +308,7 @@ const recipients = (list: string[]) => list.map((address) => ({ emailAddress: { 
 
 // POST /me/messages: neue Mail als Entwurf
 // Eigene Signatur unter dem Text, mit einer Leerzeile dazwischen
-const withSignature = (d: MailDraft) => textToHtml(d.text) + (d.signature ? `<div><br></div><div class="plenum-signature">${d.signature}</div>` : '')
+const withSignature = (d: MailDraft) => (d.html ? mailBody(d.html) : textToHtml(d.text)) + (d.signature ? `<div><br></div><div class="plenum-signature">${d.signature}</div>` : '')
 
 export function newDraftBody(d: MailDraft): Record<string, unknown> {
   return { subject: d.subject, body: { contentType: 'HTML', content: withSignature(d) }, toRecipients: recipients(d.to), ccRecipients: recipients(d.cc) }
@@ -354,9 +354,12 @@ export const MAIL_TEXTS: WriteTexts = {
 }
 
 // Eigener Text aus dem Eingabefeld als HTML: Zeilenumbrüche bleiben, nichts wird als Markup gelesen
+// Schrift wie bei Outlook
+const mailBody = (html: string) => `<div style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 11pt">${html}</div>`
+
 export function textToHtml(text: string): string {
   const esc = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-  return `<div style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 11pt">${esc.replace(/\r?\n/g, '<br>')}</div>`
+  return mailBody(esc.replace(/\r?\n/g, '<br>'))
 }
 
 // Jeder Anhang geht in einer eigenen Anfrage an Graph, direkt nur unter 3 MB (größere bräuchten eine Upload-Sitzung)

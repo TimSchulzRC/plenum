@@ -88,6 +88,22 @@ export default {
   'Betreff:': 'Subject:',
   'Konto wählen': 'Choose account',
 
+  // components/MailEditor.tsx
+  'Formatierung': 'Formatting',
+  'Fett': 'Bold',
+  'Kursiv': 'Italic',
+  'Unterstrichen': 'Underline',
+  'Durchgestrichen': 'Strikethrough',
+  'Aufzählung': 'Bulleted list',
+  'Nummerierung': 'Numbered list',
+  'Einzug verkleinern': 'Decrease indent',
+  'Einzug vergrößern': 'Increase indent',
+  'Link': 'Link',
+  'Webadresse oder E-Mail-Adresse': 'Web address or email address',
+  'Übernehmen': 'Apply',
+  'Link entfernen': 'Remove link',
+  'Formatierung löschen': 'Clear formatting',
+
   // views/CalendarView.tsx
   'Kalender': 'Calendar',
   'Vorherige Woche': 'Previous week',

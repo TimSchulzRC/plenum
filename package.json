@@ -49,6 +49,7 @@
     "electron-vite": "^6.0.0",
     "ical.js": "2.2.1",
     "imapflow": "2.12.2",
+    "marked": "18.2.1",
     "postal-mime": "4.2.1",
     "posthog-node": "6.2.0",
     "react": "^19.2.0",
