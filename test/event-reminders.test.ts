@@ -74,6 +74,40 @@ test('Blocker-Kopie ohne UID und Link gilt als derselbe Termin', () => {
   assert.equal(r.due(T0, fifteen).length, 1)
 })
 
+test('ist die Blocker-Kopie zuerst fällig, kommt der Teilnahmelink aus dem Original', () => {
+  const r = new EventReminders()
+  const link = 'https://teams.microsoft.com/l/meetup-join/1'
+  r.setEvents('a', [ev('a1', 20, { subject: 'Planung', iCalUId: 'x', joinUrl: link })])
+  r.setEvents('b', [ev('b1', 20, { subject: 'Planung' })])
+  const due = r.due(T0, (id) => (id === 'b' ? 30 : 15))
+  assert.deepEqual(
+    due.map((d) => [d.accountId, d.event.joinUrl]),
+    [['a', link]]
+  )
+  assert.deepEqual(r.due(T0 + 6 * MIN, (id) => (id === 'b' ? 30 : 15)), [])
+})
+
+test('gleicher Titel mit verschiedenen Links sind zwei Besprechungen', () => {
+  const r = new EventReminders()
+  r.setEvents('a', [ev('a1', 10, { subject: 'Daily', joinUrl: 'https://teams.microsoft.com/l/meetup-join/1' })])
+  r.setEvents('b', [ev('b1', 10, { subject: 'Daily', location: 'https://us02web.zoom.us/j/9' })])
+  assert.equal(r.due(T0, fifteen).length, 2)
+})
+
+test('derselbe Zoom-Link im Ort gilt als derselbe Termin', () => {
+  const r = new EventReminders()
+  r.setEvents('a', [ev('a1', 10, { subject: 'Kunde', location: 'Zoom; https://us02web.zoom.us/j/9?pwd=a' })])
+  r.setEvents('b', [ev('b1', 10, { subject: 'Kundentermin', location: 'https://us02web.zoom.us/j/9' })])
+  assert.equal(r.due(T0, fifteen).length, 1)
+})
+
+test('bei Beginn: ein kurzer Termin erinnert nach seinem Ende nicht noch einmal', () => {
+  const r = new EventReminders()
+  r.setEvents('a', [ev('x', 0, { end: T0 + 30_000 })])
+  assert.equal(r.due(T0, () => 0).length, 1)
+  assert.deepEqual(r.due(T0 + 90_000, () => 0), [])
+})
+
 test('ein verschobener Termin erinnert neu', () => {
   const r = new EventReminders()
   r.setEvents('a', [ev('x', 10)])

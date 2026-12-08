@@ -37,16 +37,31 @@ export function remindable(e: CalendarEvent): boolean {
 function keys(e: CalendarEvent): string[] {
   const out = [`id:${e.id}|${e.start}`]
   if (e.iCalUId) out.push(`uid:${e.iCalUId.toLowerCase()}|${e.start}`)
-  if (e.joinUrl) out.push(`join:${normalizeJoinUrl(e.joinUrl)}|${e.start}`)
-  const subject = e.subject.trim().toLowerCase()
-  if (subject) out.push(`copy:${subject}|${e.start}|${e.end}`)
+  const join = joinLink(e)
+  if (join) out.push(`join:${normalizeJoinUrl(join)}|${e.start}`)
   return out
+}
+
+function copyKey(e: CalendarEvent): string | undefined {
+  const subject = e.subject.trim().toLowerCase()
+  return subject ? `copy:${subject}|${e.start}|${e.end}` : undefined
+}
+
+// Blocker-Kopie wie in mergeCalendars: gleicher Titel und gleiche Zeit in einem anderen Konto, und keine zwei
+// verschiedenen Teilnahmelinks (das wären zwei Besprechungen)
+function sameCopy(a: DueReminder, b: DueReminder): boolean {
+  if (a.accountId === b.accountId || copyKey(a.event) !== copyKey(b.event)) return false
+  const ja = joinLink(a.event)
+  const jb = joinLink(b.event)
+  return !ja || !jb || normalizeJoinUrl(ja) === normalizeJoinUrl(jb)
 }
 
 export class EventReminders {
   private events = new Map<string, CalendarEvent[]>()
-  // Schon erinnert (Schlüssel → Ende des Termins), damit nichts doppelt kommt
+  // Schon erinnert (Schlüssel → wie lange der Eintrag gilt), damit nichts doppelt kommt
   private done = new Map<string, number>()
+  // Schon erinnerte Termine für den Vergleich mit Blocker-Kopien
+  private sent: (DueReminder & { until: number })[] = []
 
   // Ergebnis eines Abrufs. Fehlgeschlagene Abrufe ändern nichts, dann gilt der letzte Stand weiter.
   setEvents(accountId: string, events: CalendarEvent[]): void {
@@ -60,7 +75,8 @@ export class EventReminders {
   // Fällige Erinnerungen, früheste zuerst. minutes: Vorlaufzeit des Kontos, false für aus.
   // Was zurückkommt, gilt als erinnert.
   due(now: number, minutes: (accountId: string) => number | false): DueReminder[] {
-    for (const [k, end] of this.done) if (end < now) this.done.delete(k)
+    for (const [k, until] of this.done) if (until < now) this.done.delete(k)
+    this.sent = this.sent.filter((s) => s.until >= now)
     const found: (DueReminder & { at: number })[] = []
     for (const [accountId, events] of this.events) {
       const m = minutes(accountId)
@@ -74,11 +90,28 @@ export class EventReminders {
     const out: DueReminder[] = []
     for (const f of found) {
       const k = keys(f.event)
-      if (k.some((x) => this.done.has(x))) continue
-      for (const x of k) this.done.set(x, f.event.end)
-      out.push({ accountId: f.accountId, event: f.event })
+      if (k.some((x) => this.done.has(x)) || this.sent.some((s) => sameCopy(s, f))) continue
+      // Eine Bei-Beginn-Erinnerung gilt bis kurz nach Beginn, auch wenn der Termin schon vorbei ist
+      const until = Math.max(f.event.end, f.event.start + LATE)
+      for (const x of k) this.done.set(x, until)
+      // Ist die Blocker-Kopie zuerst fällig, kommt der Teilnahmelink aus dem Original im anderen Konto
+      const source = joinLink(f.event) ? f : this.copyWithLink(f)
+      const due = { accountId: source.accountId, event: { ...f.event, joinUrl: joinLink(source.event) } }
+      for (const x of keys(due.event)) this.done.set(x, until)
+      this.sent.push({ ...due, until })
+      out.push(due)
     }
     return out
+  }
+
+  private copyWithLink(r: DueReminder): DueReminder {
+    for (const [accountId, events] of this.events) {
+      for (const event of events) {
+        const other = { accountId, event }
+        if (joinLink(event) && sameCopy(r, other)) return other
+      }
+    }
+    return r
   }
 }
 

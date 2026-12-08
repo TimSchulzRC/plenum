@@ -193,6 +193,7 @@ function reminderAccounts(): AccountService[] {
 }
 
 async function fetchReminders(acct: AccountService): Promise<void> {
+  if (acct.record.parentId || acct.isDuplicate) return
   if (eventReminderFor(settings, acct.id) === false) {
     reminders.drop(acct.id)
     return
@@ -221,6 +222,8 @@ function fetchAllReminders(): void {
 }
 
 function remindEvents(): void {
+  // Aus: nichts als erinnert merken, damit fällige Erinnerungen nach dem Einschalten noch kommen
+  if (!settings.notifications) return
   const now = Date.now()
   const due = reminders.due(now, (id) => {
     const a = accounts.get(id)
