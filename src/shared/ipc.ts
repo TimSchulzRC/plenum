@@ -1,4 +1,6 @@
 import type {
+  MailReactions,
+  MailReactionType,
   AccountInfo,
   AccountSnapshot,
   ActivityItem,
@@ -141,6 +143,11 @@ export interface ApiMethods {
   // In den Archivordner des Postfachs
   archiveMail(accountId: string, messageId: string): void
   setMailFlag(accountId: string, messageId: string, flagged: boolean): void
+  // Reaktionen wie in Outlook, nur Microsoft-Konten. null: Auf diese Mail lässt sich nicht reagieren.
+  getMailReactions(accountId: string, messageId: string): MailReactions | null
+  // Eigene Reaktion setzen, ändern oder mit null entfernen. Gibt den neuen Stand zurück, null wenn er sich
+  // danach nicht lesen ließ.
+  setMailReaction(accountId: string, messageId: string, reaction: MailReactionType | null): MailReactions | null
   sendMail(accountId: string, draft: MailDraft, reply?: { id: string; kind: MailReplyKind }): void
   // Signaturen mit Apple Intelligence: erste Signaturzeile je Teil, null wenn das Modell fehlt oder aus ist
   findSignaturesWithModel(parts: MailSignaturePart[]): (number | null)[] | null

@@ -156,6 +156,7 @@ export default {
   'kein Token': 'no token',
   'Ungültige Folgeseite': 'Invalid next page',
   'Kein Entwurf angelegt': 'No draft was created',
+  'Reaktion nicht gespeichert ({error})': 'Reaction not saved ({error})',
 
   // main/engine/events.ts
   'Termin nicht angelegt: Für dieses Konto gibt es noch keinen Kalenderzugriff. Versuche es in ein paar Minuten erneut.':

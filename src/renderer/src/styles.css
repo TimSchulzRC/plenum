@@ -4561,3 +4561,47 @@ button {
   color: var(--danger-fg);
   font-size: 12px;
 }
+
+/* Reaktionen auf eine Mail (wie in Outlook) in der Leiste über der Mail */
+.mail-reactions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+/* Bei schmalem Lesebereich werden die Reaktionen abgeschnitten, die Knöpfe bleiben */
+.mail-reaction-chips {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+.mail-reactions .reaction {
+  height: 24px;
+  font-size: 13px;
+  box-shadow: none;
+}
+.mail-reaction-picker {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+}
+.mail-reaction-picker button {
+  width: 36px;
+  height: 36px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 0.08s ease;
+}
+.mail-reaction-picker button:hover {
+  background: var(--hover-soft);
+  transform: scale(1.12);
+}
+.mail-reaction-picker button.mine {
+  border-color: var(--brand-fg);
+  background: linear-gradient(var(--brand-soft), var(--brand-soft)), var(--content);
+}

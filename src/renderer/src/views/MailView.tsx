@@ -67,6 +67,7 @@ import { loadReplyShare, ReplySplit } from '../components/ReplySplit'
 import { PaneResizer } from '../components/PaneResizer'
 import { COLUMNS } from '../lib/pane-width'
 import { MailAvatar } from '../components/Avatars'
+import { MailReactionBar } from '../components/MailReactions'
 
 type Place = { kind: 'all' } | { kind: 'folder'; accountId: string; folderId: string; name: string; folderKind?: MailFolderKind }
 // Suche in allen Konten und Ordnern. back: wohin Leeren der Suche zurückführt.
@@ -1327,6 +1328,15 @@ function MailReader({
             <Button size="small" icon={<ArrowForward20Regular />} disabled={busy || !!reply} onClick={() => startReply('forward')}>
               {t('Weiterleiten')}
             </Button>
+            {!m.isDraft && (
+              <MailReactionBar
+                accountId={m.accountId}
+                messageId={m.id}
+                me={[account?.upn, ...accounts.filter((a) => a.id !== account?.id).map((a) => a.upn)].filter((x): x is string => !!x)}
+                people={[...(m.from ? [m.from] : []), ...m.to, ...m.cc]}
+                onError={setError}
+              />
+            )}
           </>
         )}
         <div style={{ flex: 1 }} />

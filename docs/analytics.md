@@ -118,6 +118,7 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `mail_deleted` | Mail gelöscht (nach „Gelöschte Elemente“) | |
 | `mail_archived` | Mail archiviert (nach „Archiv“) | |
 | `mail_flagged` | Kennzeichnung gesetzt oder entfernt | `flagged` |
+| `mail_reacted` | Reaktion auf eine Mail gesetzt, geändert oder entfernt | `reaction` (`like`, `heart`, `celebrate`, `laugh`, `surprised`, `sad` oder `none`) |
 | `mail_swiped` | Wischgeste in der Mailliste ausgelöst | `action` (`delete`, `archive`, `read`, `flag`), `side` (`left`, `right`) |
 | `mail_attachment_opened` | Anhang geöffnet oder gespeichert | `mode` (`open`, `download`, `saveAs`; ältere Versionen `save`) |
 | `mail_attachments_saved` | „Alle herunterladen“ oder „Alle speichern unter …“ | `count`, `target` (`downloads`, `choose`) |

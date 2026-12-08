@@ -367,6 +367,23 @@ export interface MailReply {
   forward?: boolean
 }
 
+// Reaktionen auf eine Mail wie in Outlook: sechs feste Arten, je Person höchstens eine
+export const MAIL_REACTIONS = ['like', 'heart', 'celebrate', 'laugh', 'surprised', 'sad'] as const
+export type MailReactionType = (typeof MAIL_REACTIONS)[number]
+
+export interface MailReactionGroup {
+  type: MailReactionType
+  count: number
+  // Wer reagiert hat (Adresse, Zeit), soweit Exchange es liefert
+  reactors: { address: string; at?: number }[]
+}
+
+export interface MailReactions {
+  // Eigene Reaktion des Postfachs
+  mine?: MailReactionType
+  groups: MailReactionGroup[]
+}
+
 // Verlauf einer Mail für die Chat-Ansicht: Anhänge je Mail, eigene Antworten und wann die übrigen
 // Mails gesendet wurden (die Ansicht zeigt eigene Antworten nur bis zur nächsten fremden Nachricht)
 export interface MailThread {

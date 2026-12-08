@@ -8,7 +8,7 @@ import { TeamsApi, ApiError, clientMessageId } from './engine/api'
 import { amsImageIds, replaceInlineImages } from './engine/ams'
 import { channelFilesTarget, chatFilesTarget, filesEntry, inviteMembers, inviteRecipients, uploadDriveFile, type UploadTarget } from './engine/chat-files'
 import { inlineToLoad, Limiter, MailImageStore, type ImageEntry } from './engine/mail-images'
-import { contentId, isTeamsItem, mapAttachment, mapFolder, mapMessage, mapReply, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
+import { contentId, isTeamsItem, mapAttachment, mapFolder, mapMessage, mapReactions, mapReply, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
 import { mailSignatures, parseSignatureBodies, parseSignatureList, signatureBodiesUrl, signatureListUrl } from './engine/outlook-signatures'
 import { MailDirectory, mailMatches } from './engine/mail-people'
 import { MAIL_WATCH_INTERVAL, MailWatch } from './mail-watch'
@@ -50,6 +50,8 @@ import type {
   MailReply,
   MailThread,
   MailThreadFiles,
+  MailReactions,
+  MailReactionType,
   MailReplyKind,
   CallLogEntry,
   Channel,
@@ -2005,6 +2007,26 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   async setMailFlag(id: string, flagged: boolean): Promise<void> {
     await this.api.setMailFlag(id, flagged)
+  }
+
+  // Reaktionen wie in Outlook. null: Entwurf, oder der Absender hat Reaktionen abgeschaltet.
+  async getMailReactions(id: string): Promise<MailReactions | null> {
+    return mapReactions(await this.mailLimit.run(() => this.api.mailReactions(id), true))
+  }
+
+  // Je Mail nacheinander, wie Outlook im Web: Schnelle Wechsel überholen sich sonst beim Server.
+  // Danach der Stand vom Server, null wenn er sich nicht lesen ließ (gesetzt ist die Reaktion trotzdem).
+  private reacting = new Map<string, Promise<unknown>>()
+  setMailReaction(id: string, reaction: MailReactionType | null): Promise<MailReactions | null> {
+    const run = (this.reacting.get(id) ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(async () => {
+        await this.api.reactToMail(id, reaction)
+        return this.getMailReactions(id).catch((e) => (log.warn(`[${this.id}] Reaktionen nicht neu geladen: ${errorSummary(e)}`), null))
+      })
+    this.reacting.set(id, run)
+    void run.finally(() => this.reacting.get(id) === run && this.reacting.delete(id)).catch(() => undefined)
+    return run
   }
 
   async sendMail(draft: MailDraft, reply?: { id: string; kind: MailReplyKind }): Promise<void> {

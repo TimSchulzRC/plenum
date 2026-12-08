@@ -24,6 +24,10 @@ import {
   messagesUrl,
   newDraftBody,
   NO_MAIL_TOKEN,
+  REACT_TO_ITEM_URL,
+  reactToItemBody,
+  reactToItemError,
+  reactionsUrl,
   pascalize,
   recipientsPatch,
   replyDraftBody,
@@ -35,7 +39,7 @@ import {
   type MailApi,
   type MailQuery
 } from './mail'
-import type { EventResponse, MailDraft, MailFile, MailFolderKind, MailReplyKind, NewCalendarEvent } from '@shared/types'
+import type { EventResponse, MailDraft, MailFile, MailFolderKind, MailReactionType, MailReplyKind, NewCalendarEvent } from '@shared/types'
 import { msg, t } from '@shared/i18n'
 
 export class ApiError extends Error {
@@ -664,6 +668,43 @@ export class TeamsApi {
       messageActionUrl(api, id),
       { method: 'PATCH', body: api === 'graph' ? { flag: { flagStatus: flagged ? 'flagged' : 'notFlagged' } } : { Flag: { FlagStatus: flagged ? 'Flagged' : 'NotFlagged' } } }
     ])
+  }
+
+  // Reaktionen und Kopfzeilen einer Mail (siehe reactionsUrl)
+  mailReactions(id: string): Promise<any> {
+    return this.mail((api) => [reactionsUrl(api, id)])
+  }
+
+  // Eigene Reaktion über die OWA-Aktion ReactToItem, wie Outlook im Web. Graph und Outlook REST können
+  // Reaktionen nur lesen. Ohne Origin von Teams (bare) wie bei outlookSettings.
+  async reactToMail(id: string, reaction: MailReactionType | null): Promise<void> {
+    const send = (token: string) =>
+      this.json('outlook', REACT_TO_ITEM_URL, {
+        method: 'POST',
+        bare: true,
+        timeout: 15_000,
+        body: reactToItemBody(id, reaction),
+        headers: { authorization: `Bearer ${token}`, action: 'ReactToItem', 'x-owa-actionsource': 'ReactToItem', 'x-outlook-client': 'owa' }
+      })
+    const current = () => {
+      if (guestSession(this.engine.tokens.me)) throw new ApiError(0, t(FOREIGN_MAIL))
+      return this.engine.tokens.bearerFor(OUTLOOK_AUDIENCES)
+    }
+    const token = current()
+    if (!token) throw new ApiError(0, t(NO_MAIL_TOKEN))
+    let res: unknown
+    try {
+      res = await send(token)
+    } catch (e) {
+      const fresh = current()
+      if (!(e instanceof ApiError && e.status === 401) || !fresh || fresh === token) throw e
+      res = await send(fresh)
+    }
+    const error = reactToItemError(res)
+    if (error) {
+      log.warn(`[api] ReactToItem abgelehnt: ${error.slice(0, 200)}`)
+      throw new ApiError(0, t('Reaktion nicht gespeichert ({error})', { error }))
+    }
   }
 
   // In einen festen Ordner verschieben, etwa „Gelöschte Elemente“ wie Entf in Outlook

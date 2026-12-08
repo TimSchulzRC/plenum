@@ -3,7 +3,7 @@
 // (Mail.ReadWrite), zweiter Outlook REST v2.0 (Mail.ReadWrite und Mail.Send): Ein Graph-Token kann fehlen,
 // und senden darf nur der Outlook-Token. Beide verwenden dieselben IDs.
 // Ohne Electron-Abhängigkeit, damit die Tests die Datei direkt laden.
-import type { MailAddress, MailAttachment, MailDraft, MailFile, MailFolder, MailFolderKind, MailMessage, MailReply, MailSummary } from '@shared/types'
+import { MAIL_REACTIONS, type MailAddress, type MailAttachment, type MailDraft, type MailFile, type MailFolder, type MailFolderKind, type MailMessage, type MailReactionGroup, type MailReactions, type MailReactionType, type MailReply, type MailSummary } from '@shared/types'
 import type { WriteTexts } from './events'
 import { compareText, msg, t } from '@shared/i18n'
 
@@ -341,6 +341,160 @@ export function attachmentBody(f: MailFile): Record<string, unknown> {
     // Logo der Signatur: eingebettet, nicht als Anhang sichtbar
     ...(f.contentId ? { isInline: true, contentId: f.contentId } : {})
   }
+}
+
+// ---------- Reaktionen wie in Outlook ----------
+// Exchange Online speichert Reaktionen als benannte MAPI-Eigenschaften an jeder Kopie der Mail (auch an
+// der gesendeten: So sieht der Absender, wer reagiert hat). Graph und Outlook REST lesen sie als
+// singleValueExtendedProperties. Schreiben geht nur über die OWA-Aktion ReactToItem (reactToItemBody).
+const REACTION_SET = '{41F28F13-83F4-4114-A584-EEDB5A6B0BFF}'
+const REACTION_PROPS = [
+  `String ${REACTION_SET} Name OwnerReactionType`,
+  `Integer ${REACTION_SET} Name ReactionsCount`,
+  `Binary ${REACTION_SET} Name MapiReactionsBlob`,
+  `Binary ${REACTION_SET} Name ReactionsSummary`
+]
+
+// Eine Mail mit ihren Reaktionen und den Kopfzeilen: Mit „X-MS-Reactions: disallow“ lehnt Exchange
+// Reaktionen ab (der Absender hat sie in Outlook abgeschaltet), Outlook bietet sie dann nicht an.
+export function reactionsUrl(api: MailApi, id: string): string {
+  const filter = REACTION_PROPS.map((p) => (api === 'graph' ? `id eq '${p}'` : `PropertyId eq '${p}'`)).join(' or ')
+  const expand = api === 'graph' ? `singleValueExtendedProperties($filter=${filter})` : `SingleValueExtendedProperties($filter=${filter})`
+  return `${MAIL_BASE[api]}/messages/${encodeURIComponent(id)}?$select=${select(api, ['id', 'isDraft', 'internetMessageHeaders'])}&$expand=${encodeURIComponent(expand)}`
+}
+
+const isReaction = (x: unknown): x is MailReactionType => typeof x === 'string' && (MAIL_REACTIONS as readonly string[]).includes(x)
+
+// Zeichen in ReactionsSummary. Lachen schreibt Outlook als 😆, die Auswahl in Outlook im Web zeigt 😄.
+const SUMMARY_EMOJI: [string, MailReactionType][] = [
+  ['👍', 'like'],
+  ['❤', 'heart'],
+  ['🎉', 'celebrate'],
+  ['😆', 'laugh'],
+  ['😄', 'laugh'],
+  ['😲', 'surprised'],
+  ['😢', 'sad']
+]
+const emojiType = (s: string): MailReactionType | undefined => SUMMARY_EMOJI.find(([e]) => s.startsWith(e))?.[1]
+
+type Reactor = { type: MailReactionType; address: string; name?: string; at?: number }
+
+// MapiReactionsBlob: Base64 von JSON {"Version":1,"Reactions":[{"Name","Email","Type","DateTime",…}]}.
+// Entfernte Reaktionen bleiben als Eintrag mit Type "0" stehen. Je Person zählt der neueste Eintrag.
+export function parseReactionsBlob(base64: string): Reactor[] | undefined {
+  let data: any
+  try {
+    data = JSON.parse(Buffer.from(base64, 'base64').toString('utf8'))
+  } catch {
+    return undefined
+  }
+  if (!Array.isArray(data?.Reactions)) return undefined
+  const latest = new Map<string, { type: string; address: string; name?: string; at: number }>()
+  for (const r of data.Reactions) {
+    const address = String(r?.Email ?? '')
+    const at = Date.parse(r?.DateTime) || 0
+    const k = address.toLowerCase()
+    if (!k) continue
+    const prev = latest.get(k)
+    if (!prev || at >= prev.at) latest.set(k, { type: String(r?.Type ?? ''), address, name: r?.Name || undefined, at })
+  }
+  return [...latest.values()].flatMap((r) => (isReaction(r.type) ? [{ type: r.type, address: r.address, name: r.name, at: r.at || undefined }] : []))
+}
+
+// ReactionsSummary, wenn der JSON-Blob fehlt (manche Mails haben nur diesen): "v" und Version, dann
+// Zeichen=Anzahl (UInt16) bis 0x00, dann je Person ein Byte Flags, Int32 Minuten seit 1601 (UTC),
+// "Zeichen,Name,Adresse," und Füllbytes bis 0x00.
+export function parseReactionsSummary(base64: string): Reactor[] | undefined {
+  const b = Buffer.from(base64, 'base64')
+  if (b.length < 2 || b[0] !== 0x76) return undefined
+  let i = 2
+  while (i < b.length && b[i] !== 0) i += b[i] === 0x3d ? 3 : 1
+  i++
+  const out: Reactor[] = []
+  const field = () => {
+    const end = b.indexOf(0x2c, i)
+    if (end < 0) return undefined
+    const s = b.subarray(i, end).toString('utf8')
+    i = end + 1
+    return s
+  }
+  while (i + 5 < b.length) {
+    const minutes = b.readInt32LE(i + 1)
+    i += 5
+    const emoji = field()
+    const name = field()
+    const address = field()
+    if (emoji === undefined || name === undefined || address === undefined) break
+    const type = emojiType(emoji)
+    if (type && address) out.push({ type, address, name: name || undefined, at: Date.UTC(1601, 0, 1) + minutes * 60_000 })
+    const end = b.indexOf(0, i)
+    if (end < 0) break
+    i = end + 1
+  }
+  return out
+}
+
+const propValue = (m: any, name: string): string | undefined => {
+  const list: any[] = Array.isArray(m?.singleValueExtendedProperties) ? m.singleValueExtendedProperties : []
+  const hit = list.find((p) => String(p?.id ?? p?.propertyId ?? '').toLowerCase().endsWith(` name ${name.toLowerCase()}`))
+  return hit?.value == null ? undefined : String(hit.value)
+}
+
+export function reactionsDisallowed(m: any): boolean {
+  const headers: any[] = Array.isArray(m?.internetMessageHeaders) ? m.internetMessageHeaders : []
+  return headers.some((h) => String(h?.name ?? '').toLowerCase() === 'x-ms-reactions' && String(h?.value ?? '').trim().toLowerCase() === 'disallow')
+}
+
+// Antwort von reactionsUrl (camelCase). null: Auf diese Mail lässt sich nicht reagieren (Entwurf oder vom
+// Absender abgeschaltet).
+export function mapReactions(m: any): MailReactions | null {
+  if (m?.isDraft || reactionsDisallowed(m)) return null
+  const owner = propValue(m, 'OwnerReactionType')
+  const blob = propValue(m, 'MapiReactionsBlob')
+  const summary = propValue(m, 'ReactionsSummary')
+  // Nach dem Entfernen der letzten Reaktion steht ReactionsCount auf 0, der Blob behält Einträge
+  const none = Number(propValue(m, 'ReactionsCount') ?? 1) === 0
+  const reactors = none ? [] : ((blob ? parseReactionsBlob(blob) : undefined) ?? (summary ? parseReactionsSummary(summary) : undefined) ?? [])
+  const groups: MailReactionGroup[] = []
+  for (const type of MAIL_REACTIONS) {
+    const list = reactors.filter((r) => r.type === type).sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
+    if (list.length) groups.push({ type, count: list.length, reactors: list.map(({ address, name, at }) => ({ address, ...(name ? { name } : {}), ...(at ? { at } : {}) })) })
+  }
+  return { ...(isReaction(owner) ? { mine: owner } : {}), groups }
+}
+
+// Graph- und REST-IDs sind URL-sicheres Base64, OWA erwartet die EWS-Form
+export const ewsItemId = (id: string): string => id.replace(/-/g, '/').replace(/_/g, '+')
+
+// POST https://outlook.office.com/owa/service.svc?action=ReactToItem wie Outlook im Web. Ändern ist eine
+// neue Art, entfernen die Art "0". Exchange antwortet immer mit 200, ob es geklappt hat, steht in
+// ResponseClass (reactToItemResult).
+export const REACT_TO_ITEM_URL = 'https://outlook.office.com/owa/service.svc?action=ReactToItem&app=Mail'
+
+export function reactToItemBody(id: string, reaction: MailReactionType | null): Record<string, unknown> {
+  return {
+    __type: 'ReactToItemJsonRequest:#Exchange',
+    Header: {
+      __type: 'JsonRequestHeaders:#Exchange',
+      RequestServerVersion: 'V2018_01_08',
+      TimeZoneContext: { __type: 'TimeZoneContext:#Exchange', TimeZoneDefinition: { __type: 'TimeZoneDefinitionType:#Exchange', Id: 'UTC' } }
+    },
+    Body: {
+      __type: 'ReactToItemRequest:#Exchange',
+      ItemIds: [{ __type: 'ItemId:#Exchange', Id: ewsItemId(id) }],
+      ReactionType: reaction ?? '0',
+      DeviceType: 'Owa',
+      // Hautton kennt Outlook nur bei „Gefällt mir“
+      ...(reaction === 'like' ? { SkinTone: 0 } : {})
+    }
+  }
+}
+
+// Fehlertext, wenn Exchange die Reaktion abgelehnt hat, sonst undefined
+export function reactToItemError(res: any): string | undefined {
+  const item = res?.Body?.ResponseMessages?.Items?.[0]
+  if (item?.ResponseClass === 'Success') return undefined
+  return String(item?.MessageText || item?.ResponseCode || 'ReactToItem')
 }
 
 export const NO_MAIL_TOKEN = msg(
