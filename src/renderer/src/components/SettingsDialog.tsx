@@ -408,18 +408,20 @@ function MailPage(): JSX.Element | null {
 function LabsPage(): JSX.Element | null {
   const settings = useStore((s) => s.settings)
   const set = useSet()
-  // Apple Intelligence für Signaturen: null, solange die App noch nachsieht
+  const chat = !!settings?.mailChatLab
+  // Apple Intelligence für Signaturen: null, solange die App noch nachsieht. Die Prüfung startet das
+  // Hilfsprogramm, deshalb erst mit eingeschaltetem Experiment.
   const [sigModel, setSigModel] = useState<boolean | null>(null)
   useEffect(() => {
     // Apple Intelligence gibt es nur auf dem Mac
     if (!isMac) return setSigModel(false)
+    if (!chat) return
     void api
       .signatureModelAvailable()
       .then(setSigModel)
       .catch(() => setSigModel(false))
-  }, [])
+  }, [chat])
   if (!settings) return null
-  const chat = !!settings.mailChatLab
   return (
     <section>
       <div className="row">
