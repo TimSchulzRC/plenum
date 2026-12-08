@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ACCOUNT_COLORS, EVENT_GAP, accountColor, defaultCalendar, writableCalendars, allDayOn, calendarKey, calendarShown, monthGrid, dragRange, eventBox, findMeetingChat, shownSpan, ipcErrorText, joinSources, localTime, meetingLink, mergeCalendars, parseAttendees, planEvents, splitLinks, takeAddresses, wallHours } from '../src/renderer/src/lib/calendar.ts'
+import { ACCOUNT_COLORS, EVENT_GAP, accountColor, defaultCalendar, writableCalendars, allDayOn, calendarKey, calendarShown, deleteNote, monthGrid, dragRange, eventBox, findMeetingChat, shownSpan, ipcErrorText, joinSources, localTime, meetingLink, mergeCalendars, parseAttendees, planEvents, splitLinks, takeAddresses, wallHours } from '../src/renderer/src/lib/calendar.ts'
 
 process.env.TZ = 'Europe/Berlin'
 
@@ -365,4 +365,20 @@ test('Kalender für neue Termine: nur beschreibbare, Vorgabe ist der Standardkal
     { id: 'https://h/c/home/', name: 'Privat' }
   ]
   assert.equal(defaultCalendar(writableCalendars({ kind: 'icloud' }, icloud))?.id, 'https://h/c/home/')
+})
+
+test('Löschen: Hinweis, was andere davon merken', () => {
+  // Eigener Termin mit Eingeladenen: Exchange schickt eine Absage
+  assert.equal(deleteNote([{ organizer: true, attendees: 2 }]), 'cancel')
+  // Eigener Termin ohne Eingeladene: kein Hinweis
+  assert.equal(deleteNote([{ organizer: true, attendees: 0 }]), undefined)
+  // Teilnehmer noch nicht geladen oder Rolle unbekannt: vorsichtig formulieren
+  assert.equal(deleteNote([{ organizer: true }]), 'maybe-cancel')
+  assert.equal(deleteNote([{ attendees: 3 }]), 'maybe-cancel')
+  // Einladung: der Organisator merkt nichts
+  assert.equal(deleteNote([{ organizer: false, attendees: 4 }]), 'silent')
+  // Abgesagter Termin: niemand bekommt noch etwas
+  assert.equal(deleteNote([{ organizer: false, attendees: 4, cancelled: true }]), undefined)
+  // In zwei Konten, eins organisiert: die Absage zählt
+  assert.equal(deleteNote([{ organizer: false, attendees: 2 }, { organizer: true, attendees: 2 }]), 'cancel')
 })

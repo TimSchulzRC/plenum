@@ -238,6 +238,19 @@ export function joinSources<S extends { event: { joinUrl?: string; iCalUId?: str
   return list.length ? list : sources
 }
 
+// Was das Löschen bei anderen auslöst. Organisiert man den Termin und hat Eingeladene, schickt Exchange
+// ihnen eine Absage. Als Eingeladener verschwindet er nur aus dem eigenen Kalender, der Organisator
+// erfährt nichts. organizer undefined: unbekannt, attendees undefined: Liste noch nicht geladen.
+export type DeleteNote = 'cancel' | 'maybe-cancel' | 'silent' | undefined
+
+export function deleteNote(copies: { organizer?: boolean; attendees?: number; cancelled?: boolean }[]): DeleteNote {
+  const live = copies.filter((c) => !c.cancelled)
+  if (live.some((c) => c.organizer === true && (c.attendees ?? 0) > 0)) return 'cancel'
+  if (live.some((c) => c.organizer !== false && (c.attendees === undefined || (c.organizer === undefined && c.attendees > 0)))) return 'maybe-cancel'
+  if (live.some((c) => c.organizer === false)) return 'silent'
+  return undefined
+}
+
 // Electron setzt „Error invoking remote method 'api': Error: “ vor jede Meldung aus dem Hauptprozess
 export function ipcErrorText(e: unknown): string {
   return (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')

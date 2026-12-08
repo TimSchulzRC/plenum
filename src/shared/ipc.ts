@@ -109,6 +109,8 @@ export interface ApiMethods {
   respondToEvent(accountId: string, eventId: string, response: EventResponse): void
   // Serie, zu der ein Termin gehört, null für einzelne Termine
   getEventSeriesId(accountId: string, eventId: string): string | null
+  // Termin (bei einer Serie nur dieses Vorkommen) aus dem Kalender des Kontos löschen
+  deleteEvent(accountId: string, eventId: string): void
   // E-Mail über Graph. Gastmandanten haben kein Postfach.
   // background: vorgeladen, Geöffnetes geht vor
   getMailFolders(accountId: string, background?: boolean): MailFolder[]

@@ -2285,6 +2285,32 @@ button {
 .ev-own-pending {
   font-weight: 600;
 }
+.ev-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.ev-actions .ev-delete {
+  margin-left: auto;
+}
+.ev-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.ev-confirm-title {
+  font-weight: 600;
+}
+.ev-confirm-error {
+  color: var(--danger-fg);
+  white-space: pre-line;
+}
+.ev-confirm .ev-actions {
+  margin-top: 4px;
+}
 .new-event {
   display: flex;
   flex-direction: column;

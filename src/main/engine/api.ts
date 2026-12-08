@@ -5,7 +5,7 @@ import { guestSession } from '../tenants'
 import { log } from '../log'
 import { uploadAmsImage } from './ams'
 import { GIPHY_PATH, giphyRequest } from './giphy'
-import { REPLY_ACTION, REPLY_TEXTS, firstWriter, graphEventBody, graphReplyBody, mayTryNextWriter, outlookEventBody, outlookReplyBody } from './events'
+import { DELETE_EVENT_TEXTS, REPLY_ACTION, REPLY_TEXTS, firstWriter, graphEventBody, graphReplyBody, mayTryNextWriter, outlookEventBody, outlookReplyBody } from './events'
 import {
   attachmentBody,
   attachmentUrl,
@@ -490,6 +490,27 @@ export class TeamsApi {
       }
     }
     throw new ApiError(0, t('Termin nicht abrufbar ({errors})', { errors: errors.join('; ') || t('kein Token') }))
+  }
+
+  // Termin aus dem Kalender dieses Kontos löschen, bei einer Serie nur dieses Vorkommen. Organisiert man
+  // ihn und hat Eingeladene, schickt Exchange ihnen eine Absage. Als Eingeladener verschwindet er nur aus
+  // dem eigenen Kalender, der Organisator erfährt davon nichts.
+  async deleteEvent(eventId: string): Promise<{ source: string }> {
+    const id = encodeURIComponent(eventId)
+    const tries: [string, () => Promise<any>][] = []
+    const tokens = this.engine.tokens
+    if (tokens.has('graph') || tokens.findBearer('graph.microsoft.com')) {
+      tries.push(['graph', () => this.json('graph', `https://graph.microsoft.com/v1.0/me/events/${id}`, { method: 'DELETE' })])
+    }
+    const outlook = tokens.bearerFor(OUTLOOK_AUDIENCES)
+    if (outlook) {
+      tries.push(['outlook', () => this.json('outlook', `https://outlook.office.com/api/v2.0/me/events/${id}`, { method: 'DELETE', headers: { authorization: `Bearer ${outlook}` } })])
+    }
+    try {
+      return await firstWriter(tries, DELETE_EVENT_TEXTS)
+    } catch (e) {
+      throw new ApiError((e as { status?: number }).status ?? 0, (e as Error).message)
+    }
   }
 
   // ---------- E-Mail: Graph, sonst Outlook (siehe mail.ts) ----------

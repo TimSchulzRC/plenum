@@ -169,6 +169,11 @@ export default {
   'Unklar, ob der Termin angelegt wurde ({errors}). Sieh im Kalender nach, bevor du es noch einmal versuchst.':
     'Not sure whether the event was created ({errors}). Check your calendar before you try again.',
 
+  'Termin nicht gelöscht: Für dieses Konto gibt es noch keinen Kalenderzugriff. Versuche es in ein paar Minuten erneut.':
+    'Event not deleted: There is no calendar access for this account yet. Try again in a few minutes.',
+  'Termin nicht gelöscht': 'Event not deleted',
+  'Unklar, ob der Termin gelöscht wurde ({errors}). Sieh im Kalender nach.': 'Not sure whether the event was deleted ({errors}). Check your calendar.',
+
   // main/engine/mail.ts
   '(Kein Betreff)': '(No subject)',
   'Für dieses Konto gibt es noch keinen Zugriff auf E-Mails. Versuche es in ein paar Minuten erneut.':

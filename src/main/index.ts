@@ -677,6 +677,12 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     },
     respondToEvent: (id, eventId, r) => microsoft(id).respondToEvent(eventId, r),
     getEventSeriesId: async (id, eventId) => (await microsoft(id).getEventSeriesId(eventId)) ?? null,
+    deleteEvent: async (id, eventId) => {
+      const acct = microsoft(id)
+      await acct.deleteEvent(eventId)
+      // Keine Erinnerung an einen Termin, den es nicht mehr gibt
+      void fetchReminders(acct)
+    },
     getMailFolders: (id, background) => source(id).getMailFolders(background),
     getMailUnread: (id) => source(id).getMailUnread(),
     listMail: (id, folderId, next, background) => source(id).listMail(folderId, next, background),

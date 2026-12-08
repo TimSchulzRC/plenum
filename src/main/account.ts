@@ -1735,6 +1735,11 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return this.api.eventSeriesId(eventId)
   }
 
+  async deleteEvent(eventId: string): Promise<void> {
+    const { source } = await this.api.deleteEvent(eventId)
+    log.info(`[calendar] Termin gelöscht über ${source}`)
+  }
+
   // ---------- E-Mail ----------
 
   // Profilbilder zu Absendern und Empfängern: Adresse → MRI, dann wie in Chats (media-protocol.ts)

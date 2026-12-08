@@ -88,6 +88,12 @@ export const EVENT_TEXTS: WriteTexts = {
   unclear: msg('Unklar, ob der Termin angelegt wurde ({errors}). Sieh im Kalender nach, bevor du es noch einmal versuchst.')
 }
 
+export const DELETE_EVENT_TEXTS: WriteTexts = {
+  noToken: msg('Termin nicht gelöscht: Für dieses Konto gibt es noch keinen Kalenderzugriff. Versuche es in ein paar Minuten erneut.'),
+  failed: msg('Termin nicht gelöscht'),
+  unclear: msg('Unklar, ob der Termin gelöscht wurde ({errors}). Sieh im Kalender nach.')
+}
+
 // Die Wege der Reihe nach versuchen. Fehler ohne HTTP-Status (Netz, Zeitüberschreitung) beenden die Reihe.
 export async function firstWriter<T>(tries: [string, () => Promise<T>][], texts: WriteTexts = EVENT_TEXTS): Promise<{ source: string; data: T }> {
   const errors: string[] = []
