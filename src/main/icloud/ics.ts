@@ -75,8 +75,9 @@ function mapOne(item: ICAL.Event, start: ICAL.Time, end: ICAL.Time, idBase: stri
       isCancelled: String(v.getFirstPropertyValue('status') ?? '').toUpperCase() === 'CANCELLED',
       showAs: String(v.getFirstPropertyValue('transp') ?? '').toUpperCase() === 'TRANSPARENT' ? 'free' : 'busy',
       // PARTSTAT wie geliefert, damit der Kalender eine offene Einladung (NEEDS-ACTION, auch ohne
-      // Angabe) von einem Termin ohne Einladung unterscheidet
-      myResponse: mine ? String(mine.getParameter('partstat') ?? 'NEEDS-ACTION').toLowerCase() : undefined,
+      // Angabe) von einem Termin ohne Einladung unterscheidet. Organisierst du selbst (mit irgendeiner
+      // deiner Adressen), zählt das, auch wenn du zusätzlich unter den Eingeladenen stehst.
+      myResponse: organizerEmail && me.includes(organizerEmail.toLowerCase()) ? 'organizer' : mine ? String(mine.getParameter('partstat') ?? 'NEEDS-ACTION').toLowerCase() : undefined,
       isPrivate: ['PRIVATE', 'CONFIDENTIAL'].includes(String(v.getFirstPropertyValue('class') ?? '').toUpperCase()),
       iCalUId: item.uid || undefined,
       attendees
