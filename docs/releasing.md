@@ -6,12 +6,26 @@ Die Pipeline steht in [.github/workflows/release.yml](../.github/workflows/relea
 
 | Kanal   | Auslöser                                           | Versionsschema                          | Tag                                 | GitHub-Release       |
 | ------- | -------------------------------------------------- | --------------------------------------- | ----------------------------------- | -------------------- |
-| Nightly | automatisch höchstens alle 6 Stunden oder manuell  | `<basis>-nightly.<JJJJMMTT>.<Lauf-Nr.>` | `v0.1.0-nightly.20261118.7`         | Pre-Release          |
+| Nightly | automatisch alle 6 Stunden oder manuell            | `<basis>-nightly.<JJJJMMTT>.<Lauf-Nr.>` | `v0.1.0-nightly.20261118.7`         | Pre-Release          |
 | Stable  | Tag-Push `v1.2.3` oder manuell mit Kanal „stable“  | `1.2.3`                                 | `v1.2.3`                            | Latest               |
 
 Nightlies heißen „Plenum (nightly)“ und haben ein eigenes Icon, die Pipeline setzt dafür `build.productName` und `build.mac.icon` (`build/icon-nightly.icns`). Bundle-ID, Datenordner und der interne Name (`app.name`) bleiben dieselben wie bei Stable, ein Kanalwechsel per Update behält also Konten und Anmeldungen. Eine schon installierte App behält beim Update ihren Dateinamen in Programme und zeigt den neuen Namen in Menüleiste und Über-Fenster.
 
-Der Zeitplan startet den Workflow alle 30 Minuten (Minute 8 und 38). Er baut nur, wenn der letzte Nightly mindestens 6 Stunden alt ist und `main` seitdem neue Commits hat. Sonst endet der Lauf nach dem Schritt „Version bestimmen“ ohne Build. Fällt bei GitHub ein geplanter Lauf aus, holt der nächste ihn also nach. Ein manuell gestarteter Nightly baut immer und setzt die 6 Stunden neu an.
+Ein automatischer Nightly entsteht 6 Stunden nach dem letzten, sofern `main` seitdem neue Commits hat. Das läuft über drei Auslöser von `release.yml`, die alle im Schritt „Version bestimmen“ dieselbe Regel prüfen: Der letzte Nightly ist mindestens 6 Stunden alt (5 Minuten Spielraum), und `main` hat seitdem neue Commits. Sonst endet der Lauf ohne Build.
+
+- **Nightly-Takt.** Nach jedem veröffentlichten Nightly startet `release.yml` den Workflow [nightly-timer.yml](../.github/workflows/nightly-timer.yml). Sein Job hängt am Environment `nightly-delay` mit 360 Minuten Wartezeit (Settings → Environments). Bis die abgelaufen ist, belegt er keinen Runner. Danach löst er `release.yml` per `repository_dispatch` (`nightly-due`) aus. Ein neuer Takt, etwa nach einem manuellen Nightly, ersetzt den wartenden.
+- **Push auf `main`.** Gab es in den 6 Stunden vor dem Takt keinen Commit, endet der Takt. Der nächste Push baut dann sofort und startet ihn neu. Kommt der Push früher, endet sein Lauf nach ein paar Sekunden, weil der Takt schon wartet.
+- **Zeitplan.** Stündlich zu Minute 23, nur als Netz, falls der Takt abreißt, etwa nach einem fehlgeschlagenen Build. Als einziger Auslöser taugt er nicht: GitHub startete vom früheren 30-Minuten-Zeitplan oft nur zwei bis vier Läufe am Tag.
+
+Fehlt das Environment `nightly-delay`, legt GitHub es beim ersten Lauf ohne Wartezeit an. Der Takt läuft dann sofort durch, `release.yml` findet einen zu jungen Nightly, und die Nightlies hängen nur noch an Pushes und Zeitplan. Wiederherstellen:
+
+```sh
+echo '{"wait_timer":360,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' \
+  | gh api -X PUT repos/TimSchulzRC/plenum/environments/nightly-delay --input -
+gh api -X POST repos/TimSchulzRC/plenum/environments/nightly-delay/deployment-branch-policies -f name=main -f type=branch
+```
+
+Ein manuell gestarteter Nightly baut immer sofort und startet den Takt neu.
 
 Die Basis eines Nightlys ist die Version aus `package.json`. Gibt es diese Version schon als Stable-Tag, nimmt die Pipeline die nächste Patch-Version. Nach `v0.1.0` heißen Nightlies also automatisch `0.1.1-nightly.…` und sortieren damit nach dem Stable-Release.
 
