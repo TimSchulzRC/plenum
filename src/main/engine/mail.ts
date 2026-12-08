@@ -99,9 +99,10 @@ export function conversationUrl(api: MailApi, conversationId: string): string {
   return `${MAIL_BASE[api]}/messages?$top=50&$select=${select(api, ['id', 'from', 'sentDateTime', 'receivedDateTime', 'hasAttachments', 'isDraft', 'parentFolderId'])}&$filter=${encodeURIComponent(filter)}`
 }
 
-// Eigene Antwort für die Chat-Ansicht: nur der neue Teil (uniqueBody), ohne das Zitat darunter
+// Eigene Antwort für die Chat-Ansicht: der neue Teil (uniqueBody), ohne das Zitat darunter. Den lässt
+// Exchange bei manchen Mails leer, dann gilt body (die Ansicht zeigt davon nur den obersten Teil).
 export function replyUrl(api: MailApi, id: string): string {
-  return `${MAIL_BASE[api]}/messages/${encodeURIComponent(id)}?$select=${select(api, ['id', 'from', 'toRecipients', 'ccRecipients', 'sentDateTime', 'receivedDateTime', 'uniqueBody'])}`
+  return `${MAIL_BASE[api]}/messages/${encodeURIComponent(id)}?$select=${select(api, ['id', 'from', 'toRecipients', 'ccRecipients', 'sentDateTime', 'receivedDateTime', 'uniqueBody', 'body'])}`
 }
 
 // Gesendete Mails ab since, neueste zuerst, nur Verlauf und Zeit: für den Hinweis „beantwortet“ im Posteingang
@@ -130,8 +131,14 @@ export function splitThread(items: any[], own: { sentFolderId?: string; address?
   }
 }
 
+// Sichtbarer Inhalt: Text oder ein Bild
+const hasContent = (b: any) => {
+  const s = String(b?.content ?? '')
+  return /<img\b/i.test(s) || (String(b?.contentType ?? '').toLowerCase() === 'text' ? s : mailHtmlToText(s)).trim() !== ''
+}
+
 export function mapReply(m: any): MailReply {
-  const body = m.uniqueBody ?? m.body
+  const body = hasContent(m.uniqueBody) ? m.uniqueBody : (m.body ?? m.uniqueBody)
   return {
     id: String(m.id),
     from: address(m.from),

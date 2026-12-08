@@ -48,7 +48,11 @@ test('Eigene Antwort: nur der neue Teil (uniqueBody), Graph und Outlook', () => 
     bodyType: 'html',
     body: '<p>Passt, danke!</p>'
   })
-  assert.match(replyUrl('graph', 'r1'), /\/me\/messages\/r1\?\$select=.*uniqueBody/)
+  // Leeres uniqueBody (kommt bei echten Mails vor): ganzer Text, die Ansicht nimmt den obersten Teil
+  const full = '<p>Ja, gern.</p><div id="appendonsend"></div><p>Von: Kim</p>'
+  assert.equal(mapReply({ id: 'r2', uniqueBody: { contentType: 'html', content: '<html><body></body></html>' }, body: { contentType: 'html', content: full } }).body, full)
+  assert.equal(mapReply({ id: 'r3', uniqueBody: { contentType: 'html', content: '<img src="cid:x">' }, body: { contentType: 'html', content: full } }).body, '<img src="cid:x">')
+  assert.match(replyUrl('graph', 'r1'), /\/me\/messages\/r1\?\$select=.*uniqueBody,body/)
   assert.match(replyUrl('outlook', 'r1'), /\/api\/v2\.0\/me\/messages\/r1\?\$select=.*UniqueBody/)
 })
 
@@ -133,6 +137,7 @@ test('Chat: gerade gesendete Antwort verschwindet, sobald der Server sie kennt',
   // Server kennt die erste (eine Minute später gesendet, Uhren weichen ab)
   assert.deepEqual(unsyncedSent(sent, [reply('r1', '10:01')]), [{ at: at('10:05') }])
   assert.deepEqual(unsyncedSent(sent, [reply('r1', '10:01'), reply('r2', '10:05')]), [])
-  // Ältere Antwort vom Server deckt keine neue ab
+  // Ältere Antwort vom Server deckt keine neue ab, auch keine aus Outlook kurz davor
   assert.equal(unsyncedSent(sent, [reply('r0', '09:00')]).length, 2)
+  assert.equal(unsyncedSent([{ at: at('10:01') }], [reply('outlook', '10:00')]).length, 1)
 })

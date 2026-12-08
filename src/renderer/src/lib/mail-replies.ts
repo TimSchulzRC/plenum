@@ -10,11 +10,12 @@ export function laterReplies(thread: MailThread | undefined, base: { id: string;
 }
 
 // In dieser Sitzung gesendete Antworten, die der Verlauf vom Server noch nicht enthält. Jede Antwort vom
-// Server deckt eine gesendete ab, die höchstens zwei Minuten später verschickt wurde (Uhren weichen ab).
+// Server deckt eine gesendete ab: Exchange setzt die Sendezeit nach dem Klick auf Senden, 30 Sekunden
+// Spielraum für abweichende Uhren.
 export function unsyncedSent<T extends { at: number }>(sent: T[], replies: MailReply[]): T[] {
   const used = new Set<MailReply>()
   return sent.filter((x) => {
-    const r = replies.find((r) => !used.has(r) && r.sent >= x.at - 120_000)
+    const r = replies.find((r) => !used.has(r) && r.sent >= x.at - 30_000)
     if (r) used.add(r)
     return !r
   })

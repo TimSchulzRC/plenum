@@ -715,8 +715,9 @@ export function MailView(): JSX.Element {
             accounts={accounts}
             senders={senders}
             onSent={(at) => {
-              // Hinweis „beantwortet“ in der Liste gleich, der nächste Abruf bestätigt ihn
-              if (!open.draft) patchItem(open, { repliedAt: at })
+              // Hinweis „beantwortet“ im Posteingang gleich, der nächste Abruf bestätigt ihn
+              const cur = selRef.current
+              if (!open.draft && (cur.kind === 'all' || cur.folderKind === 'inbox')) patchItem(open, { repliedAt: at })
               refreshFolder(open.accountId, 'sentitems')
             }}
             onUnread={async (m) => {

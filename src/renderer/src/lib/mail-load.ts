@@ -10,9 +10,10 @@ const key = (accountId: string, id: string) => `${accountId}|${id}`
 
 export const cachedMail = (accountId: string, id: string): MailMessage | undefined => messages.peek(key(accountId, id))
 
-// Verlauf für die Chat-Ansicht: Anhänge je Mail und eigene Antworten. Neue Antworten kommen dazu, deshalb
-// nur kurz frisch.
-const threads = new PrefetchCache<MailThread>({ maxEntries: 40, freshMs: 5 * 60_000 })
+// Verlauf für die Chat-Ansicht: Anhänge je Mail und eigene Antworten. Eine Antwort kann jederzeit aus
+// Outlook dazukommen: Nur das Vorladen beim Überfahren reicht fürs Öffnen, danach lädt der Lesebereich
+// neu (der gespeicherte Stand steht bis dahin da).
+const threads = new PrefetchCache<MailThread>({ maxEntries: 40, freshMs: 30_000 })
 
 export const cachedThread = (accountId: string, conversationId: string): MailThread | undefined => threads.peek(key(accountId, conversationId))
 

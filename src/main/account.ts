@@ -1853,8 +1853,16 @@ export class AccountService extends EventEmitter<AccountEvents> {
     const since = Math.min(...items.map((m) => m.received).filter(Boolean))
     if (!Number.isFinite(since)) return items
     try {
-      const sent = await this.mailLimit.run(() => this.api.mailSentSince(since), !background, `list:${folderId}`)
-      return markReplied(items, sent?.value ?? [])
+      // Neueste zuerst, bis zur ältesten Mail der Seite, höchstens fünf Seiten (500 gesendete Mails)
+      const sent: any[] = []
+      let next: string | undefined
+      for (let page = 0; page < 5; page++) {
+        const res = await this.mailLimit.run(() => this.api.mailSentSince(since, next), !background, `list:${folderId}`)
+        sent.push(...(res?.value ?? []))
+        next = res?.['@odata.nextLink'] || undefined
+        if (!next) break
+      }
+      return markReplied(items, sent)
     } catch (e) {
       log.warn(`[${this.id}] Gesendete Mails für den Posteingang nicht geladen: ${errorSummary(e)}`)
       return items
