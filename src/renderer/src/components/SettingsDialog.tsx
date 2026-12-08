@@ -481,11 +481,11 @@ function DevicesPage(): JSX.Element | null {
       <div className="grow">{label}</div>
       <Dropdown
         style={{ minWidth: 280 }}
-        value={settings[key] || t('Standard (wie in Teams)')}
+        value={settings[key] || t('Standard')}
         selectedOptions={[settings[key] ?? '']}
         onOptionSelect={(_e, d) => set({ [key]: d.optionValue || undefined })}
       >
-        <Option value="">{t('Standard (wie in Teams)')}</Option>
+        <Option value="">{t('Standard')}</Option>
         {byKind(kind).map((d) => (
           <Option key={d.deviceId} value={d.label}>
             {d.label}

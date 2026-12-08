@@ -129,10 +129,10 @@ export default {
   'Neue Aktivität': 'New activity',
 
   // main/engine/api.ts
-  'Teams läuft für dieses Konto gerade in einem anderen Mandanten. Die Mails sind gleich wieder da.':
-    'Teams is currently running in another organization for this account. Your mail will be back shortly.',
+  'Dieses Konto ist gerade in einem anderen Mandanten angemeldet. Die Mails sind gleich wieder da.':
+    'This account is currently signed in to another organization. Your mail will be back shortly.',
   'Endpunkt {family} noch nicht bekannt': 'Endpoint {family} not known yet',
-  'Teams ist noch nicht verbunden, das Bild kann noch nicht hochgeladen werden': 'Teams is not connected yet, so the image cannot be uploaded yet',
+  'Das Konto ist noch nicht verbunden, das Bild kann noch nicht hochgeladen werden': 'The account is not connected yet, so the image cannot be uploaded yet',
   'OneDrive ist noch nicht bereit. Versuch es in einer Minute noch einmal.': 'OneDrive is not ready yet. Try again in a minute.',
   'Kalender nicht abrufbar ({errors})': 'Could not load the calendar ({errors})',
   'Teilnehmer nicht abrufbar ({errors})': 'Could not load the attendees ({errors})',

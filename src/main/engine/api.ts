@@ -49,7 +49,7 @@ export class ApiError extends Error {
 const CONV_VIEW = 'msnp24Equivalent|supportsMessageProperties'
 
 // Dünne Schicht über die internen Teams-APIs, die die Web-App selbst nutzt.
-const FOREIGN_MAIL = msg('Teams läuft für dieses Konto gerade in einem anderen Mandanten. Die Mails sind gleich wieder da.')
+const FOREIGN_MAIL = msg('Dieses Konto ist gerade in einem anderen Mandanten angemeldet. Die Mails sind gleich wieder da.')
 
 export class TeamsApi {
   constructor(private readonly engine: Engine) {}
@@ -165,7 +165,7 @@ export class TeamsApi {
   // Bild in den Async Media Service laden, Leserecht für die Unterhaltung. Gibt die Objekt-ID zurück.
   async uploadImage(conversationId: string, data: Uint8Array, mime: string): Promise<string> {
     const skype = this.engine.tokens.skype()
-    if (!skype) throw new ApiError(0, t('Teams ist noch nicht verbunden, das Bild kann noch nicht hochgeladen werden'))
+    if (!skype) throw new ApiError(0, t('Das Konto ist noch nicht verbunden, das Bild kann noch nicht hochgeladen werden'))
     return uploadAmsImage((url, init) => this.json('ams', url, init), skype, conversationId, data, mime)
   }
 
