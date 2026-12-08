@@ -148,6 +148,8 @@ export function accountColor(accountIds: string[], accountId: string): string {
   return ACCOUNT_COLORS[(i < 0 ? 0 : i) % ACCOUNT_COLORS.length]
 }
 
+const isAddress = (s: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s)
+
 // Teilnehmerfeld im Dialog „Neuer Termin“: Adressen getrennt durch Komma, Semikolon oder Leerzeichen.
 // Kopierte Einträge wie „Name <name@firma.de>“ zählen mit ihrer Adresse.
 export function parseAttendees(text: string): { valid: string[]; invalid: string[] } {
@@ -157,36 +159,32 @@ export function parseAttendees(text: string): { valid: string[]; invalid: string
   const parts = text.replace(/[^,;<>]*<([^>]*)>/g, ' $1 ').split(/[,;\s]+/)
   for (const addr of parts) {
     if (!addr) continue
-    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(addr)) {
+    if (isAddress(addr)) {
       if (!valid.some((v) => v.toLowerCase() === addr.toLowerCase())) valid.push(addr)
     } else invalid.push(addr)
   }
   return { valid, invalid }
 }
 
-// Der Eintrag im Teilnehmerfeld, an dem gerade getippt wird: vom letzten Komma oder Semikolon vor der
-// Einfügemarke bis zum nächsten danach. Steht davor eine Adresse nur mit Leerzeichen getrennt, beginnt
-// er hinter ihr. Ein Name mit Leerzeichen („Max Mu“) bleibt ein Eintrag. query ist leer, solange es
-// nichts zu suchen gibt: weniger als zwei Zeichen oder ein kopiertes „Name <adresse>“.
-export function attendeeSegment(text: string, caret: number): { start: number; end: number; query: string } {
-  const before = text.slice(0, caret)
-  let start = Math.max(before.lastIndexOf(','), before.lastIndexOf(';')) + 1
-  const afterAddress = before.slice(start).match(/^.*\S@\S*\s+/)
-  if (afterAddress) start += afterAddress[0].length
-  const next = text.slice(caret).search(/[,;]/)
-  const end = next < 0 ? text.length : caret + next
-  const raw = text.slice(start, end).trim()
-  return { start, end, query: raw.length >= 2 && !/[<>]/.test(raw) ? raw : '' }
-}
-
-// Gewählte Adresse an die Stelle des getippten Eintrags setzen, mit Komma dahinter, damit der nächste
-// Name direkt folgen kann. caret steht hinter dem Komma.
-export function insertAttendee(text: string, segment: { start: number; end: number }, address: string): { text: string; caret: number } {
-  const head = text.slice(0, segment.start).replace(/\s+$/, '')
-  const tail = text.slice(segment.end).replace(/^\s*[,;]?\s*/, '')
-  const lead = !head ? '' : /[,;]$/.test(head) ? `${head} ` : `${head}, `
-  const value = `${lead}${address}, `
-  return { text: value + tail, caret: value.length }
+// Getippten oder eingefügten Text im Teilnehmerfeld in fertige Adressen und den Rest teilen. Fertig ist
+// eine Adresse, hinter der schon ein Trenner steht (Komma, Semikolon, Leerzeichen, Zeilenumbruch), mit
+// final auch die letzte (Enter, Tab, Feld verlassen). „Name <adresse>“ zählt als fertig. Ohne fertige
+// Adresse bleibt der Text, wie er ist, damit ein Name mit Leerzeichen („Max Mu“) weiter suchbar bleibt.
+export function takeAddresses(text: string, final = false): { addresses: string[]; rest: string } {
+  const flat = text.replace(/[^,;<>]*<([^>]*)>/g, ' $1, ')
+  const tokens = flat.split(/[,;\s]+/)
+  const open = !final && !/[,;\s]$/.test(flat)
+  const addresses: string[] = []
+  const rest: string[] = []
+  tokens.forEach((tok, i) => {
+    if (!tok) return
+    const done = !open || i < tokens.length - 1
+    if (done && isAddress(tok)) {
+      if (!addresses.some((a) => a.toLowerCase() === tok.toLowerCase())) addresses.push(tok)
+    } else rest.push(tok)
+  })
+  if (!addresses.length) return { addresses, rest: text }
+  return { addresses, rest: rest.join(' ') }
 }
 
 // Besprechungschat zu einem Termin: zuerst im bevorzugten Konto, dann in den anderen eingeladenen.

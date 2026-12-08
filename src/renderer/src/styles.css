@@ -2107,6 +2107,123 @@ button {
   content: none;
 }
 
+/* Teilnehmerfeld: Chips und Textfeld in einem Rahmen wie ein Fluent-Eingabefeld, das bei Bedarf umbricht */
+.attendee-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 3px 6px;
+  border: 1px solid var(--colorNeutralStroke1);
+  border-radius: var(--borderRadiusMedium);
+  background: var(--colorNeutralBackground1);
+  cursor: text;
+}
+.attendee-box:focus-within {
+  border-color: var(--colorCompoundBrandStroke);
+}
+.attendee-box.disabled {
+  border-color: var(--colorNeutralStrokeDisabled);
+  cursor: default;
+}
+.attendee-chips.attendee-chips {
+  display: contents;
+}
+.attendee-chips .fui-Tag {
+  max-width: 100%;
+}
+.attendee-text {
+  flex: 1;
+  min-width: 120px;
+  height: 24px;
+  border: 0;
+  outline: 0;
+  padding: 0 4px;
+  background: transparent;
+  color: var(--colorNeutralForeground1);
+  font: inherit;
+  font-size: var(--fontSizeBase300);
+}
+.attendee-text::placeholder {
+  color: var(--colorNeutralForeground4);
+}
+
+/* Kalenderwahl: zugeklappt die gewählten Konten mit Rolle, sieht aus wie ein Auswahlfeld */
+.cal-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 4px 8px 4px 10px;
+  border: 1px solid var(--colorNeutralStroke1);
+  border-radius: var(--borderRadiusMedium);
+  background: var(--colorNeutralBackground1);
+  color: var(--colorNeutralForeground1);
+  font: inherit;
+  font-size: var(--fontSizeBase300);
+  text-align: left;
+  cursor: pointer;
+}
+.cal-picker:focus-visible,
+.cal-picker[aria-expanded='true'] {
+  border-color: var(--colorCompoundBrandStroke);
+  outline: none;
+}
+.cal-picker:disabled {
+  color: var(--colorNeutralForegroundDisabled);
+  border-color: var(--colorNeutralStrokeDisabled);
+  cursor: default;
+}
+.cal-picker-list {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  min-width: 0;
+}
+.cal-picker-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.cal-picker-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cal-picker-chevron {
+  flex-shrink: 0;
+  font-size: 20px;
+  color: var(--colorNeutralForeground3);
+}
+.cal-role {
+  flex-shrink: 0;
+}
+.cal-role-other {
+  color: var(--fg-3);
+  font-size: 12px;
+}
+.cal-picker-pop.cal-picker-pop {
+  padding: 4px;
+  box-sizing: border-box;
+}
+.cal-picker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-right: 6px;
+  min-height: 36px;
+}
+.cal-picker-row .fui-Checkbox {
+  min-width: 0;
+}
+
 /* Vorschläge unter dem Teilnehmerfeld, so breit wie das Feld */
 .attendee-suggest.attendee-suggest {
   padding: 4px;

@@ -1,36 +1,50 @@
-import { Input, Popover, PopoverSurface } from '@fluentui/react-components'
+import { Popover, PopoverSurface, Tag, TagGroup } from '@fluentui/react-components'
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import type { Person } from '@shared/types'
 import { t } from '@shared/i18n'
 import { api } from '../api'
-import { attendeeSegment, insertAttendee, parseAttendees } from '../lib/calendar'
+import { takeAddresses } from '../lib/calendar'
 import { PersonAvatar } from './Avatars'
 
 const MAX = 6
 const address = (p: Person) => [p.email, p.upn].find((a) => a?.includes('@'))
 
-// Teilnehmerfeld im Dialog „Neuer Termin“, wie in Teams: Beim Tippen eines Namens schlägt das Verzeichnis
-// des Kontos Personen vor, die Wahl setzt deren Adresse ein. Das Feld bleibt Text, Adressen von außerhalb
-// lassen sich weiter direkt eintippen oder einfügen.
+// Ein Eingeladener im Teilnehmerfeld. Aus dem Verzeichnis gewählt mit Name und MRI fürs Bild,
+// accountId ist das Konto, in dessen Verzeichnis die Person stand.
+export interface Attendee {
+  address: string
+  name?: string
+  mri?: string
+  accountId?: string
+}
+
+// Teilnehmerfeld im Dialog „Neuer Termin“, wie in Teams und Outlook: Jeder Eingeladene steht als Chip
+// mit Kreuz zum Entfernen im Feld. Beim Tippen eines Namens schlägt das Verzeichnis des Kontos Personen
+// vor, die Wahl wird ein Chip mit Bild. Adressen von außerhalb werden ein Chip, sobald ein Komma,
+// Semikolon oder Leerzeichen folgt, mit Enter oder beim Verlassen des Felds. Was keine Adresse ist,
+// bleibt als Text stehen. text gehört dem Dialog, damit er Reste als Fehler melden kann.
 export function AttendeesInput({
   accountId,
   ownAddress,
   value,
   onChange,
+  text,
+  onTextChange,
   disabled,
   placeholder
 }: {
   accountId?: string
   ownAddress?: string
-  value: string
-  onChange: (value: string) => void
+  value: Attendee[]
+  onChange: (value: Attendee[]) => void
+  text: string
+  onTextChange: (text: string) => void
   disabled?: boolean
   placeholder?: string
 }): JSX.Element {
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const [box, setBox] = useState<HTMLElement | null>(null)
-  const [caret, setCaret] = useState(value.length)
   const [focused, setFocused] = useState(false)
   // Treffer gelten nur für genau diese Suche, sonst stünde beim Tippen kurz die vorige Liste da
   const [result, setResult] = useState<{ key: string; people: Person[] } | null>(null)
@@ -38,16 +52,17 @@ export function AttendeesInput({
   // Mit Escape oder Klick daneben geschlossen: erst die nächste Eingabe öffnet die Liste wieder
   const [dismissed, setDismissed] = useState<string>()
 
-  const segment = attendeeSegment(value, caret)
-  const key = `${accountId}|${segment.query}`
+  const raw = text.replace(/[,;\s]+$/, '').trim()
+  const query = raw.length >= 2 && !/[<>]/.test(raw) ? raw : ''
+  const key = `${accountId}|${query}`
 
   useEffect(() => {
-    if (!accountId || !segment.query || disabled) return
+    if (!accountId || !query || disabled) return
     // Eine Antwort, die erst nach der nächsten Eingabe ankommt, verwerfen
     let alive = true
     const timer = setTimeout(() => {
       api
-        .searchPeople(accountId, segment.query)
+        .searchPeople(accountId, query)
         .then((people) => alive && setResult({ key, people }))
         .catch(() => alive && setResult({ key, people: [] }))
     }, 220)
@@ -55,12 +70,12 @@ export function AttendeesInput({
       alive = false
       clearTimeout(timer)
     }
-  }, [key, accountId, segment.query, disabled])
+  }, [key, accountId, query, disabled])
 
   // Wer schon eingetragen ist, das eigene Konto und Treffer ohne Adresse (Bots, Telefonnummern) fehlen
-  const taken = new Set([...parseAttendees(value).valid, ownAddress].map((a) => a?.toLowerCase()))
+  const taken = new Set([...value.map((a) => a.address), ownAddress].map((a) => a?.toLowerCase()))
   const found =
-    result?.key === key && segment.query
+    result?.key === key && query
       ? result.people.filter((p) => p.type !== 'bot' && address(p) && !taken.has(address(p)!.toLowerCase())).slice(0, MAX)
       : []
   const open = focused && !disabled && found.length > 0 && dismissed !== key
@@ -68,60 +83,112 @@ export function AttendeesInput({
 
   useEffect(() => setActive(0), [key])
 
+  const add = (list: Attendee[]) => {
+    const fresh = list.filter((a, i) => !taken.has(a.address.toLowerCase()) && list.findIndex((b) => b.address.toLowerCase() === a.address.toLowerCase()) === i)
+    if (fresh.length) onChange([...value, ...fresh])
+  }
+
+  // Fertige Adressen aus dem Text als Chips übernehmen, den Rest stehen lassen
+  const commit = (next: string, final: boolean) => {
+    const { addresses, rest } = takeAddresses(next, final)
+    if (addresses.length) add(addresses.map((a) => ({ address: a })))
+    onTextChange(rest)
+    return addresses.length > 0
+  }
+
   const pick = (p: Person) => {
-    const next = insertAttendee(value, segment, address(p)!)
-    onChange(next.text)
-    setCaret(next.caret)
+    add([{ address: address(p)!, name: p.displayName, mri: p.mri, accountId }])
+    onTextChange('')
     setResult(null)
-    // Nach dem Rendern mit dem neuen Text die Einfügemarke hinter das Komma setzen
-    requestAnimationFrame(() => {
-      inputRef.current?.focus()
-      inputRef.current?.setSelectionRange(next.caret, next.caret)
-    })
+    inputRef.current?.focus()
+  }
+
+  const remove = (addr: string) => {
+    onChange(value.filter((a) => a.address !== addr))
+    inputRef.current?.focus()
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (!open) return
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault()
       setActive((current + (e.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length)
-    } else if (e.key === 'Enter' || e.key === 'Tab') {
+    } else if (open && (e.key === 'Enter' || e.key === 'Tab')) {
       // Enter würde sonst den Termin speichern, Tab das Feld verlassen
       e.preventDefault()
       pick(found[current])
-    } else if (e.key === 'Escape') {
+    } else if (open && e.key === 'Escape') {
       // Nur die Liste schließen, nicht den ganzen Dialog
       e.preventDefault()
       e.stopPropagation()
       setDismissed(key)
+    } else if (e.key === 'Enter' && text.trim()) {
+      // Getippte Adresse übernehmen statt den Termin zu speichern
+      e.preventDefault()
+      commit(text, true)
+    } else if (e.key === 'Backspace' && !text && value.length && e.currentTarget.selectionStart === 0) {
+      // Wie in Outlook: Rücktaste im leeren Feld entfernt den letzten Chip
+      e.preventDefault()
+      onChange(value.slice(0, -1))
     }
   }
 
   return (
     <>
-      <Input
-        ref={inputRef}
-        root={{ ref: setBox }}
-        disabled={disabled}
-        value={value}
-        placeholder={placeholder}
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={open}
-        aria-controls={open ? listId : undefined}
-        aria-activedescendant={open ? `${listId}-${current}` : undefined}
-        autoComplete="off"
-        spellCheck={false}
-        onChange={(e, d) => {
-          onChange(d.value)
-          setCaret(e.currentTarget.selectionStart ?? d.value.length)
-          setDismissed(undefined)
+      <div
+        ref={setBox}
+        className={`attendee-box ${disabled ? 'disabled' : ''}`}
+        // Klick in die freie Fläche setzt die Einfügemarke ins Textfeld
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) {
+            e.preventDefault()
+            inputRef.current?.focus()
+          }
         }}
-        onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? value.length)}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onKeyDown={onKeyDown}
-      />
+      >
+        {value.length > 0 && (
+          <TagGroup className="attendee-chips" size="small" disabled={disabled} onDismiss={(_e, d) => remove(String(d.value))} aria-label={t('Teilnehmer##Termin')}>
+            {value.map((a) => (
+              <Tag
+                key={a.address}
+                value={a.address}
+                shape="circular"
+                appearance="outline"
+                dismissible
+                dismissIcon={{ 'aria-label': t('{name} entfernen', { name: a.name ?? a.address }) }}
+                title={a.name ? `${a.name} <${a.address}>` : a.address}
+                media={a.mri ? <PersonAvatar mri={a.mri} name={a.name ?? a.address} size={20} accountId={a.accountId} showPresence={false} /> : undefined}
+              >
+                {a.name ?? a.address}
+              </Tag>
+            ))}
+          </TagGroup>
+        )}
+        <input
+          ref={inputRef}
+          className="attendee-text"
+          disabled={disabled}
+          value={text}
+          placeholder={value.length ? undefined : placeholder}
+          role="combobox"
+          aria-label={t('Teilnehmer##Termin')}
+          aria-autocomplete="list"
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          aria-activedescendant={open ? `${listId}-${current}` : undefined}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => {
+            commit(e.target.value, false)
+            setDismissed(undefined)
+          }}
+          onFocus={() => setFocused(true)}
+          onBlur={() => {
+            setFocused(false)
+            commit(text, true)
+          }}
+          onKeyDown={onKeyDown}
+        />
+      </div>
       <Popover
         open={open}
         onOpenChange={(_e, d) => !d.open && setDismissed(key)}
