@@ -38,6 +38,10 @@ export default {
   'Plenum startet neu, um Version {version} zu installieren. Der laufende Anruf wird dabei beendet. Jetzt neu starten?':
     'Plenum will restart to install version {version}. This ends your current call. Restart now?',
 
+  // renderer/src/components/PaneResizer.tsx
+  'Breite der Spalte': 'Column width',
+  'Ziehen ändert die Breite, Doppelklick setzt sie zurück': 'Drag to change the width, double-click to reset it',
+
   // renderer/src/components/UpdateButton.tsx, UpdateChanges.tsx
   'Neu in {version}': 'New in {version}',
   'Release-Notes auf GitHub': 'Release notes on GitHub',

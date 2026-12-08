@@ -7,6 +7,8 @@ import { t } from '@shared/i18n'
 import { api } from '../api'
 import { AccountGroups, AccountTag, GroupToggle, NotLoaded, useAccounts, useGrouped } from '../components/AccountGroups'
 import { PersonAvatar } from '../components/Avatars'
+import { PaneResizer } from '../components/PaneResizer'
+import { COLUMNS } from '../lib/pane-width'
 import { ipcErrorText } from '../lib/calendar'
 import { duration, listTime, clock } from '../lib/format'
 
@@ -104,6 +106,7 @@ export function CallsView(): JSX.Element {
           ))}
           {q.trim().length < 2 && <div style={{ padding: '8px 12px', color: 'var(--fg-3)', fontSize: 13 }}>{t('Suche eine Person, um sie anzurufen.')}</div>}
         </div>
+        <PaneResizer column={COLUMNS.list} />
       </div>
       <div className="main-pane">
         <div className="pane-header">

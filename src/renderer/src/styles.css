@@ -409,12 +409,56 @@ button {
   box-shadow: var(--shadow);
 }
 .list-pane {
+  position: relative;
   width: var(--list-width);
   min-width: 260px;
   display: flex;
   flex-direction: column;
   background: var(--pane);
   border-right: 1px solid var(--border);
+}
+/* Griff am rechten Rand einer Spalte: Ziehen ändert die Breite (PaneResizer). Er liegt mittig über der
+   Trennlinie, beim Zeigen und Ziehen färbt sich die Linie. */
+.pane-resizer {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  z-index: 20;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.pane-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.15s;
+}
+.pane-resizer:hover::after {
+  background: var(--brand);
+  transition-delay: 0.15s;
+}
+.pane-resizer:focus-visible::after,
+.col-resizing .pane-resizer:active::after {
+  background: var(--brand);
+  transition-delay: 0s;
+}
+/* Beim Ziehen bleibt der Zeiger ein Pfeil zum Ziehen, nichts wird markiert, und Mails im iframe
+   schlucken keine Mausbewegungen */
+.col-resizing,
+.col-resizing * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+.col-resizing iframe,
+.col-resizing webview {
+  pointer-events: none;
 }
 .list-header {
   height: 56px;
@@ -751,7 +795,8 @@ button {
 
 .main-pane {
   flex: 1;
-  min-width: 0;
+  /* Breit gezogene Spalten links schrumpfen im schmalen Fenster, bevor der Inhalt verschwindet */
+  min-width: min(360px, 35%);
   display: flex;
   flex-direction: column;
   background: var(--content);
@@ -1691,6 +1736,8 @@ button {
     bottom: 0;
     z-index: 10;
     width: calc(100% - var(--list-width));
+    /* Wie .main-pane: Ist die Seitenleiste geschrumpft, deckt der Thread trotzdem den ganzen Kanal ab */
+    min-width: min(360px, 35%);
   }
 }
 
@@ -2259,7 +2306,7 @@ button {
   min-height: 0;
 }
 .mail-folders {
-  width: 240px;
+  width: var(--mail-folders-width, 240px);
   min-width: 200px;
 }
 .folder-row {
@@ -2308,7 +2355,8 @@ button {
   padding: 6px 12px 6px 34px;
 }
 .mail-list {
-  width: 360px;
+  position: relative;
+  width: var(--mail-list-width, 360px);
   min-width: 280px;
   display: flex;
   flex-direction: column;
@@ -2494,7 +2542,8 @@ button {
 }
 .mail-reader {
   flex: 1;
-  min-width: 0;
+  /* Breit gezogene Spalten links schrumpfen im schmalen Fenster, bevor der Inhalt verschwindet */
+  min-width: min(360px, 35%);
   display: flex;
   flex-direction: column;
   background: var(--content);
@@ -2990,12 +3039,13 @@ button {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* Schmales Fenster: schmalere Spalten, außer man hat sie selbst gezogen */
 @media (max-width: 1220px) {
   .mail-folders {
-    width: 200px;
+    width: var(--mail-folders-width, 200px);
   }
   .mail-list {
-    width: 300px;
+    width: var(--mail-list-width, 300px);
   }
 }
 

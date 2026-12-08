@@ -7,6 +7,8 @@ import { api, onEvent } from '../api'
 import { AccountChip, PersonAvatar, TeamAvatar } from '../components/Avatars'
 import { Composer, type ComposerHandle } from '../components/Composer'
 import { MessageItem } from '../components/MessageItem'
+import { PaneResizer } from '../components/PaneResizer'
+import { COLUMNS } from '../lib/pane-width'
 import { draftKey } from '../lib/drafts'
 import { matchMentions } from '../lib/mentions'
 import { dayLabel, listTime, sameDay } from '../lib/format'
@@ -54,6 +56,7 @@ function TeamsList(): JSX.Element {
           single && <AccountTeams accountId={single.id} />
         )}
       </div>
+      <PaneResizer column={COLUMNS.list} />
     </div>
   )
 }

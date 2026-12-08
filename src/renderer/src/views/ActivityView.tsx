@@ -8,6 +8,8 @@ import { api, onEvent } from '../api'
 import { AccountGroups, AccountTag, GroupToggle, NotLoaded, useAccounts, useGrouped } from '../components/AccountGroups'
 import { PersonAvatar } from '../components/Avatars'
 import { ConversationView } from '../components/ConversationView'
+import { PaneResizer } from '../components/PaneResizer'
+import { COLUMNS } from '../lib/pane-width'
 import { ipcErrorText } from '../lib/calendar'
 import { listTime } from '../lib/format'
 import { prefetchChannel, prefetchChat, useHoverPrefetch } from '../lib/prefetch'
@@ -133,6 +135,7 @@ export function ActivityView(): JSX.Element {
             </>
           )}
         </div>
+        <PaneResizer column={COLUMNS.list} />
       </div>
       {chat && selected ? (
         <ConversationView key={`${selected.accountId}|${chat.id}`} chat={chat} />
