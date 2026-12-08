@@ -119,7 +119,8 @@ export function MailCompose({
 
   const toList = attendeeAddresses(to, toText)
   const ccList = attendeeAddresses(cc, ccText)
-  const invalid = [...parseAttendees(toText).invalid, ...parseAttendees(ccText).invalid]
+  // Auch die Chips prüfen: Antworten übernehmen die Adressen der Mail ungeprüft
+  const invalid = parseAttendees([...to, ...cc].map((a) => a.address).concat(toText, ccText).join(', ')).invalid
   const big = files.find((f) => f.size > MAX_BYTES)
   // Nur verbundene Konten durchsuchen das Verzeichnis
   const searchIn = account?.status === 'ready' ? accountId : undefined
