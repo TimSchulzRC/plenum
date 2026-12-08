@@ -9,7 +9,7 @@ import type { AccountInfo, AccountStatus, CalendarEvent, CalendarInfo, EventAtte
 import { imapCriteria, parseMailSearch } from '@shared/mail-search'
 import { msg, t } from '@shared/i18n'
 import { AuthError, CalDav, type Fetch } from './caldav'
-import { contentIdOf, folderPath, mapFolder, mapMessage, mapSummary, parseMessageId, previewPart, previewText, specialPaths } from './imap-map'
+import { contentIdOf, folderPath, mapFolder, mapMessage, mapSummary, messageId, parseMessageId, previewPart, previewText, specialPaths } from './imap-map'
 import { sortFolders } from '../engine/mail'
 import { Limiter, type ImageEntry } from '../engine/mail-images'
 
@@ -271,13 +271,16 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
   }
 
   // Suche über alle Ordner: jede Bedingung als eigene IMAP-Suche, Treffer sind die Schnittmenge. next ist
-  // die Zahl schon gelieferter Treffer: Je Ordner die neuesten next + top, zusammen davon die Seite. Ein
-  // Ordner, den der Server nicht durchsuchen kann, fällt weg, solange ein anderer klappt.
+  // die Zahl schon gelieferter Treffer. Je Ordner nach Datum die neuesten next + top (dafür erst nur das
+  // Datum aller Treffer), zusammen in derselben Reihenfolge davon die Seite. Ein Ordner, den der Server
+  // nicht durchsuchen kann, fällt weg (auch aus der Zahl der Treffer), solange ein anderer klappt.
   async searchMail(query: string, next?: string, top = 25): Promise<MailPage> {
     const terms = parseMailSearch(query)
     if (!terms.length) return { items: [] }
     const skip = Math.max(0, Number(next) || 0)
     const want = skip + top
+    // Neueste zuerst, bei gleicher Zeit nach ID: dieselbe Reihenfolge je Ordner und über alle
+    const order = (a: { received: number; id: string }, b: { received: number; id: string }) => b.received - a.received || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     let total = 0
     const folders = await this.getMailFolders()
     const items: MailSummary[] = []
@@ -291,17 +294,22 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
           for (const term of terms) {
             const hit = new Set((await c.search(imapCriteria(term) as Parameters<ImapFlow['search']>[0], { uid: true })) || [])
             uids = (uids ?? [...hit]).filter((u) => hit.has(u))
-            if (!uids.length) return []
+            if (!uids.length) return { count: 0, items: [] }
           }
           const all = uids ?? []
-          total += all.length
-          const pick = all.sort((a, b) => a - b).slice(-want)
-          if (!pick.length) return []
+          if (!all.length) return { count: 0, items: [] }
+          const dated = await c.fetchAll(all, { uid: true, internalDate: true }, { uid: true })
+          const pick = dated
+            .map((m) => ({ uid: m.uid, id: messageId(path, m.uid), received: m.internalDate ? new Date(m.internalDate).getTime() || 0 : 0 }))
+            .sort(order)
+            .slice(0, want)
+            .map((x) => x.uid)
           const msgs = await c.fetchAll(pick, { uid: true, flags: true, envelope: true, internalDate: true, bodyStructure: true, headers: ['subject'] }, { uid: true })
           const previews = await this.previews(c, msgs)
-          return msgs.map((m) => ({ ...mapSummary(m, this.id, path, previews.get(m.uid)), folderId: f.id }))
+          return { count: all.length, items: msgs.map((m) => ({ ...mapSummary(m, this.id, path, previews.get(m.uid)), folderId: f.id })) }
         })
-        items.push(...found)
+        items.push(...found.items)
+        total += found.count
         searched++
       } catch (e) {
         if (isAuth(e)) throw e
@@ -309,7 +317,7 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
       }
     }
     if (!searched && failed) throw failed
-    return { items: items.sort((a, b) => b.received - a.received).slice(skip, want), next: total > want ? String(want) : undefined }
+    return { items: items.sort(order).slice(skip, want), next: total > want ? String(want) : undefined }
   }
 
   // Vorschautexte: der Anfang des ersten Textteils, gebündelt je Teilnummer

@@ -322,12 +322,13 @@ export function MailView(): JSX.Element {
   // Ältere Mails nachladen. Jede Seite landet nur in ihrer Quelle, und nur, wenn die noch denselben
   // Cursor hat: Nach einem Ordnerwechsel oder Neuladen fällt die Antwort weg, und zwischendurch
   // gelesene oder gelöschte Mails bleiben, wie sie sind.
-  const loadMore = async () => {
+  // auto: ohne Scrollen nachgeladen, dann keine Quelle mit Fehler, sonst ginge es endlos weiter
+  const loadMore = async (auto = false) => {
     if (!sources || loadingMore) return
     setLoadingMore(true)
     await Promise.all(
       sources
-        .filter((s) => s.next)
+        .filter((s) => s.next && !(auto && s.error))
         .map(async ({ accountId, folderId, search, next: cursor }) => {
           const same = (s: Source) => s.accountId === accountId && s.folderId === folderId && s.next === cursor
           try {
@@ -570,10 +571,10 @@ export function MailView(): JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   // Suchseiten können kurz sein (Teams-Einträge fallen weg). Füllen sie die Liste nicht, gibt es nichts zu
-  // scrollen, also gleich die nächste Seite holen. Nicht nach einem Fehler, sonst ginge es endlos weiter.
+  // scrollen, also gleich die nächste Seite holen. Nur Quellen ohne Fehler, sonst ginge es endlos weiter.
   useEffect(() => {
     const el = scrollRef.current
-    if (sel.kind === 'search' && el && hasMore && !loadingMore && !errors.length && el.scrollHeight <= el.clientHeight) void loadMore()
+    if (sel.kind === 'search' && el && !loadingMore && (sources ?? []).some((s) => s.next && !s.error) && el.scrollHeight <= el.clientHeight) void loadMore(true)
   })
   const swipeLeft = useStore((s) => s.settings?.mailSwipeLeft ?? MAIL_SWIPE_DEFAULTS.left)
   const swipeRight = useStore((s) => s.settings?.mailSwipeRight ?? MAIL_SWIPE_DEFAULTS.right)
