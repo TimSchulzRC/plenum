@@ -96,6 +96,12 @@ export function CalendarView(): JSX.Element {
   // Hauptkonto: Standard für neue Termine und bevorzugt beim Beitreten
   const primaryId = usePrimaryAccount()?.id
   const [anchor, setAnchor] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }))
+  // Woche zeigen, die diesen Tag enthält. Dieselbe Woche bleibt dasselbe Objekt, sonst wären die
+  // Termine weg, ohne dass neu geladen wird.
+  const showWeek = (day: Date) => {
+    const week = startOfWeek(day, { weekStartsOn: 1 })
+    setAnchor((a) => (a.getTime() === week.getTime() ? a : week))
+  }
   const [workWeek, setWorkWeek] = useState(true)
   const [results, setResults] = useState<Record<string, Result>>({})
   const [hidden] = useState<string[]>(loadHidden)
@@ -352,6 +358,8 @@ export function CalendarView(): JSX.Element {
     newEvent(d.getTime())
   }
 
+  // Farbe am Termin, sobald mehrere Kalender zu sehen sind oder sein Kalender eine eigene hat
+  const tinted = (m: Merged) => colored || !!calendarOf(preferred(m).accountId, preferred(m).event.calendarId)?.color
   const eventStyle = (m: Merged): CSSProperties => ({ ['--acct' as string]: eventColor(preferred(m).accountId, preferred(m).event) })
 
   const dots = (m: Merged) =>
@@ -374,7 +382,7 @@ export function CalendarView(): JSX.Element {
           onToggle={toggle}
           from={anchor}
           days={days}
-          onPick={(d) => setAnchor(startOfWeek(d, { weekStartsOn: 1 }))}
+          onPick={showWeek}
         />
       )}
     <div className="calendar">
@@ -385,7 +393,7 @@ export function CalendarView(): JSX.Element {
           </button>
         </Tooltip>
         {!sidebar && <h1>{t('Kalender')}</h1>}
-        <Button size="small" icon={<CalendarToday20Regular />} onClick={() => setAnchor(startOfWeek(new Date(), { weekStartsOn: 1 }))}>
+        <Button size="small" icon={<CalendarToday20Regular />} onClick={() => showWeek(new Date())}>
           {t('Heute')}
         </Button>
         <button className="icon-btn" onClick={() => setAnchor(addDays(anchor, -7))} title={t('Vorherige Woche')}>
@@ -447,7 +455,7 @@ export function CalendarView(): JSX.Element {
                   {allDay
                     .filter((m) => allDayOn(m.event, d))
                     .map((m) => (
-                      <div key={m.key} className={`ev ${colored ? 'acct' : ''}`} style={eventStyle(m)} title={m.event.subject} onClick={(e) => setOpen({ m, el: e.currentTarget })}>
+                      <div key={m.key} className={`ev ${tinted(m) ? 'acct' : ''}`} style={eventStyle(m)} title={m.event.subject} onClick={(e) => setOpen({ m, el: e.currentTarget })}>
                         {dots(m)}
                         {m.event.subject}
                       </div>
@@ -494,7 +502,7 @@ export function CalendarView(): JSX.Element {
                       return (
                         <div
                           key={m.key}
-                          className={`cal-event ${short ? 'short' : ''} ${colored ? 'acct' : ''} ${ev.isCancelled ? 'cancelled' : ''} ${ev.showAs === 'free' || ev.showAs === 'Free' ? 'free' : ''}`}
+                          className={`cal-event ${short ? 'short' : ''} ${tinted(m) ? 'acct' : ''} ${ev.isCancelled ? 'cancelled' : ''} ${ev.showAs === 'free' || ev.showAs === 'Free' ? 'free' : ''}`}
                           style={{ ...eventStyle(m), top, height, left: `calc(${(col / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 6px)`, right: 'auto' }}
                           title={short ? `${ev.subject ?? ''}\n${clock(ev.start)} – ${clock(ev.end)}` : undefined}
                           onClick={(e) => setOpen({ m, el: e.currentTarget })}
