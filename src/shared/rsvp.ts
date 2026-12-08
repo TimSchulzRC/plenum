@@ -31,7 +31,12 @@ export function replySources<S extends { accountId: string; event: ReplyEvent }>
   const list = sources.flatMap((s) => {
     const e = s.event
     if (e.isCancelled || (e.calendarId && e.calendarId !== 'default') || !canReply(s.accountId)) return []
-    const own = ownResponse(e, meOf(s.accountId))
+    const me = meOf(s.accountId)
+    // Nach Adresse selbst organisiert: nichts zu antworten, auch wenn die Kopie eine Antwort trägt
+    if (me.address && e.organizerEmail?.toLowerCase() === me.address.toLowerCase()) return []
+    // Microsoft schreibt "NotResponded" nur bei Einladungen. mt-v2.1 nennt den Organisator nur mit
+    // Namen, und eigene Konten heißen oft gleich, deshalb zählt hier kein Namensvergleich.
+    const own = /^notresponded$/i.test(e.myResponse ?? '') ? 'pending' : ownResponse(e, me)
     const state = own && STATE[own]
     return state ? [{ ...s, state }] : []
   })

@@ -20,6 +20,8 @@ test('Gedrückter Knopf aus Graph, Outlook REST und mt', () => {
   assert.equal(state({ myResponse: 'notResponded', ...other }), 'none')
   // mt-v2.1 liefert weder organizerEmail noch Teilnehmer
   assert.equal(state({ myResponse: 'NotResponded', organizer: 'Chris Example' }), 'none')
+  // Ein anderes eigenes Konto mit demselben Namen hat eingeladen: trotzdem antworten können
+  assert.equal(state({ myResponse: 'NotResponded', organizer: 'Robin Muster' }), 'none')
 })
 
 test('Als Organisator, ohne Einladung oder ohne Angabe gibt es nichts zu antworten', () => {
@@ -55,6 +57,7 @@ test('Keine Antwort als Organisator, bei abgesagten Terminen und in anderen Kale
   const of = me
   // Organisator laut Antwort (mt-v2.1 kennt keine Adresse)
   assert.equal(replySources([src('a', { myResponse: 'Organizer' })], all, of).length, 0)
+  assert.equal(replySources([src('a', { myResponse: 'accepted', organizerEmail: 'ME@example.com' })], all, of).length, 0)
   assert.equal(replySources([src('a', { myResponse: 'notResponded', isCancelled: true })], all, of).length, 0)
   // Ein geteilter Kalender gehört jemand anderem, Einladungen stehen nur im Hauptkalender
   assert.equal(replySources([src('a', { myResponse: 'notResponded', calendarId: 'AAMk-shared' })], all, of).length, 0)
