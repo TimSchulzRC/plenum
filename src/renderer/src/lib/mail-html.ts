@@ -72,12 +72,13 @@ function signatureMarker(el: Element): boolean {
 }
 
 // Beginn eines zitierten Teils, wie die Clients ihn markieren. Kopfzeilen ohne Markierung
-// erkennt partStarts() am Text.
+// erkennt partStarts() am Text. Outlooks „appendonsend“ zählt nicht: Dort hängen Signatur-Dienste auf
+// dem Server ihre Signatur an, und das Zitat beginnt erst mit dem Kopf darunter.
 function quoteMarker(el: Element): boolean {
   const id = el.id || ''
   const cls = typeof el.className === 'string' ? el.className : ''
   return (
-    /^(?:x_)*(?:divrplyfwdmsg|appendonsend|mail-editor-reference-message-container)$/i.test(id) ||
+    /^(?:x_)*(?:divrplyfwdmsg|mail-editor-reference-message-container)$/i.test(id) ||
     /(?:^|\s)(?:x_)*(?:gmail_quote|gmail_attr|moz-cite-prefix|yahoo_quoted)(?:\s|$)/i.test(cls) ||
     (el.tagName === 'BLOCKQUOTE' && el.getAttribute('type') === 'cite')
   )
