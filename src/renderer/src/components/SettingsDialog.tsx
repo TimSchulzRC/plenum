@@ -470,7 +470,7 @@ function DevicesPage(): JSX.Element | null {
       {deviceSelect(t('Mikrofon##Gerät'), 'audioinput', 'preferredMic')}
       {deviceSelect(t('Lautsprecher'), 'audiooutput', 'preferredSpeaker')}
       <div className="row">
-        <div className="grow hint">{t('Fehlt ein Gerät? Ohne Freigabe für Mikrofon und Kamera bleibt die Liste leer.')}</div>
+        <div className="grow hint">{t('Fehlt ein Gerät? Ohne Freigabe für Mikrofon und Kamera zeigt die App nicht alle an.')}</div>
         <Button size="small" onClick={() => void loadDevices()}>
           {t('Geräte erkennen')}
         </Button>

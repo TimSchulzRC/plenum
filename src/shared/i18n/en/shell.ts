@@ -84,7 +84,7 @@ export default {
   'Kamera': 'Camera',
   'Mikrofon##Gerät': 'Microphone',
   'Lautsprecher': 'Speaker',
-  'Fehlt ein Gerät? Ohne Freigabe für Mikrofon und Kamera bleibt die Liste leer.': 'Device missing? Without microphone and camera access, the list stays empty.',
+  'Fehlt ein Gerät? Ohne Freigabe für Mikrofon und Kamera zeigt die App nicht alle an.': 'Device missing? Without microphone and camera access, the app may not list all of them.',
   'Geräte erkennen': 'Detect devices',
   'Version {version}': 'Version {version}',
   'Release-Notes': 'Release notes',
