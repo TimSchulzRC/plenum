@@ -79,7 +79,7 @@ export function PersonAvatar({
 }
 
 // Absender oder Empfänger einer Mail: Profilbild aus Teams, sonst Initialen wie in Outlook
-export function MailAvatar({ accountId, address, name, size = 32 }: { accountId: string; address?: MailAddress; name?: string; size?: 20 | 24 | 32 | 40 }): JSX.Element {
+export function MailAvatar({ accountId, address, name, size = 32 }: { accountId: string; address?: MailAddress; name?: string; size?: 20 | 24 | 28 | 32 | 40 }): JSX.Element {
   const label = address?.name || address?.address || name || '?'
   const img = mailAvatarUrl(accountId, address?.address, label, size >= 40 ? 'HR96x96' : 'HR64x64')
   return <Avatar name={label} size={size} color="colorful" image={img ? { src: img } : undefined} />

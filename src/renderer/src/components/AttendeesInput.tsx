@@ -4,7 +4,7 @@ import type { Person } from '@shared/types'
 import { t } from '@shared/i18n'
 import { api } from '../api'
 import { parseAttendees, takeAddresses } from '../lib/calendar'
-import { PersonAvatar } from './Avatars'
+import { MailAvatar, PersonAvatar } from './Avatars'
 
 const MAX = 6
 const address = (p: Person) => [p.email, p.upn].find((a) => a?.includes('@'))
@@ -80,7 +80,8 @@ export function AttendeesInput({
     let alive = true
     const timer = setTimeout(() => {
       api
-        .searchPeople(accountId, query)
+        // Auch Kontakte nur mit Adresse: Externe und alle, denen man schon geschrieben hat
+        .searchPeople(accountId, query, true)
         .then((people) => alive && setResult({ key, people }))
         .catch(() => alive && setResult({ key, people: [] }))
     }, 220)
@@ -119,7 +120,7 @@ export function AttendeesInput({
   }
 
   const pick = (p: Person) => {
-    add([{ address: address(p)!, name: p.displayName, mri: p.mri, accountId }])
+    add([{ address: address(p)!, name: p.displayName, mri: p.type === 'contact' ? undefined : p.mri, accountId }])
     onTextChange('')
     setResult(null)
     inputRef.current?.focus()
@@ -239,7 +240,11 @@ export function AttendeesInput({
                 onMouseEnter={() => setActive(i)}
                 onClick={() => pick(p)}
               >
-                <PersonAvatar mri={p.mri} name={p.displayName} size={28} accountId={accountId} showPresence={false} />
+                {p.type === 'contact' ? (
+                  <MailAvatar accountId={accountId ?? ''} address={{ name: p.displayName, address: address(p)! }} size={28} />
+                ) : (
+                  <PersonAvatar mri={p.mri} name={p.displayName} size={28} accountId={accountId} showPresence={false} />
+                )}
                 <div style={{ minWidth: 0 }}>
                   <div className="p-name">{p.displayName}</div>
                   <div className="p-sub">{[address(p), p.jobTitle].filter(Boolean).join(' · ')}</div>
