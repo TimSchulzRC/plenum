@@ -97,7 +97,7 @@ Jede Ausgabe hat ein eigenes Icon mit derselben Marke: Stable dunkel mit Amber-P
 
 Zu jedem Pull Request gibt es einen fertigen Dev-Build zum Herunterladen. Er läuft ebenfalls als „Plenum (dev)“ mit demselben Datenordner, Anmeldungen aus Dev gelten also auch dort (siehe [docs/releasing.md](docs/releasing.md#pr-builds)).
 
-Stable und Nightly teilen sich den Ordner `~/Library/Application Support/Plenum`. Mit `TE_USER_DATA_DIR=<Ordner>` startet jede Ausgabe mit einem anderen Datenordner.
+Stable und Nightly teilen sich den Ordner `~/Library/Application Support/Plenum`. Mit `PLENUM_USER_DATA_DIR=<Ordner>` startet jede Ausgabe mit einem anderen Datenordner.
 
 Mit `TM_DEBUG_PORT=9339` startet die App mit Remote-Debugging. Nur dann ist die Diagnose-Schnittstelle `debugRaw` aktiv.
 

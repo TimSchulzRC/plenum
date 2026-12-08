@@ -11,7 +11,7 @@ import type { AccountStatus } from '@shared/types'
 export const TEAMS_ORIGIN = 'https://teams.microsoft.com'
 
 // Markiert Aufrufe aus request(), der Header selbst geht nicht ins Netz.
-const OWN_REQUEST_HEADER = 'x-te-own-request'
+const OWN_REQUEST_HEADER = 'x-plenum-own-request'
 const TOKEN_HEADERS = new Set(['authorization', 'authentication', 'x-skypetoken'])
 
 export function chromeUserAgent(): string {

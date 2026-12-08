@@ -227,7 +227,7 @@ interface Fold {
   label: string
   // Text der aufgeklappten Zeile, sonst bleibt label
   openLabel?: string
-  cls: 'te-sig' | 'te-head'
+  cls: 'plenum-sig' | 'plenum-head'
 }
 
 // Bereiche in <details> packen: zugeklappt, ein Klick auf die Zeile zeigt sie (ohne Skript).
@@ -256,10 +256,10 @@ function wrapFolds(root: Element, lines: DomLine[], folds: Fold[]): void {
     const summary = doc.createElement('summary')
     if (r.openLabel) {
       const shown = doc.createElement('span')
-      shown.className = 'te-closed'
+      shown.className = 'plenum-closed'
       shown.textContent = r.label
       const open = doc.createElement('span')
-      open.className = 'te-open'
+      open.className = 'plenum-open'
       open.textContent = r.openLabel
       summary.append(shown, open)
     } else summary.textContent = r.label
@@ -510,7 +510,7 @@ const chatCss = (dark: boolean) => {
 const foldCss = (dark: boolean) => {
   const fg = dark ? '#adadad' : '#707070'
   const line = dark ? '#4a4a4a' : '#e0e0e0'
-  return `details.te-sig{margin:4px 0 10px}details.te-sig>summary{display:inline-block;list-style:none;cursor:pointer;font-size:12px;color:${fg};padding:1px 9px;border:1px solid ${line};border-radius:10px;user-select:none}details.te-sig>summary::-webkit-details-marker,details.te-head>summary::-webkit-details-marker{display:none}details>summary .te-open,details[open]>summary .te-closed{display:none}details[open]>summary .te-open{display:inline}details.te-sig[open]>summary{margin-bottom:6px}details.te-head{margin:12px 0 6px}details.te-head>summary{list-style:none;cursor:pointer;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif;font-size:12px;font-weight:600;color:${fg};user-select:none}details.te-head>summary::before{content:"▸ "}details.te-head[open]>summary::before{content:"▾ "}details.te-head[open]>summary{margin-bottom:4px}`
+  return `details.plenum-sig{margin:4px 0 10px}details.plenum-sig>summary{display:inline-block;list-style:none;cursor:pointer;font-size:12px;color:${fg};padding:1px 9px;border:1px solid ${line};border-radius:10px;user-select:none}details.plenum-sig>summary::-webkit-details-marker,details.plenum-head>summary::-webkit-details-marker{display:none}details>summary .plenum-open,details[open]>summary .plenum-closed{display:none}details[open]>summary .plenum-open{display:inline}details.plenum-sig[open]>summary{margin-bottom:6px}details.plenum-head{margin:12px 0 6px}details.plenum-head>summary{list-style:none;cursor:pointer;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif;font-size:12px;font-weight:600;color:${fg};user-select:none}details.plenum-head>summary::before{content:"▸ "}details.plenum-head[open]>summary::before{content:"▾ "}details.plenum-head[open]>summary{margin-bottom:4px}`
 }
 
 // Bereinigtes DOM der Mail: Bilder aufgelöst oder blockiert, Links in neuem Fenster, Farben fürs dunkle
@@ -643,8 +643,8 @@ export function mailDocument(
     body = chatBody({ root, lines, parts }, replies, { ...sig.chat, sent })
   } else {
     const folds: Fold[] = [
-      ...(sig.hide ? all.map((r): Fold => ({ start: r.start, end: r.end, label: t('Signatur anzeigen'), openLabel: t('Signatur ausblenden'), cls: 'te-sig' })) : []),
-      ...(sig.hideHeaders ? headers.map((r): Fold => ({ ...r, cls: 'te-head' })) : [])
+      ...(sig.hide ? all.map((r): Fold => ({ start: r.start, end: r.end, label: t('Signatur anzeigen'), openLabel: t('Signatur ausblenden'), cls: 'plenum-sig' })) : []),
+      ...(sig.hideHeaders ? headers.map((r): Fold => ({ ...r, cls: 'plenum-head' })) : [])
     ]
     if (folds.length) wrapFolds(root, lines, folds)
     body = root.innerHTML
@@ -689,14 +689,14 @@ export function cleanSignature(sig: { html: string; text: string }): string {
     else el.removeAttribute('style')
   }
   for (const el of div.querySelectorAll('[background]')) if (!allowed(el.getAttribute('background') ?? '')) el.removeAttribute('background')
-  // Markierungen des dunklen Entwurfs (darkSignature) gehen nie mit raus
-  for (const el of div.querySelectorAll('*')) for (const a of [...el.attributes]) if (a.name.startsWith('data-te-')) el.removeAttribute(a.name)
+  // Markierungen des dunklen Entwurfs (darkSignature) gehen nie mit raus, auch alte mit data-te-
+  for (const el of div.querySelectorAll('*')) for (const a of [...el.attributes]) if (/^data-(plenum|te)-/.test(a.name)) el.removeAttribute(a.name)
   trimBlank(div)
   return div.innerHTML.trim()
 }
 
 // Signatur im dunklen Theme: Farben wie im Lesebereich umgerechnet (siehe mail-dark.ts), Bilder bleiben.
-// Die Originale stehen in data-te-*, lightSignature() macht daraus wieder die Fassung, die rausgeht.
+// Die Originale stehen in data-plenum-*, lightSignature() macht daraus wieder die Fassung, die rausgeht.
 const COLOR_ATTRS = ['color', 'bgcolor']
 export function darkSignature(html: string): string {
   const div = document.implementation.createHTMLDocument('').createElement('div')
@@ -704,14 +704,14 @@ export function darkSignature(html: string): string {
   for (const el of div.querySelectorAll('*')) {
     const style = el.getAttribute('style')
     if (style && darkCss(style) !== style) {
-      el.setAttribute('data-te-style', style)
+      el.setAttribute('data-plenum-style', style)
       el.setAttribute('style', darkCss(style))
     }
     for (const a of COLOR_ATTRS) {
       const v = el.getAttribute(a)
       const d = v ? darkColor(v) : undefined
       if (v && d && d !== v) {
-        el.setAttribute(`data-te-${a}`, v)
+        el.setAttribute(`data-plenum-${a}`, v)
         el.setAttribute(a, d)
       }
     }
@@ -726,10 +726,10 @@ export function lightSignature(html: string): string {
   div.innerHTML = html
   for (const el of div.querySelectorAll('*')) {
     for (const a of ['style', ...COLOR_ATTRS]) {
-      const orig = el.getAttribute(`data-te-${a}`)
+      const orig = el.getAttribute(`data-plenum-${a}`)
       if (orig !== null) {
         el.setAttribute(a, orig)
-        el.removeAttribute(`data-te-${a}`)
+        el.removeAttribute(`data-plenum-${a}`)
         continue
       }
       const v = el.getAttribute(a)

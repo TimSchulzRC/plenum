@@ -39,8 +39,8 @@ while kill -0 "$pid" 2>/dev/null; do
   sleep 0.1
 done
 launch() {
-  if [ -n "$TE_USER_DATA_DIR" ]; then
-    open --env "TE_USER_DATA_DIR=$TE_USER_DATA_DIR" "$target"
+  if [ -n "$PLENUM_USER_DATA_DIR" ]; then
+    open --env "PLENUM_USER_DATA_DIR=$PLENUM_USER_DATA_DIR" "$target"
   else
     open "$target"
   fi
@@ -88,7 +88,7 @@ while kill -0 "$pid" 2>/dev/null; do
   sleep 0.1
 done
 set --
-[ -n "$TE_USER_DATA_DIR" ] && set -- --env "TE_USER_DATA_DIR=$TE_USER_DATA_DIR"
+[ -n "$PLENUM_USER_DATA_DIR" ] && set -- --env "PLENUM_USER_DATA_DIR=$PLENUM_USER_DATA_DIR"
 if [ ! -e "$to" ] && mv "$from" "$to"; then
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$to" 2>/dev/null
   echo "App umbenannt: $to"

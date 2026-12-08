@@ -294,7 +294,7 @@ const recipients = (list: string[]) => list.map((address) => ({ emailAddress: { 
 
 // POST /me/messages: neue Mail als Entwurf
 // Eigene Signatur unter dem Text, mit einer Leerzeile dazwischen
-const withSignature = (d: MailDraft) => textToHtml(d.text) + (d.signature ? `<div><br></div><div class="te-signature">${d.signature}</div>` : '')
+const withSignature = (d: MailDraft) => textToHtml(d.text) + (d.signature ? `<div><br></div><div class="plenum-signature">${d.signature}</div>` : '')
 
 export function newDraftBody(d: MailDraft): Record<string, unknown> {
   return { subject: d.subject, body: { contentType: 'HTML', content: withSignature(d) }, toRecipients: recipients(d.to), ccRecipients: recipients(d.cc) }
