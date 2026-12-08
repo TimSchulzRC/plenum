@@ -6,21 +6,26 @@ import {
   DialogContent,
   DialogSurface,
   DialogTitle,
-  Dropdown,
+  Badge,
+  Checkbox,
   Field,
   Input,
-  Option,
+  Popover,
+  PopoverSurface,
+  PopoverTrigger,
   Radio,
+  useFieldControlProps_unstable,
   RadioGroup,
   Switch,
   Textarea
 } from '@fluentui/react-components'
-import { useState, type CSSProperties } from 'react'
+import { ChevronDownRegular } from '@fluentui/react-icons'
+import { useId, useState, type CSSProperties } from 'react'
 import type { AccountInfo } from '@shared/types'
 import { t, tn } from '@shared/i18n'
 import { api } from '../api'
 import { accountTitle } from '@shared/accounts'
-import { AttendeesInput } from './AttendeesInput'
+import { AttendeesInput, type Attendee } from './AttendeesInput'
 import { ipcErrorText, localTime as toMs, parseAttendees, planEvents, type OtherAccountsMode } from '../lib/calendar'
 
 export interface EventDraft {
@@ -41,8 +46,9 @@ const timeValue = (ms: number) => {
 const name = (a?: AccountInfo) => (a ? accountTitle(a).name : t('Konto'))
 const names = (list: (AccountInfo | undefined)[]) => list.map(name).join(', ')
 
-// Neuer Termin. Mit mehreren Konten wählt man oben, in welchen Kalendern er landet. Das zuerst gewählte
-// Konto legt ihn an und verschickt Einladungen, die weiteren bekommen einen Blocker oder eine Einladung.
+// Neuer Termin. Mit mehreren Konten wählt man oben, in welchen Kalendern er landet. Ein Konto ist der
+// Organisator: Es legt den Termin an und verschickt Einladungen, die weiteren bekommen einen Blocker oder
+// eine Einladung. Organisator ist zuerst das zuerst gewählte Konto, in der Liste lässt er sich wechseln.
 export function NewEventDialog({
   draft,
   accounts,
@@ -56,7 +62,7 @@ export function NewEventDialog({
   onClose: () => void
   onCreated: (accountIds: string[]) => void
 }): JSX.Element {
-  // In der Reihenfolge der Auswahl, das erste ist der Organisator
+  // Das erste ist der Organisator, die weiteren in der Reihenfolge der Auswahl
   const [accountIds, setAccountIds] = useState(draft.accountId ? [draft.accountId] : [])
   const [others, setOthers] = useState<OtherAccountsMode>('block')
   // Schon angelegt: Scheitert ein Konto, legt der nächste Versuch nur die übrigen an
@@ -68,7 +74,9 @@ export function NewEventDialog({
   const [startTime, setStartTime] = useState(timeValue(draft.start))
   const [endTime, setEndTime] = useState(timeValue(draft.end))
   const [teams, setTeams] = useState(true)
-  const [attendees, setAttendees] = useState('')
+  const [attendees, setAttendees] = useState<Attendee[]>([])
+  // Noch nicht übernommener Text im Teilnehmerfeld
+  const [attendeeText, setAttendeeText] = useState('')
   const [location, setLocation] = useState('')
   const [body, setBody] = useState('')
   const [busy, setBusy] = useState(false)
@@ -79,8 +87,9 @@ export function NewEventDialog({
   const extra = chosen.slice(1)
   const notReady = chosen.filter((a) => a && a.status !== 'ready' && !done.includes(a.id))
   const noAddress = others === 'invite' ? extra.filter((a) => !a?.upn) : []
-  const parsed = parseAttendees(attendees)
-  const invites = parsed.valid.length + (others === 'invite' ? extra.length : 0)
+  const parsed = parseAttendees(attendeeText)
+  const addresses = [...attendees.map((a) => a.address), ...parsed.valid.filter((v) => !attendees.some((a) => a.address.toLowerCase() === v.toLowerCase()))]
+  const invites = addresses.length + (others === 'invite' ? extra.length : 0)
   const start = allDay ? toMs(date) : toMs(date, startTime)
   // Ganztägig: Ende ist Mitternacht nach dem letzten Tag
   // Ende 00:00 heißt Mitternacht am Ende des Tages, etwa nach Ziehen bis zum unteren Rand
@@ -107,12 +116,6 @@ export function NewEventDialog({
     if (dur > 0) setEndTime(timeValue(toMs(date, v) + dur))
   }
 
-  // Kalender wählen: neu gewählte hinten anhängen, damit der Organisator bleibt. Einer bleibt immer.
-  const pick = (selected: string[]) => {
-    const next = [...accountIds.filter((id) => selected.includes(id)), ...selected.filter((id) => !accountIds.includes(id))]
-    if (next.length) setAccountIds(next)
-  }
-
   const save = async () => {
     if (problem || busy) return
     setBusy(true)
@@ -126,7 +129,7 @@ export function NewEventDialog({
           end,
           isAllDay: allDay,
           location: location.trim() || undefined,
-          attendees: parsed.valid,
+          attendees: addresses,
           teamsMeeting: teams,
           body: body.trim() || undefined
         },
@@ -167,35 +170,15 @@ export function NewEventDialog({
             <DialogTitle>{t('Neuer Termin')}</DialogTitle>
             <DialogContent className="new-event">
               {accounts.length > 1 && (
-                <Field
-                  label={t('Kalender')}
-                  hint={
-                    extra.length
-                      ? others === 'invite'
-                        ? t('{account} legt den Termin an und lädt {others} ein.', { account: name(account), others: names(extra) })
-                        : tn(
-                            extra.length,
-                            '{account} legt den Termin an. {others} bekommt einen Blocker ohne Teilnehmer.',
-                            '{account} legt den Termin an. {others} bekommen einen Blocker ohne Teilnehmer.',
-                            { account: name(account), others: names(extra) }
-                          )
-                      : t('Mehrere Kalender möglich.')
-                  }
-                >
-                  <Dropdown
-                    multiselect
+                <Field label={t('Kalender')} hint={extra.length ? undefined : t('Mehrere Kalender möglich.')}>
+                  <CalendarPicker
+                    accounts={accounts}
+                    accountIds={accountIds}
+                    others={others}
+                    color={color}
                     disabled={locked}
-                    value={names(chosen)}
-                    selectedOptions={accountIds}
-                    onOptionSelect={(_e, d) => pick(d.selectedOptions)}
-                    button={{ children: chosen.length === 1 ? <AccountLabel a={account} color={color} /> : <AccountsLabel list={chosen} color={color} /> }}
-                  >
-                    {accounts.map((a) => (
-                      <Option key={a.id} value={a.id} text={accountTitle(a).name} disabled={a.status !== 'ready' && !accountIds.includes(a.id)}>
-                        <AccountLabel a={a} color={color} />
-                      </Option>
-                    ))}
-                  </Dropdown>
+                    onChange={setAccountIds}
+                  />
                 </Field>
               )}
               {extra.length > 0 && (
@@ -247,11 +230,11 @@ export function NewEventDialog({
               <Field
                 label={t('Teilnehmer##Termin')}
                 hint={
-                  parsed.valid.length
-                    ? tn(parsed.valid.length, '{account} verschickt Einladungen an {n} Person.', '{account} verschickt Einladungen an {n} Personen.', {
+                  addresses.length
+                    ? tn(addresses.length, '{account} verschickt Einladungen an {n} Person.', '{account} verschickt Einladungen an {n} Personen.', {
                         account: account ? accountTitle(account).name : t('Das Konto')
                       })
-                    : t('Namen eingeben und Person wählen oder E-Mail-Adressen durch Komma getrennt. Leer lassen für einen Termin nur für dich.')
+                    : t('Namen eingeben und Person wählen oder E-Mail-Adresse eingeben. Leer lassen für einen Termin nur für dich.')
                 }
               >
                 <AttendeesInput
@@ -260,6 +243,8 @@ export function NewEventDialog({
                   disabled={locked}
                   value={attendees}
                   onChange={setAttendees}
+                  text={attendeeText}
+                  onTextChange={setAttendeeText}
                   placeholder={t('Name oder E-Mail-Adresse')}
                 />
               </Field>
@@ -297,14 +282,104 @@ function AccountLabel({ a, color }: { a?: AccountInfo; color: (id: string) => st
   )
 }
 
-// Mehrere Kalender im Auswahlfeld: Punkte in den Kontofarben und die Namen
-function AccountsLabel({ list, color }: { list: (AccountInfo | undefined)[]; color: (id: string) => string }): JSX.Element {
+// Kalender des Termins: zugeklappt die gewählten Konten, ab zweien mit ihrer Rolle, aufgeklappt alle Konten zum
+// Anhaken. Der Organisator trägt das Abzeichen, jedes weitere gewählte Konto einen Knopf, der es zum
+// Organisator macht. Ein Kalender bleibt immer gewählt.
+function CalendarPicker({
+  accounts,
+  accountIds,
+  others,
+  color,
+  disabled,
+  onChange
+}: {
+  accounts: AccountInfo[]
+  accountIds: string[]
+  others: OtherAccountsMode
+  color: (id: string) => string
+  disabled?: boolean
+  onChange: (ids: string[]) => void
+}): JSX.Element {
+  const rowId = useId()
+  // Beschriftung und Hinweis des umgebenden Field an den Knopf binden. aria-labelledby statt nur
+  // label for, damit Konten und Rollen unten mit in den Namen kommen.
+  const field = useFieldControlProps_unstable<{ id?: string; 'aria-labelledby'?: string }>({})
+  const role = (id: string) => (id === accountIds[0] ? 'organizer' : others === 'invite' ? 'invited' : 'blocker')
+  const toggle = (id: string, on: boolean) => {
+    const next = on ? [...accountIds, id] : accountIds.filter((x) => x !== id)
+    if (next.length) onChange(next)
+  }
+  const chosen = accountIds.map((id) => accounts.find((a) => a.id === id)).filter((a): a is AccountInfo => !!a)
   return (
-    <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', minWidth: 0 }}>
-      <span style={{ display: 'inline-flex', gap: 3 }}>
-        {list.map((a) => a && <span key={a.id} className="acct-dot" style={{ background: color(a.id) } as CSSProperties} />)}
-      </span>
-      <span>{names(list)}</span>
-    </span>
+    <Popover positioning={{ position: 'below', align: 'start', matchTargetSize: 'width' }} trapFocus>
+      <PopoverTrigger disableButtonEnhancement>
+        <button
+          type="button"
+          className="cal-picker"
+          disabled={disabled}
+          aria-haspopup="dialog"
+          {...field}
+          aria-labelledby={[field['aria-labelledby'], `${rowId}-value`].filter(Boolean).join(' ')}
+        >
+          <span className="cal-picker-list" id={`${rowId}-value`}>
+            {chosen.length === 1 ? (
+              <AccountLabel a={chosen[0]} color={color} />
+            ) : chosen.length ? (
+              chosen.map((a) => (
+                <span key={a.id} className="cal-picker-item">
+                  <span className="acct-dot" style={{ background: color(a.id) } as CSSProperties} />
+                  <span className="cal-picker-name">{accountTitle(a).name}</span>
+                  <RoleLabel role={role(a.id)} />
+                </span>
+              ))
+            ) : (
+              <span>{t('Konto wählen')}</span>
+            )}
+          </span>
+          <ChevronDownRegular className="cal-picker-chevron" />
+        </button>
+      </PopoverTrigger>
+      <PopoverSurface className="cal-picker-pop" aria-label={t('Kalender')}>
+        {accounts.map((a) => {
+          const on = accountIds.includes(a.id)
+          return (
+            <div key={a.id} className="cal-picker-row">
+              <Checkbox
+                id={`${rowId}-${a.id}`}
+                checked={on}
+                disabled={a.status !== 'ready' && !on}
+                onChange={(_e, d) => toggle(a.id, !!d.checked)}
+                label={<AccountLabel a={a} color={color} />}
+              />
+              {on && a.id === accountIds[0] ? (
+                <RoleLabel role="organizer" />
+              ) : on ? (
+                <Button
+                  size="small"
+                  appearance="subtle"
+                  onClick={() => {
+                    onChange([a.id, ...accountIds.filter((x) => x !== a.id)])
+                    // Der Knopf verschwindet, der Fokus bleibt in der Zeile, damit Escape die Liste schließt
+                    requestAnimationFrame(() => document.getElementById(`${rowId}-${a.id}`)?.focus())
+                  }}
+                >
+                  {t('Zum Organisator machen')}
+                </Button>
+              ) : null}
+            </div>
+          )
+        })}
+      </PopoverSurface>
+    </Popover>
   )
+}
+
+function RoleLabel({ role }: { role: 'organizer' | 'invited' | 'blocker' }): JSX.Element {
+  if (role === 'organizer')
+    return (
+      <Badge appearance="tint" color="brand" size="small" className="cal-role">
+        {t('Organisator')}
+      </Badge>
+    )
+  return <span className="cal-role cal-role-other">{role === 'invited' ? t('Eingeladen') : t('Blocker')}</span>
 }

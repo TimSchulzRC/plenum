@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ACCOUNT_COLORS, EVENT_GAP, accountColor, allDayOn, attendeeSegment, dragRange, eventBox, findMeetingChat, shownSpan, insertAttendee, ipcErrorText, joinSources, localTime, meetingLink, mergeCalendars, parseAttendees, planEvents, splitLinks, wallHours } from '../src/renderer/src/lib/calendar.ts'
+import { ACCOUNT_COLORS, EVENT_GAP, accountColor, allDayOn, dragRange, eventBox, findMeetingChat, shownSpan, ipcErrorText, joinSources, localTime, meetingLink, mergeCalendars, parseAttendees, planEvents, splitLinks, takeAddresses, wallHours } from '../src/renderer/src/lib/calendar.ts'
 
 process.env.TZ = 'Europe/Berlin'
 
@@ -110,28 +110,22 @@ test('Teilnehmer: Komma, Semikolon, Leerzeichen und „Name <adresse>“', () =>
   assert.deepEqual(parseAttendees('  '), { valid: [], invalid: [] })
 })
 
-test('Teilnehmer-Vorschläge: gesucht wird der Eintrag an der Einfügemarke', () => {
-  const at = (text: string, caret = text.length) => attendeeSegment(text, caret)
-  assert.deepEqual(at('max'), { start: 0, end: 3, query: 'max' })
-  assert.equal(at('a@x.de, Max Mu').query, 'Max Mu')
-  assert.equal(at('a@x.de;eva').query, 'eva')
-  // Mit Leerzeichen getrennt: der Eintrag beginnt hinter der Adresse
-  assert.deepEqual(at('a@x.de eva'), { start: 7, end: 10, query: 'eva' })
-  // Einfügemarke mitten im Feld: bis zum nächsten Komma
-  assert.deepEqual(at('a@x.de, ev, b@y.com', 10), { start: 7, end: 10, query: 'ev' })
-  // Zu kurz, schon abgeschlossen oder kopiert: nichts suchen
-  assert.equal(at('m').query, '')
-  assert.equal(at('a@x.de, ').query, '')
-  assert.equal(at('Max <max@firma.de').query, '')
+test('Teilnehmer-Chips: eine Adresse wird fertig, sobald ein Trenner folgt', () => {
+  // Noch beim Tippen: nichts übernehmen, der Text bleibt unverändert
+  assert.deepEqual(takeAddresses('max@firma.d'), { addresses: [], rest: 'max@firma.d' })
+  assert.deepEqual(takeAddresses('Max Mu'), { addresses: [], rest: 'Max Mu' })
+  // Komma, Semikolon oder Leerzeichen dahinter
+  assert.deepEqual(takeAddresses('max@firma.de,'), { addresses: ['max@firma.de'], rest: '' })
+  assert.deepEqual(takeAddresses('max@firma.de '), { addresses: ['max@firma.de'], rest: '' })
+  assert.deepEqual(takeAddresses('a@x.de; ev'), { addresses: ['a@x.de'], rest: 'ev' })
+  // Eingefügte Liste, auch mit „Name <adresse>“ und doppelten Adressen
+  assert.deepEqual(takeAddresses('Max <max@firma.de>, eva@firma.de\nEVA@firma.de b@y.com'), { addresses: ['max@firma.de', 'eva@firma.de'], rest: 'b@y.com' })
 })
 
-test('Teilnehmer-Vorschläge: gewählte Adresse ersetzt den Eintrag', () => {
-  const pick = (text: string, caret: number, address: string) => insertAttendee(text, attendeeSegment(text, caret), address)
-  assert.deepEqual(pick('max', 3, 'max@firma.de'), { text: 'max@firma.de, ', caret: 14 })
-  assert.deepEqual(pick('a@x.de,eva', 10, 'eva@firma.de'), { text: 'a@x.de, eva@firma.de, ', caret: 22 })
-  assert.deepEqual(pick('a@x.de eva', 10, 'eva@firma.de'), { text: 'a@x.de, eva@firma.de, ', caret: 22 })
-  assert.deepEqual(pick('a@x.de, ev, b@y.com', 10, 'eva@firma.de'), { text: 'a@x.de, eva@firma.de, b@y.com', caret: 22 })
-  assert.deepEqual(parseAttendees(pick('a@x.de, ev', 10, 'eva@firma.de').text), { valid: ['a@x.de', 'eva@firma.de'], invalid: [] })
+test('Teilnehmer-Chips: Enter oder Verlassen übernimmt auch die letzte Adresse, Rest bleibt stehen', () => {
+  assert.deepEqual(takeAddresses('max@firma.de', true), { addresses: ['max@firma.de'], rest: '' })
+  assert.deepEqual(takeAddresses('a@x.de kaputt', true), { addresses: ['a@x.de'], rest: 'kaputt' })
+  assert.deepEqual(takeAddresses('Max Mu', true), { addresses: [], rest: 'Max Mu' })
 })
 
 test('Besprechungschat: bevorzugtes Konto zuerst, dann die anderen, dann deren Gastmandanten', () => {
