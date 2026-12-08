@@ -72,3 +72,16 @@ test('ungelesen laut letztem Abruf, bis die App sie liest', () => {
   assert.equal(w.isUnread('y'), false)
   assert.equal(w.forget('y'), false)
 })
+
+test('hinter einer vollen Seite bleibt eine ältere Mail ungelesen', () => {
+  const w = new MailWatch()
+  w.update([], T0)
+  w.update([mail('erste', 1)], T0 + 60_000)
+  // Zehn neuere schieben sie von der ersten Seite
+  const page = Array.from({ length: 10 }, (_, i) => mail(`n${i}`, 2 + i)).reverse()
+  w.update(page, T0 + 600_000)
+  assert.equal(w.isUnread('erste'), true)
+  // Mit einer nicht vollen Seite fehlt sie wirklich: gelesen
+  w.update([mail('n9', 11)], T0 + 660_000)
+  assert.equal(w.isUnread('erste'), false)
+})

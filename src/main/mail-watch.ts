@@ -21,8 +21,8 @@ const MAX_SEEN = 500
 export class MailWatch {
   private since?: number
   private seen = new Set<string>()
-  // Ungelesen laut letztem Abruf: Liest man eine Mail woanders, schließt ihre Mitteilung
-  private unread = new Set<string>()
+  // Ungelesen laut letztem Abruf (ID → Eingang): Liest man eine Mail woanders, schließt ihre Mitteilung
+  private unread = new Map<string, number>()
 
   query(now: number): MailQuery {
     return { folder: 'inbox', unreadOnly: true, since: (this.since ?? now) - SLACK, top: TOP }
@@ -31,7 +31,14 @@ export class MailWatch {
   // Ergebnis eines Abrufs. Gibt die neuen Mails zurück, älteste zuerst, höchstens MAX_NOTIFY.
   update(items: MailSummary[], now: number): MailSummary[] {
     const unread = items.filter((m) => !m.isRead && !m.isDraft)
-    this.unread = new Set(unread.map((m) => m.id))
+    const next = new Map(unread.map((m) => [m.id, m.received]))
+    // Volle Seite: Ältere ungelesene Mails liegen dahinter und gelten weiter als ungelesen. Wer woanders
+    // gelesen wurde, behält seine Mitteilung dann, bis die Seite wieder Platz hat.
+    if (items.length >= TOP) {
+      const oldest = Math.min(...items.map((m) => m.received))
+      for (const [id, at] of this.unread) if (at <= oldest && !next.has(id)) next.set(id, at)
+    }
+    this.unread = next
     const first = this.since === undefined
     if (first) this.since = now
     const fresh = first ? [] : unread.filter((m) => !this.seen.has(m.id))
