@@ -401,7 +401,7 @@ export function parseReactionsBlob(base64: string): Reactor[] | undefined {
   return [...latest.values()].flatMap((r) => (isReaction(r.type) ? [{ type: r.type, address: r.address, name: r.name, at: r.at || undefined }] : []))
 }
 
-// ReactionsSummary, wenn der JSON-Blob fehlt (manche Mails haben nur diesen): "v" und Version, dann
+// ReactionsSummary: "v" und Version, dann
 // Zeichen=Anzahl (UInt16) bis 0x00, dann je Person ein Byte Flags, Int32 Minuten seit 1601 (UTC),
 // "Zeichen,Name,Adresse," und Füllbytes bis 0x00.
 export function parseReactionsSummary(base64: string): Reactor[] | undefined {
@@ -454,13 +454,26 @@ export function mapReactions(m: any): MailReactions | null {
   const summary = propValue(m, 'ReactionsSummary')
   // Nach dem Entfernen der letzten Reaktion steht ReactionsCount auf 0, der Blob behält Einträge
   const none = Number(propValue(m, 'ReactionsCount') ?? 1) === 0
-  const reactors = none ? [] : ((blob ? parseReactionsBlob(blob) : undefined) ?? (summary ? parseReactionsSummary(summary) : undefined) ?? [])
+  // Zuerst die Zusammenfassung: Sie steht gleich nach dem Speichern auf dem neuen Stand, der Blob erst
+  // eine halbe Sekunde später (live gemessen). Der Blob nur, wenn sie fehlt oder sich nicht lesen lässt.
+  const reactors = none ? [] : ((summary ? parseReactionsSummary(summary) : undefined) ?? (blob ? parseReactionsBlob(blob) : undefined) ?? [])
   const groups: MailReactionGroup[] = []
   for (const type of MAIL_REACTIONS) {
     const list = reactors.filter((r) => r.type === type).sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
     if (list.length) groups.push({ type, count: list.length, reactors: list.map(({ address, name, at }) => ({ address, ...(name ? { name } : {}), ...(at ? { at } : {}) })) })
   }
   return { ...(isReaction(owner) ? { mine: owner } : {}), groups }
+}
+
+// Exchange verwirft eine Änderung, die binnen etwa 3 s nach der vorigen auf derselben Mail kommt: Es
+// antwortet mit Erfolg und setzt die eigene Art, die Reaktion selbst (die andere sehen) bleibt aber die
+// alte. Ab 6 s Abstand kam jede an (live gemessen). Deshalb wartet die App so lange.
+export const REACTION_GAP_MS = 7_000
+
+// Steht die gerade gespeicherte Reaktion schon im gelesenen Stand? Sonst liest die App kurz darauf noch einmal.
+export function reactionSettled(r: MailReactions | null, reaction: MailReactionType | null): boolean {
+  if (!r) return true
+  return reaction ? r.mine === reaction && r.groups.some((g) => g.type === reaction) : r.mine === undefined
 }
 
 // Graph- und REST-IDs sind URL-sicheres Base64, OWA erwartet die EWS-Form

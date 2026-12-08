@@ -8,7 +8,7 @@ import { TeamsApi, ApiError, clientMessageId } from './engine/api'
 import { amsImageIds, replaceInlineImages } from './engine/ams'
 import { channelFilesTarget, chatFilesTarget, filesEntry, inviteMembers, inviteRecipients, uploadDriveFile, type UploadTarget } from './engine/chat-files'
 import { inlineToLoad, Limiter, MailImageStore, type ImageEntry } from './engine/mail-images'
-import { contentId, isTeamsItem, mapAttachment, mapFolder, mapMessage, mapReactions, mapReply, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
+import { contentId, isTeamsItem, mapAttachment, mapFolder, mapMessage, mapReactions, mapReply, REACTION_GAP_MS, reactionSettled, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
 import { mailSignatures, parseSignatureBodies, parseSignatureList, signatureBodiesUrl, signatureListUrl } from './engine/outlook-signatures'
 import { MailDirectory, mailMatches } from './engine/mail-people'
 import { MAIL_WATCH_INTERVAL, MailWatch } from './mail-watch'
@@ -2014,15 +2014,29 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return mapReactions(await this.mailLimit.run(() => this.api.mailReactions(id), true))
   }
 
-  // Je Mail nacheinander, wie Outlook im Web: Schnelle Wechsel überholen sich sonst beim Server.
+  // Je Mail nacheinander und mit Abstand (REACTION_GAP_MS): Schnelle Wechsel verwirft Exchange sonst still.
   // Danach der Stand vom Server, null wenn er sich nicht lesen ließ (gesetzt ist die Reaktion trotzdem).
   private reacting = new Map<string, Promise<unknown>>()
+  private reactedAt = new Map<string, number>()
   setMailReaction(id: string, reaction: MailReactionType | null): Promise<MailReactions | null> {
     const run = (this.reacting.get(id) ?? Promise.resolve())
       .catch(() => undefined)
       .then(async () => {
-        await this.api.reactToMail(id, reaction)
-        return this.getMailReactions(id).catch((e) => (log.warn(`[${this.id}] Reaktionen nicht neu geladen: ${errorSummary(e)}`), null))
+        const wait = (this.reactedAt.get(id) ?? 0) + REACTION_GAP_MS - Date.now()
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+        try {
+          await this.api.reactToMail(id, reaction)
+        } finally {
+          this.reactedAt.set(id, Date.now())
+        }
+        // Die neue Reaktion steht nicht immer sofort in allen Eigenschaften
+        let r: MailReactions | null = null
+        for (const delay of [0, 1_000, 2_000]) {
+          if (delay) await new Promise((x) => setTimeout(x, delay))
+          r = await this.getMailReactions(id).catch((e) => (log.warn(`[${this.id}] Reaktionen nicht neu geladen: ${errorSummary(e)}`), null))
+          if (reactionSettled(r, reaction)) break
+        }
+        return r
       })
     this.reacting.set(id, run)
     void run.finally(() => this.reacting.get(id) === run && this.reacting.delete(id)).catch(() => undefined)

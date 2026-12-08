@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { camelize, ewsItemId, mapReactions, parseReactionsBlob, parseReactionsSummary, reactionsUrl, reactToItemBody, reactToItemError } from '../src/main/engine/mail.ts'
+import { camelize, ewsItemId, mapReactions, reactionSettled, parseReactionsBlob, parseReactionsSummary, reactionsUrl, reactToItemBody, reactToItemError } from '../src/main/engine/mail.ts'
 import { withMyReaction } from '../src/renderer/src/lib/mail-reactions.ts'
 
 const SET = '{41f28f13-83f4-4114-a584-eedb5a6b0bff}'
@@ -121,6 +121,28 @@ test('mapReactions: Outlook-Antwort (PascalCase, PropertyId), Summary ohne Blob,
   assert.deepEqual(mapReactions(removed), { groups: [] })
   // Mail ohne Reaktionen: keine Eigenschaften
   assert.deepEqual(mapReactions({ id: '2', isDraft: false }), { groups: [] })
+})
+
+test('mapReactions: Zusammenfassung vor dem Blob, der kurz nach dem Speichern noch den alten Stand hat', () => {
+  const at = Date.parse('2026-12-08T14:52:00Z')
+  const m = {
+    singleValueExtendedProperties: [
+      prop('String', 'OwnerReactionType', 'like'),
+      prop('Integer', 'ReactionsCount', '1'),
+      prop('Binary', 'MapiReactionsBlob', blob([{ Name: 'Ich', Email: 'me@example.com', Type: 'heart', DateTime: '2026-12-08T14:51:00Z' }])),
+      prop('Binary', 'ReactionsSummary', summary([{ emoji: '👍', name: 'Ich', email: 'me@example.com', at }]))
+    ]
+  }
+  assert.deepEqual(mapReactions(m), { mine: 'like', groups: [{ type: 'like', count: 1, reactors: [{ address: 'me@example.com', name: 'Ich', at }] }] })
+})
+
+test('reactionSettled: gespeicherte Reaktion schon gelesen?', () => {
+  const like = { mine: 'like' as const, groups: [{ type: 'like' as const, count: 1, reactors: [] }] }
+  assert.equal(reactionSettled(like, 'like'), true)
+  assert.equal(reactionSettled({ mine: 'heart', groups: [{ type: 'like', count: 1, reactors: [] }] }, 'heart'), false)
+  assert.equal(reactionSettled({ groups: [{ type: 'like', count: 1, reactors: [] }] }, null), true)
+  assert.equal(reactionSettled(like, null), false)
+  assert.equal(reactionSettled(null, 'like'), true)
 })
 
 test('mapReactions: keine Reaktionen auf Entwürfe und bei X-MS-Reactions: disallow', () => {
