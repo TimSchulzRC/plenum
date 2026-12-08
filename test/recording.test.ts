@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mapChatsvcMessage, parseRecording, previewText } from '../src/main/engine/parse.ts'
+import { isSilentMessage, mapChatsvcMessage, parseRecording, previewText } from '../src/main/engine/parse.ts'
 
 // Aufbau wie die Nachrichten, die Teams nach einer Transkription in den Besprechungschat schreibt
 const recording = (status: string, extra = '', contentTypes = 'Transcript') =>
@@ -59,4 +59,16 @@ test('Nur https-Links, Begleitnachricht zum Transkript bleibt unsichtbar', () =>
   assert.equal(meta.kind, 'call')
   assert.equal(meta.systemText, '')
   assert.equal(parseRecording('kein XML'), undefined)
+})
+
+test('Keine Mitteilung für die Begleitnachricht zum Transkript und Zwischenstände', () => {
+  // Inhalt wie in der Mitteilung, die statt eines Texts das JSON zeigte
+  const meta = raw('RichText/Media_CallTranscript', '{\\"scopeId\\":\\"b0ba9c33\\",\\"storageId\\":\\"d7ebbd24\\"}')
+  assert.equal(previewText(meta), '')
+  assert.equal(isSilentMessage(meta), true)
+  assert.equal(isSilentMessage(raw('RichText/Media_CallRecording', recording('ChunkFinished'))), true)
+  assert.equal(isSilentMessage(raw('RichText/Media_CallRecording', recording('Initial'))), false)
+  assert.equal(isSilentMessage(raw('RichText/Media_CallRecording', recording('Success'))), false)
+  assert.equal(isSilentMessage(raw('RichText/Html', '<p>Hallo</p>')), false)
+  assert.equal(isSilentMessage(raw('RichText/Html', '')), false)
 })
