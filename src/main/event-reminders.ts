@@ -137,19 +137,20 @@ export class EventReminders {
     // Der nächste Termin der Serie, und dort das Original mit Link vor der Kopie
     matches.sort((a, b) => a.event.start - b.event.start || Number(!joinLink(a.event)) - Number(!joinLink(b.event)))
     const first = { ...matches[0], stage: 'start' as const }
+    const id = this.earlierId(first)
     this.remember(first, first)
     // Blocker-Kopien in anderen Konten
     for (const [accountId, events] of this.events) {
       for (const event of events) if (sameCopy(first, { accountId, event })) this.remember({ accountId, event, stage: 'start' }, first)
     }
-    return { ...first, event: { ...first.event, id: this.earlierId(first) } }
+    return { ...first, event: { ...first.event, id } }
   }
 
   // ID, unter der dieser Termin schon erinnert hat (die Kopie in einem anderen Konto hat eine andere). Damit
-  // ersetzt die Mitteilung zum Beginn die von vorher.
+  // ersetzt die neue Mitteilung die von vorher.
   private earlierId(f: DueReminder): string {
     const k = new Set(keys(f.event, 'before'))
-    const prev = this.sent.find((s) => s.stage === 'before' && (keys(s.event, 'before').some((x) => k.has(x)) || sameCopy(s, f)))
+    const prev = this.sent.find((s) => keys(s.event, 'before').some((x) => k.has(x)) || sameCopy(s, f))
     return prev?.event.id ?? f.event.id
   }
 

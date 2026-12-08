@@ -267,3 +267,14 @@ test('kam die Erinnerung vorher über die Blocker-Kopie, tragen die späteren de
   )
   assert.equal(setup().started({ threadId: '19:meeting_1@thread.v2' }, T0 + 15 * MIN)?.event.id, 'b1')
 })
+
+test('mit Vorlaufzeit 0 über die Blocker-Kopie: der spätere Start trägt deren ID', () => {
+  const r = new EventReminders()
+  r.setEvents('b', [ev('b1', 10, { subject: 'Planung' })])
+  r.setEvents('a', [ev('a1', 10, { subject: 'Planung', joinUrl: 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_1%40thread.v2/0' })])
+  assert.deepEqual(
+    r.due(T0 + 10 * MIN, () => 0).map((d) => d.event.id),
+    ['b1']
+  )
+  assert.equal(r.started({ threadId: '19:meeting_1@thread.v2' }, T0 + 12 * MIN)?.event.id, 'b1')
+})
