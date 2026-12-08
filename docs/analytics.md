@@ -104,7 +104,8 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `call_start_failed` | Start gescheitert | `origin`, `reason`: `trouter` (Anrufdienst nicht erreichbar), `service` (Dienst lehnt ab), `timeout`, `link` (Besprechungslink unlesbar), `target` (niemand zum Anrufen), `permission` (kein Mikrofon), `media` (Medienfenster antwortet nicht), `answer` (Annehmen gescheitert), `other`; ältere Versionen `web_app`; `seconds` |
 | `call_start_cancelled` | Start abgebrochen | `origin`, `seconds` |
 | `call_not_joined` | Vorschau oder Wartebereich verlassen, ohne beizutreten | `origin`, `last_phase`, `seconds` |
-| `call_action` | Knopf im Anruf | `action`, `reaction` |
+| `call_action` | Knopf im Anruf, auch `startTranscript`, `stopTranscript`, `consent` | `action`, `reaction` |
+| `transcript_start_failed` | Transkription ließ sich nicht starten | `reason`: `token` (kein Token für den Aufnahmedienst), `invite` (Bot nicht eingeladen), `host` (Befehlsadresse außerhalb von Microsoft), `command` (Bot lehnt den Befehl ab), `timeout` (Bot meldet nach 60 s keinen Start) |
 | `incoming_call_received`, `incoming_call_missed` | eingehender Anruf | `video` |
 | `incoming_call_answered` | angenommen oder abgelehnt | `mode` |
 | `screen_share_source_picked` | Freigabe gewählt | `kind` (`screen`, `window`, `cancelled`) |

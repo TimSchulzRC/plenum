@@ -3938,3 +3938,58 @@ button {
 .linked a:hover {
   text-decoration: underline;
 }
+
+/* Aufzeichnung oder Transkript einer Besprechung im Chat */
+.msg-recording {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px auto;
+  padding: 10px 12px 10px 14px;
+  min-width: 280px;
+  max-width: 440px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.msg-recording .rec-icon {
+  display: inline-flex;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--hover-soft);
+  color: var(--brand-fg);
+}
+.msg-recording .rec-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.msg-recording .rec-body b {
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.msg-recording .rec-body span {
+  font-size: 12px;
+  color: var(--fg-3);
+}
+.msg-recording .rec-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.msg-recording .rec-open:hover {
+  background: var(--hover);
+}

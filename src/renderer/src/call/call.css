@@ -33,6 +33,8 @@ body[data-route='popout'] {
 .cw-bar-title {
   flex: 1;
   min-width: 0;
+  /* Wird es eng, kürzt sich der Titel, der Hinweis auf Aufnahme oder Transkription ragt nicht über die Knöpfe */
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -931,4 +933,48 @@ button.cw-person:disabled {
   text-align: right;
   font-variant-numeric: tabular-nums;
   font-size: 12px;
+}
+
+/* ---------- Transkript ---------- */
+.cw-transcript-actions {
+  padding: 0 16px 10px;
+}
+.cw-transcript {
+  font-size: 13px;
+  line-height: 19px;
+}
+.cw-transcript-line {
+  padding: 0 8px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.cw-transcript-line.head {
+  margin-top: 12px;
+}
+.cw-transcript-who {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+.cw-transcript-who b {
+  font-weight: 600;
+}
+.cw-transcript-who span {
+  color: #adadad;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.cw-transcript-event {
+  margin: 12px 8px 0;
+  color: #adadad;
+  font-size: 12px;
+  font-style: italic;
+}
+.cw-consent {
+  justify-content: flex-start;
+  padding: 8px 12px;
+}
+.cw-consent span {
+  flex: 1;
 }

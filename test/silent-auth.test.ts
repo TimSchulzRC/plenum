@@ -171,6 +171,39 @@ test('Microsoft verlangt eine Eingabe: nichts umgehen, Pause, einmal ins Log', a
   assert.equal(lines.length, 1)
 })
 
+test('Zusatz-Ressource ohne Freigabe: keine Pause, keine Anmeldung, Refresh-Token bleibt', async () => {
+  const EXTRA = '4580fd1d-e5a3-4f56-9ad1-aab0e3bf8f76'
+  const failures: string[] = []
+  const tr = fakeTransport({
+    now: () => T0,
+    authorizeReply: (u, r) =>
+      u.searchParams.get('scope')!.startsWith(EXTRA) ? { location: `${r}#error=consent_required&error_description=AADSTS65001&state=${u.searchParams.get('state')}` } : 'code',
+    tokenReply: (b) => (b.get('scope')!.startsWith(EXTRA) ? { status: 400, json: { error: 'invalid_grant', error_description: 'AADSTS65001: consent' } } : undefined)
+  })
+  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0, onFailure: (f) => failures.push(f.kind) })
+  await auth.get(GRAPH_AUDIENCE)
+  assert.equal(await auth.get(EXTRA, true), undefined)
+  assert.deepEqual(failures, [])
+  assert.equal(auth.pausedReason, undefined)
+  assert.equal(auth.blockedAudience, undefined)
+  assert.equal((await auth.get(OUTLOOK_AUDIENCE))?.aud, OUTLOOK_AUDIENCE)
+  assert.equal(tr.calls.token.at(-1)?.get('grant_type'), 'refresh_token')
+})
+
+test('Zusatz-Ressource will eine Eingabe: das Anmeldefenster bleibt bei den übrigen Tokens', async () => {
+  const EXTRA = '4580fd1d-e5a3-4f56-9ad1-aab0e3bf8f76'
+  const tr = fakeTransport({
+    now: () => T0,
+    authorizeReply: (u) => (u.searchParams.get('scope')!.startsWith(EXTRA) ? { page: 200 } : 'code'),
+    tokenReply: (b) => (b.get('scope')!.startsWith(EXTRA) ? { status: 400, json: { error: 'invalid_grant', error_description: 'AADSTS65001: consent' } } : undefined)
+  })
+  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
+  await auth.get(GRAPH_AUDIENCE)
+  assert.equal(await auth.get(EXTRA, true), undefined)
+  assert.equal(auth.blockedAudience, undefined)
+  assert.equal(auth.pausedReason, undefined)
+})
+
 test('Eine Seite statt der Weiterleitung zählt als Eingabe, nicht als Fehler im Netz', async () => {
   const tr = fakeTransport({ now: () => T0, authorizeReply: () => ({ page: 200 }) })
   const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })

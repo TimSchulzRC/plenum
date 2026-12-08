@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type {
   ActivityItem,
+  CallRecording,
   ActivityType,
   Attachment,
   CallLogEntry,
@@ -127,9 +128,61 @@ export function systemText(type: string, content: string, names: NameLookup): st
   }
 }
 
+function xmlAttr(xml: string, tag: string, attr: string): string | undefined {
+  const m = xml.match(new RegExp(`<${tag}\\b[^>]*\\b${attr}="([^"]*)"`, 'i'))
+  return m ? m[1] : undefined
+}
+
+const unescapeXml = (s: string) => s.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+
+// „0:02:26.5431921“ in Sekunden
+function recordingDuration(v: string | undefined): number | undefined {
+  const m = v?.match(/^(?:(\d+)\.)?(\d+):(\d{2}):(\d{2})(?:\.\d+)?$/)
+  if (!m) return undefined
+  const sec = Number(m[1] ?? 0) * 86400 + Number(m[2]) * 3600 + Number(m[3]) * 60 + Number(m[4])
+  return sec > 0 ? sec : undefined
+}
+
+// Aufzeichnung oder Transkript einer Besprechung. Teams schickt dazu mehrere Nachrichten: Initial
+// (gestartet), ChunkFinished (wird verarbeitet), Success (fertig, mit Link auf die Datei in OneDrive).
+export function parseRecording(content: string): CallRecording | undefined {
+  if (!/<URIObject\b/i.test(content)) return undefined
+  const raw = (xmlAttr(content, 'RecordingStatus', 'status') ?? '').toLowerCase()
+  const status: CallRecording['status'] =
+    raw === 'success' ? 'ready' : /fail|error|abort/.test(raw) ? 'failed' : raw === 'initial' || raw === 'started' || raw === 'recording' ? 'started' : 'processing'
+  const types = (xmlAttr(content, 'RecordingContent', 'contentTypes') ?? '').split(/[\s,]+/).filter(Boolean)
+  const rec: CallRecording = { status, transcriptOnly: types.length > 0 && types.every((x) => /^transcript$/i.test(x)) }
+  const title = xmlValue(content, 'Title')
+  if (title) rec.title = htmlToText(title).trim() || undefined
+  const durationSec = recordingDuration(xmlAttr(content, 'RecordingContent', 'duration'))
+  if (durationSec) rec.durationSec = durationSec
+  // Erst der Eintrag für OneDrive, sonst der Link „Play“. Nur https: Der Link öffnet sich im Browser.
+  const odsp = content.match(/<item\b[^>]*\btype="onedriveForBusinessVideo"[^>]*\buri="([^"]+)"/i)?.[1] ?? content.match(/<a\b[^>]*\bhref="([^"]+)"/i)?.[1]
+  const url = odsp ? unescapeXml(odsp) : undefined
+  if (url && /^https:\/\//i.test(url)) rec.url = url
+  return rec
+}
+
+function recordingText(rec: CallRecording | undefined): string {
+  if (!rec) return t('Aufzeichnung verfügbar')
+  switch (rec.status) {
+    case 'ready':
+      if (rec.transcriptOnly) return rec.title ? t('Transkript: {title}', { title: rec.title }) : t('Transkript verfügbar')
+      return rec.title ? t('Aufzeichnung: {title}', { title: rec.title }) : t('Aufzeichnung verfügbar')
+    case 'started':
+      return rec.transcriptOnly ? t('Transkription gestartet') : t('Aufzeichnung gestartet')
+    case 'failed':
+      return rec.transcriptOnly ? t('Transkription fehlgeschlagen') : t('Aufzeichnung fehlgeschlagen')
+    default:
+      // Zwischenstand, die fertige Nachricht folgt
+      return ''
+  }
+}
+
 function callText(type: string, content: string): string {
-  if (/CallRecording/i.test(type)) return t('Aufzeichnung verfügbar')
-  if (/CallTranscript/i.test(type)) return t('Transkript verfügbar')
+  if (/CallRecording/i.test(type)) return recordingText(parseRecording(content))
+  // Begleitet die Aufzeichnung mit Kennungen für Teams' Nachbereitung. Was man öffnen kann, steht dort.
+  if (/CallTranscript/i.test(type)) return ''
   if (/<ended\/?>|type="ended"/i.test(content)) {
     const d = xmlValue(content, 'duration')
     const sec = d ? Number(d) : NaN
@@ -221,7 +274,11 @@ export function mapChatsvcMessage(raw: any, myMri: string, names: NameLookup): M
   const mentions = parseMentions(props)
   if (mentions.length) msg.mentions = mentions
   if (kind === 'system') msg.systemText = systemText(type, content, names)
-  if (kind === 'call') msg.systemText = callText(type, content)
+  if (kind === 'call') {
+    msg.systemText = callText(type, content)
+    const rec = /CallRecording/i.test(type) ? parseRecording(content) : undefined
+    if (rec) msg.recording = rec
+  }
   if (kind === 'card') {
     const cards = parseJsonProp(props.cards)
     if (Array.isArray(cards) && cards.length > 0 && !msg.text) msg.text = t('Karte')
@@ -238,7 +295,7 @@ export function previewText(raw: any): string {
   const type: string = raw.messagetype || raw.messageType || ''
   const content: string = raw.content || ''
   if (/^ThreadActivity/i.test(type)) return ''
-  if (/^Event\/Call/i.test(type)) return callText(type, content)
+  if (/^Event\/Call/i.test(type) || /CallRecording|CallTranscript/i.test(type)) return callText(type, content)
   if (/Media_Card/i.test(type)) return t('Karte gesendet')
   const text = htmlToText(content)
   if (!text && /<img/i.test(content)) return t('Bild')

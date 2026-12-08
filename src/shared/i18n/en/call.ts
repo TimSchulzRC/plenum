@@ -157,5 +157,35 @@ export default {
   'Du kannst die Besprechung verlassen oder sie in einem kleinen Fenster weiterlaufen lassen.':
     'You can leave the meeting or keep it running in a small window.',
   'Zeitüberschreitung': 'Timed out',
-  'Unbekannt': 'Unknown'
+  'Unbekannt': 'Unknown',
+
+  // Live-Transkription und Zustimmung zur Aufzeichnung: call/CallApp.tsx und main/calls.ts
+  'Transkript anzeigen': 'Show transcript',
+  'Transkript ausblenden': 'Hide transcript',
+  'Transkript kopieren': 'Copy transcript',
+  'Transkript kopiert.': 'Transcript copied.',
+  'Transkription starten': 'Start transcription',
+  'Transkription beenden': 'Stop transcription',
+  'Transkription wird gestartet …': 'Starting transcription…',
+  'Transkription wird beendet …': 'Stopping transcription…',
+  'Die Transkription läuft. Sobald jemand spricht, erscheint der Text hier.': 'Transcription is on. Text appears here as soon as someone speaks.',
+  'Teams schreibt mit, wer was sagt. Alle Teilnehmer sehen, dass transkribiert wird, und Teams legt das Transkript nach dem Meeting im Besprechungschat ab.':
+    'Teams writes down who says what. Everyone in the meeting sees that it’s being transcribed, and Teams saves the transcript in the meeting chat afterwards.',
+  '{name} hat die Transkription gestartet.': '{name} started transcription.',
+  '{name} hat die Transkription beendet.': '{name} stopped transcription.',
+  'Die Transkription wurde gestartet.': 'Transcription started.',
+  'Die Transkription wurde beendet.': 'Transcription stopped.',
+  'Microsoft hat Plenum keinen Zugang zur Transkription gegeben.': 'Microsoft didn’t give Plenum access to transcription.',
+  'Teams hat die Transkription nicht in den Anruf geholt.': 'Teams didn’t add transcription to the call.',
+  'Der Transkriptionsdienst meldet eine unbekannte Adresse. Plenum schickt ihm deshalb keine Anmeldung.':
+    'The transcription service reported an unknown address, so Plenum won’t send it your sign-in.',
+  'Teams hat die Transkription abgelehnt. Vielleicht erlaubt deine Organisation sie hier nicht.': 'Teams declined transcription. Your organization may not allow it here.',
+  'Die Transkription ist nicht angelaufen. Versuch es gleich noch einmal.': 'Transcription didn’t start. Try again in a moment.',
+  'Die Transkription ließ sich nicht beenden.': 'Transcription couldn’t be stopped.',
+  'Zustimmung zur Aufzeichnung': 'Recording consent',
+  'Diese Besprechung wird aufgezeichnet oder transkribiert. Stimmst du zu, dass dein Audio und Video verwendet werden? Bis dahin bleiben Mikrofon und Kamera aus.':
+    'This meeting is being recorded or transcribed. Do you agree to the use of your audio and video? Until you do, your mic and camera stay off.',
+  'Du hast der Aufzeichnung nicht zugestimmt. Mikrofon und Kamera bleiben aus.': 'You didn’t agree to recording. Your mic and camera stay off.',
+  'Zustimmen': 'Agree',
+  'Stimm erst der Aufzeichnung zu, dann kannst du Mikrofon und Kamera einschalten.': 'Agree to recording first, then you can turn on your mic and camera.'
 } satisfies Record<string, string>

@@ -1,6 +1,6 @@
 // Teilnehmerliste eines Teams-Anrufs. Gespeist aus dem JSON, das der Anrufdienst schickt: volle Liste als "roster"
 // in der Antwort auf Start oder Beitritt, Deltas an /conversation/rosterUpdate/, dazu
-// /conversation/conversationUpdate/.
+// /conversation/conversationUpdate/ (auch meetingDetails).
 // Das Verhalten folgt dem Browser-Anrufcode von Teams (Roster-Verwaltung und Umwandlung der Roster-Teilnehmer),
 // ohne Netzwerk und ohne Electron, damit Hauptprozess und Tests dieselben Regeln nutzen.
 //
@@ -9,9 +9,12 @@
 //       [mri]: { state: 'active' | 'inactive', version, role?, meetingRole?, publishedStates?: [...],
 //         details: { id, displayName, tenantId, participantType? },
 //         endpoints: { [endpointId]: { participantId, endpointCapabilities?, endpointState?: { state: { isMuted } },
-//           endpointMetadata?, publishedStates?, mappedTo?, mappedParticipant?, stream?, streamLobby?,
+//           endpointMetadata?: { commandUrl?, joinTime?, processingModes?, __platform? }, publishedStates?, mappedTo?,
+//           mappedParticipant?, stream?, streamLobby?,
 //           call?: { mediaStreams: [{ type, sourceId, direction, label?, serverMuted? }] },
 //           lobby?: { mediaStreams } } } } } }
+
+import { TRANSCRIPT_BOTS } from './transcript'
 
 // Medienstrom eines Endpunkts. direction aus Sicht des Teilnehmers: sendrecv und sendonly heißen "sendet gerade".
 export interface RosterMediaStream {
@@ -32,6 +35,10 @@ export interface RosterEndpoint {
   mediaStreams: RosterMediaStream[]
   hidden: boolean // Bots wie der Aufnahme-Bot, Teams zeigt sie nicht (endpointMetadata.__platform.ui.hidden)
   processing: RecordingState // was der Endpunkt laut endpointMetadata aufnimmt oder transkribiert
+  // Bots: Adresse für Befehle, Beitritt (bei mehreren Endpunkten gilt der neueste), Zustand der Transkription
+  commandUrl?: string
+  joinTime?: string
+  transcript?: string // realTimeTranscript.state: Active, Inactive, WaitingForMeetingLive, Paused
 }
 
 export interface RosterParticipant {
@@ -43,6 +50,7 @@ export interface RosterParticipant {
   hidden: boolean
   handRaised: boolean
   handStateId?: string // nötig, um die Hand wieder zu senken
+  consent?: 'given' | 'denied' // Zustimmung zur Aufzeichnung, veröffentlicht wie die Hand
   serverMuted: boolean // von anderen stummgeschaltet
   muted: boolean // jeder Endpunkt stumm, selbst oder vom Server
   hasVideo: boolean
@@ -58,6 +66,7 @@ export interface RosterSelf {
   serverMuted: boolean
   handRaised: boolean
   handStateId?: string
+  consent?: 'given' | 'denied'
 }
 
 export interface RecordingState {
@@ -110,6 +119,24 @@ interface RawStream {
 interface EndpointMetadata {
   __platform?: { ui?: { hidden?: unknown }; recording?: { compliance?: { state?: unknown } } }
   processingModes?: unknown
+  commandUrl?: unknown
+  joinTime?: unknown
+}
+
+// Bot für die Live-Transkription im Anruf
+export interface TranscriptBot {
+  mri: string
+  participantId: string // Präfix der IDs seiner Zeilen auf dem Datenkanal
+  commandUrl: string
+  state: string // realTimeTranscript.state, ohne Angabe Inactive
+}
+
+// Aus meetingDetails der Unterhaltung
+interface MeetingDetails {
+  // Ausdrückliche Zustimmung zur Aufzeichnung verlangt (recordingConsentDetails)
+  consentRequired: boolean
+  // meetingCapability.allowTranscription, ohne Angabe erlaubt
+  transcriptionAllowed: boolean
 }
 
 interface ProcessingModes {
@@ -118,6 +145,8 @@ interface ProcessingModes {
 }
 
 const STATE_RAISE_HANDS = 'raiseHands'
+const STATE_CONSENT = 'consentToRecording'
+const STATE_DENY_CONSENT = 'denyConsentToRecording'
 const SENDING = new Set(['sendrecv', 'sendonly'])
 
 // JSON-Objekt, auch als JSON-Text; Arrays und andere Werte ergeben undefined
@@ -178,6 +207,13 @@ function handStateIdOf(list: unknown): string | undefined {
   return undefined
 }
 
+// Zustimmung zur Aufzeichnung: veröffentlichter Zustand consentToRecording oder denyConsentToRecording
+function consentOf(list: unknown): 'given' | 'denied' | undefined {
+  if (!Array.isArray(list)) return undefined
+  const types = list.map((raw) => str(obj<{ stateType?: unknown }>(raw)?.stateType))
+  return types.includes(STATE_CONSENT) ? 'given' : types.includes(STATE_DENY_CONSENT) ? 'denied' : undefined
+}
+
 function toEndpoint(endpointId: string, raw: unknown): RosterEndpoint | undefined {
   const e = obj<RawEndpoint>(raw)
   if (!e) return undefined
@@ -200,7 +236,10 @@ function toEndpoint(endpointId: string, raw: unknown): RosterEndpoint | undefine
       recording: isActive(modes?.recording),
       transcribing: isActive(modes?.realTimeTranscript),
       compliance: meta?.__platform?.recording?.compliance?.state === 'Active'
-    }
+    },
+    commandUrl: str(meta?.commandUrl),
+    joinTime: str(meta?.joinTime),
+    transcript: str(obj<{ state?: unknown }>(modes?.realTimeTranscript)?.state)
   }
 }
 
@@ -244,6 +283,7 @@ function toParticipant(key: string, raw: RawParticipant, force: boolean): Roster
     hidden: endpoints.some((e) => e.hidden),
     handRaised: handStateId !== undefined,
     handStateId,
+    consent: consentOf(raw.publishedStates),
     serverMuted: real.some((e) => e.mediaStreams.some((s) => s.type === 'audio' && s.serverMuted)),
     muted,
     hasVideo: video.length > 0,
@@ -263,6 +303,7 @@ export class Roster {
   private lastFullSeq = -1
   private tombstones = new Map<string, number>() // Version beim Entfernen
   private versions = new Map<string, number>() // letzte Version aktiver Teilnehmer
+  private details: MeetingDetails = { consentRequired: false, transcriptionAllowed: true }
 
   constructor(opts: { selfMri: string }) {
     this.selfMri = opts.selfMri
@@ -281,12 +322,23 @@ export class Roster {
 
   // Body von /conversation/conversationUpdate/ oder die Antwort auf Start/Beitritt. Ein enthaltenes roster gilt als volle Liste.
   applyConversationUpdate(json: unknown): boolean {
-    const b = obj<{ subscriptionDetails?: unknown; roster?: unknown }>(json)
+    const b = obj<{ subscriptionDetails?: unknown; roster?: unknown; meetingDetails?: unknown }>(json)
     if (!b) return false
     let changed = false
+    // Fehlen meetingDetails, gilt der letzte Stand
+    const md = obj<{ recordingConsentDetails?: unknown; meetingCapability?: unknown }>(b.meetingDetails)
+    if (md) {
+      const erc = obj<{ explicitRecordingConsentEnabled?: unknown; consentActivelyRequired?: unknown }>(md.recordingConsentDetails)
+      const details = {
+        consentRequired: erc?.explicitRecordingConsentEnabled === true && erc.consentActivelyRequired === true,
+        transcriptionAllowed: obj<{ allowTranscription?: unknown }>(md.meetingCapability)?.allowTranscription !== false
+      }
+      changed = !same(details, this.details)
+      this.details = details
+    }
     // Beim Abonnieren kommt der eigene Teilnehmer getrennt, solange er nicht im Roster stand
     const subSelf = obj<RawParticipant>(obj<{ selfParticipant?: unknown }>(b.subscriptionDetails)?.selfParticipant)
-    if (subSelf && !this.findSelf()) changed = this.upsert(str(obj<RawDetails>(subSelf.details)?.id) ?? this.selfMri, subSelf)
+    if (subSelf && !this.findSelf()) changed = this.upsert(str(obj<RawDetails>(subSelf.details)?.id) ?? this.selfMri, subSelf) || changed
     if (b.roster !== undefined) changed = this.applyRoster(b.roster, true) || changed
     return changed
   }
@@ -322,7 +374,29 @@ export class Roster {
         ? own.stream.serverMuted
         : own.mediaStreams.some((s) => (s.type === 'audio' || s.type === 'audio-teleconferencing') && s.serverMuted)
     }
-    return { inLobby, inCall, serverMuted, handRaised: p.handRaised, handStateId: p.handStateId }
+    return { inLobby, inCall, serverMuted, handRaised: p.handRaised, handStateId: p.handStateId, consent: p.consent }
+  }
+
+  // Fehlt die verlangte Zustimmung zur Aufzeichnung? needed: noch nicht beantwortet, denied: abgelehnt
+  consentMissing(): 'needed' | 'denied' | undefined {
+    if (!this.details.consentRequired) return undefined
+    const consent = this.findSelf()?.consent
+    return consent === 'given' ? undefined : consent ?? 'needed'
+  }
+
+  transcriptionAllowed(): boolean {
+    return this.details.transcriptionAllowed
+  }
+
+  // Microsofts Transkriptions-Bot (nur bekannte MRIs) mit Adresse für Befehle: der Endpunkt, der gerade transkribiert,
+  // sonst der zuletzt beigetretene
+  transcriptBot(): TranscriptBot | undefined {
+    const eps = [...this.people.values()]
+      .filter((p) => TRANSCRIPT_BOTS.has(p.id.toLowerCase()))
+      .flatMap((p) => p.endpoints.filter((e) => e.commandUrl && e.participantId).map((e) => ({ mri: p.id, e })))
+      .sort((a, b) => Number(b.e.transcript === 'Active') - Number(a.e.transcript === 'Active') || (b.e.joinTime ?? '').localeCompare(a.e.joinTime ?? ''))
+    const top = eps[0]
+    return top && { mri: top.mri, participantId: top.e.participantId!, commandUrl: top.e.commandUrl!, state: top.e.transcript ?? 'Inactive' }
   }
 
   // Läuft eine Aufnahme oder Transkription? Aus den Endpunkt-Metadaten der Aufnahme-Bots.
@@ -437,6 +511,11 @@ function from(f: CallFrom) {
 // removeState. Die Antwort enthält publishStateResponse.stateId, die auch im Roster als handStateId auftaucht.
 export function publishHandBody(f: CallFrom, sequenceNumber: number) {
   return { from: from(f), publishedState: { content: {}, level: 'user', stateType: STATE_RAISE_HANDS, sequenceNumber } }
+}
+
+// Zustimmung zur Aufzeichnung geben oder ablehnen: POST links.publishState, Zähler wie beim Hand heben
+export function consentBody(f: CallFrom, sequenceNumber: number, given: boolean) {
+  return { from: from(f), publishedState: { content: {}, level: 'user', stateType: given ? STATE_CONSENT : STATE_DENY_CONSENT, sequenceNumber } }
 }
 
 // Hand senken, eigene oder (als Organisator) die eines anderen: POST links.removeState

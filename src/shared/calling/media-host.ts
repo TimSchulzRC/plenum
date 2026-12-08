@@ -3,6 +3,7 @@
 // und Pop-out-Fenster bekommen die Videos wie bisher über die Medienbrücke (BridgeMessage).
 import type { BridgeMessage, CallDevices, MediaStreamInfo } from '../types'
 import type { VideoSubscription } from './media-control'
+import type { BotData } from './transcript'
 import type { NgcMediaInfo, PlannedMedia } from './sdp-ngc'
 
 export type MediaPlanEntry = PlannedMedia
@@ -104,6 +105,8 @@ export type MediaEvent =
   | { ev: 'tracks'; tracks: TrackInfo[] }
   | { ev: 'levels'; remote: number; self: number }
   | { ev: 'dominantSpeakers'; history: number[] }
+  // Zeilen und Ereignisse eines Transkriptions-Bots vom Datenkanal
+  | { ev: 'botData'; data: BotData }
   | { ev: 'shareEnded' }
   | { ev: 'log'; text: string }
 

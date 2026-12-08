@@ -362,6 +362,26 @@ Not available without Teams code: Teams' noise suppression and echo cancellation
 
 Difference to 1:1 in one sentence: 1:1 calls are peer-to-peer through TURN with one audio and one video stream; group calls and meetings run through a media processor, need the data channel protocol for video, follow a roster, and add the meeting features above.
 
+## Live transcription
+
+Live transcription is a Microsoft bot in the call. Plenum drives it the way the web app does, read from the bundle (`CallingBot`, `CallTranscriptMixinImplementation`, the bot data channel handler), not yet tested live. Code: `src/shared/calling/transcript.ts` (bodies, line parsing and merging), `Roster.transcriptBot()` and `Roster.consentMissing()` in `roster.ts`, and the "Live-Transkription" section of `src/main/calls.ts`.
+
+- **Start.** Without a transcript bot in the roster, Plenum invites the recorder bot `28:bdd75849-e0a6-4cce-8fc1-d7c0d4da43e5` with the ordinary `addParticipant` request plus `participantInvitationData.botData` (mode `RecordingAndTranscription`, `initiatorUserToken`). Once the bot's endpoint shows a `commandUrl` in its metadata, Plenum POSTs `{ action: 'start', mode: 'transcription', processingModes: ['realTimeTranscript'], actionParameters }` there, up to three times 10 s apart. Stop is the same POST with `action: 'stop'` and no parameters; the bot stays in the call. Done is when the bot's `processingModes.realTimeTranscript.state` turns `Active` or `Inactive`; after 60 s Plenum gives up and says so.
+- **Token.** Invite and commands carry an Entra token for the recorder resource `4580fd1d-e5a3-4f56-9ad1-aab0e3bf8f76`, fetched with `SilentAuth` for the main account in its home tenant. Plenum sends it only to bots on its list of Microsoft bot MRIs and only to `https` command URLs that pass `mayReceiveTokens`. The token is optional: if Entra ID refuses it, `SilentAuth` neither pauses the account's other tokens nor reports a failure, so the account stays signed in and does not ask for a new sign-in. Guest tenants and meetings in other tenants cannot start or stop; they only see the lines.
+- **Lines.** The bot sends JSON on the existing `main-channel` with data ID 3, without the `0x01` prefix of data ID 18. The media window forwards `recognitionResults` and `events`; the main process keeps results whose `id` starts with the participant ID of the bot endpoint that is `Active`, merges partial results per speaker (`roomId` or `userId`) into one line, converts `timestampAudioSent` from 100 ns ticks since 1900, and takes the name from `displayName`, else from the roster. Of the events it shows `TranscriptStarted` and `TranscriptStopped`. Lines spoken before Plenum joined (RTAF backfill), language switching and recording are not built.
+- **Consent.** `meetingDetails.recordingConsentDetails` in the conversation response and updates says whether a meeting needs explicit consent (`explicitRecordingConsentEnabled` and `consentActivelyRequired`). The own answer is the published state `consentToRecording` or `denyConsentToRecording` on the own roster participant. While it is missing, the call window asks, and Plenum keeps microphone and camera off and refuses to turn them on. The answer goes out through `links.publishState` like a raised hand. The server mute itself is the server's; Plenum does not try to lift it.
+
+Open for a live test:
+
+- Can `SilentAuth` get a token for the recorder resource with the Teams web client ID?
+- Do the bot's command URLs pass `mayReceiveTokens`? If they live on a host outside the Microsoft list, start and stop fail with the "unknown address" notice.
+- Does the bot send `recognitionResults` to every endpoint, or only to endpoints that publish `transcriptionPrefs.closedCaptions` with `links.updateEndpointMetadata`?
+- Do partial results arrive with `intermediateLiveCaptions: false`, and does the `id` always start with `<bot participantId>/`?
+- The command response for success, `UserNotInCall` and policy refusals. Plenum treats any 2xx as success and does not retry with another participant ID.
+- Does the bot accept the invite with `clientInfo: 'Teams-local'` (the web app's fallback without a ring name)?
+- Must the person who starts transcription in a consent meeting consent first?
+- In a peer-to-peer 1:1 call the invite should escalate the call to a group call first, as with adding a person.
+
 ## Guest tenants
 
 Calls in a guest tenant need the guest tenant's Skype token, Trouter connection, registrar entry and region URLs. Plenum gets all of that per guest tenant: `SilentAuth` with the guest tenant through the main account's session cookies, then `authz`. Nothing in the call requests names the tenant; it follows from the token. So guest tenants work like the home tenant *(inferred; the success path of guest tenant sign-in was not live-tested yet)*.

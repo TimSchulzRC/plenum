@@ -6,11 +6,11 @@ import { BrowserWindow, desktopCapturer, dialog, ipcMain, screen, session, shell
 import { randomUUID } from 'node:crypto'
 import { release } from 'node:os'
 import type { AccountService } from './account'
-import type { BridgeMessage, CallAction, CallDevices, CallParticipant, CallState, IncomingCall, MediaStreamInfo, Person } from '@shared/types'
+import type { BridgeMessage, CallAction, CallDevices, CallParticipant, CallState, IncomingCall, MediaStreamInfo, Person, TranscriptEntry } from '@shared/types'
 import { createCallWindow, createIncomingWindow, createMediaWindow, createPopoutWindow, uiWindows } from './windows'
 import { log } from './log'
 import { analytics } from './analytics'
-import { isTeamsUrl } from './engine/hosts'
+import { isTeamsUrl, mayReceiveTokens } from './engine/hosts'
 import { chromeUserAgent } from './engine/engine'
 import { TEAMS_CLIENT_VERSION } from './engine/teams-auth'
 import { msg, t, type Msg } from '@shared/i18n'
@@ -21,7 +21,8 @@ import type { CallSession, EndReason, SessionEvent } from './calling/session'
 import { TRAP_URL, TurnCredentials } from './calling/turn'
 import { openSocket, stableEndpointId } from './calling/trouter'
 import { localToNgc, ngcToLocal, offerPlan, type MediaLabel } from '@shared/calling/sdp-ngc'
-import { admitBody, muteOthersBody, publishHandBody, reactionBody, removeHandBody, Roster } from '@shared/calling/roster'
+import { admitBody, consentBody, muteOthersBody, publishHandBody, reactionBody, removeHandBody, Roster } from '@shared/calling/roster'
+import { botCommand, botInvitation, LiveTranscript, RECORDER_BOT, type BotData } from '@shared/calling/transcript'
 import {
   remoteStreamId,
   SELF_STREAM,
@@ -57,6 +58,18 @@ const ADD_FAILED: Record<string, Msg> = {
   already_in_call: msg('Die Person ist schon im Anruf.'),
   unknown: msg('Die Person wurde nicht hinzugefügt.')
 }
+
+// Warum die Transkription nicht startet (transcript_start_failed)
+const TRANSCRIPT_FAILED: Record<string, Msg> = {
+  token: msg('Microsoft hat Plenum keinen Zugang zur Transkription gegeben.'),
+  invite: msg('Teams hat die Transkription nicht in den Anruf geholt.'),
+  host: msg('Der Transkriptionsdienst meldet eine unbekannte Adresse. Plenum schickt ihm deshalb keine Anmeldung.'),
+  command: msg('Teams hat die Transkription abgelehnt. Vielleicht erlaubt deine Organisation sie hier nicht.'),
+  timeout: msg('Die Transkription ist nicht angelaufen. Versuch es gleich noch einmal.')
+}
+
+// So lange darf Start oder Stopp der Transkription dauern, bis der Bot den neuen Zustand meldet
+const TRANSCRIBE_MS = 60_000
 
 // Freiton im Gruppenanruf höchstens so lange, wenn niemand abnimmt
 const GROUP_RING_MS = 60_000
@@ -142,6 +155,18 @@ interface Call {
   ringCap?: NodeJS.Timeout
   // Zweite Verbindung, solange der Dienst den Anruf umzieht
   staged?: StagedConnection
+  transcript: LiveTranscript
+  // Plenum startet oder beendet die Transkription, bis der Bot im Roster den neuen Zustand zeigt
+  transcribe?: Transcribing
+}
+
+interface Transcribing {
+  action: 'start' | 'stop'
+  // Gleich in Einladung und Befehl
+  correlationId: string
+  // Befehl an den Bot unterwegs oder geschickt
+  sent: boolean
+  timer: NodeJS.Timeout
 }
 
 // Teams' reconnectManager: Ein ganz neues Angebot des Dienstes (Wechsel zum Gruppenanruf) bekommt eine zweite
@@ -513,7 +538,8 @@ export class CallManager {
       self: this.selfOf(acct, engine),
       renegotiating: Promise.resolve(),
       recordingNoticed: false,
-      ringing: false
+      ringing: false,
+      transcript: new LiveTranscript()
     }
   }
 
@@ -939,7 +965,10 @@ export class CallManager {
       case 'operation':
         if (/Failure$/.test(e.kind)) {
           log.info('call operation failed', e.kind)
-          if (e.kind === 'addParticipantFailure') this.broadcast('call-notice', t(ADD_FAILED.unknown))
+          if (e.kind !== 'addParticipantFailure') return
+          // Eingeladen haben wir den Aufnahme-Bot, solange er fehlt und die Transkription startet
+          if (call.transcribe?.action === 'start' && !call.roster.transcriptBot()) this.transcribeEnded(call, call.transcribe, 'invite')
+          else this.broadcast('call-notice', t(ADD_FAILED.unknown))
         }
         return
       case 'retarget':
@@ -973,6 +1002,12 @@ export class CallManager {
   private rosterChanged(call: Call): void {
     // Nur im Anruf: Die erste Teilnehmerliste kommt schon mit der Antwort auf den Start
     if (call.ringing && call.phase === 'in-call' && !this.awaitingCallee(call)) this.stopRingback(call)
+    // Die Besprechung verlangt die Zustimmung zur Aufzeichnung: Bis sie da ist, schaltet der Dienst stumm, und Plenum
+    // lässt Mikrofon und Kamera aus (Teams: _stopAVOutput)
+    if (call.roster.consentMissing()) {
+      if (!call.muted) void this.setMuted(call, true)
+      if (call.cameraOn) void this.setCamera(call, false)
+    }
     const self = call.roster.self()
     if (self) {
       // Eingelassen: aus dem Wartebereich in den Anruf
@@ -991,6 +1026,13 @@ export class CallManager {
     if ((rec.recording || rec.transcribing || rec.compliance) && !call.recordingNoticed) {
       call.recordingNoticed = true
       this.broadcast('call-notice', rec.recording || rec.compliance ? t('Dieser Anruf wird aufgezeichnet.') : t('Dieser Anruf wird transkribiert.'))
+    }
+    const tr = call.transcribe
+    if (tr) {
+      const bot = call.roster.transcriptBot()
+      const active = bot?.state === 'Active'
+      if (tr.action === 'start' ? active : !active) this.transcribeEnded(call, tr)
+      else if (bot) void this.sendBotCommand(call, tr)
     }
     this.sendSourceId(call)
     this.updateMediaMapping(call)
@@ -1106,6 +1148,9 @@ export class CallManager {
       case 'shareEnded':
         if (call?.sharing) void this.setShare(call, false)
         return
+      case 'botData':
+        if (call) this.onBotData(call, e.data)
+        return
       default:
         return
     }
@@ -1216,6 +1261,7 @@ export class CallManager {
               : t('Anruf wird gestartet …')
         : call.title
     const rec = call.roster.recording()
+    const bot = call.roster.transcriptBot()
     const lobby = call.roster.lobby()
     const state: CallState = {
       accountId: call.acct.id,
@@ -1239,14 +1285,18 @@ export class CallManager {
         react: connected && !!s?.hasLink('sendMessage'),
         join: call.phase === 'prejoin',
         admit: connected && !!s?.hasLink('admit'),
-        muteParticipant: connected && !!s?.hasLink('mute')
+        muteParticipant: connected && !!s?.hasLink('mute'),
+        startTranscript: !rec.transcribing && !call.transcribe && this.mayTranscribe(call) && call.roster.transcriptionAllowed() && (!!bot || !!s?.canAddParticipants()),
+        stopTranscript: rec.transcribing && !call.transcribe && this.mayTranscribe(call) && !!bot
       },
       conversationId: call.conversationId,
       error: call.error,
       endText: call.endText,
       lobby: lobby.map((p) => ({ id: p.id, name: p.displayName || t('Teilnehmer') })),
       recording: rec.recording || rec.compliance,
-      transcribing: rec.transcribing
+      transcribing: rec.transcribing,
+      transcriptPending: call.transcribe?.action,
+      consent: call.roster.consentMissing()
     }
     this.state = state
     this.updateStats(state)
@@ -1290,12 +1340,22 @@ export class CallManager {
       case 'muteParticipant':
         void this.muteOther(call, arg)
         return
+      case 'startTranscript':
+        void this.transcribe(call, 'start')
+        return
+      case 'stopTranscript':
+        void this.transcribe(call, 'stop')
+        return
+      case 'consent':
+        void this.answerConsent(call, arg === 'yes')
+        return
       default:
         return
     }
   }
 
   private async setMuted(call: Call, muted: boolean): Promise<void> {
+    if (!muted && this.lacksConsent(call)) return
     // Vom Organisator stummgeschaltet: erst beim Dienst die Stummschaltung aufheben
     if (!muted && call.roster.self()?.serverMuted && call.session?.hasLink('unmute')) {
       await call.session.post('unmute', { from: call.self, mediaTypes: ['audio'] }).catch(() => undefined)
@@ -1307,6 +1367,7 @@ export class CallManager {
   }
 
   private async setCamera(call: Call, on: boolean): Promise<void> {
+    if (on && this.lacksConsent(call)) return
     try {
       await call.mediaReady
       const r = await this.media.cmd({ op: 'camera', on })
@@ -1396,6 +1457,105 @@ export class CallManager {
     return { ok: false, reason: 'unknown', error: t(ADD_FAILED.unknown) }
   }
 
+  // ---------- Live-Transkription und Zustimmung ----------
+
+  get transcript(): TranscriptEntry[] {
+    return this.call?.transcript.entries ?? []
+  }
+
+  // Starten und beenden nur im Hauptkonto, im Heimatmandanten (Teams: startTranscript, canSendTokenToBot). Gäste lesen mit.
+  private mayTranscribe(call: Call): boolean {
+    const tenant = call.link?.tenantId?.toLowerCase()
+    return call.phase === 'in-call' && !!call.session && !call.acct.record.parentId && (!tenant || tenant === call.acct.record.homeTenantId?.toLowerCase())
+  }
+
+  private botContext(call: Call, tr: Transcribing) {
+    return { callId: call.session?.callId ?? '', threadId: call.conversationId ?? '', title: call.title, organizerId: call.link?.organizerId, correlationId: tr.correlationId }
+  }
+
+  // Ohne Bot im Anruf erst einladen wie die Web-App; den Befehl schickt dann rosterChanged, sobald der Bot mit
+  // Adresse im Roster steht. Fertig ist es, wenn der Bot den neuen Zustand meldet.
+  private async transcribe(call: Call, action: 'start' | 'stop'): Promise<void> {
+    const s = call.session
+    if (!s || !this.state?.available[action === 'start' ? 'startTranscript' : 'stopTranscript']) return
+    const tr: Transcribing = { action, correlationId: randomUUID(), sent: false, timer: setTimeout(() => this.transcribeEnded(call, tr, 'timeout'), TRANSCRIBE_MS) }
+    call.transcribe = tr
+    this.publish()
+    if (call.roster.transcriptBot()) return this.sendBotCommand(call, tr)
+    const token = await call.acct.recorderToken()
+    if (call.transcribe !== tr) return
+    if (!token) return this.transcribeEnded(call, tr, 'token')
+    const res = await s.addParticipants([{ id: RECORDER_BOT }], botInvitation({ ...this.botContext(call, tr), token })).catch(() => undefined)
+    log.info('call: Aufnahme-Bot eingeladen', res?.status ?? 0)
+    if (!res || res.status >= 300) this.transcribeEnded(call, tr, 'invite')
+  }
+
+  private async sendBotCommand(call: Call, tr: Transcribing): Promise<void> {
+    const bot = call.roster.transcriptBot()
+    const s = call.session
+    if (tr.sent || !bot || !s) return
+    tr.sent = true
+    // Den Token bekommen nur bekannte Bots (transcriptBot) auf Microsoft-Hosts
+    if (!mayReceiveTokens(bot.commandUrl)) return this.transcribeEnded(call, tr, 'host')
+    const token = await call.acct.recorderToken()
+    if (!token) return this.transcribeEnded(call, tr, 'token')
+    const body = botCommand(tr.action, { ...this.botContext(call, tr), self: call.self })
+    // Wie Teams mehrmals, 10 s auseinander
+    for (let i = 1; call.transcribe === tr; i++) {
+      const headers = { authorization: `Bearer ${token}`, requestId: randomUUID(), 'X-Microsoft-Skype-Chain-ID': s.callId }
+      const status = await call.acct.engine.request('other', bot.commandUrl, { method: 'POST', headers, body, bare: true, timeout: 20_000 }).then(
+        (r) => r.status,
+        () => 0
+      )
+      log.info(`call: Transkription ${tr.action}, Versuch ${i}: HTTP ${status}`)
+      if (status >= 200 && status < 300) return
+      if (i === 3) return this.transcribeEnded(call, tr, 'command')
+      await new Promise((r) => setTimeout(r, 10_000))
+    }
+  }
+
+  // Start oder Stopp abgeschlossen, mit reason gescheitert
+  private transcribeEnded(call: Call, tr: Transcribing, reason?: string): void {
+    if (call.transcribe !== tr || this.call !== call) return
+    clearTimeout(tr.timer)
+    call.transcribe = undefined
+    if (reason) {
+      log.info(`call: Transkription ${tr.action} gescheitert (${reason})`)
+      if (tr.action === 'start') analytics.track('transcript_start_failed', { reason })
+      this.broadcast('call-notice', tr.action === 'start' ? t(TRANSCRIPT_FAILED[reason]) : t('Die Transkription ließ sich nicht beenden.'))
+    }
+    this.publish()
+  }
+
+  // Zeilen nur vom Bot-Endpunkt, der gerade transkribiert (Teams: handleTranscriptTextTrackData)
+  private onBotData(call: Call, data: BotData): void {
+    const bot = call.roster.transcriptBot()
+    if (bot?.state !== 'Active') return
+    const changed = call.transcript.add(data, {
+      bot: bot.participantId,
+      nameOf: (mri) => call.roster.participant(mri)?.displayName ?? call.acct.people.get(mri)?.displayName,
+      eventText: (started, name) =>
+        name
+          ? t(started ? '{name} hat die Transkription gestartet.' : '{name} hat die Transkription beendet.', { name })
+          : t(started ? 'Die Transkription wurde gestartet.' : 'Die Transkription wurde beendet.')
+    })
+    if (changed.length) this.broadcast('call-transcript', changed)
+  }
+
+  // Ohne die verlangte Zustimmung zur Aufzeichnung bleiben Mikrofon und Kamera aus (Teams: checkExplicitRecordingConsent)
+  private lacksConsent(call: Call): boolean {
+    if (!call.roster.consentMissing()) return false
+    this.broadcast('call-notice', t('Stimm erst der Aufzeichnung zu, dann kannst du Mikrofon und Kamera einschalten.'))
+    return true
+  }
+
+  // Danach hebt der Dienst seine Stummschaltung auf, einschalten muss man selbst
+  private async answerConsent(call: Call, given: boolean): Promise<void> {
+    const s = call.session
+    if (!s) return
+    await s.post('publishState', consentBody(call.self, s.nextPublishSeq(), given)).catch((e) => log.warn('consent failed', (e as Error).message))
+  }
+
   private async hangup(call: Call): Promise<void> {
     if (call.session && !call.session.ended) {
       await call.session.hangup()
@@ -1454,6 +1614,7 @@ export class CallManager {
   private finish(call: Call, delay: number): void {
     if (this.call !== call) return
     clearTimeout(call.connectionLost)
+    clearTimeout(call.transcribe?.timer)
     if (call.staged) this.endStaged(call, call.staged)
     const done = () => {
       if (this.call !== call) return
@@ -1463,6 +1624,7 @@ export class CallManager {
       this.media.close()
       this.streams = []
       this.sound.muted = false
+      if (call.transcript.entries.length) this.broadcast('call-transcript', [])
       this.state = null
       this.broadcast('call-state', null)
       clearTimeout(this.closeTimer)

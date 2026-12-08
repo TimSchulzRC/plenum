@@ -441,12 +441,12 @@ export class CallSession {
     return this.hasLink('addParticipant') || this.hasLink('addParticipantAndModality')
   }
 
-  // Weitere Personen einladen. In Meetings und Gruppenchats nimmt die Web-App addParticipantAndModality mit dem
-  // Chat, sonst addParticipant (aus 1:1 wird dabei ein Gruppenanruf).
-  addParticipants(to: { id: string; displayName?: string }[]): Promise<HttpReply> {
+  // Weitere Personen oder einen Bot (invitation mit botData) einladen. In Meetings und Gruppenchats nimmt die
+  // Web-App addParticipantAndModality mit dem Chat, sonst addParticipant (aus 1:1 wird dabei ein Gruppenanruf).
+  addParticipants(to: { id: string; displayName?: string }[], invitation?: object): Promise<HttpReply> {
     const viaChat = !!this.groupChat && this.hasLink('addParticipantAndModality')
     const link = viaChat || !this.hasLink('addParticipant') ? 'addParticipantAndModality' : 'addParticipant'
-    return this.post(link, addParticipantBody({ surl: this.surl(), session: this.sessionId, from: this.deps.self, to, groupChat: viaChat ? this.groupChat : null }))
+    return this.post(link, addParticipantBody({ surl: this.surl(), session: this.sessionId, from: this.deps.self, to, groupChat: viaChat ? this.groupChat : null, invitation }))
   }
 
   // ---------- Rückrufe ----------

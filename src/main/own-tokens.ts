@@ -96,6 +96,13 @@ export class OwnTokens {
     auth.keep(this.audiences)
   }
 
+  // Token für eine Zusatzfunktion bei Bedarf, nur im Hauptkonto (Heimatmandant). Fehlt er, bleibt das Konto
+  // angemeldet und fragt nicht nach einer neuen Anmeldung.
+  async token(audience: string): Promise<string | undefined> {
+    if (this.opts.guest) return undefined
+    return (await this.auth?.get(audience, true))?.token
+  }
+
   stop(): void {
     this.auth?.stop()
     this.authz?.stop()

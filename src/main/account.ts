@@ -70,6 +70,7 @@ import { mapAttendees } from '@shared/attendees'
 import { advanceHorizon, isActivityRead } from '@shared/activity-read'
 import { OlderCursors } from './older-cursors'
 import { ORGANIZATIONS, OwnTokens, type OwnFailure } from './own-tokens'
+import { RECORDER_RESOURCE } from '@shared/calling/transcript'
 import { openSignInWindow } from './sign-in'
 import { guestSession, parseTenants } from './tenants'
 import { compareText, getLocale, msg, t } from '@shared/i18n'
@@ -268,6 +269,11 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   get id(): string {
     return this.record.id
+  }
+
+  // Token für Microsofts Aufnahmedienst (Live-Transkription), nur Hauptkonto im Heimatmandanten
+  recorderToken(): Promise<string | undefined> {
+    return this.ownTokens.token(RECORDER_RESOURCE)
   }
 
   start(): void {

@@ -227,8 +227,9 @@ export class SilentAuth {
   }
 
   // Token holen: frischer im Speicher, sonst Refresh-Token, sonst stille Anmeldung. undefined, wenn es
-  // gerade nicht geht.
-  get(audience: string): Promise<OwnToken | undefined> {
+  // gerade nicht geht. optional: eine Ressource nur für eine Zusatzfunktion (Transkription). Ihr Fehler pausiert
+  // die übrigen Tokens nicht und verlangt keine neue Anmeldung.
+  get(audience: string, optional = false): Promise<OwnToken | undefined> {
     const aud = norm(audience)
     const fresh = this.current(aud)
     if (fresh) return Promise.resolve(fresh)
@@ -238,7 +239,7 @@ export class SilentAuth {
     // Audiences nacheinander: Die zweite nimmt dann den Refresh-Token der ersten statt einer zweiten Anmeldung
     const p = this.queue
       // Nach stop() oder clear() startet auch eine schon eingereihte Anfrage nicht mehr
-      .then(() => this.current(aud) ?? (this.stopped || this.now() < this.pausedUntil ? undefined : this.acquire(aud)))
+      .then(() => this.current(aud) ?? (this.stopped || this.now() < this.pausedUntil ? undefined : this.acquire(aud, optional)))
       .finally(() => this.running.delete(aud))
     this.running.set(aud, p)
     this.queue = p.catch(() => undefined)
@@ -351,13 +352,17 @@ export class SilentAuth {
     this.opts.onToken?.(t)
   }
 
-  private async acquire(aud: string): Promise<OwnToken | undefined> {
+  private async acquire(aud: string, optional: boolean): Promise<OwnToken | undefined> {
     try {
-      const t = (await this.viaRefresh(aud)) ?? (await this.viaAuthorize(aud))
+      const t = (await this.viaRefresh(aud, optional)) ?? (await this.viaAuthorize(aud))
       this.accept(aud, t)
       return t
     } catch (e) {
       const f: Failure = e instanceof AuthFailure ? e.failure : { kind: 'transient', reason: (e as Error).message?.slice(0, 120) || 'Fehler' }
+      if (optional) {
+        this.opts.log?.(`Eigener Token für ${hostOf(aud)} nicht verfügbar (${f.reason})`)
+        return undefined
+      }
       const now = this.now()
       if (f.kind === 'interaction') {
         this.refresh = undefined
@@ -377,7 +382,7 @@ export class SilentAuth {
     }
   }
 
-  private async viaRefresh(aud: string): Promise<OwnToken | undefined> {
+  private async viaRefresh(aud: string, optional: boolean): Promise<OwnToken | undefined> {
     const rt = this.refresh
     if (!rt || !this.redirectUri || rt.exp - this.now() < FRESH_MARGIN) return undefined
     const body = new URLSearchParams({ client_id: this.clientId, grant_type: 'refresh_token', refresh_token: rt.value, scope: scopeFor(aud), client_info: '1' })
@@ -386,7 +391,8 @@ export class SilentAuth {
     } catch (e) {
       // Refresh-Token verbraucht oder widerrufen: noch einmal still anmelden. Netzfehler gehen nach oben.
       if (e instanceof AuthFailure && e.failure.kind !== 'transient') {
-        this.refresh = undefined
+        // Lehnt Entra ID nur die Zusatz-Ressource ab, bleibt der Refresh-Token für die übrigen
+        if (!optional) this.refresh = undefined
         return undefined
       }
       throw e

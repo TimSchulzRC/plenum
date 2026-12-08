@@ -429,6 +429,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     saveNavState: (nav) => mainWindow.saveNav(nav),
     // Nur die Oberfläche des Hauptfensters (MainApp) ruft das auf
     restoreMainState: () => mainWindow.restore(),
+    getCallTranscript: () => calls.transcript,
     getIncomingCall: () => calls.incoming,
     teamsSound: (sound) => sounds.get(sound),
     answerIncoming: (call, mode) => calls.answer(call, mode),

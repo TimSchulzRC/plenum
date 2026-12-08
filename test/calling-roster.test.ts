@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Roster, admitBody, muteOthersBody, publishHandBody, reactionBody, removeHandBody, type CallFrom } from '../src/shared/calling/roster.ts'
+import { Roster, admitBody, consentBody, muteOthersBody, publishHandBody, reactionBody, removeHandBody, type CallFrom } from '../src/shared/calling/roster.ts'
+import { RECORDER_BOT } from '../src/shared/calling/transcript.ts'
 
 // Ausgedachte IDs und Namen
 const SELF = '8:orgid:00000000-0000-0000-0000-0000000000a1'
@@ -230,7 +231,7 @@ test('Eigener Zustand: Wartebereich, Einlass, Stummschaltung durch andere, eigen
     publishedStates: [{ stateType: 'raiseHands', stateId: 'own-hand', typeRank: 1, content: {} }]
   }, streams([['audio', 10, 'sendrecv', true]]))
   assert.equal(r.applyDelta({ type: 'Delta', sequenceNumber: 2, participants: { [SELF]: admitted } }), true)
-  assert.deepEqual(r.self(), { inLobby: false, inCall: true, serverMuted: true, handRaised: true, handStateId: 'own-hand' })
+  assert.deepEqual(r.self(), { inLobby: false, inCall: true, serverMuted: true, handRaised: true, handStateId: 'own-hand', consent: undefined })
 })
 
 test('Eigenes Gerät im Wartebereich, während ein anderes schon im Anruf ist', () => {
@@ -279,6 +280,56 @@ test('Aufnahme, Transkription und Compliance-Aufnahme über Bot-Metadaten', () =
   assert.deepEqual(r.recording(), { recording: false, transcribing: false, compliance: true })
 })
 
+test('Transkriptions-Bot: nur bekannte Bots mit Adresse, der transkribierende Endpunkt vor dem neuesten', () => {
+  const r = newRoster()
+  const fremd = inCall(BOT, 'Bot')
+  ;(fremd.endpoints as Record<string, any>)['ep-e5'].endpointMetadata = { commandUrl: 'https://bot.example/cmd' }
+  applyFull(r, { type: 'Delta', sequenceNumber: 1, participants: { [BOT]: fremd } })
+  assert.equal(r.transcriptBot(), undefined)
+  // Aufnahme-Bot während der Übergabe an einen neuen Endpunkt, Metadaten teils als JSON-Text
+  const ep = (participantId: string, meta: Record<string, unknown>) => ({ participantId, call: { mediaStreams: [] }, endpointMetadata: meta })
+  const rec = (version: number, oldState: string) => ({
+    state: 'active',
+    version,
+    details: { id: RECORDER_BOT, displayName: 'Recorder' },
+    endpoints: {
+      alt: ep('leg-alt', { commandUrl: 'https://alt.example/cmd', joinTime: '2026-12-07T10:00:00Z', processingModes: { realTimeTranscript: { state: oldState } } }),
+      neu: ep('leg-neu', { commandUrl: 'https://neu.example/cmd', joinTime: '2026-12-07T10:05:00Z', processingModes: JSON.stringify({ realTimeTranscript: { state: 'Inactive' } }) }),
+      ohne: ep('leg-ohne', { joinTime: '2026-12-07T11:00:00Z' })
+    }
+  })
+  r.applyDelta({ type: 'Delta', sequenceNumber: 2, participants: { [RECORDER_BOT]: rec(1, 'Inactive') } })
+  assert.deepEqual(r.transcriptBot(), { mri: RECORDER_BOT, participantId: 'leg-neu', commandUrl: 'https://neu.example/cmd', state: 'Inactive' })
+  r.applyDelta({ type: 'Delta', sequenceNumber: 3, participants: { [RECORDER_BOT]: rec(2, 'Active') } })
+  assert.deepEqual(r.transcriptBot(), { mri: RECORDER_BOT, participantId: 'leg-alt', commandUrl: 'https://alt.example/cmd', state: 'Active' })
+  assert.equal(r.recording().transcribing, true)
+})
+
+test('Zustimmung zur Aufzeichnung: verlangt laut meetingDetails, beantwortet in den eigenen Zuständen', () => {
+  const r = newRoster()
+  applyFull(r, { type: 'Delta', sequenceNumber: 1, participants: { [SELF]: inCall(SELF, 'Ich') } })
+  assert.equal(r.consentMissing(), undefined)
+  assert.equal(r.transcriptionAllowed(), true)
+  // Eingeschaltet, aber nicht aktiv verlangt: keine Frage
+  const details = (consentActivelyRequired: boolean, allowTranscription?: boolean) => ({
+    meetingDetails: { recordingConsentDetails: { explicitRecordingConsentEnabled: true, consentActivelyRequired }, meetingCapability: { allowTranscription } }
+  })
+  assert.equal(r.applyConversationUpdate(details(false, false)), true)
+  assert.equal(r.consentMissing(), undefined)
+  assert.equal(r.transcriptionAllowed(), false)
+  r.applyConversationUpdate(details(true))
+  assert.equal(r.consentMissing(), 'needed')
+  assert.equal(r.transcriptionAllowed(), true)
+  // Ohne meetingDetails bleibt der Stand
+  assert.equal(r.applyConversationUpdate({ links: {} }), false)
+  assert.equal(r.consentMissing(), 'needed')
+  r.applyDelta({ type: 'Delta', sequenceNumber: 2, participants: { [SELF]: inCall(SELF, 'Ich', { version: 2, publishedStates: [{ stateType: 'denyConsentToRecording', stateId: 's-1' }] }) } })
+  assert.equal(r.consentMissing(), 'denied')
+  r.applyDelta({ type: 'Delta', sequenceNumber: 3, participants: { [SELF]: inCall(SELF, 'Ich', { version: 3, publishedStates: [{ stateType: 'consentToRecording', stateId: 's-2' }] }) } })
+  assert.equal(r.consentMissing(), undefined)
+  assert.equal(r.self()?.consent, 'given')
+})
+
 const FROM: CallFrom = { id: SELF, displayName: 'Ich', endpointId: 'ep-a1', participantId: 'leg-a1', languageId: 'de-de' }
 const FROM_JSON = { id: SELF, displayName: 'Ich', endpointId: 'ep-a1', participantId: 'leg-a1', languageId: 'de-de' }
 
@@ -288,6 +339,7 @@ test('Body zum Heben und Senken der Hand', () => {
     publishedState: { content: {}, level: 'user', stateType: 'raiseHands', sequenceNumber: 1 }
   })
   assert.deepEqual(removeHandBody(FROM, 3, 'state-1'), { from: FROM_JSON, sequenceNumber: 3, scope: 'specified', stateIds: ['state-1'] })
+  assert.deepEqual(consentBody(FROM, 4, false).publishedState, { content: {}, level: 'user', stateType: 'denyConsentToRecording', sequenceNumber: 4 })
 })
 
 test('Body für eine Reaktion', () => {

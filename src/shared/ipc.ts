@@ -35,6 +35,7 @@ import type {
   Availability,
   CallDevices,
   TenantInfo,
+  TranscriptEntry,
   UpdateState
 } from './types'
 import type { McpInfo } from './mcp'
@@ -134,6 +135,8 @@ export interface ApiMethods {
   // Hauptfenster: Ansicht für den Hauptprozess merken, beim Start der Oberfläche zurückholen
   saveNavState(nav: SavedNav): void
   restoreMainState(): MainRestore
+  // Live-Transkript des laufenden Anrufs, soweit es angekommen ist
+  getCallTranscript(): TranscriptEntry[]
   getIncomingCall(): IncomingCall | null
   // Klassischer Teams-Ton (src/shared/teams-sounds.ts) als MP3, null ohne Datei
   teamsSound(sound: TeamsSound): Uint8Array | null
@@ -207,6 +210,8 @@ export interface EventMap {
   'display-sources-loading': true
   // Kurzer Hinweis im Anruffenster, z.B. wenn Teams das Teilen nicht startet
   'call-notice': string
+  // Neue oder gewachsene Zeilen des Live-Transkripts. Leer: neuer Anruf, Liste leeren.
+  'call-transcript': TranscriptEntry[]
   typing: { accountId: string; conversationId: string; mri: string; name: string }
   'activity-updated': { accountId: string }
   'update-state': UpdateState
