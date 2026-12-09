@@ -941,7 +941,7 @@ function startAgent(): void {
     broadcast('agent-action', a)
     return true
   }
-  const tools = plenumTools('agent_tool_called', (deps) => createAppTools({ accounts: deps.accounts, act }))
+  const tools = plenumTools('agent_tool_called', (deps) => createAppTools({ accounts: deps.accounts, act, primary: () => primaryAccountId([...accounts.values()].map((a) => a.record), settings.primaryAccountId) }))
   agent = new AgentService({
     dir: join(app.getPath('userData'), 'agent'),
     tools,

@@ -25,7 +25,7 @@ The agent is meant to do things, not to ask for every step. Settings › Agent h
 
 - **Automatic** (default). Claude Code's auto mode checks each step with its own classifier and asks only when it is unsure. Where Claude Code does not offer auto mode, it asks before changes, and the chat says so.
 - **Allow everything.** The agent never asks. It may do anything Claude Code may do on this computer and in your MCP servers.
-- **Always ask.** The agent asks before every step that changes something. Reading runs without asking.
+- **Always ask.** The agent asks before every step that changes something. Reading runs without asking, and so does whatever you allowed in Claude Code itself (allow rules in your Claude Code settings).
 
 Plenum's own tools that read or open a draft never ask, in any mode. A single chat can use another mode from the "…" menu in the agent header. The chat then shows the mode above the input until you switch back. The agent runs in its own working folder inside Plenum's app data, not in one of your projects.
 

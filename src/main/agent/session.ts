@@ -123,11 +123,14 @@ export class AgentSession {
   // setzt sie mit dem neuen Modus fort.
   async setMode(mode: AgentPermissionMode): Promise<void> {
     if (mode === this.mode || this.closed) return
+    const prev = this.mode
     this.mode = mode
     try {
       await this.q?.setPermissionMode(sdkPermissionMode(mode))
     } catch (e) {
       this.o.log('warn', `[agent] Modus nicht gewechselt: ${(e as Error).message}`)
+      // Es gilt weiter der alte Modus, die nächste Frage versucht es erneut
+      this.mode = prev
       if (!this.busy) this.close()
     }
   }

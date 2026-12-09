@@ -8,6 +8,8 @@ import { accountFor, findMail, label, mailAccounts, ToolError, type McpAccount, 
 
 export interface AppToolDeps {
   accounts(): McpAccount[]
+  // Hauptkonto aus Einstellungen › Konten, für neue Mails ohne Angabe
+  primary?(): string | undefined
   // false: Es gibt kein Fenster, das den Entwurf zeigen könnte
   act(action: AgentAction): boolean
 }
@@ -68,8 +70,9 @@ export function createAppTools(deps: AppToolDeps): ToolDef[] {
         }
         if (!to?.length && !cc?.length) throw new ToolError('Eine neue Mail braucht to oder cc')
         const { ready } = mailAccounts(toolDeps, args.account)
-        // Ohne Angabe das Hauptkonto: das erste ohne übergeordnetes Konto
-        const a = str(args.account) ? ready[0] : (ready.find((x) => !x.info().parentId) ?? ready[0])
+        // Ohne Angabe das Hauptkonto wie beim Verfassen von Hand, sonst das erste ohne übergeordnetes Konto
+        const primary = deps.primary?.()
+        const a = str(args.account) ? ready[0] : (ready.find((x) => x.id === primary) ?? ready.find((x) => !x.info().parentId) ?? ready[0])
         act({ kind: 'mail-draft', accountId: a.id, to, cc, subject: str(args.subject), markdown: body })
         return { opened: true, account: label(a), note: 'Der Entwurf ist in Plenum offen. Der Nutzer prüft und sendet ihn selbst.' }
       }

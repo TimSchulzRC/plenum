@@ -133,7 +133,7 @@ export function permissionModeLabel(mode: AgentPermissionMode): string {
 
 export function permissionModeHint(mode: AgentPermissionMode): string {
   if (mode === 'bypass') return t('Der Agent fragt nie. Er darf alles, was Claude Code auf diesem Rechner und in deinen MCP-Servern darf.')
-  if (mode === 'ask') return t('Der Agent fragt vor jedem Schritt, der etwas ändert. Lesen geht ohne Rückfrage.')
+  if (mode === 'ask') return t('Der Agent fragt vor jedem Schritt, der etwas ändert. Lesen geht ohne Rückfrage, ebenso, was du in Claude Code selbst erlaubt hast.')
   return t('Claude Code prüft jeden Schritt selbst und fragt nur, wenn er unsicher ist.')
 }
 
@@ -235,7 +235,8 @@ export function runAgentAction(a: AgentAction): void {
   }
   if (a.kind === 'chat-draft') {
     const key = draftKey(a.accountId, a.conversationId)
-    const html = markdownToMailHtml(a.markdown)
+    // Bereinigt wie Eingefügtes: Bilder laden nichts nach, Links nur ins Netz
+    const html = markdownHtml(a.markdown)
     const div = document.createElement('div')
     div.innerHTML = html
     setDraft(key, { html, text: div.innerText.trim() })

@@ -187,7 +187,10 @@ export class AgentService {
     const chat = (chatId && this.load(chatId)) || this.create(text, refs)
     const user: AgentItem = { kind: 'user', id: `u-${randomUUID()}`, text, refs }
     this.upsert(chat, user)
+    const epoch = this.epoch
     const resolved = await this.resolve(refs)
+    // Während der Bezüge ausgeschaltet: nichts mehr starten
+    if (epoch !== this.epoch) throw new Error('Der Agent wurde beendet')
     const prompt = agentPrompt(text, resolved, focus)
     let session = this.sessions.get(chat.id)
     if (!session?.alive) {
@@ -208,7 +211,11 @@ export class AgentService {
     this.sessions.get(chatId)?.answer(itemId, answer)
   }
 
+  // Zählt jedes shutdown(), damit eine Frage, die gerade ihre Bezüge lädt, danach nichts mehr startet
+  private epoch = 0
+
   shutdown(): void {
+    this.epoch++
     this.signIn?.cancel()
     for (const s of this.sessions.values()) s.close()
     for (const [id, timer] of this.saveTimers) {
@@ -269,7 +276,8 @@ export class AgentService {
 
   // Inhalt der Bezüge über dieselben Werkzeuge, die der Agent hat
   private async resolve(refs: AgentRef[]): Promise<ResolvedRef[]> {
-    const run = async (name: string, args: Record<string, unknown>): Promise<string> => {
+    // fromEnd: bei Chats zählen die neuesten Nachrichten, sie stehen am Ende
+    const run = async (name: string, args: Record<string, unknown>, fromEnd = false): Promise<string> => {
       const tool = this.d.tools.find((x) => x.name === name)
       if (!tool) throw new Error(`${name} fehlt`)
       const out = await tool.run(args)
@@ -277,13 +285,14 @@ export class AgentService {
         out && typeof out === 'object' && Array.isArray((out as { content?: unknown }).content)
           ? ((out as { content: { type: string; text?: string }[] }).content.find((c) => c.type === 'text')?.text ?? '')
           : JSON.stringify(out)
-      return text.length > MAX_CONTEXT ? `${text.slice(0, MAX_CONTEXT)}\n… (gekürzt, mehr über das Werkzeug)` : text
+      if (text.length <= MAX_CONTEXT) return text
+      return fromEnd ? `(gekürzt, ältere über das Werkzeug) …\n${text.slice(-MAX_CONTEXT)}` : `${text.slice(0, MAX_CONTEXT)}\n… (gekürzt, mehr über das Werkzeug)`
     }
     return Promise.all(
       refs.map(async (ref): Promise<ResolvedRef> => {
         try {
           if (ref.kind === 'mail') return { ref, content: await run('get_mail', { message_id: ref.id, account: ref.accountId, max_chars: 12_000 }) }
-          if (ref.kind === 'chat') return { ref, content: await run('get_messages', { conversation_id: ref.id, account: ref.accountId, limit: 40 }) }
+          if (ref.kind === 'chat') return { ref, content: await run('get_messages', { conversation_id: ref.id, account: ref.accountId, limit: 40 }, true) }
           return { ref }
         } catch (e) {
           return { ref, error: (e as Error).message }

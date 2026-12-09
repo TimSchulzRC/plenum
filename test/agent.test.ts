@@ -148,9 +148,9 @@ function account(id: string, upn: string, o: { parentId?: string; chats?: string
   } as unknown as McpAccount
 }
 
-function tools(accounts: McpAccount[], window = true) {
+function tools(accounts: McpAccount[], window = true, primary?: string) {
   const actions: AgentAction[] = []
-  const list = createAppTools({ accounts: () => accounts, act: (a) => (window ? (actions.push(a), true) : false) })
+  const list = createAppTools({ accounts: () => accounts, act: (a) => (window ? (actions.push(a), true) : false), primary: () => primary })
   const run = (name: string, args: Record<string, unknown>) => list.find((t) => t.name === name)!.run(args)
   return { run, actions }
 }
@@ -168,6 +168,12 @@ test('draft_mail for a new mail uses the main account and checks addresses', asy
   assert.equal((actions[0] as { accountId: string }).accountId, 'a1')
   await assert.rejects(run('draft_mail', { body: 'Hallo', to: ['Kim Beispiel'] }), /keine E-Mail-Adresse/)
   await assert.rejects(run('draft_mail', { body: 'Hallo' }), /braucht to oder cc/)
+})
+
+test('draft_mail for a new mail prefers the main account from the settings', async () => {
+  const { run, actions } = tools([account('a1', 'tim@firma.de', { mails: [] }), account('a2', 'tim@privat.de', { mails: [] })], true, 'a2')
+  await run('draft_mail', { body: 'Hallo', to: ['kim@beispiel.de'] })
+  assert.equal((actions[0] as { accountId: string }).accountId, 'a2')
 })
 
 test('draft_chat_message picks the account that knows the chat', async () => {

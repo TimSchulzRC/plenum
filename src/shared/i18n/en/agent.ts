@@ -50,7 +50,8 @@ export default {
   'Claude Code prüft jeden Schritt selbst und fragt nur, wenn er unsicher ist.': 'Claude Code checks each step itself and only asks when it is unsure.',
   'Der Agent fragt nie. Er darf alles, was Claude Code auf diesem Rechner und in deinen MCP-Servern darf.':
     'The agent never asks. It may do anything Claude Code may do on this computer and in your MCP servers.',
-  'Der Agent fragt vor jedem Schritt, der etwas ändert. Lesen geht ohne Rückfrage.': 'The agent asks before every step that changes something. Reading needs no approval.',
+  'Der Agent fragt vor jedem Schritt, der etwas ändert. Lesen geht ohne Rückfrage, ebenso, was du in Claude Code selbst erlaubt hast.':
+    'The agent asks before every step that changes something. Reading needs no approval, nor does anything you allowed in Claude Code itself.',
   'Rechte des Agenten': 'Agent permissions',
   'Ein einzelner Chat kann davon abweichen: im Menü oben in der Agent-Leiste.': 'A single chat can differ, from the menu at the top of the agent sidebar.',
   'Rechte in diesem Chat': 'Permissions in this chat',
