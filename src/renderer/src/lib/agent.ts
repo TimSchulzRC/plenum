@@ -43,6 +43,8 @@ interface AgentUi {
   useFocus: boolean
   // Per @ oder „Agent fragen“ angehängt, für die nächste Frage
   refs: AgentRef[]
+  // Noch nicht gesendeter Text der Eingabe
+  input: string
   error?: string
 }
 
@@ -54,7 +56,8 @@ export const useAgent = create<AgentUi>(() => ({
   items: {},
   focus: null,
   useFocus: true,
-  refs: []
+  refs: [],
+  input: ''
 }))
 
 export const sameRef = (a: AgentRef, b: AgentRef) => a.kind === b.kind && a.id === b.id && a.accountId === b.accountId

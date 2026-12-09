@@ -31,16 +31,16 @@ export function AgentView(): JSX.Element {
             </button>
           </Tooltip>
         </div>
-        <div className="list-scroll" role="list" aria-label={t('Frühere Chats')}>
+        <nav className="list-scroll" aria-label={t('Frühere Chats')}>
           {chats.length === 0 && <div className="folder-note">{t('Noch keine Chats')}</div>}
           {chats.map((c) => (
-            <button key={c.id} role="listitem" className={`folder-row agent-chat-row${c.id === chatId ? ' selected' : ''}`} disabled={!ready} onClick={() => void selectChat(c.id)}>
+            <button key={c.id} className={`folder-row agent-chat-row${c.id === chatId ? ' selected' : ''}`} aria-current={c.id === chatId || undefined} disabled={!ready} onClick={() => void selectChat(c.id)}>
               {c.running ? <Spinner size="extra-tiny" /> : <Chat20Regular />}
               <span className="name">{c.title || t('Neuer Chat')}</span>
               <span className="agent-chat-time">{listTime(c.updatedAt)}</span>
             </button>
           ))}
-        </div>
+        </nav>
         <PaneResizer column={COLUMNS.mailFolders} />
       </div>
       <div className="main-pane agent-page-main">

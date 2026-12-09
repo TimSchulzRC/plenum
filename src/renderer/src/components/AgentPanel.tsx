@@ -495,7 +495,9 @@ function Input({ running }: { running: boolean }): JSX.Element {
   const useFocus = useAgent((s) => s.useFocus)
   const refs = useAgent((s) => s.refs)
   const error = useAgent((s) => s.error)
-  const [text, setText] = useState('')
+  // Im Zustand des Agenten, damit Getipptes beim Wechsel zwischen Leiste und Seite bleibt
+  const text = useAgent((s) => s.input)
+  const setText = (input: string) => useAgent.setState({ input })
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null)
   const [sel, setSel] = useState(0)
   const area = useRef<HTMLTextAreaElement>(null)
