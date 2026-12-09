@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { attachmentPlan, loadCompose, recipients, saveCompose, type ComposeDraft } from '../src/renderer/src/lib/mail-compose.ts'
+import { attachmentPlan, getCompose, loadCompose, recipients, saveCompose, startCompose, type ComposeDraft } from '../src/renderer/src/lib/mail-compose.ts'
+import type { MailMessage } from '../src/shared/types.ts'
 
 function memoryStorage(limit = Infinity) {
   const data = new Map<string, string>()
@@ -114,4 +115,29 @@ test('Anhänge: nur Neues hochladen, Entferntes am Entwurf löschen, Signaturbil
 test('Empfänger: Chips und getippte Adressen, ohne Doppelte', () => {
   const r = recipients(draft({ toText: 'KIM@fabrikam.de, robin@fabrikam.de', ccText: 'kein-mail' }))
   assert.deepEqual(r, { to: ['kim@fabrikam.de', 'robin@fabrikam.de'], cc: [] })
+})
+
+test('Entwurf des Agenten: Vorgaben ersetzen Empfänger, die Antwort behält Betreff und Zitat', () => {
+  const source = {
+    id: 'm1',
+    accountId: 'a',
+    subject: 'Wartungsvertrag',
+    from: { name: 'Kim', address: 'kim@fabrikam.example' },
+    to: [{ name: 'Robin', address: 'robin@contoso.example' }],
+    cc: [],
+    received: NOW,
+    preview: 'Hallo Robin'
+  } as unknown as MailMessage
+  const prefill = { to: ['kim@fabrikam.example', 'alex@northwind.example'], subject: 'Neu', html: '<p>Dienstag passt.</p>', text: 'Dienstag passt.' }
+  const reply = getCompose(startCompose({ kind: 'reply', accountId: 'a', source, me: ['robin@contoso.example'], prefill }))!
+  assert.deepEqual(reply.to, [{ address: 'kim@fabrikam.example', name: 'Kim' }, { address: 'alex@northwind.example', name: undefined }])
+  assert.equal(reply.subject, 'AW: Wartungsvertrag')
+  assert.equal(reply.sourceId, 'm1')
+  assert.equal(reply.html, '<p>Dienstag passt.</p>')
+  assert.equal(reply.text, 'Dienstag passt.')
+  // Schon geändert: wird als Entwurf gespeichert und fällt beim Schließen nicht weg
+  assert.equal(reply.touched, true)
+  const fresh = getCompose(startCompose({ kind: 'new', accountId: 'a', prefill }))!
+  assert.equal(fresh.subject, 'Neu')
+  assert.equal(getCompose(startCompose({ kind: 'new', accountId: 'a' }))!.touched, false)
 })
