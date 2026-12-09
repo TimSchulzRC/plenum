@@ -92,6 +92,9 @@ export class PersonContacts {
     const errors: string[] = []
     const accounts = this.d.accounts()
     const calendars = await this.calendarsFor(accounts)
+    // Experiment inzwischen aus: keine Mailabfragen mehr starten, nichts merken
+    const off = () => this.d.active?.() === false
+    if (off()) return out
     const small = new Set<string>()
     await Promise.all(
       accounts.map(async (a) => {
@@ -149,7 +152,7 @@ export class PersonContacts {
     out.lastContact = lastContactOf(out, now, small)
     out.events = out.events.slice(0, 12)
     if (errors.length) out.errors = errors
-    this.remember(person.id, out.lastContact ?? { at: 0, kind: 'mail', checkedAt: now })
+    if (!off()) this.remember(person.id, out.lastContact ?? { at: 0, kind: 'mail', checkedAt: now })
     return out
   }
 

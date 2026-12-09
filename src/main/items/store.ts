@@ -70,16 +70,18 @@ function readText(path: string): string {
   }
 }
 
-// Änderungen und die höchste Version, die eine Zeile geschrieben hat
+// Änderungen und die höchste Version, die eine Zeile geschrieben hat. Es zählen nur Zeilen mit
+// Zeilenende: Was nach dem letzten \n steht, ist abgerissen, auch wenn es sich als JSON lesen lässt.
 function parseLog(text: string): { changes: Change[]; version: number } {
   const changes: Change[] = []
   let version = 0
-  for (const line of text.split('\n')) {
+  for (const line of text.split('\n').slice(0, -1)) {
     if (!line.trim()) continue
     try {
-      const l = JSON.parse(line) as LogLine
-      if (!Array.isArray(l.changes) || !l.changes.every(isChange)) continue
+      const l = JSON.parse(line) as Partial<LogLine>
+      // Die Version zuerst: Eine neuere schreibt ihre Zeilen vielleicht anders
       version = Math.max(version, Number(l.v) || 1)
+      if (!Array.isArray(l.changes) || !l.changes.every(isChange)) continue
       changes.push(...l.changes)
     } catch {
       // Abgerissene Zeile nach einem Absturz: die ganze Aktion fällt weg

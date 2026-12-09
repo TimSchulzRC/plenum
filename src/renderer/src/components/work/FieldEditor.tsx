@@ -9,7 +9,7 @@ import { type ItemSource, progress } from '@shared/items/query'
 import { PERSON, optionName, typeSingular } from '@shared/items/system'
 import { formatNumber, isEmail, parseLocalNumber, personEmails } from '@shared/items/values'
 import { api } from '../../api'
-import { createItem } from '../../lib/items'
+import { createItem, notify } from '../../lib/items'
 import { contactText, ItemChip, optionTone, SourceChip, StatusIcon, ToneBadge } from './parts'
 
 interface Props {
@@ -76,8 +76,13 @@ function TextEditor({ field, value, onChange, readOnly, inputMode }: Props & { i
     focused.current = false
     if (text.trim() === shown.trim()) return
     if (!text.trim()) return onChange(null)
-    // Zahlen in der Sprache der App lesen; was keine Zahl ist, lehnt der Hauptprozess mit Grund ab
-    if (field.kind === 'number') return onChange(parseLocalNumber(text) ?? text.trim())
+    // Zahlen in der Sprache der App lesen. Was hier keine Zahl ist, geht nicht an die freiere Lesart des Hauptprozesses.
+    if (field.kind === 'number') {
+      const n = parseLocalNumber(text)
+      if (n !== undefined) return onChange(n)
+      setText(shown)
+      return notify({ text: t('„{value}“ ist keine Zahl', { value: text.trim() }), tone: 'error' })
+    }
     // Mehrere Werte durch Komma getrennt, der Hauptprozess prüft sie
     onChange(field.multiple ? text.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean) : text.trim())
   }

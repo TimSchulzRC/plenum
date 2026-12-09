@@ -206,8 +206,29 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
     }
   }, [accountId, team.id, channel.id])
 
-  // Den Beitrag zeigen, bei einer Antwort seinen Thread öffnen. Steht der Beitrag nicht in der Liste
-  // aus dem Zwischenspeicher, entscheidet die frische Liste. Ältere Beiträge lädt der Kanal nicht nach.
+  // Mitglieder schon beim Öffnen laden, damit das erste @ sie sofort zeigt
+  useEffect(() => {
+    void api.getChannelMembers(accountId, team.id, channel.id).catch(() => undefined)
+  }, [accountId, team.id, channel.id])
+  const mentionSearch = useCallback((q: string) => searchMentions(accountId, team.id, channel.id, q), [accountId, team.id, channel.id])
+
+  useEffect(() => {
+    setLoading(!channelCache.peek(cacheKey(accountId, channel.id)))
+    stick.current = true
+    void load()
+    const off = onEvent('conversation-updated', (e) => {
+      if (e.accountId === accountId && e.conversationIds.includes(channel.id)) void load()
+    })
+    const t = setInterval(() => void load(), 45_000)
+    return () => {
+      off()
+      clearInterval(t)
+    }
+  }, [accountId, channel.id, load])
+
+  // Den Beitrag zeigen, bei einer Antwort seinen Thread öffnen. Steht der Beitrag nicht in der Liste aus
+  // dem Zwischenspeicher, entscheidet die frische Liste. Ältere Beiträge lädt der Kanal nicht nach.
+  // Muss nach dem Effekt darüber stehen, der das Kleben am Ende einschaltet, sonst gewinnt der.
   useEffect(() => {
     if (!focusId) return
     const thread =
@@ -228,26 +249,6 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
       setOpenId(thread.id)
     }
   }, [focusId, focusThread, threads, loaded, tab, accountId, stick, scroller])
-
-  // Mitglieder schon beim Öffnen laden, damit das erste @ sie sofort zeigt
-  useEffect(() => {
-    void api.getChannelMembers(accountId, team.id, channel.id).catch(() => undefined)
-  }, [accountId, team.id, channel.id])
-  const mentionSearch = useCallback((q: string) => searchMentions(accountId, team.id, channel.id, q), [accountId, team.id, channel.id])
-
-  useEffect(() => {
-    setLoading(!channelCache.peek(cacheKey(accountId, channel.id)))
-    stick.current = true
-    void load()
-    const off = onEvent('conversation-updated', (e) => {
-      if (e.accountId === accountId && e.conversationIds.includes(channel.id)) void load()
-    })
-    const t = setInterval(() => void load(), 45_000)
-    return () => {
-      off()
-      clearInterval(t)
-    }
-  }, [accountId, channel.id, load])
 
   useEffect(() => {
     if (tab !== 'posts') return

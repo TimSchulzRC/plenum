@@ -61,9 +61,9 @@ function fakeAccount(): McpAccount {
     id: 'a1',
     info: () => ({ id: 'a1', upn: 'me@example.org', displayName: 'Ich', status: 'ready' }),
     chats: () => CHATS,
-    teams: () => [],
+    teams: () => [{ id: 'team1', displayName: 'Relaunch', unread: false, channels: [{ id: '19:general@thread.tacv2', teamId: 'team1', displayName: 'Allgemein', isGeneral: true, unread: false }] }],
     name: (mri: string) => people.find((p) => p.mri === mri)?.displayName,
-    messages: async () => ({ items: [{ id: 'c1', conversationId: '19:anna-me', type: 'Text', kind: 'text', from: '8:orgid:anna', fromName: 'Anna Berg', isMine: false, time: NOW - 5 * H, html: '', text: 'Bitte die Folien bis Montag', reactions: [], attachments: [] }] }),
+    messages: async (conv: string) => conv === '19:general@thread.tacv2;messageid=t1' ? { items: [{ id: 'r7', conversationId: '19:general@thread.tacv2', type: 'Text', kind: 'text', from: '8:orgid:anna', fromName: 'Anna Berg', isMine: false, time: NOW - H, html: '', text: 'Hosting klären wir Donnerstag', reactions: [], attachments: [], parentId: 't1' }] } : ({ items: [{ id: 'c1', conversationId: '19:anna-me', type: 'Text', kind: 'text', from: '8:orgid:anna', fromName: 'Anna Berg', isMine: false, time: NOW - 5 * H, html: '', text: 'Bitte die Folien bis Montag', reactions: [], attachments: [] }] }),
     calendar: async () => EVENTS,
     hasMail: () => true,
     mail: async (id: string) => {
@@ -166,6 +166,14 @@ test('create_item: Quelle aus einer Chat-Nachricht', async () => {
   assert.equal(src.title, 'Anna Berg')
   assert.equal(src.text, 'Bitte die Folien bis Montag')
   assert.equal(src.from, 'Anna Berg')
+  // Antwort im Kanal mit thread_id wie bei get_messages: Der Beitrag bleibt für den Sprung zurück
+  const reply = await call('create_item', { database: 'task', title: 'Hosting', source: { conversation_id: '19:general@thread.tacv2', message_id: 'r7', thread_id: 't1' } })
+  const [ch] = asSources(items.item(reply.created.id)!.values[F.source])
+  assert.ok(ch.kind === 'chat')
+  assert.equal(ch.threadId, 't1')
+  assert.equal(ch.channel, true)
+  assert.equal(ch.text, 'Hosting klären wir Donnerstag')
+  assert.equal((await call('get_item', { id: reply.created.id })).values.Quelle[0].thread_id, 't1')
   cleanup()
 })
 
@@ -343,6 +351,25 @@ test('Personenseite: Mails, Einzelchats, Termine und Letzter Kontakt aus den Kon
 
   const last = lastContactOf({ mails: [], chats: [{ accountId: 'a1', conversationId: 'g', title: 'Gruppe', at: NOW - H, kind: 'group' }], events: [{ accountId: 'a1', id: 'e', subject: 'Groß', start: NOW - DAY, end: NOW - DAY + H }] }, NOW, new Set())
   assert.equal(last, undefined)
+
+  // Experiment geht aus, während der Kalender lädt: keine Mailabfrage mehr, nichts gemerkt
+  let on = true
+  let queries = 0
+  const base = fakeAccount()
+  const slow = Object.assign(Object.create(base), {
+    calendar: async () => {
+      on = false
+      return EVENTS
+    },
+    mailQuery: async (q: { search?: string }) => {
+      queries++
+      return base.mailQuery(q as never)
+    }
+  }) as McpAccount
+  const off = new PersonContacts({ accounts: () => [slow], now: () => NOW, active: () => on })
+  await off.refresh([anna])
+  assert.equal(queries, 0)
+  assert.equal(off.get(anna.id), undefined)
   cleanup()
 })
 

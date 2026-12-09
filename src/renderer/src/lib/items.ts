@@ -158,69 +158,73 @@ export function notify(notice: Notice | null, ms = 6000): void {
   if (notice) noticeTimer = setTimeout(() => useItems.setState({ notice: null }), ms)
 }
 
-function fail(e: unknown): never {
-  notify({ text: ipcErrorText(e), tone: 'error' }, 8000)
-  throw e
-}
-
 // ---------- Ändern ----------
 
-export async function createItem(input: NewItem, from: ItemFrom, opts: { select?: boolean; createPeople?: boolean } = {}): Promise<Item> {
+// Antwort und Fehler einer Änderung nur zeigen, wenn das Experiment seitdem nicht aus war.
+// Sonst füllte eine späte Antwort die eben geleerten Daten wieder.
+async function mutate<T>(call: () => Promise<T>, then: (r: T) => void): Promise<T> {
+  const gen = generation
   try {
-    const item = await api.createItem(input, { createPeople: opts.createPeople })
-    // Nicht auf das Ereignis warten: Der neue Eintrag soll gleich offen sein
-    apply({ seq: 0, items: [item] })
-    track('item_created', { type: typeKind(input.type), from })
-    if (opts.select) useItems.setState({ selected: item.id })
-    return item
+    const r = await call()
+    if (gen === generation) then(r)
+    return r
   } catch (e) {
-    return fail(e)
+    if (gen === generation) notify({ text: ipcErrorText(e), tone: 'error' }, 8000)
+    throw e
   }
 }
 
-export async function updateItem(id: string, patch: ItemPatch, opts: { createPeople?: boolean } = {}): Promise<Item> {
-  try {
-    const item = await api.updateItem(id, patch, opts)
-    apply({ seq: 0, items: [item] })
-    return item
-  } catch (e) {
-    return fail(e)
-  }
+export function createItem(input: NewItem, from: ItemFrom, opts: { select?: boolean; createPeople?: boolean } = {}): Promise<Item> {
+  return mutate(
+    () => api.createItem(input, { createPeople: opts.createPeople }),
+    (item) => {
+      // Nicht auf das Ereignis warten: Der neue Eintrag soll gleich offen sein
+      apply({ seq: 0, items: [item] })
+      track('item_created', { type: typeKind(input.type), from })
+      if (opts.select) useItems.setState({ selected: item.id })
+    }
+  )
+}
+
+export function updateItem(id: string, patch: ItemPatch, opts: { createPeople?: boolean } = {}): Promise<Item> {
+  return mutate(
+    () => api.updateItem(id, patch, opts),
+    (item) => apply({ seq: 0, items: [item] })
+  )
 }
 
 export async function deleteItem(id: string): Promise<void> {
   const before = useItems.getState().items[id]
-  try {
-    const item = await api.deleteItem(id)
-    apply({ seq: 0, items: [item] })
-    if (useItems.getState().selected === id) useItems.setState({ selected: null })
-    track('item_deleted', { type: typeKind(item.type) })
-    notify({ text: t('„{title}“ gelöscht', { title: before?.title || t('Ohne Namen') }), action: { label: t('Rückgängig'), run: () => void restoreItem(id) } })
-  } catch (e) {
-    fail(e)
-  }
+  await mutate(
+    () => api.deleteItem(id),
+    (item) => {
+      apply({ seq: 0, items: [item] })
+      if (useItems.getState().selected === id) useItems.setState({ selected: null })
+      track('item_deleted', { type: typeKind(item.type) })
+      notify({ text: t('„{title}“ gelöscht', { title: before?.title || t('Ohne Namen') }), action: { label: t('Rückgängig'), run: () => void restoreItem(id) } })
+    }
+  )
 }
 
 export async function restoreItem(id: string): Promise<void> {
-  try {
-    const item = await api.restoreItem(id)
-    apply({ seq: 0, items: [item] })
-    notify(null)
-  } catch (e) {
-    fail(e)
-  }
+  await mutate(
+    () => api.restoreItem(id),
+    (item) => {
+      apply({ seq: 0, items: [item] })
+      notify(null)
+    }
+  )
 }
 
-export async function typeOp(op: TypeOp): Promise<TypeDef[]> {
-  try {
-    const types = await api.itemTypeOp(op)
-    apply({ seq: 0, types })
-    if (op.op === 'createType') track('database_created', { fields: op.type.fields?.length ?? 0 })
-    if (op.op === 'addField') track('field_added', { kind: op.field.kind, type: typeKind(op.type) })
-    return types
-  } catch (e) {
-    return fail(e)
-  }
+export function typeOp(op: TypeOp): Promise<TypeDef[]> {
+  return mutate(
+    () => api.itemTypeOp(op),
+    (types) => {
+      apply({ seq: 0, types })
+      if (op.op === 'createType') track('database_created', { fields: op.type.fields?.length ?? 0 })
+      if (op.op === 'addField') track('field_added', { kind: op.field.kind, type: typeKind(op.type) })
+    }
+  )
 }
 
 // ---------- Öffnen ----------

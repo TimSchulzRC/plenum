@@ -204,6 +204,8 @@ function writeMirror(ctx: OpsContext, item: Item, field: FieldDef, ids: string[]
   const target = ctx.type(field.target!)
   const back = target?.fields.find((f) => f.id === field.mirror)
   if (!target || !back) return
+  // Sonst überschriebe die Gegenseite die übrigen Änderungen am Eintrag selbst
+  if (ids.includes(item.id)) throw new ValueError(`„${item.title}“ lässt sich nicht mit sich selbst verknüpfen`)
   const current = new Set(mirrorIds(ctx, item, field))
   const wanted = new Set(ids)
   for (const x of ctx.items()) {

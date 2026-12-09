@@ -185,5 +185,6 @@ export default {
   'Aufgaben, Projekte und Personen': 'Tasks, projects and people',
   'Eigene Aufgaben mit Heute-Ansicht, Projekte, Personen und eigene Datenbanken, auch aus Mails und Chats. Alles bleibt auf diesem Rechner. Agent und MCP können sie lesen und ändern.':
     'Your own tasks with a Today view, projects, people and custom databases, also from mail and chats. Everything stays on this computer. The agent and MCP can read and change them.',
-  'Mit Status: Einträge lassen sich erledigen und auf dem Board verschieben': 'With status: entries can be completed and moved on the board'
+  'Mit Status: Einträge lassen sich erledigen und auf dem Board verschieben': 'With status: entries can be completed and moved on the board',
+  '„{value}“ ist keine Zahl': '"{value}" is not a number'
 }

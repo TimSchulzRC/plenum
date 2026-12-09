@@ -69,7 +69,7 @@ function wrap<T>(fn: () => T): T {
 
 function sourceOut(s: SourceRef): Record<string, unknown> {
   if (s.kind === 'mail') return { kind: 'mail', account: s.mailbox ?? s.accountId, message_id: s.id, subject: s.subject, from: s.from, at: localIso(s.at), link: `plenum://mail/${encodeURIComponent(s.mailbox ?? s.accountId)}/${encodeURIComponent(s.id)}` }
-  if (s.kind === 'chat') return { kind: 'chat', account: s.mailbox ?? s.accountId, conversation_id: s.conversationId, message_id: s.messageId, title: s.title, from: s.from, text: s.text, at: localIso(s.at), link: `plenum://chat/${encodeURIComponent(s.mailbox ?? s.accountId)}/${encodeURIComponent(s.conversationId)}` }
+  if (s.kind === 'chat') return { kind: 'chat', account: s.mailbox ?? s.accountId, conversation_id: s.conversationId, message_id: s.messageId, thread_id: s.threadId, title: s.title, from: s.from, text: s.text, at: localIso(s.at), link: `plenum://chat/${encodeURIComponent(s.mailbox ?? s.accountId)}/${encodeURIComponent(s.conversationId)}` }
   return { kind: 'event', account: s.mailbox ?? s.accountId, event_id: s.id, subject: s.subject, start: localIso(s.at) }
 }
 
@@ -251,12 +251,15 @@ async function sourceArg(deps: ItemToolDeps, v: unknown): Promise<SourceRef | un
     const channel = team?.channels.find((c) => c.id === conv)
     const ref: SourceRef = { kind: 'chat', accountId: a.id, mailbox: a.info().upn, conversationId: conv, title: chat?.title ?? (channel ? `${team!.displayName} › ${channel.displayName}` : undefined), channel: !!channel || undefined, teamId: team?.id }
     const messageId = str(o.message_id)
+    // Antwort im Kanal: der Beitrag, wie get_messages ihn als thread_id nimmt
+    const threadId = channel ? str(o.thread_id) : undefined
+    if (threadId && threadId !== messageId) ref.threadId = threadId
     if (messageId) {
       ref.messageId = messageId
       try {
-        const page = await a.messages(conv, 50)
+        const page = await a.messages(threadId ? `${conv};messageid=${threadId}` : conv, 50)
         const m = page.items.find((x) => x.id === messageId)
-        if (m) Object.assign(ref, { from: m.fromName, text: m.text.slice(0, 280), at: m.time }, channel && m.parentId && m.parentId !== m.id ? { threadId: m.parentId } : {})
+        if (m) Object.assign(ref, { from: m.fromName, text: m.text.slice(0, 280), at: m.time }, channel && !ref.threadId && m.parentId && m.parentId !== m.id ? { threadId: m.parentId } : {})
       } catch {
         // Ohne Text geht es auch
       }
@@ -432,8 +435,8 @@ export function createItemTools(deps: ItemToolDeps): ToolDef[] {
           values: { type: 'object', description: 'Feldname → Wert, z. B. { "Fällig": "Freitag", "Priorität": "Hoch", "Projekt": "Website", "Zuständig": "anna@example.com" }', additionalProperties: true },
           source: {
             type: 'object',
-            description: 'Herkunft: { "mail_id": "…" } oder { "conversation_id": "…", "message_id": "…" } oder { "event_id": "…" }, dazu optional account',
-            properties: { mail_id: { type: 'string' }, conversation_id: { type: 'string' }, message_id: { type: 'string' }, event_id: { type: 'string' }, account: { type: 'string' } },
+            description: 'Herkunft: { "mail_id": "…" } oder { "conversation_id": "…", "message_id": "…" } (bei einer Antwort im Kanal dazu thread_id wie bei get_messages) oder { "event_id": "…" }, dazu optional account',
+            properties: { mail_id: { type: 'string' }, conversation_id: { type: 'string' }, message_id: { type: 'string' }, thread_id: { type: 'string' }, event_id: { type: 'string' }, account: { type: 'string' } },
             additionalProperties: false
           }
         },
@@ -466,7 +469,7 @@ export function createItemTools(deps: ItemToolDeps): ToolDef[] {
           body: { type: 'string' },
           append_body: { type: 'string', description: 'Markdown, das unten angehängt wird (Notiz, Gesprächsergebnis)' },
           values: { type: 'object', additionalProperties: true },
-          add_source: { type: 'object', properties: { mail_id: { type: 'string' }, conversation_id: { type: 'string' }, message_id: { type: 'string' }, event_id: { type: 'string' }, account: { type: 'string' } }, additionalProperties: false }
+          add_source: { type: 'object', properties: { mail_id: { type: 'string' }, conversation_id: { type: 'string' }, message_id: { type: 'string' }, thread_id: { type: 'string' }, event_id: { type: 'string' }, account: { type: 'string' } }, additionalProperties: false }
         },
         ['id']
       ),

@@ -218,6 +218,7 @@ export class AgentService {
   delete(id: string): void {
     this.sessions.get(id)?.close()
     this.sessions.delete(id)
+    this.sessionLab.delete(id)
     this.chats.delete(id)
     clearTimeout(this.saveTimers.get(id))
     this.saveTimers.delete(id)

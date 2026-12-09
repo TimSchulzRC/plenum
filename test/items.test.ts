@@ -228,6 +228,11 @@ test('Zwei Gegenseiten auf denselben Eintrag in einem Schritt: beide Schreibvorg
     s.update(p.id, { values: { [F.tasks]: [t.id], [reviews.id]: [t.id] } }, USER)
     assert.deepEqual(s.item(t.id)!.values[F.assignee], [p.id])
     assert.deepEqual(s.item(t.id)!.values[reviewer.id], [p.id])
+    // Über eine Gegenseite mit sich selbst verknüpfen geht nicht
+    s.typeOp({ op: 'addField', type: TASK, field: { name: 'Blockiert durch', kind: 'relation', target: TASK, multiple: true, inverseName: 'Blockiert' } }, USER)
+    const blocks = s.type(TASK)!.fields.find((f) => f.name === 'Blockiert')!
+    assert.throws(() => s.update(t.id, { title: 'Vertrag prüfen', values: { [blocks.id]: [t.id] } }, USER), /mit sich selbst/)
+    assert.equal(s.item(t.id)!.title, 'Vertrag lesen')
   })
 })
 
@@ -274,6 +279,7 @@ test('Zahlen aus dem Eingabefeld in der Sprache der App', () => {
   assert.equal(parseLocalNumber('1,234', 'en'), 1234)
   assert.equal(parseLocalNumber('1,234.5', 'en'), 1234.5)
   assert.equal(parseLocalNumber('1,5', 'en'), 1.5)
+  assert.equal(parseLocalNumber('12,34.5', 'en'), undefined)
   assert.equal(parseLocalNumber('-3', 'de'), -3)
   assert.equal(parseLocalNumber('drei', 'de'), undefined)
   assert.equal(parseLocalNumber('', 'de'), undefined)
@@ -328,6 +334,12 @@ test('Speicher: Protokoll vor dem Stand, nach Absturz nachgespielt, abgerissene 
     s = new ItemService({ backend: new FileItemsStore(dir), now: () => NOW, snapshotDelay: 10_000 })
     assert.deepEqual(s.item(t.id)!.values.project, undefined)
     assert.equal(s.lastSeq, at)
+    // Auch eine vollständige Zeile ohne Zeilenende gilt als abgerissen: nie nachgespielt, beim nächsten Start nicht anders
+    appendFileSync(join(dir, 'changes.jsonl'), half)
+    s = new ItemService({ backend: new FileItemsStore(dir), now: () => NOW, snapshotDelay: 10_000 })
+    assert.deepEqual(s.item(t.id)!.values.project, undefined)
+    s = new ItemService({ backend: new FileItemsStore(dir), now: () => NOW, snapshotDelay: 10_000 })
+    assert.equal(s.lastSeq, at)
     s.flush()
     const snap = JSON.parse(readFileSync(join(dir, 'items.json'), 'utf8'))
     assert.equal(snap.format, 'plenum-items')
@@ -363,6 +375,10 @@ test('Speicher: kaputter Stand fällt auf die Sicherung zurück, neuere Version 
     rmSync(join(dir, 'items.json'))
     rmSync(join(dir, 'items.json.bak'))
     appendFileSync(join(dir, 'changes.jsonl'), JSON.stringify({ v: ITEMS_VERSION + 1, changes: [] }) + '\n')
+    s = new ItemService({ backend: new FileItemsStore(dir), now: () => NOW })
+    assert.equal(s.readOnly, true)
+    // … auch in einem anderen Zeilenformat
+    writeFileSync(join(dir, 'changes.jsonl'), JSON.stringify({ v: ITEMS_VERSION + 1, ops: [{ kind: 'neu' }] }) + '\n')
     s = new ItemService({ backend: new FileItemsStore(dir), now: () => NOW })
     assert.equal(s.readOnly, true)
   } finally {
