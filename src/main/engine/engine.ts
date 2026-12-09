@@ -1,4 +1,4 @@
-import { session, type Session } from 'electron'
+import { net, session, type Session } from 'electron'
 import { EventEmitter } from 'node:events'
 import { TokenStore, type Family } from './tokens'
 import { mayReceiveTokens } from './hosts'
@@ -134,6 +134,39 @@ export class Engine extends EventEmitter<EngineEvents> {
     const credentials = init.bare || family === 'graph' || family === 'outlook' || init.omitCookies ? 'omit' : 'include'
     const signal = init.timeout ? AbortSignal.timeout(init.timeout) : undefined
     return this.ses.fetch(url, { method: init.method ?? 'GET', headers, body, credentials, signal } as RequestInit)
+  }
+
+  // Ziel einer Weiterleitung, ohne ihr zu folgen: Graph nennt so vorsignierte Adressen (etwa für in PDF
+  // umgewandelte Dateien). Der Token geht nur an url, nie an das Ziel. Fehler mit HTTP-Status in status.
+  redirectTarget(family: Family, url: string, timeout = 60_000): Promise<string> {
+    return new Promise((resolve, reject) => {
+      if (!mayReceiveTokens(url)) return reject(new Error('Kein Microsoft-Host'))
+      let done = false
+      const finish = (f: () => void) => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        f()
+      }
+      const req = net.request({ url, session: this.ses, credentials: 'omit', redirect: 'manual' })
+      for (const [k, v] of Object.entries(this.tokens.headersFor(family))) req.setHeader(k, v)
+      req.setHeader(OWN_REQUEST_HEADER, '1')
+      const timer = setTimeout(() => {
+        req.abort()
+        finish(() => reject(new Error('Zeitüberschreitung')))
+      }, timeout)
+      req.on('redirect', (_status, _method, location) => {
+        req.abort()
+        finish(() => resolve(location))
+      })
+      req.on('response', (res) => {
+        res.on('data', () => undefined)
+        req.abort()
+        finish(() => reject(Object.assign(new Error(`${family} ${res.statusCode}`), { status: res.statusCode })))
+      })
+      req.on('error', (e) => finish(() => reject(e)))
+      req.end()
+    })
   }
 
   destroy(): void {

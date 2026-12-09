@@ -13,6 +13,7 @@ export type Column = {
 export const COLUMNS = {
   // Seitenleiste von Chat, Teams, Aktivität und Anrufe: eine Breite für alle, damit beim Wechsel nichts springt
   list: { cssVar: '--list-width', key: 'pane.list', min: 260, max: 560 },
+  // Ordnerspalte in Mail, auch die Seitenleiste in Dateien (gleiche Klasse mail-folders)
   mailFolders: { cssVar: '--mail-folders-width', key: 'pane.mailFolders', min: 200, max: 420 },
   mailList: { cssVar: '--mail-list-width', key: 'pane.mailList', min: 280, max: 720 },
 } satisfies Record<string, Column>

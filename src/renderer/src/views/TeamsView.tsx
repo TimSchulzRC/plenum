@@ -6,6 +6,7 @@ import type { Channel, ChannelThread, Message, Person, Team } from '@shared/type
 import { api, onEvent } from '../api'
 import { AccountChip, PersonAvatar, TeamAvatar } from '../components/Avatars'
 import { Composer, type ComposerHandle } from '../components/Composer'
+import { DriveBrowser } from '../components/DriveBrowser'
 import { MessageItem } from '../components/MessageItem'
 import { PaneResizer } from '../components/PaneResizer'
 import { COLUMNS } from '../lib/pane-width'
@@ -159,6 +160,12 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
   const [error, setError] = useState<string>()
   // Wie in Teams öffnet ein Beitrag seinen Thread rechts neben dem Kanal
   const [openId, setOpenId] = useState<string>()
+  // Reiter „Beiträge“ oder „Dateien“. Die Beiträge bleiben beim Wechsel geladen.
+  const [tab, setTab] = useState<'posts' | 'files'>('posts')
+  // Gelesen markieren und Mitteilungen zurückhalten nur, solange die Beiträge zu sehen sind
+  const postsShown = useRef(true)
+  postsShown.current = tab === 'posts'
+  const guest = useStore((s) => !!s.accounts.find((a) => a.id === accountId)?.parentId)
   const threadComposer = useRef<ComposerHandle>(null)
   const names = useCallback((m: string) => personName(snapshot, m), [snapshot])
   // Wie ein Chat: Beiträge nach ihrer Zeit, neue Antworten schieben einen Beitrag nicht nach unten
@@ -174,7 +181,7 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
       setError(undefined)
       const last = t[t.length - 1]
       const lastMsg = last ? (last.replies[last.replies.length - 1] ?? last.root) : undefined
-      if (lastMsg && conversationVisible()) void api.markRead(accountId, channel.id, lastMsg.id).catch(() => undefined)
+      if (lastMsg && conversationVisible() && postsShown.current) void api.markRead(accountId, channel.id, lastMsg.id).catch(() => undefined)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -192,7 +199,6 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
     setLoading(!channelCache.peek(cacheKey(accountId, channel.id)))
     stick.current = true
     void load()
-    setConversationFocus({ accountId, conversationId: channel.id })
     const off = onEvent('conversation-updated', (e) => {
       if (e.accountId === accountId && e.conversationIds.includes(channel.id)) void load()
     })
@@ -200,9 +206,14 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
     return () => {
       off()
       clearInterval(t)
-      setConversationFocus({})
     }
   }, [accountId, channel.id, load])
+
+  useEffect(() => {
+    if (tab !== 'posts') return
+    setConversationFocus({ accountId, conversationId: channel.id })
+    return () => setConversationFocus({})
+  }, [tab, accountId, channel.id])
 
   const openThread = (id: string) => {
     setOpenId(id)
@@ -240,13 +251,35 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
               <div className="title">{channel.displayName}</div>
               <div className="subtitle">{team.displayName}</div>
             </div>
-            <div className="tabs">
-              <button className="tab active">{t('Beiträge')}</button>
+            <div className="tabs" role="tablist">
+              <button
+                role="tab"
+                aria-selected={tab === 'posts'}
+                className={`tab ${tab === 'posts' ? 'active' : ''}`}
+                onClick={() => {
+                  stick.current = true
+                  postsShown.current = true
+                  setTab('posts')
+                  // Was im Reiter „Dateien“ ankam, jetzt als gelesen markieren
+                  void load()
+                }}
+              >
+                {t('Beiträge')}
+              </button>
+              <button role="tab" aria-selected={tab === 'files'} className={`tab ${tab === 'files' ? 'active' : ''}`} onClick={() => setTab('files')}>
+                {t('Dateien')}
+              </button>
             </div>
             <AccountChip />
           </div>
         </div>
-        <div className="messages" ref={scroller} onScroll={onScroll}>
+        {tab === 'files' &&
+          (guest ? (
+            <div className="empty-state">{t('Dateien aus Gastmandanten zeigt Plenum noch nicht.')}</div>
+          ) : (
+            <DriveBrowser accountId={accountId} root={{ kind: 'channel', channelId: channel.id }} rootName={channel.displayName} />
+          ))}
+        <div className="messages" ref={scroller} onScroll={onScroll} style={tab === 'posts' ? undefined : { display: 'none' }}>
           <div className="messages-inner">
             {loading && threads.length === 0 && (
               <div style={{ padding: 40, display: 'flex', justifyContent: 'center' }}>
@@ -258,20 +291,22 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
             {rows}
           </div>
         </div>
-        <Composer
-          withSubject
-          placeholder={t('Nachricht in {channel}', { channel: channel.displayName })}
-          draftKey={draftKey(accountId, channel.id)}
-          mentionSearch={mentionSearch}
-          gifSearch={(q) => api.searchGifs(accountId, q)}
-          onSend={async (p) => {
-            await api.sendMessage(accountId, channel.id, p.html, { subject: p.subject, importance: p.importance, files: p.files })
-            stick.current = true
-            setTimeout(() => void load(), 800)
-          }}
-        />
+        <div style={{ display: tab === 'posts' ? 'contents' : 'none' }}>
+          <Composer
+            withSubject
+            placeholder={t('Nachricht in {channel}', { channel: channel.displayName })}
+            draftKey={draftKey(accountId, channel.id)}
+            mentionSearch={mentionSearch}
+            gifSearch={(q) => api.searchGifs(accountId, q)}
+            onSend={async (p) => {
+              await api.sendMessage(accountId, channel.id, p.html, { subject: p.subject, importance: p.importance, files: p.files })
+              stick.current = true
+              setTimeout(() => void load(), 800)
+            }}
+          />
+        </div>
       </div>
-      {open && (
+      {tab === 'posts' && open && (
         <ThreadPane
           key={open.id}
           thread={open}

@@ -19,6 +19,7 @@ import { initStore, useCurrent, useStore, type View } from './store'
 import { ActivityView } from './views/ActivityView'
 import { CalendarView } from './views/CalendarView'
 import { CallsView } from './views/CallsView'
+import { FilesView } from './views/FilesView'
 import { MailView } from './views/MailView'
 import { ChatView } from './views/ChatView'
 import { TeamsView } from './views/TeamsView'
@@ -26,7 +27,7 @@ import { mod } from './lib/platform'
 
 initStore()
 
-const KEYS: Record<string, View> = { '1': 'activity', '2': 'chat', '3': 'mail', '4': 'calendar', '5': 'calls' }
+const KEYS: Record<string, View> = { '1': 'activity', '2': 'chat', '3': 'mail', '4': 'calendar', '5': 'calls', '6': 'files' }
 
 // Der iCloud-Dialog steht außerhalb, damit er offen bleibt, wenn der Willkommensbildschirm mit dem
 // ersten Konto der normalen Ansicht weicht
@@ -78,14 +79,15 @@ function MainContent(): JSX.Element {
 
   if (accounts.length === 0 && icloud.length === 0) return <Welcome />
 
-  // Mail, Aktivität und Anrufe zeigen alle Konten und warten nicht auf das ausgewählte. Der Kalender auch,
+  // Mail, Dateien, Aktivität und Anrufe zeigen alle Konten und warten nicht auf das ausgewählte. Der Kalender auch,
   // sobald ein iCloud-Kalender dabei ist. Mit nur einem Konto bleibt es bei der Ladeanzeige mit Anmeldeknopf.
-  const allAccounts = view === 'mail' || (view === 'calendar' && icloud.length > 0) || (accounts.length > 1 && (view === 'activity' || view === 'calls'))
+  const allAccounts = view === 'mail' || view === 'files' || (view === 'calendar' && icloud.length > 0) || (accounts.length > 1 && (view === 'activity' || view === 'calls'))
   let content: JSX.Element
   if (view === 'mail') content = <MailView />
   else if (view === 'calendar' && allAccounts) content = <CalendarView />
-  // Nur iCloud: Chats, Teams, Aktivität und Anrufe gibt es dort nicht
+  // Nur iCloud: Chats, Teams, Dateien, Aktivität und Anrufe gibt es dort nicht
   else if (accounts.length === 0) content = <NoMicrosoft />
+  else if (view === 'files') content = <FilesView />
   else if (!snapshot && !allAccounts) content = <Loading />
   else if (view === 'chat') content = <ChatView />
   else if (view === 'teams') content = <TeamsView />

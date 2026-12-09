@@ -4,6 +4,7 @@ import type { ICloudAccount } from './icloud/account'
 import { classify } from './engine/tokens'
 import { mayReceiveTokens } from './engine/hosts'
 import { log } from './log'
+import { previewPdf } from './preview-files'
 
 export const MEDIA_SCHEME = 'tmimg'
 
@@ -47,10 +48,17 @@ function remember(key: string, e: CacheEntry): void {
 // tmimg://mailavatar/<accountId>/<mailadresse>?name=..   tmimg://proxy/<accountId>/x?u=<url>
 // tmimg://mailcid/<accountId>/<content-id>?m=<messageId>: eingebettetes Bild einer Mail
 // iCloud-Konten liefern nur eingebettete Bilder ihrer Mails, Profilbilder gibt es dort nicht.
+// tmimg://preview/<id>/<Name>.pdf: PDF der Dateivorschau (preview-files.ts)
 export function handleMediaProtocol(getAccount: (id: string) => AccountService | undefined, getICloud: (id: string) => ICloudAccount | undefined): void {
   protocol.handle(MEDIA_SCHEME, async (req) => {
     const u = new URL(req.url)
     const [, accountId, rawId] = u.pathname.split('/')
+    if (u.host === 'preview') {
+      // Nur PDF, nie etwas, das als Seite liefe
+      const data = previewPdf(accountId)
+      if (!data) return new Response(null, { status: 404 })
+      return new Response(Buffer.from(data), { status: 200, headers: { 'content-type': 'application/pdf', 'cache-control': 'no-store' } })
+    }
     const acct = getAccount(accountId)
     const mailAcct = acct ?? getICloud(accountId)
     if (!mailAcct) return new Response(null, { status: 404 })
