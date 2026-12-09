@@ -81,6 +81,10 @@ test('Zu groß für den Speicher: ohne Zitat, alte und kaputte Einträge fallen 
   const tight = memoryStorage(4000)
   saveCompose(tight, { c1: draft({ draftId: 'AAMkEntwurf', template: 'x'.repeat(5000), savedRev: 2 }), c4: draft({ cid: 'c4', kind: 'new', sourceId: undefined }) })
   assert.deepEqual(Object.keys(loadCompose(tight, NOW)), ['c4'])
+  // Was nur hier steht, geht vor einer Antwort, die ohnehin auf dem Server liegt
+  const one = memoryStorage(3000)
+  saveCompose(one, { c5: draft({ cid: 'c5', draftId: 'AAMkFertig', template: 'z'.repeat(4000), savedRev: 3 }), c6: draft({ cid: 'c6', draftId: 'AAMkOffen', template: 'w'.repeat(1500), savedRev: 1 }) })
+  assert.deepEqual(Object.keys(loadCompose(one, NOW)), ['c6'])
   s.setItem('mail.compose', JSON.stringify([draft({ updated: NOW - 31 * 86_400_000 }), { cid: 1 }, null]))
   assert.deepEqual(loadCompose(s, NOW), {})
   s.setItem('mail.compose', '{kaputt')

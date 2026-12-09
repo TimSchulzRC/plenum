@@ -119,10 +119,14 @@ export function saveCompose(s: Storage | undefined, items: Record<string, Compos
     try {
       s.setItem(STORAGE_KEY, JSON.stringify(slim))
     } catch {
-      // Immer noch zu groß: so viele wie passen, kleine zuerst. Der Rest bleibt bis zum Beenden im Speicher,
-      // was davon schon gespeichert war, liegt auf dem Server.
+      // Immer noch zu groß: so viele wie passen, zuerst was nur hier steht, dann kleine zuerst. Ohne die, die
+      // loadCompose ohnehin verwirft. Der Rest bleibt bis zum Beenden im Speicher, sein letzter Stand liegt auf dem Server.
       const fit: unknown[] = []
-      for (const d of [...slim].sort((a, b) => JSON.stringify(a).length - JSON.stringify(b).length)) {
+      const unsynced = (d: (typeof slim)[number]) => (d.savedRev === d.rev ? 1 : 0)
+      const order = slim
+        .filter((d) => d.kind === 'new' || !d.draftId || d.whole || 'template' in d)
+        .sort((a, b) => unsynced(a) - unsynced(b) || JSON.stringify(a).length - JSON.stringify(b).length)
+      for (const d of order) {
         try {
           s.setItem(STORAGE_KEY, JSON.stringify([...fit, d]))
           fit.push(d)
