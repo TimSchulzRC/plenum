@@ -60,6 +60,9 @@ test('Zustand und Prüfung des Zeitraums', () => {
   assert.equal(outOfOfficeProblem({ ...base, end: base.start }, now), 'range')
   assert.equal(outOfOfficeProblem(base, Date.UTC(2026, 11, 11)), 'past')
   assert.equal(outOfOfficeProblem({ ...base, status: 'disabled', end: 0 }, now), undefined)
+  // Ohne interne Antwort zeigt Teams den Status nicht
+  assert.equal(outOfOfficeProblem({ ...base, status: 'alwaysEnabled', internalMessage: '<div><br></div>' }, now), 'message')
+  assert.equal(outOfOfficeProblem({ ...base, status: 'disabled', internalMessage: '' }, now), undefined)
 })
 
 test('Nachricht: HTML aus Outlook als Text und zurück, unverändert bleibt das HTML', () => {

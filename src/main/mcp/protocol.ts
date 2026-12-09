@@ -107,8 +107,8 @@ export class McpProtocol {
             title: t.title,
             description: t.description,
             inputSchema: t.inputSchema,
-            // Fast alle Werkzeuge lesen nur. Die schreibenden ändern nur eigene Einstellungen, nichts geht verloren.
-            annotations: { title: t.title, readOnlyHint: !t.writes, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+            // Fast alle Werkzeuge lesen nur. Das schreibende (Abwesenheit) ersetzt gespeicherte Antworttexte.
+            annotations: { title: t.title, readOnlyHint: !t.writes, destructiveHint: !!t.writes, idempotentHint: !t.writes, openWorldHint: true }
           }))
         }
       case 'tools/call': {

@@ -3,6 +3,7 @@
 // und zeigt dann den lila Status „Nicht im Büro“.
 import type { OutOfOffice, OutOfOfficeAudience, OutOfOfficeStatus } from '@shared/types'
 import type { MailApi } from './mail'
+import { replyText } from '@shared/out-of-office'
 
 const STATUS: OutOfOfficeStatus[] = ['disabled', 'alwaysEnabled', 'scheduled']
 const AUDIENCE: OutOfOfficeAudience[] = ['none', 'contactsOnly', 'all']
@@ -98,8 +99,11 @@ export function automaticRepliesUrl(api: MailApi, write = false): string {
   return write ? 'https://outlook.office.com/api/v2.0/me/MailboxSettings' : 'https://outlook.office.com/api/v2.0/me/MailboxSettings/AutomaticRepliesSetting'
 }
 
-// Prüft einen Zeitraum, bevor er an Exchange geht. Rückgabe: Schlüssel der Fehlermeldung oder nichts.
-export function outOfOfficeProblem(o: OutOfOffice, now: number): 'range' | 'past' | undefined {
+// Prüft Antwort und Zeitraum, bevor sie an Exchange gehen. Rückgabe: Schlüssel der Fehlermeldung oder nichts.
+// Ohne interne Antwort zeigt Teams den Status nicht (so steht es in der Hilfe zu Teams).
+export function outOfOfficeProblem(o: OutOfOffice, now: number): 'message' | 'range' | 'past' | undefined {
+  if (o.status === 'disabled') return undefined
+  if (!replyText(o.internalMessage)) return 'message'
   if (o.status !== 'scheduled') return undefined
   if (o.start == null || o.end == null || !(o.end > o.start)) return 'range'
   if (o.end <= now) return 'past'

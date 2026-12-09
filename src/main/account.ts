@@ -1324,12 +1324,14 @@ export class AccountService extends EventEmitter<AccountEvents> {
   // Exchange schaltet die Antworten im Zeitraum selbst ein und aus, Teams zeigt dann „Nicht im Büro“ (lila)
   async setOutOfOffice(o: OutOfOffice): Promise<OutOfOffice> {
     const problem = outOfOfficeProblem(o, Date.now())
+    if (problem === 'message') throw new Error(t('Ohne Antwort an deine Organisation zeigt Teams „Nicht im Büro“ nicht.'))
     if (problem) throw new Error(problem === 'range' ? t('Das Ende muss nach dem Beginn liegen') : t('Das Ende liegt in der Vergangenheit.'))
-    await this.api.setAutomaticReplies(o)
+    const res = await this.api.setAutomaticReplies(o)
     log.info(`[${this.id}] Abwesenheit gesetzt: ${o.status}`)
     // Teams übernimmt den Status mit etwas Verzögerung aus Exchange
     for (const ms of [5_000, 30_000, 120_000]) setTimeout(() => void this.refreshPresence(), ms)
-    return this.getOutOfOffice()
+    // Graph und Outlook antworten mit den geänderten Einstellungen, ein zweiter Abruf könnte scheitern
+    return res?.automaticRepliesSetting ? parseAutomaticReplies(res.automaticRepliesSetting) : o
   }
 
   // ---------- Snapshot ----------

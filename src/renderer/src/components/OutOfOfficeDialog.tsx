@@ -102,7 +102,18 @@ export function OutOfOfficeDialog({ accounts, accountId: initial, onClose }: { a
   const set = (patch: Partial<Form>) => setForm((f) => (f ? { ...f, ...patch } : f))
   const start = form ? localTime(form.startDate, form.startTime) : 0
   const end = form ? localTime(form.endDate, form.endTime) : 0
-  const problem = !form?.on || !form.scheduled ? undefined : end <= start ? t('Das Ende muss nach dem Beginn liegen') : end <= Date.now() ? t('Das Ende liegt in der Vergangenheit.') : undefined
+  const timeProblem =
+    !form?.on || !form.scheduled
+      ? undefined
+      : !form.startDate || !form.startTime || !form.endDate || !form.endTime
+        ? t('Beginn und Ende angeben')
+        : end <= start
+          ? t('Das Ende muss nach dem Beginn liegen')
+          : end <= Date.now()
+            ? t('Das Ende liegt in der Vergangenheit.')
+            : undefined
+  const messageProblem = form?.on && !form.message.trim() ? t('Ohne Antwort an deine Organisation zeigt Teams „Nicht im Büro“ nicht.') : undefined
+  const problem = timeProblem ?? messageProblem
 
   const save = async () => {
     if (!form || !loaded || problem) return
@@ -181,7 +192,7 @@ export function OutOfOfficeDialog({ accounts, accountId: initial, onClose }: { a
                         </Field>
                       </div>
                       <div className="new-event-row">
-                        <Field label={t('Ende')} validationMessage={form.on ? problem : undefined}>
+                        <Field label={t('Ende')} validationMessage={timeProblem}>
                           <Input disabled={locked || !form.on} type="date" min={form.startDate} value={form.endDate} onChange={(_e, d) => set({ endDate: d.value })} />
                         </Field>
                         <Field label={t('Uhrzeit')}>
@@ -190,7 +201,7 @@ export function OutOfOfficeDialog({ accounts, accountId: initial, onClose }: { a
                       </div>
                     </>
                   )}
-                  <Field label={t('Antwort an Personen in deiner Organisation')} hint={t('Teams zeigt sie auch als Notiz auf deinem Profil.')}>
+                  <Field label={t('Antwort an Personen in deiner Organisation')} hint={t('Teams zeigt sie auch als Notiz auf deinem Profil.')} validationMessage={messageProblem}>
                     <Textarea disabled={locked} rows={4} resize="vertical" value={form.message} onChange={(_e, d) => set({ message: d.value })} placeholder={t('Ich bin bis … nicht erreichbar.')} />
                   </Field>
                   <Checkbox

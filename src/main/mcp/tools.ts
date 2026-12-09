@@ -107,6 +107,7 @@ export function parseTime(v: unknown, field: string): number | undefined {
 function parseWhen(v: unknown, field: string, now: number): number | undefined {
   const m = typeof v === 'string' ? v.trim().match(/^(\d{1,2}):(\d{2})$/) : null
   if (!m) return parseTime(v, field)
+  if (Number(m[1]) > 23 || Number(m[2]) > 59) throw new ToolError(`${field}: „${m[0]}“ ist keine Uhrzeit`)
   const d = new Date(now)
   d.setHours(Number(m[1]), Number(m[2]), 0, 0)
   return d.getTime()
@@ -1231,12 +1232,14 @@ export function createTools(deps: ToolDeps): ToolDef[] {
           end: { type: 'string', description: 'Ende (ISO 8601 oder HH:MM für heute). Ohne start und end: an, bis man sie ausschaltet.' },
           message: { type: 'string', description: 'Antwort an Personen in der eigenen Organisation (Text, Zeilenumbrüche erlaubt)' },
           external_audience: { type: 'string', enum: AUDIENCES, description: 'Antwort nach außen: none, contactsOnly oder all' },
-          external_message: { type: 'string', description: 'Antwort nach außen. Fehlt sie bei neu eingeschalteter Antwort nach außen, gilt message.' }
+          external_message: { type: 'string', description: 'Antwort nach außen. Fehlt sie, schaltet der Aufruf die Antwort nach außen ein und ist noch keine gespeichert, gilt message.' }
         },
         ['enabled']
       ),
       run: async (args) => {
         if (typeof args.enabled !== 'boolean') throw new ToolError('enabled fehlt (true oder false)')
+        // Alle Hauptkonten nur ohne account, nie wegen eines leeren oder falschen Werts
+        if (args.account !== undefined && !str(args.account)) throw new ToolError('account muss eine E-Mail-Adresse, ein Name oder eine id sein. Für alle Hauptkonten account weglassen.')
         const t0 = now()
         const start = parseWhen(args.start, 'start', t0)
         const end = parseWhen(args.end, 'end', t0)
@@ -1253,7 +1256,10 @@ export function createTools(deps: ToolDeps): ToolDef[] {
           try {
             const current = await a.outOfOffice()
             const nextAudience = (audience as OutOfOfficeAudience | undefined) ?? current.externalAudience
-            const externalText = externalMessage ?? (nextAudience !== 'none' && current.externalAudience === 'none' && message != null ? message : undefined)
+            // Die interne Antwort nur, wenn dieser Aufruf die Antwort nach außen einschaltet und noch keine gespeichert ist
+            const switchedOn = !!audience && audience !== 'none' && current.externalAudience === 'none'
+            const savedExternal = !!replyText(current.externalMessage) || /<img\b/i.test(current.externalMessage)
+            const externalText = externalMessage ?? (switchedOn && !savedExternal && message != null ? message : undefined)
             const next: OutOfOffice = {
               status: !args.enabled ? 'disabled' : end != null ? 'scheduled' : 'alwaysEnabled',
               start: args.enabled && end != null ? (start ?? t0) : undefined,

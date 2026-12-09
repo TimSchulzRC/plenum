@@ -667,6 +667,28 @@ test('set_out_of_office: ohne Zeitraum dauerhaft an, aus behält die Texte, Fehl
   assert.match((await call('set_out_of_office', { enabled: true, end: '2026-11-25T10:00:00+01:00' })).error!, /end muss nach start/)
   assert.match((await call('set_out_of_office', { enabled: false, end: '2026-11-26' })).error!, /enabled: true/)
   assert.match((await call('set_out_of_office', { enabled: true, external_audience: 'jeder' })).error!, /external_audience/)
+  assert.match((await call('set_out_of_office', { enabled: true, start: '15:60', end: '2026-11-26' })).error!, /keine Uhrzeit/)
+  // Ein falscher account-Wert gilt nie als „alle Konten“
+  for (const account of ['', ['a1']]) assert.match((await call('set_out_of_office', { enabled: false, account })).error!, /account/)
+})
+
+test('set_out_of_office: eine gespeicherte Antwort nach außen bleibt, neue nur ohne gespeicherte', async () => {
+  const ooo: OutOfOffice = { status: 'disabled', internalMessage: '', externalMessage: '<div>Extern</div>', externalAudience: 'none' }
+  const work = fakeAccount({ id: 'a1', upn: 'tim@firma.de', chats: [], messages: {}, ooo })
+  const call = oooSetup([work])
+  await call('set_out_of_office', { enabled: true, message: 'Intern', external_audience: 'all' })
+  assert.equal((await work.outOfOffice()).externalMessage, '<div>Extern</div>')
+  const empty = fakeAccount({ id: 'b1', upn: 'tim@verein.org', chats: [], messages: {} })
+  await oooSetup([empty])('set_out_of_office', { enabled: true, message: 'Intern', external_audience: 'all' })
+  assert.equal((await empty.outOfOffice()).externalMessage, '<div>Intern</div>')
+  // Schon an nach außen, aber ohne Text: bleibt leer
+  const on = fakeAccount({ id: 'c1', upn: 'tim@firma.de', chats: [], messages: {}, ooo: { status: 'disabled', internalMessage: '', externalMessage: '', externalAudience: 'all' } })
+  await oooSetup([on])('set_out_of_office', { enabled: true, message: 'Intern' })
+  assert.equal((await on.outOfOffice()).externalMessage, '')
+  // Ein Bild als einzige gespeicherte Antwort bleibt, auch wenn der Aufruf nach außen einschaltet
+  const logo = fakeAccount({ id: 'd1', upn: 'tim@firma.de', chats: [], messages: {}, ooo: { status: 'disabled', internalMessage: '', externalMessage: '<img src="cid:logo">', externalAudience: 'none' } })
+  await oooSetup([logo])('set_out_of_office', { enabled: true, message: 'Intern', external_audience: 'all' })
+  assert.equal((await logo.outOfOffice()).externalMessage, '<img src="cid:logo">')
 })
 
 test('get_out_of_office: abgelaufener Zeitraum heißt expired', async () => {

@@ -270,6 +270,7 @@ export default {
   'Teams zeigt dich in dieser Zeit als „Nicht im Büro“. Exchange schaltet das selbst ein und aus, Plenum muss dafür nicht laufen.':
     'Teams shows you as "Out of office" during this time. Exchange turns it on and off by itself, Plenum doesn\'t need to be running.',
   'Nur in diesem Zeitraum': 'Only during this time',
+  'Beginn und Ende angeben': 'Enter a start and an end',
   'Uhrzeit': 'Time',
   'Antwort an Personen in deiner Organisation': 'Reply to people in your organization',
   'Teams zeigt sie auch als Notiz auf deinem Profil.': 'Teams also shows it as a note on your profile.',
