@@ -10,7 +10,7 @@ English · [Deutsch](README.de.md)
 Plenum is an open-source desktop client for Microsoft Teams with mail and calendar in the same window. It talks to Teams, Outlook and Microsoft Graph directly, without a Teams web app running inside. It runs on macOS and Linux. Windows is planned.
 
 - **All accounts at once.** Several Microsoft accounts and guest tenants in one window, with notifications from all of them and no tenant switching.
-- **Teams data for AI agents.** A local MCP server lets Claude Code and Codex read your chats, calendar and mail. It needs no app registration and no admin consent.
+- **Teams data for AI agents.** A local MCP server lets Claude Code and Codex read your chats, calendar and mail. It uses your normal Teams sign-in and generally works wherever Teams on the web works for you.
 - **One inbox, one calendar.** Mail and events from all accounts together, including iCloud.
 
 <picture>

@@ -5,7 +5,7 @@
 Plenum ist ein quelloffener Desktop-Client für Microsoft Teams mit Mail und Kalender im selben Fenster. Die App spricht Teams, Outlook und Microsoft Graph direkt an, ohne dass eine Teams-Web-App mitläuft. Sie läuft auf macOS und Linux. Windows ist geplant.
 
 - **Alle Konten gleichzeitig.** Mehrere Microsoft-Konten und Gastmandanten in einem Fenster, mit Mitteilungen aus allen und ohne Mandantenwechsel.
-- **Teams-Daten für KI-Agenten.** Über einen lokalen MCP-Server lesen Claude Code und Codex deine Chats, Termine und Mails. Er braucht keine App-Registrierung und keine Zustimmung eines Admins.
+- **Teams-Daten für KI-Agenten.** Über einen lokalen MCP-Server lesen Claude Code und Codex deine Chats, Termine und Mails. Er nutzt deine normale Teams-Anmeldung und läuft in der Regel überall, wo Teams im Browser für dich funktioniert.
 - **Ein Posteingang, ein Kalender.** Mails und Termine aller Konten zusammen, auch iCloud.
 
 <picture>
