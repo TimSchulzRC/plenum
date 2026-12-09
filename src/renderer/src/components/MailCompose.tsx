@@ -143,7 +143,8 @@ function ComposeForm({
     ...parseAttendees(toText).invalid,
     ...parseAttendees(ccText).invalid
   ]
-  const big = files.find((f) => f.size > MAX_BYTES)
+  // Nur was noch hochzuladen ist: Anhänge eines Entwurfs aus Outlook liegen schon dort
+  const big = files.find((f) => f.data && f.size > MAX_BYTES)
   // Nur verbundene Konten durchsuchen das Verzeichnis
   const searchIn = account?.status === 'ready' ? accountId : undefined
   const problem = !toList.length && !ccList.length
@@ -264,7 +265,8 @@ function ComposeForm({
           {t('Verwerfen')}
         </Button>
       </div>
-      <div className="compose-fields">
+      {/* Beim Senden fest: Was danach geändert würde, ginge nicht mehr mit */}
+      <fieldset className="compose-fields" disabled={busy}>
         {kind === 'new' && !d.whole && accounts.length > 1 ? (
           <Field label={t('Von')} orientation="horizontal">
             <Dropdown
@@ -332,7 +334,7 @@ function ComposeForm({
             ))}
           </div>
         )}
-      </div>
+      </fieldset>
       <div className="compose-body">
         <MailEditor
           initialHtml={initialHtml || undefined}

@@ -3436,6 +3436,10 @@ button {
   flex-direction: column;
   gap: 8px;
   padding: 14px 20px 6px;
+  /* fieldset (beim Senden gesperrt) ohne Rahmen */
+  border: 0;
+  margin: 0;
+  min-width: 0;
 }
 .compose-fields .fui-Field {
   grid-template-columns: 56px 1fr;

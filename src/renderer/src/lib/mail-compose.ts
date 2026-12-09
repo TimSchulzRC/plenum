@@ -88,6 +88,9 @@ export function loadCompose(s: Storage | undefined, now = Date.now()): Record<st
     for (const d of raw as ComposeDraft[]) {
       if (!d || typeof d.cid !== 'string' || typeof d.accountId !== 'string' || typeof d.html !== 'string' || !d.touched) continue
       if (!(d.updated > now - MAX_AGE)) continue
+      // Antwort ohne Zitat (Speicher war voll): Der nächste Text ersetzte das Zitat. Der Entwurf liegt auf dem
+      // Server und öffnet sich aus „Entwürfe“ samt Zitat.
+      if (d.kind !== 'new' && d.draftId && !d.whole && !d.template) continue
       // Dateien ohne Inhalt, die noch nicht am Entwurf hingen, sind verloren
       const files = (Array.isArray(d.files) ? d.files : []).filter((f) => d.uploaded?.[f.key])
       out[d.cid] = { ...d, files, uploaded: d.uploaded ?? {}, status: undefined, error: undefined, discarded: undefined }
@@ -106,7 +109,7 @@ export function saveCompose(s: Storage | undefined, items: Record<string, Compos
   try {
     s.setItem(STORAGE_KEY, JSON.stringify(list))
   } catch {
-    // Zu groß (lange Zitate): ohne Zitat. Der Entwurf lebt dann weiter, nur die Antwort darüber nicht.
+    // Zu groß (lange Zitate): ohne Zitat. Solche Antworten verwirft loadCompose, ihr Entwurf liegt auf dem Server.
     try {
       s.setItem(STORAGE_KEY, JSON.stringify(list.map(({ template: _t, ...d }) => d)))
     } catch {
@@ -311,14 +314,11 @@ async function saveOnce(cid: string, force = false): Promise<void> {
     if (!cur) return
     const uploaded = { ...cur.uploaded, ...r.added }
     if (!r.error) for (const [k, id] of Object.entries(uploaded)) if (plan.remove.includes(id)) delete uploaded[k]
-    // Hochgeladene Dateien brauchen ihren Inhalt nicht mehr
-    const files = cur.files.map((f) => (uploaded[f.key] && f.data ? { ...f, data: undefined } : f))
     patch(cid, {
       draftId: r.id,
       template: cur.template ?? r.template,
       modified: r.modified ?? cur.modified,
       uploaded,
-      files,
       ...(r.error ? {} : { savedBody: bodyKey, savedHead: headKey }),
       status: r.error ? 'error' : 'saved',
       error: r.error,
@@ -362,7 +362,7 @@ export async function discardCompose(cid: string): Promise<void> {
   }
 }
 
-// Anderes Konto für eine neue Mail: Der Entwurf zieht um, der im alten Postfach geht weg
+// Anderes Konto für eine neue Mail: Der Entwurf zieht um. Den im alten Postfach erst löschen, wenn der neue steht.
 export async function changeComposeAccount(cid: string, accountId: string): Promise<void> {
   const d = getCompose(cid)
   if (!d || d.accountId === accountId) return
@@ -371,26 +371,31 @@ export async function changeComposeAccount(cid: string, accountId: string): Prom
   const cur = getCompose(cid)
   if (!cur) return
   const old = cur.draftId ? { accountId: cur.accountId, id: cur.draftId } : undefined
-  // Dateien, die schon am alten Entwurf hingen, haben keinen Inhalt mehr hier: Sie fallen weg
-  const files = cur.files.filter((f) => f.data)
-  patch(cid, { accountId, draftId: undefined, template: undefined, modified: undefined, uploaded: {}, files, savedBody: undefined, savedHead: undefined, sig: undefined, rev: cur.rev + 1 })
-  if (old) void api.deleteMail(old.accountId, old.id).catch(() => undefined)
-  if (cur.touched) schedule(cid)
+  patch(cid, { accountId, draftId: undefined, template: undefined, modified: undefined, uploaded: {}, savedBody: undefined, savedHead: undefined, sig: undefined, rev: cur.rev + 1 })
+  if (!cur.touched) return
+  try {
+    await saveDraft(cid)
+  } catch {
+    return
+  }
+  if (old && getCompose(cid)?.draftId) void api.deleteMail(old.accountId, old.id).catch(() => undefined)
 }
 
 // Senden: letzter Stand in den Entwurf, dann den Entwurf verschicken. Scheitert es, bleibt er unter „Entwürfe“.
 export async function sendCompose(cid: string): Promise<void> {
   clearTimer(cid)
-  await settled(cid)
-  await queue(cid, () => saveOnce(cid, true))
-  const d = getCompose(cid)
-  if (!d) return
-  if (d.status === 'error' || !d.draftId) throw new Error(d.error ?? t('Kein Entwurf angelegt'))
-  const { to, cc } = recipients(d)
-  const stats: MailSendStats = { kind: d.kind, recipients: to.length + cc.length, attachments: d.files.length, signature: !!signatureHtml(d) }
-  await api.sendMailDraft(d.accountId, d.draftId, stats)
-  drop(cid)
-  useCompose.setState((s) => ({ created: { accountId: d.accountId, n: (s.created?.n ?? 0) + 1 } }))
+  // In der Warteschlange bis zum Ende: Ein Kontowechsel oder Verwerfen kommt erst danach dran
+  await queue(cid, async () => {
+    await saveOnce(cid, true)
+    const d = getCompose(cid)
+    if (!d) return
+    if (d.status === 'error' || !d.draftId) throw new Error(d.error ?? t('Kein Entwurf angelegt'))
+    const { to, cc } = recipients(d)
+    const stats: MailSendStats = { kind: d.kind, recipients: to.length + cc.length, attachments: d.files.length, signature: !!signatureHtml(d) }
+    await api.sendMailDraft(d.accountId, d.draftId, stats)
+    drop(cid)
+    useCompose.setState((s) => ({ created: { accountId: d.accountId, n: (s.created?.n ?? 0) + 1 } }))
+  })
 }
 
 // ---------- Wieder öffnen ----------
@@ -476,7 +481,11 @@ export async function openServerDraft(accountId: string, draftId: string): Promi
       throw new Error(t('Den Entwurf gibt es nicht mehr'))
     }
   }
-  const d = fromServer(await api.getMail(accountId, draftId))
+  const m = await api.getMail(accountId, draftId)
+  // Zweimal schnell geöffnet: einen Stand je Entwurf
+  const again = Object.values(useCompose.getState().items).find((x) => x.accountId === accountId && x.draftId === draftId && !x.discarded)
+  if (again) return again.cid
+  const d = fromServer(m)
   put(d)
   return d.cid
 }
@@ -490,12 +499,19 @@ export function forgetDraft(accountId: string, draftId: string): void {
   }
 }
 
-// Beim Start der Mail-Ansicht: Was noch nicht auf dem Server liegt (App vor dem Speichern beendet), nachholen
+// Beim Start der Mail-Ansicht: Was noch nicht auf dem Server liegt (App vor dem Speichern beendet), nachholen.
+// Hat jemand den Entwurf inzwischen anderswo geändert, gilt dessen Stand.
 export function savePending(ready: (accountId: string) => boolean): void {
   for (const d of Object.values(useCompose.getState().items)) {
     if (!d.touched || d.discarded || !ready(d.accountId) || chains.has(d.cid) || timers.has(d.cid)) continue
     const { body, sigFiles } = draftBody(d)
-    const dirty = !d.draftId || JSON.stringify(body) !== d.savedBody || JSON.stringify(head(d)) !== d.savedHead || attachmentPlan(d, sigFiles).add.length > 0
-    if (dirty) void saveDraft(d.cid).catch(() => undefined)
+    const plan = attachmentPlan(d, sigFiles)
+    const dirty = !d.draftId || JSON.stringify(body) !== d.savedBody || JSON.stringify(head(d)) !== d.savedHead || plan.add.length > 0 || plan.remove.length > 0
+    if (!dirty) continue
+    void queue(d.cid, async () => {
+      const { state } = await serverState(d)
+      if (state === 'changed' || state === 'gone') return drop(d.cid)
+      if (state === 'same') await saveOnce(d.cid)
+    }).catch(() => undefined)
   }
 }

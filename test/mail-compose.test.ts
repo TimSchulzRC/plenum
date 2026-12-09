@@ -68,6 +68,9 @@ test('Zu groß für den Speicher: ohne Zitat, alte und kaputte Einträge fallen 
   const back = loadCompose(s, NOW)
   assert.equal(back.c1.template, undefined)
   assert.equal(back.c1.html, '<div>Passt</div>')
+  // Mit Entwurf auf dem Server ohne Zitat nicht weiterschreiben, sonst ersetzte der Text das Zitat
+  saveCompose(s, { c1: draft({ draftId: 'AAMkEntwurf', template: 'x'.repeat(5000) }), c2: draft({ cid: 'c2', kind: 'new', draftId: 'AAMkNeu' }) })
+  assert.deepEqual(Object.keys(loadCompose(s, NOW)), ['c2'])
   s.setItem('mail.compose', JSON.stringify([draft({ updated: NOW - 31 * 86_400_000 }), { cid: 1 }, null]))
   assert.deepEqual(loadCompose(s, NOW), {})
   s.setItem('mail.compose', '{kaputt')

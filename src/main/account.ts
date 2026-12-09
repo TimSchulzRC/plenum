@@ -2227,7 +2227,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
       if (d.add.length || d.remove.length) last = await this.api.mailModified(id)
     } catch (e) {
       log.warn(`[mail] Entwurf nicht vollständig gespeichert: ${errorSummary(e)}`)
-      return { id, template, added, error: e instanceof Error ? e.message : String(e) }
+      // Stand nach dem, was geklappt hat: Sonst hielte die App ihre eigene Änderung für eine aus Outlook
+      const after = Date.parse((await this.api.mailModified(id).catch(() => undefined))?.lastModifiedDateTime)
+      return { id, template, added, ...(after ? { modified: after } : {}), error: e instanceof Error ? e.message : String(e) }
     }
     const modified = Date.parse(last?.lastModifiedDateTime)
     return { id, template, added, ...(modified ? { modified } : {}) }
