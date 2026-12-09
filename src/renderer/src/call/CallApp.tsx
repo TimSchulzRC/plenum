@@ -18,6 +18,7 @@ import {
   MicOff24Regular,
   MicOff16Filled,
   MoreHorizontal24Regular,
+  People20Regular,
   People24Regular,
   PersonAdd20Regular,
   Search20Regular,
@@ -625,6 +626,29 @@ function PeoplePanel({ state, onClose, onNotice }: { state: CallState; onClose: 
   )
 }
 
+// Wie Teams: Solange jemand im Wartebereich wartet, bleibt ein Hinweis mit Einlassen stehen, auch beim Teilen.
+// Schließen blendet ihn aus, bis eine weitere Person dazukommt.
+function LobbyBanner({ lobby, onShow }: { lobby: { id: string; name: string }[]; onShow: () => void }): JSX.Element | null {
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set())
+  if (lobby.every((p) => dismissed.has(p.id))) return null
+  const one = lobby.length === 1
+  return (
+    <div className="cw-share-banner cw-lobby-banner" role="alert">
+      <People20Regular />
+      <span>{one ? t('{name} wartet im Wartebereich.', { name: lobby[0].name }) : t('{n} Personen warten im Wartebereich.', { n: lobby.length })}</span>
+      <Button size="small" appearance="subtle" onClick={onShow}>
+        {t('Wartebereich anzeigen')}
+      </Button>
+      <Button size="small" appearance="primary" onClick={() => act('admit', one ? lobby[0].id : 'all')}>
+        {one ? t('Einlassen') : t('Alle einlassen')}
+      </Button>
+      <button className="cw-icon-btn" onClick={() => setDismissed(new Set(lobby.map((p) => p.id)))} aria-label={t('Schließen')}>
+        <Dismiss20Regular />
+      </button>
+    </div>
+  )
+}
+
 function CompactView({ state, streams, fit }: { state: CallState | null; streams: BridgeStream[]; fit: VideoFit }): JSX.Element {
   const main = compactMain(streams)
   const now = useNow(!!state?.startedAt)
@@ -641,6 +665,14 @@ function CompactView({ state, streams, fit }: { state: CallState | null; streams
         <span className="cw-compact-title">{state?.title || t('Besprechung')}</span>
         {state?.startedAt ? <span className="cw-timer">{duration(Math.max(0, (now - state.startedAt) / 1000))}</span> : null}
       </div>
+      {state?.available.admit && state.phase === 'in-call' && !!state.lobby?.length && (
+        <div className="cw-compact-lobby">
+          <span>{t('Im Wartebereich ({n})', { n: state.lobby.length })}</span>
+          <Button size="small" appearance="primary" onClick={() => act('admit', state.lobby!.length === 1 ? state.lobby![0].id : 'all')}>
+            {state.lobby.length === 1 ? t('Einlassen') : t('Alle einlassen')}
+          </Button>
+        </div>
+      )}
       <div className="cw-compact-controls">
         <button className={`cw-round${state?.muted ? ' off' : ''}`} onClick={() => act('toggleMute')} aria-label={t('Mikrofon##Anruf')}>
           {state?.muted ? <MicOff20Regular /> : <Mic20Regular />}
@@ -696,15 +728,8 @@ export default function CallApp(): JSX.Element {
     }
   }, [])
 
-  // Neue Personen im Wartebereich melden, wie Teams
   const lobby = state?.lobby
   const canAdmit = !!state?.available.admit
-  const seenLobby = useRef(new Set<string>())
-  useEffect(() => {
-    const fresh = (lobby ?? []).filter((p) => !seenLobby.current.has(p.id))
-    seenLobby.current = new Set((lobby ?? []).map((p) => p.id))
-    if (fresh.length && canAdmit) setNotice(fresh.length === 1 ? t('{name} wartet im Wartebereich.', { name: fresh[0].name }) : t('{n} Personen warten im Wartebereich.', { n: fresh.length }))
-  }, [lobby, canAdmit])
 
   useEffect(() => {
     if (!notice) return
@@ -955,6 +980,15 @@ export default function CallApp(): JSX.Element {
             {t('Zustimmen')}
           </Button>
         </div>
+      )}
+      {canAdmit && inCall && !!lobby?.length && (
+        <LobbyBanner
+          lobby={lobby}
+          onShow={() => {
+            setShowTranscript(false)
+            setShowPeople(true)
+          }}
+        />
       )}
       {notice && !ownShare && (
         <div className="cw-share-banner" role="status">
