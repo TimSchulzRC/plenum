@@ -9,7 +9,7 @@ import { amsImageIds, replaceInlineImages } from './engine/ams'
 import { channelFilesTarget, chatFilesTarget, filesEntry, inviteMembers, inviteRecipients, uploadDriveFile, type UploadTarget } from './engine/chat-files'
 import { createFolder, downloadDriveItem, driveSources, listDrive, MAX_DOWNLOAD, PartialUpload, previewDriveItem, readDriveItem, uploadToFolder, type LoadedPreview, type ReadFormat } from './engine/drive'
 import { inlineToLoad, Limiter, MailImageStore, type ImageEntry } from './engine/mail-images'
-import { contentId, isTeamsItem, mapAttachment, mapFolder, mapMessage, mapReactions, mapReply, REACTION_GAP_MS, reactionSettled, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
+import { contentId, draftPatch, draftTemplate, isTeamsItem, mapAttachment, mapFolder, mapMessage, mapReactions, mapReply, REACTION_GAP_MS, reactionSettled, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, newDraftBody, replyDraftBody, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
 import { mailSignatures, parseSignatureBodies, parseSignatureList, signatureBodiesUrl, signatureListUrl } from './engine/outlook-signatures'
 import { MailDirectory, mailMatches } from './engine/mail-people'
 import { isContact, matchesPerson, mergePeople, parseSubstratePeople } from './engine/people-search'
@@ -42,7 +42,8 @@ import type {
   EventResponse,
   EventAttendees,
   NewCalendarEvent,
-  MailDraft,
+  MailDraftSave,
+  MailDraftSaved,
   MailFolder,
   MailFolderKind,
   MailSignatures,
@@ -2194,13 +2195,48 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return run
   }
 
-  async sendMail(draft: MailDraft, reply?: { id: string; kind: MailReplyKind }): Promise<void> {
-    if (!draft.to.length && !draft.cc.length) throw new Error(t('Mindestens ein Empfänger fehlt'))
-    const big = draft.attachments.find((f) => Buffer.from(f.data, 'base64').length > MAX_ATTACHMENT_BYTES)
+  // Entwurf unter „Entwürfe“ anlegen oder ändern. Scheitert ein Schritt nach dem Anlegen, kommt die ID
+  // trotzdem zurück (mit error), damit die App nicht beim nächsten Speichern einen zweiten anlegt.
+  async saveMailDraft(d: MailDraftSave): Promise<MailDraftSaved> {
+    const big = d.add.find((f) => Buffer.from(f.data, 'base64').length > MAX_ATTACHMENT_BYTES)
     if (big) throw new Error(t('{name} ist größer als 3 MB', { name: big.name }))
-    const draftId = await this.api.createMailDraft(draft, reply)
-    for (const f of draft.attachments) await this.api.addMailAttachment(draftId, f)
-    const { source } = await this.api.sendMailDraft(draftId)
+    const reply = d.source && d.kind !== 'new' ? { id: d.source, kind: d.kind } : undefined
+    let id = d.id
+    let template: string | undefined
+    let last: any
+    if (!id) {
+      last = await this.api.createMailDraft(reply ? replyDraftBody(d) : newDraftBody(d), reply)
+      id = String(last.id)
+      if (reply) template = draftTemplate(last.body)
+      log.info(`[mail] Entwurf angelegt (${d.kind})`)
+    }
+    const added: Record<string, string> = {}
+    try {
+      // Eine neue Mail steht schon vollständig da, eine Antwort braucht noch Text und Empfänger
+      if (d.id || reply) last = await this.api.patchMail(id, draftPatch(d, template))
+      for (const f of d.add) {
+        const a = await this.api.addMailAttachment(id, f)
+        if (a?.id) added[f.key] = String(a.id)
+      }
+      for (const a of d.remove) {
+        await this.api.deleteMailAttachment(id, a).catch((e) => {
+          // Schon weg (etwa in Outlook entfernt): gilt als erledigt
+          if (!(e instanceof ApiError && e.status === 404)) throw e
+        })
+      }
+      if (d.add.length || d.remove.length) last = await this.api.mailModified(id)
+    } catch (e) {
+      log.warn(`[mail] Entwurf nicht vollständig gespeichert: ${errorSummary(e)}`)
+      // Stand nach dem, was geklappt hat: Sonst hielte die App ihre eigene Änderung für eine aus Outlook
+      const after = Date.parse((await this.api.mailModified(id).catch(() => undefined))?.lastModifiedDateTime)
+      return { id, template, added, ...(after ? { modified: after } : {}), error: e instanceof Error ? e.message : String(e) }
+    }
+    const modified = Date.parse(last?.lastModifiedDateTime)
+    return { id, template, added, ...(modified ? { modified } : {}) }
+  }
+
+  async sendMailDraft(id: string): Promise<void> {
+    const { source } = await this.api.sendMailDraft(id)
     log.info(`[mail] gesendet über ${source}`)
   }
 

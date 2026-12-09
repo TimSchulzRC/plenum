@@ -11,9 +11,12 @@ import {
   mapFolder,
   mapSummary,
   messagesUrl,
+  draftBodyHtml,
+  draftPatch,
+  draftTemplate,
   newDraftBody,
   pascalize,
-  recipientsPatch,
+  replyBodyWith,
   replyDraftBody,
   tokenValid,
   validFirst,
@@ -22,6 +25,7 @@ import {
   unwrapSafeLink,
   wellKnownUrl
 } from '../src/main/engine/mail.ts'
+import type { MailDraftSave } from '../src/shared/types.ts'
 
 const isGraphPage = (u?: string) => mailPageApi(u) === 'graph'
 import { fileSize, mergeMail, replyDraft, withImages } from '../src/renderer/src/lib/mail.ts'
@@ -87,26 +91,44 @@ test('Eigener Text wird nicht als HTML gelesen, Zeilenumbrüche bleiben', () => 
 })
 
 test('Entwürfe: neue Mail und Antwort mit den Empfängern aus der Oberfläche', () => {
-  const d = { to: ['kim@fabrikam.de'], cc: ['robin@fabrikam.de'], subject: 'Angebot', text: 'Hi', attachments: [] }
+  const d: MailDraftSave = { kind: 'new', to: ['kim@fabrikam.de'], cc: ['robin@fabrikam.de'], subject: 'Angebot', body: { text: 'Hi' }, add: [], remove: [] }
   const n = newDraftBody(d)
   assert.equal(n.subject, 'Angebot')
   assert.deepEqual(n.toRecipients, [{ emailAddress: { address: 'kim@fabrikam.de' } }])
   assert.deepEqual(n.ccRecipients, [{ emailAddress: { address: 'robin@fabrikam.de' } }])
   assert.equal((n.body as { contentType: string }).contentType, 'HTML')
-  const r = replyDraftBody(d, 'replyAll') as { comment: string; toRecipients?: unknown }
-  assert.match(r.comment, /Hi/)
-  assert.equal(r.toRecipients, undefined)
-  // Weiterleiten: Empfänger schon beim Anlegen, bei Outlook als ToRecipients
-  assert.deepEqual((replyDraftBody(d, 'forward') as { toRecipients: unknown }).toRecipients, n.toRecipients)
-  assert.deepEqual(pascalize(replyDraftBody(d, 'forward')).ToRecipients, [{ EmailAddress: { Address: 'kim@fabrikam.de' } }])
-  assert.deepEqual(recipientsPatch(d), { toRecipients: n.toRecipients, ccRecipients: n.ccRecipients })
+  // Antworten mit leerem Kommentar anlegen: Exchange liefert das Zitat allein, Text und Empfänger per PATCH
+  const reply = { ...d, kind: 'replyAll' as const, source: 'AAMk' }
+  assert.deepEqual(replyDraftBody(reply), { comment: '' })
+  // Weiterleiten: Empfänger schon beim Anlegen, bei Outlook als ToRecipients. Ohne Empfänger ohne das Feld.
+  const fwd = { ...d, kind: 'forward' as const, source: 'AAMk' }
+  assert.deepEqual((replyDraftBody(fwd) as { toRecipients: unknown }).toRecipients, n.toRecipients)
+  assert.deepEqual(pascalize(replyDraftBody(fwd)).ToRecipients, [{ EmailAddress: { Address: 'kim@fabrikam.de' } }])
+  assert.deepEqual(replyDraftBody({ ...fwd, to: [] }), { comment: '' })
+  const p = draftPatch(reply, '<html><body><hr>Zitat</body></html>') as { toRecipients: unknown; ccRecipients: unknown; subject?: string; body: { content: string } }
+  assert.deepEqual(p.toRecipients, n.toRecipients)
+  assert.deepEqual(p.ccRecipients, n.ccRecipients)
+  assert.match(p.body.content, /^<html><body><div style="[^"]+">Hi<\/div><hr>Zitat<\/body><\/html>$/)
+  // Ohne Text bleibt der Text am Entwurf, wie er ist
+  assert.equal('body' in draftPatch({ ...reply, body: undefined, subject: undefined }), false)
+  assert.equal('subject' in draftPatch({ ...reply, subject: undefined }), false)
+})
+
+test('Entwurf einer Antwort: eigener Text direkt hinter <body>, Klartext-Zitat wird HTML', () => {
+  const tpl = '<html><head><style>p{margin:0}</style></head><body dir="ltr"><div id="appendonsend"></div><hr><div id="divRplyFwdMsg">Von: Kim</div></body></html>'
+  const out = draftBodyHtml({ html: '<b>Ja</b>', text: 'Ja', signature: '<p>Alex</p>', template: tpl })
+  assert.ok(out.startsWith('<html><head><style>p{margin:0}</style></head><body dir="ltr"><div style="'))
+  assert.match(out, /<b>Ja<\/b><\/div><div><br><\/div><div class="plenum-signature"><p>Alex<\/p><\/div><div id="appendonsend">/)
+  assert.equal(replyBodyWith('Zitat ohne Rahmen', '<p>Ja</p>'), '<p>Ja</p>Zitat ohne Rahmen')
+  assert.equal(draftBodyHtml({ whole: '<p>Alles</p>' }), '<p>Alles</p>')
+  assert.equal(draftTemplate({ contentType: 'html', content: tpl }), tpl)
+  assert.equal(draftTemplate({ contentType: 'text', content: 'a < b\nZeile' }), '<html><body><div style="white-space: pre-wrap">a &lt; b\nZeile</div></body></html>')
 })
 
 test('Formatierter Text geht als HTML in Outlook-Schrift raus, mit Signatur darunter', () => {
-  const d = { to: ['kim@fabrikam.de'], cc: [], subject: 'Stand', text: '#38: erledigt', html: '<div><b>#38:</b> erledigt</div>', attachments: [], signature: '<p>Alex</p>' }
+  const d: MailDraftSave = { kind: 'new', to: ['kim@fabrikam.de'], cc: [], subject: 'Stand', body: { text: '#38: erledigt', html: '<div><b>#38:</b> erledigt</div>', signature: '<p>Alex</p>' }, add: [], remove: [] }
   const n = newDraftBody(d) as { body: { content: string } }
   assert.equal(n.body.content, '<div style="font-family: Aptos, Calibri, Helvetica, sans-serif; font-size: 11pt"><div><b>#38:</b> erledigt</div></div><div><br></div><div class="plenum-signature"><p>Alex</p></div>')
-  assert.match((replyDraftBody(d, 'reply') as { comment: string }).comment, /^<div style="[^"]+"><div><b>#38:<\/b> erledigt<\/div><\/div>/)
 })
 
 test('Content-ID ohne spitze Klammern', () => {
@@ -264,13 +286,11 @@ Zeile 2</pre></div></body></html>`
 })
 
 test('Eigene Signatur unter dem Text, Logo als eingebetteter Anhang', () => {
-  const d = { to: ['kim@fabrikam.de'], cc: [], subject: 'Angebot', text: 'Hi', attachments: [], signature: '<p>Alex Beispiel</p><img src="cid:logo@sig">' }
+  const d: MailDraftSave = { kind: 'new', to: ['kim@fabrikam.de'], cc: [], subject: 'Angebot', body: { text: 'Hi', signature: '<p>Alex Beispiel</p><img src="cid:logo@sig">' }, add: [], remove: [] }
   const n = newDraftBody(d) as { body: { content: string } }
   assert.match(n.body.content, /Hi<\/div><div><br><\/div><div class="plenum-signature"><p>Alex Beispiel<\/p><img src="cid:logo@sig"><\/div>$/)
-  const r = replyDraftBody(d, 'reply') as { comment: string }
-  assert.match(r.comment, /Hi<\/div>.*plenum-signature.*Alex Beispiel/)
   // Ohne Signatur bleibt es beim Text
-  assert.doesNotMatch((replyDraftBody({ ...d, signature: undefined }, 'reply') as { comment: string }).comment, /plenum-signature/)
+  assert.doesNotMatch(draftBodyHtml({ text: 'Hi' }), /plenum-signature/)
   const inline = attachmentBody({ name: 'logo.png', contentType: 'image/png', data: 'AAA', contentId: 'logo@sig' })
   assert.equal(inline.isInline, true)
   assert.equal(inline.contentId, 'logo@sig')

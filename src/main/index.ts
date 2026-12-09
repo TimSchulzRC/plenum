@@ -741,7 +741,8 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     // Reaktionen gibt es nur bei Exchange Online. iCloud bietet sie gar nicht erst an.
     getMailReactions: (id, mid) => (icloud.has(id) ? null : get(id).getMailReactions(mid)),
     setMailReaction: (id, mid, reaction) => microsoft(id).setMailReaction(mid, reaction),
-    sendMail: (id, draft, reply) => microsoft(id).sendMail(draft, reply),
+    saveMailDraft: (id, draft) => microsoft(id).saveMailDraft(draft),
+    sendMailDraft: (id, draftId) => microsoft(id).sendMailDraft(draftId),
     // Nur für das Experiment Mail als Chat, ohne es klappt die App keine Signatur ein
     findSignaturesWithModel: (parts) => (!settings.mailChatLab || settings.mailSignatureModel === false ? null : signatureModel.find(parts)),
     signatureModelAvailable: () => signatureModel.available(),

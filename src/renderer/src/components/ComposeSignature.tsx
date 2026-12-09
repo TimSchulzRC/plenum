@@ -50,13 +50,16 @@ export function ComposeSignature({
   status,
   value,
   onChange,
-  onRetry
+  onRetry,
+  disabled
 }: {
   sigs?: MailSignatures
   status: SignatureStatus
   value?: SignatureChoice
   onChange: (v: SignatureChoice) => void
   onRetry: () => void
+  // Beim Senden: Was man jetzt änderte, ginge nicht mehr mit
+  disabled?: boolean
 }): JSX.Element {
   const [collapsed, setCollapsed] = useState(loadCollapsed)
   if (!sigs) {
@@ -154,7 +157,7 @@ export function ComposeSignature({
           </Tooltip>
         )}
       </div>
-      {value && current && !collapsed && <SignatureEditor key={`${value.accountId}:${current}`} html={value.html} onInput={(html) => onChange({ ...value, html, edited: true })} />}
+      {value && current && !collapsed && <SignatureEditor key={`${value.accountId}:${current}`} html={value.html} disabled={disabled} onInput={(html) => onChange({ ...value, html, edited: true })} />}
     </div>
   )
 }
@@ -172,7 +175,7 @@ const dataUrl = (f: File) =>
 // Bearbeitbare Signatur. Was man tippt, bleibt im Feld stehen. Neu gesetzt wird der Inhalt nur, wenn html
 // von außen kommt (andere Signatur, Zurücksetzen, neue Fassung aus Outlook) oder das Theme wechselt. Im
 // dunklen Theme zeigt das Feld die umgerechneten Farben, html bleibt die helle Fassung, die rausgeht.
-function SignatureEditor({ html, onInput }: { html: string; onInput: (html: string) => void }): JSX.Element {
+function SignatureEditor({ html, disabled, onInput }: { html: string; disabled?: boolean; onInput: (html: string) => void }): JSX.Element {
   const dark = useDarkMode()
   const ref = useRef<HTMLDivElement>(null)
   // Was das Feld gerade zeigt: helle Fassung und in welchem Theme
@@ -229,7 +232,7 @@ function SignatureEditor({ html, onInput }: { html: string; onInput: (html: stri
       aria-multiline="true"
       aria-label={t('Signatur dieser Mail')}
       title={t('Für diese Mail ändern')}
-      contentEditable
+      contentEditable={!disabled}
       suppressContentEditableWarning
       onBlur={() => setBlurs((n) => n + 1)}
       onPaste={(e) => {

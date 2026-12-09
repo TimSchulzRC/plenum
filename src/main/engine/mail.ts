@@ -3,7 +3,7 @@
 // (Mail.ReadWrite), zweiter Outlook REST v2.0 (Mail.ReadWrite und Mail.Send): Ein Graph-Token kann fehlen,
 // und senden darf nur der Outlook-Token. Beide verwenden dieselben IDs.
 // Ohne Electron-Abhängigkeit, damit die Tests die Datei direkt laden.
-import { MAIL_REACTIONS, type MailAddress, type MailAttachment, type MailDraft, type MailFile, type MailFolder, type MailFolderKind, type MailMessage, type MailReactionGroup, type MailReactions, type MailReactionType, type MailReply, type MailSummary } from '@shared/types'
+import { MAIL_REACTIONS, type MailAddress, type MailAttachment, type MailDraftBody, type MailDraftSave, type MailFile, type MailFolder, type MailFolderKind, type MailMessage, type MailReactionGroup, type MailReactions, type MailReactionType, type MailReply, type MailSummary } from '@shared/types'
 import type { WriteTexts } from './events'
 import { compareText, msg, t } from '@shared/i18n'
 
@@ -102,7 +102,12 @@ export function mailQueryUrl(api: MailApi, q: MailQuery): string {
 }
 
 export function messageUrl(api: MailApi, id: string): string {
-  return `${MAIL_BASE[api]}/messages/${encodeURIComponent(id)}?$select=${select(api, [...SUMMARY, 'ccRecipients', 'replyTo', 'body'])}`
+  return `${MAIL_BASE[api]}/messages/${encodeURIComponent(id)}?$select=${select(api, [...SUMMARY, 'ccRecipients', 'replyTo', 'body', 'lastModifiedDateTime'])}`
+}
+
+// Nur der Änderungsstand, nach dem Abgleich der Anhänge eines Entwurfs
+export function modifiedUrl(api: MailApi, id: string): string {
+  return `${MAIL_BASE[api]}/messages/${encodeURIComponent(id)}?$select=${select(api, ['id', 'lastModifiedDateTime'])}`
 }
 
 // Alle Mails eines Verlaufs, über alle Ordner, mit Absender und Zeit. Für die Anhänge je Nachricht in der
@@ -287,7 +292,8 @@ export function mapMessage(m: any, accountId: string, attachments: MailAttachmen
     body: String(m.body?.content ?? ''),
     attachments,
     ...(isMeetingRequest(m) ? { meeting: true } : {}),
-    inlineImages
+    inlineImages,
+    ...(Date.parse(m.lastModifiedDateTime) ? { modified: Date.parse(m.lastModifiedDateTime) } : {})
   }
 }
 
@@ -318,28 +324,59 @@ export function contentId(raw: unknown): string | undefined {
 
 const recipients = (list: string[]) => list.map((address) => ({ emailAddress: { address } }))
 
-// Senden geht in zwei Schritten: Graph legt den Entwurf an (Mail.ReadWrite), verschickt wird er
-// über Outlook (dort hat der Token Mail.Send, bei Graph fehlt es). Scheitert das Senden, bleibt
-// die Mail unter „Entwürfe“.
+// Entwürfe und Senden: Graph legt den Entwurf unter „Entwürfe“ an und ändert ihn (Mail.ReadWrite),
+// verschickt wird er über Outlook (dort hat der Token Mail.Send, bei Graph fehlt es). Scheitert das
+// Senden, bleibt die Mail unter „Entwürfe“.
 
+type OwnBody = { html?: string; text: string; signature?: string }
 // Eigene Signatur unter dem Text, mit einer Leerzeile dazwischen
-const withSignature = (d: MailDraft) => (d.html ? mailBody(d.html) : textToHtml(d.text)) + (d.signature ? `<div><br></div><div class="plenum-signature">${d.signature}</div>` : '')
+const withSignature = (d: OwnBody) => (d.html ? mailBody(d.html) : textToHtml(d.text)) + (d.signature ? `<div><br></div><div class="plenum-signature">${d.signature}</div>` : '')
+
+// Eigener Text über dem Zitat einer Antwort: direkt hinter <body …>, wie Outlook ihn einfügt
+export function replyBodyWith(template: string, own: string): string {
+  const m = /<body\b[^>]*>/i.exec(template)
+  if (!m) return own + template
+  const at = m.index + m[0].length
+  return template.slice(0, at) + own + template.slice(at)
+}
+
+export function draftBodyHtml(b: MailDraftBody): string {
+  if ('whole' in b) return b.whole
+  const own = withSignature(b)
+  return b.template ? replyBodyWith(b.template, own) : own
+}
+
+// Text, den createReply mit leerem Kommentar anlegt: Zitat der Mail. Bei Klartext-Mails als HTML,
+// damit der eigene Text mit Formatierung darüber passt.
+export function draftTemplate(body: any): string {
+  const content = String(body?.content ?? '')
+  if (String(body?.contentType ?? 'html').toLowerCase() !== 'text') return content
+  const esc = content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  return `<html><body><div style="white-space: pre-wrap">${esc}</div></body></html>`
+}
 
 // POST /me/messages: neue Mail als Entwurf
-export function newDraftBody(d: MailDraft): Record<string, unknown> {
-  return { subject: d.subject, body: { contentType: 'HTML', content: withSignature(d) }, toRecipients: recipients(d.to), ccRecipients: recipients(d.cc) }
+export function newDraftBody(d: MailDraftSave): Record<string, unknown> {
+  return { subject: d.subject ?? '', body: { contentType: 'HTML', content: d.body ? draftBodyHtml(d.body) : '' }, toRecipients: recipients(d.to), ccRecipients: recipients(d.cc) }
 }
 
-// POST …/messages/{id}/createReply | createReplyAll | createForward. Graph und Outlook setzen comment
-// über das Zitat der ursprünglichen Nachricht. Die Empfänger setzt danach ein PATCH (recipientsPatch),
-// so wie die Oberfläche sie zeigt: Antworten legt Outlook nur mit dem Kommentar an. Weiterleiten
-// braucht die Empfänger schon beim Anlegen (Graph antwortet sonst mit 400).
-export function replyDraftBody(d: MailDraft, kind: 'reply' | 'replyAll' | 'forward'): Record<string, unknown> {
-  return { comment: withSignature(d), ...(kind === 'forward' ? { toRecipients: recipients(d.to) } : {}) }
+// POST …/messages/{id}/createReply | createReplyAll | createForward mit leerem Kommentar: So liefert
+// Exchange das Zitat allein (draftTemplate), der eigene Text und die Empfänger kommen per PATCH
+// (draftPatch). Antworten legt Outlook nur mit dem Kommentar an. Weiterleiten nimmt die Empfänger schon
+// beim Anlegen, sofern es welche gibt.
+export function replyDraftBody(d: MailDraftSave): Record<string, unknown> {
+  return { comment: '', ...(d.kind === 'forward' && d.to.length ? { toRecipients: recipients(d.to) } : {}) }
 }
 
-export function recipientsPatch(d: MailDraft): Record<string, unknown> {
-  return { toRecipients: recipients(d.to), ccRecipients: recipients(d.cc) }
+// PATCH auf den Entwurf: Empfänger immer, Betreff und Text nur, wenn sie mitkommen
+export function draftPatch(d: MailDraftSave, template?: string): Record<string, unknown> {
+  const body = d.body && template && !('whole' in d.body) && !d.body.template ? { ...d.body, template } : d.body
+  return {
+    toRecipients: recipients(d.to),
+    ccRecipients: recipients(d.cc),
+    ...(d.subject !== undefined ? { subject: d.subject } : {}),
+    ...(body ? { body: { contentType: 'HTML', content: draftBodyHtml(body) } } : {})
+  }
 }
 
 export const CREATE_REPLY: Record<MailApi, Record<'reply' | 'replyAll' | 'forward', string>> = {

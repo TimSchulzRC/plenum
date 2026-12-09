@@ -368,6 +368,8 @@ export interface MailMessage extends MailSummary {
   // Eingebettete Bilder (cid:…) als data:-URL, Schlüssel ist die Content-ID ohne spitze Klammern.
   // getMail liefert sie leer, damit die Mail sofort steht, getMailImages lädt sie nach.
   inlineImages: Record<string, string>
+  // Zuletzt geändert (ms), nur Microsoft. Zeigt bei Entwürfen, ob sie jemand anderswo bearbeitet hat.
+  modified?: number
 }
 
 // Eigene gesendete Mail im Verlauf. body ist nur der Teil, der in ihr neu ist (uniqueBody), ohne Zitat.
@@ -533,21 +535,50 @@ export interface MailFile {
   contentId?: string
 }
 
-// Neue Mail, Antwort oder Weiterleitung. text ist der eigene Text (Klartext), bei Antworten hängt
-// Graph die ursprüngliche Nachricht selbst darunter.
-export interface MailDraft {
+export type MailReplyKind = 'reply' | 'replyAll' | 'forward'
+
+// Text eines Entwurfs. Eigener Text wie beim Senden, bei Antworten mit template: der Entwurf, wie Exchange
+// ihn mit leerem Kommentar angelegt hat (Zitat der ursprünglichen Mail), der eigene Text kommt darüber.
+// whole: der ganze Text als HTML, für Entwürfe, die nicht aus der App stammen.
+// html: Text mit Formatierung aus dem Editor (ohne Rahmen), fehlt er, geht text als Klartext raus.
+// signature: eigene Signatur als HTML unter dem Text, Bilder darin als cid: mit Anhang.
+export type MailDraftBody = { html?: string; text: string; signature?: string; template?: string } | { whole: string }
+
+// Entwurf unter „Entwürfe“ anlegen (ohne id) oder ändern. Anhänge gleicht die App ab: add lädt hoch,
+// remove löscht Anhänge des Entwurfs. body fehlt: Text unverändert.
+export interface MailDraftSave {
+  id?: string
+  kind: 'new' | MailReplyKind
+  // Beantwortete oder weitergeleitete Mail, nur beim Anlegen
+  source?: string
   to: string[]
   cc: string[]
-  subject: string
-  text: string
-  // Text mit Formatierung aus dem Editor (HTML ohne Rahmen). Fehlt er, geht text als Klartext raus.
-  html?: string
-  attachments: MailFile[]
-  // Eigene Signatur als HTML, kommt unter den Text. Bilder darin als cid: mit Anhang in attachments.
-  signature?: string
+  // Nur neue Mails, bei Antworten setzt Exchange den Betreff
+  subject?: string
+  body?: MailDraftBody
+  add: (MailFile & { key: string })[]
+  remove: string[]
 }
 
-export type MailReplyKind = 'reply' | 'replyAll' | 'forward'
+export interface MailDraftSaved {
+  id: string
+  // Nur beim Anlegen einer Antwort, siehe MailDraftBody
+  template?: string
+  // Hochgeladene Anhänge: Schlüssel aus add → ID am Entwurf
+  added: Record<string, string>
+  // Stand auf dem Server danach (lastModifiedDateTime, ms)
+  modified?: number
+  // Angelegt, aber ein späterer Schritt (Text, Anhang) scheiterte
+  error?: string
+}
+
+// Fürs Senden eines Entwurfs, nur für die Nutzungsdaten
+export interface MailSendStats {
+  kind: 'new' | MailReplyKind
+  recipients: number
+  attachments: number
+  signature: boolean
+}
 
 // Teil einer Mail für das Sprachmodell: Zeilen ab Nummer first (1-basiert)
 export interface MailSignaturePart {

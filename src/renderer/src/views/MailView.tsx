@@ -62,7 +62,8 @@ import { keyBelongsElsewhere, mailKeyAction, type MailKeyAction } from '@shared/
 import { track } from '../analytics'
 import { useMailAccounts, usePrimaryAccount, useStore } from '../store'
 import { useDarkMode } from '../theme'
-import { MailCompose, type ComposeState, type SentMail } from '../components/MailCompose'
+import { MailCompose, type SentMail } from '../components/MailCompose'
+import { forgetDraft, getCompose, openServerDraft, resumeReply, savePending, startCompose, useCompose } from '../lib/mail-compose'
 import { loadReplyShare, ReplySplit } from '../components/ReplySplit'
 import { PaneResizer } from '../components/PaneResizer'
 import { COLUMNS } from '../lib/pane-width'
@@ -91,6 +92,8 @@ const ICONS: Record<MailFolderKind, JSX.Element> = {
 }
 
 const key = (m: { accountId: string; id: string }) => `${m.accountId}|${m.id}`
+// Offene Mail und Formular, damit sie nach einem Wechsel in eine andere Ansicht wieder dastehen
+const kept: { open?: Open | null; compose?: string | null } = {}
 // Den Posteingang über seinen festen Namen laden, wie „Alle Posteingänge“ und das Vorladen: eine Liste im Speicher
 const folderKey = (f: MailFolder) => (f.kind === 'inbox' ? 'inbox' : f.id)
 
@@ -107,6 +110,11 @@ export function MailView(): JSX.Element {
   const color = useCallback((id: string) => accountColor(ids, id), [ids])
   const byId = useCallback((id: string) => accounts.find((a) => a.id === id), [accounts])
   const readyKey = accounts.filter((a) => a.status === 'ready').map((a) => a.id).join(',')
+  // Entwürfe, die beim letzten Beenden noch nicht gespeichert waren, nachholen
+  useEffect(() => {
+    const ready = readyKey.split(',')
+    savePending((id) => ready.includes(id) && senders.some((a) => a.id === id))
+  }, [readyKey])
   // Konten im Posteingang: verbundene und solche mit gespeicherter Liste. Verbindet sich ein Konto kurz
   // neu, bleiben seine Mails stehen, statt dass die ganze Liste neu lädt.
   const inboxKey = accounts
@@ -124,8 +132,20 @@ export function MailView(): JSX.Element {
   )
   const [sources, setSources] = useState<Source[] | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
-  const [open, setOpen] = useState<Open | null>(null)
-  const [compose, setCompose] = useState<ComposeState | null>(null)
+  const [open, setOpen] = useState<Open | null>(() => (kept.open && ids.includes(kept.open.accountId) ? kept.open : null))
+  // Formular im Lesebereich (lib/mail-compose), geht vor der offenen Mail
+  const [compose, setCompose] = useState<string | null>(() => (kept.compose && getCompose(kept.compose) ? kept.compose : null))
+  const [draftLoading, setDraftLoading] = useState(false)
+  const draftRequest = useRef(0)
+  useEffect(() => {
+    kept.open = open
+    kept.compose = compose
+  }, [open, compose])
+  // Neuer Entwurf, gesendet oder verworfen: Ordner „Entwürfe“ neu laden
+  const draftsChanged = useCompose((s) => s.created)
+  useEffect(() => {
+    if (draftsChanged) refreshFolder(draftsChanged.accountId, 'drafts')
+  }, [draftsChanged])
   const [reload, setReload] = useState(0)
 
   // Ordner aller Konten, beim Öffnen (ein frischer gespeicherter Stand reicht) und alle zwei Minuten.
@@ -362,6 +382,7 @@ export function MailView(): JSX.Element {
 
   const removeItem = (m: Open) => {
     noteMailChange(m.accountId, m.id, { deleted: true })
+    forgetDraft(m.accountId, m.id)
     const fn = (items: MailSummary[]) => items.filter((i) => i.id !== m.id)
     setSources((prev) => prev && prev.map((s) => (s.accountId !== m.accountId ? s : { ...s, items: fn(s.items), older: s.older && fn(s.older) })))
   }
@@ -434,6 +455,16 @@ export function MailView(): JSX.Element {
   const openMail = (m: Pick<MailSummary, 'accountId' | 'id' | 'isRead' | 'isDraft' | 'conversationId'>) => {
     setCompose(null)
     setOpen({ accountId: m.accountId, id: m.id, draft: m.isDraft || undefined, conversationId: m.conversationId })
+    const request = ++draftRequest.current
+    setDraftLoading(false)
+    // Entwurf zum Weiterschreiben öffnen, wie in Outlook. Geht das nicht, steht er zum Lesen da.
+    if (m.isDraft && senders.some((a) => a.id === m.accountId)) {
+      setDraftLoading(true)
+      openServerDraft(m.accountId, m.id)
+        .then((cid) => request === draftRequest.current && setCompose(cid))
+        .catch(() => undefined)
+        .finally(() => request === draftRequest.current && setDraftLoading(false))
+    }
     if (!m.isRead && !m.isDraft) {
       const done = [patchItem(m, { isRead: true }, true), bumpUnread(m, -1, true)]
       void api
@@ -616,7 +647,7 @@ export function MailView(): JSX.Element {
           <h1>{t('E-Mail')}</h1>
           {senders.length > 0 && (
             <Tooltip content={t('Neue E-Mail')} relationship="label">
-              <button className="icon-btn" onClick={() => (setOpen(null), setCompose({ kind: 'new', accountId: defaultAccount() }))}>
+              <button className="icon-btn" onClick={() => (++draftRequest.current, setDraftLoading(false), setOpen(null), setCompose(startCompose({ kind: 'new', accountId: defaultAccount() })))}>
                 <Compose20Regular />
               </button>
             </Tooltip>
@@ -798,15 +829,25 @@ export function MailView(): JSX.Element {
       <div className="mail-reader">
         {compose ? (
           <MailCompose
-            state={compose}
+            key={compose}
+            cid={compose}
             accounts={senders}
             color={color}
-            onClose={() => setCompose(null)}
+            onClose={() => {
+              setCompose(null)
+              // Verworfener Entwurf aus dem Ordner: nicht zum Lesen öffnen, er ist weg
+              if (open?.draft) setOpen(null)
+            }}
             onSent={(x) => {
               setCompose(null)
+              if (open?.draft) setOpen(null)
               refreshFolder(x.accountId, 'sentitems')
             }}
           />
+        ) : draftLoading ? (
+          <div className="empty-state">
+            <Spinner size="small" />
+          </div>
         ) : open ? (
           <MailReader
             key={key(open)}
@@ -1121,8 +1162,8 @@ function MailReader({
   const hideSig = lab && hideSigPick
   const hideHead = lab && hideHeadPick
   const chat = lab && chatPick
-  // Antwort unten im Lesebereich, der Verlauf bleibt darüber sichtbar
-  const [reply, setReply] = useState<MailReplyKind | null>(null)
+  // Antwort unten im Lesebereich (lib/mail-compose), der Verlauf bleibt darüber sichtbar
+  const [reply, setReply] = useState<string | null>(null)
   // Selbst gezogene Höhe der Antwort, sonst null
   const [replyShare, setReplyShare] = useState(loadReplyShare)
   const [resizing, setResizing] = useState(false)
@@ -1307,9 +1348,21 @@ function MailReader({
     setChat(!chat)
     saveHidden(CHAT_KEY, !chat)
   }
-  const startReply = (kind: MailReplyKind) => setReply(kind)
   // iCloud-Konten senden (noch) nicht, Antworten und Weiterleiten fehlen dort
   const canSend = senders.some((a) => a.id === target.accountId)
+  const startReply = (kind: MailReplyKind) => {
+    if (!m) return
+    setReply(startCompose({ kind, accountId: m.accountId, source: m, me: account?.upn ? [account.upn] : [] }))
+  }
+  // Angefangene Antwort auf diese Mail wieder unten zeigen, solange ihr Entwurf noch so auf dem Server liegt
+  useEffect(() => {
+    if (!canSend) return
+    let alive = true
+    void resumeReply(target.accountId, target.id).then((cid) => alive && cid && setReply((cur) => cur ?? cid))
+    return () => {
+      alive = false
+    }
+  }, [target.accountId, target.id, canSend])
 
   if (error && !m) {
     return (
@@ -1467,8 +1520,8 @@ function MailReader({
       {!canSend ? null : reply ? (
         <MailCompose
           key={reply}
+          cid={reply}
           docked
-          state={{ kind: reply, accountId: m.accountId, source: m }}
           accounts={senders}
           color={color}
           onClose={() => setReply(null)}

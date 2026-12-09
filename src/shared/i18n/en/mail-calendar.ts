@@ -349,4 +349,7 @@ export default {
   'Der Termin steht nicht (mehr) in deinem Kalender.': 'The event is not (or no longer) in your calendar.',
   'Im Kalender anzeigen': 'Show in calendar',
   'Der Termin zu dieser Einladung ließ sich nicht laden.': 'The event for this invitation could not be loaded.',
+  'Entwurf nicht gespeichert': 'Draft not saved',
+  'Entwurf gespeichert um {time}': 'Draft saved at {time}',
+  'Den Entwurf gibt es nicht mehr': 'This draft no longer exists',
 } satisfies Record<string, string>
