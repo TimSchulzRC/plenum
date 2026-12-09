@@ -6,6 +6,10 @@ import { join } from 'node:path'
 import {
   agentPrompt,
   chatTitle,
+  DEFAULT_AGENT_PERMISSION_MODE,
+  isAgentPermissionMode,
+  plenumAllowedTools,
+  type AgentPermissionMode,
   type AgentChat,
   type AgentChatSummary,
   type AgentItem,
@@ -24,8 +28,7 @@ export interface AgentServiceDeps {
   // Plenums Werkzeuge, für den Kontext der Bezüge
   tools: ToolDef[]
   server: () => InProcessServer
-  settings(): { claudePath?: string; model?: string; allowedTools?: string[] }
-  allowTool(tool: string): void
+  settings(): { claudePath?: string; model?: string; permissionMode?: AgentPermissionMode }
   emitStatus(s: AgentStatus): void
   emitChats(list: AgentChatSummary[]): void
   emitItem(chatId: string, item: AgentItem): void
@@ -44,7 +47,7 @@ export const AGENT_INSTRUCTIONS = [
   'Write drafts in the language of the thread and in the user\'s style from earlier messages: short, direct, no filler.',
   'Sources: when an answer relies on a mail or chat, link it as markdown, [subject or chat title](plenum://mail/<account>/<message_id>) or [title](plenum://chat/<account>/<conversation_id>), with the account as the tools return it. The user clicks the link to open it in Plenum.',
   'Answer in the user\'s language. Keep answers short and concrete: lead with what matters, use a list only for several separate items, and quote the exact wording or date from the source when the user may check it.',
-  'Plenum asks the user before any tool that changes something outside Plenum. If the user denies a tool, continue without it.'
+  'You may act on the user\'s behalf: use the tools you need without asking first in text. Depending on the user\'s settings, Plenum may still ask them before a step; if they deny it, continue without it. Drafts are never sent by you, the user sends them.'
 ].join('\n')
 
 interface Index {
@@ -65,7 +68,30 @@ export class AgentService {
     this.d = deps
     mkdirSync(this.chatDir(), { recursive: true })
     mkdirSync(this.cwd(), { recursive: true })
-    for (const c of this.readIndex().chats) this.chats.set(c.id, { ...c, running: false, items: [] })
+    for (const c of this.readIndex().chats) this.chats.set(c.id, { ...c, permissionMode: isAgentPermissionMode(c.permissionMode) ? c.permissionMode : undefined, running: false, items: [] })
+  }
+
+  // Modus eines Chats: eigener, sonst der aus den Einstellungen
+  private mode(chat: AgentChat): AgentPermissionMode {
+    return chat.permissionMode ?? this.d.settings().permissionMode ?? DEFAULT_AGENT_PERMISSION_MODE
+  }
+
+  // Einstellung geändert: laufende Sitzungen ohne eigenen Modus übernehmen sie
+  applyPermissionMode(): void {
+    for (const [id, session] of this.sessions) {
+      const chat = this.chats.get(id)
+      if (chat) void session.setMode(this.mode(chat))
+    }
+  }
+
+  // Abweichender Modus nur für diesen Chat, null: wieder wie in den Einstellungen
+  setChatPermissionMode(chatId: string, mode: AgentPermissionMode | null): void {
+    const chat = this.chats.get(chatId)
+    if (!chat) return
+    chat.permissionMode = mode ?? undefined
+    void this.sessions.get(chatId)?.setMode(this.mode(chat))
+    this.writeIndex()
+    this.d.emitChats(this.list())
   }
 
   // ---------- Status und Anmeldung ----------
@@ -134,7 +160,7 @@ export class AgentService {
 
   list(): AgentChatSummary[] {
     return [...this.chats.values()]
-      .map(({ id, title, updatedAt }) => ({ id, title, updatedAt, running: !!this.sessions.get(id)?.running }))
+      .map(({ id, title, updatedAt, permissionMode }) => ({ id, title, updatedAt, running: !!this.sessions.get(id)?.running, permissionMode }))
       .sort((a, b) => b.updatedAt - a.updatedAt)
   }
 
@@ -168,7 +194,7 @@ export class AgentService {
       session = this.session(chat, st.cli.path, await agentEnv())
       this.sessions.set(chat.id, session)
       session.start()
-    }
+    } else await session.setMode(this.mode(chat))
     session.send(prompt)
     this.d.emitChats(this.list())
     return chat.id
@@ -201,8 +227,8 @@ export class AgentService {
       server: this.d.server(),
       resume: chat.sessionId,
       model: s.model,
-      alwaysAllowed: () => this.d.settings().allowedTools ?? [],
-      allowAlways: (tool) => this.d.allowTool(tool),
+      permissionMode: this.mode(chat),
+      allowedTools: plenumAllowedTools(this.d.tools.map((x) => x.name)),
       onItem: (item) => this.upsert(chat, item),
       onSessionId: (id) => {
         if (chat.sessionId === id) return
@@ -327,7 +353,7 @@ export class AgentService {
   }
 
   private writeIndex(): void {
-    const chats = this.list().map(({ id, title, updatedAt }) => ({ id, title, updatedAt, running: false }))
+    const chats = this.list().map(({ id, title, updatedAt, permissionMode }) => ({ id, title, updatedAt, running: false, permissionMode }))
     writeFileSync(join(this.d.dir, 'chats.json'), JSON.stringify({ chats }))
   }
 }

@@ -5750,3 +5750,29 @@ button.tree-twisty:hover {
 .agent-pick-hint {
   padding: 8px;
 }
+.agent-mode-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--fg-3);
+}
+.agent-mode-note .grow {
+  flex: 1;
+  min-width: 0;
+}
+.agent-mode-note > svg {
+  flex-shrink: 0;
+}
+.agent-link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand-fg);
+  font: inherit;
+  cursor: pointer;
+}
+.agent-link-btn:hover {
+  text-decoration: underline;
+}

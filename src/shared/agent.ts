@@ -49,11 +49,28 @@ export interface AgentStatus {
   checking?: boolean
 }
 
+// Wie viel der Agent ohne Rückfrage darf. Standard ist auto: Claude Code prüft jeden Schritt mit seinem
+// Klassifikator und fragt nur, wenn er unsicher ist. bypass fragt nie, ask fragt vor jeder Änderung.
+export type AgentPermissionMode = 'auto' | 'bypass' | 'ask'
+export const AGENT_PERMISSION_MODES: AgentPermissionMode[] = ['auto', 'bypass', 'ask']
+export const DEFAULT_AGENT_PERMISSION_MODE: AgentPermissionMode = 'auto'
+
+export function isAgentPermissionMode(v: unknown): v is AgentPermissionMode {
+  return AGENT_PERMISSION_MODES.includes(v as AgentPermissionMode)
+}
+
+// Modus des Agent SDK
+export function sdkPermissionMode(mode: AgentPermissionMode): 'auto' | 'bypassPermissions' | 'default' {
+  return mode === 'bypass' ? 'bypassPermissions' : mode === 'ask' ? 'default' : 'auto'
+}
+
 export interface AgentChatSummary {
   id: string
   title: string
   updatedAt: number
   running: boolean
+  // Nur für diesen Chat abweichend von der Einstellung
+  permissionMode?: AgentPermissionMode
 }
 
 export type AgentToolState = 'running' | 'done' | 'error'
@@ -71,7 +88,7 @@ export interface AgentChat extends AgentChatSummary {
   items: AgentItem[]
 }
 
-export type AgentPermissionAnswer = 'allow' | 'always' | 'deny'
+export type AgentPermissionAnswer = 'allow' | 'deny'
 
 // Was der Agent in der App auslöst. Nichts davon sendet: Der Nutzer prüft den Entwurf und schickt ihn selbst.
 export type AgentAction =
@@ -200,14 +217,19 @@ export interface ToolName {
   name: string
 }
 
+// Plenums Werkzeuge, die in jedem Modus ohne Rückfrage und ohne Klassifikator laufen: Sie lesen nur oder
+// öffnen einen Entwurf, den der Nutzer selbst sendet
+export function plenumAllowedTools(names: readonly string[]): string[] {
+  return names.filter((n) => !PLENUM_WRITES.has(n)).map((n) => `mcp__${AGENT_SERVER}__${n}`)
+}
+
 export function splitToolName(tool: string): ToolName {
   const m = tool.match(/^mcp__(.+?)__(.+)$/)
   return m ? { server: m[1], name: m[2] } : { name: tool }
 }
 
-// Läuft das Werkzeug ohne Rückfrage? always: vom Nutzer dauerhaft erlaubte Werkzeuge.
-export function toolNeedsPermission(tool: string, always: readonly string[] = []): boolean {
-  if (always.includes(tool)) return false
+// Im Modus ask: Läuft das Werkzeug trotzdem ohne Rückfrage, weil es nur liest oder nur in der App wirkt?
+export function toolNeedsPermission(tool: string): boolean {
   const { server, name } = splitToolName(tool)
   if (!server) return !SAFE_BUILTIN.has(name)
   if (server === AGENT_SERVER) return PLENUM_WRITES.has(name)

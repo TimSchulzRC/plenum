@@ -195,6 +195,7 @@ export function settingsChanges(prev: AppSettings, next: AppSettings): TrackedEv
   if (prev.callVideoFit !== next.callVideoFit) add('callVideoFit', next.callVideoFit ?? 'contain')
   if (prev.mailSwipeLeft !== next.mailSwipeLeft) add('mailSwipeLeft', next.mailSwipeLeft ?? 'default')
   if (prev.mailSwipeRight !== next.mailSwipeRight) add('mailSwipeRight', next.mailSwipeRight ?? 'default')
+  if ((prev.agentPermissionMode ?? 'auto') !== (next.agentPermissionMode ?? 'auto')) add('agentPermissionMode', next.agentPermissionMode ?? 'auto')
   // Fehlt der Wert, ist die Signatursuche mit Apple Intelligence an
   if ((prev.mailSignatureModel !== false) !== (next.mailSignatureModel !== false)) add('mailSignatureModel', next.mailSignatureModel !== false)
   // Ebenso die Emoji-Kürzel
@@ -264,7 +265,8 @@ export function settingsSnapshot(s: AppSettings, ctx: SettingsContext): Record<s
     setting_primaryAccount: s.primaryAccountId ? 'chosen' : 'default',
     // Minuten vor Beginn oder off. Mehrere Hauptkonten mit verschiedenen Werten: mixed, ohne Konto: null
     setting_eventReminder: reminders.length === 0 ? null : reminders.length > 1 ? 'mixed' : reminders[0] === false ? 'off' : reminders[0],
-    setting_mcp: ctx.mcpEnabled
+    setting_mcp: ctx.mcpEnabled,
+    setting_agentPermissionMode: s.agentPermissionMode ?? 'auto'
   }
 }
 

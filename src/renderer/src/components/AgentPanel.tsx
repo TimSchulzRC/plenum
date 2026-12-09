@@ -1,4 +1,4 @@
-import { Button, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner, Tooltip } from '@fluentui/react-components'
+import { Button, Menu, MenuDivider, MenuItem, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Spinner, Tooltip } from '@fluentui/react-components'
 import {
   Add20Regular,
   ArrowUp20Filled,
@@ -9,6 +9,8 @@ import {
   Dismiss20Regular,
   DismissCircle12Regular,
   History20Regular,
+  MoreHorizontal20Regular,
+  ShieldKeyhole16Regular,
   Mail16Regular,
   People16Regular,
   Person16Regular,
@@ -20,7 +22,7 @@ import DOMPurify from 'dompurify'
 import { Marked } from 'marked'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import { orderAccounts, primaryAccountId } from '@shared/accounts'
-import type { AgentItem, AgentRef, AgentStatus } from '@shared/agent'
+import { AGENT_PERMISSION_MODES, isAgentPermissionMode, type AgentItem, type AgentRef, type AgentStatus } from '@shared/agent'
 import { t } from '@shared/i18n'
 import { searchChannels, searchChats } from '@shared/search'
 import type { MailSummary, Person } from '@shared/types'
@@ -33,6 +35,9 @@ import {
   deleteChat,
   openAgentHref,
   pendingRefs,
+  permissionModeLabel,
+  setChatPermissionMode,
+  useGlobalPermissionMode,
   refreshStatus,
   removeAgentRef,
   selectChat,
@@ -122,18 +127,78 @@ function Header({ ready }: { ready: boolean }): JSX.Element {
               </MenuList>
             </MenuPopover>
           </Menu>
-          {chatId && (
-            <button className="icon-btn" title={t('Chat löschen')} onClick={() => void deleteChat(chatId)}>
-              <Delete20Regular />
-            </button>
-          )}
           <button className="icon-btn" title={t('Neuer Chat')} disabled={!chatId} onClick={() => void selectChat(null)}>
             <Add20Regular />
           </button>
+          {chatId && <ChatMenu chatId={chatId} />}
         </>
       )}
       <button className="icon-btn" title={t('Schließen ({shortcut})', { shortcut: shortcut('J') })} onClick={() => setAgentOpen(false)}>
         <Dismiss20Regular />
+      </button>
+    </div>
+  )
+}
+
+// Selten gebraucht, deshalb im Menü: Rechte nur für diesen Chat und Löschen
+function ChatMenu({ chatId }: { chatId: string }): JSX.Element {
+  const own = useAgent((s) => s.chats.find((c) => c.id === chatId)?.permissionMode)
+  const global = useGlobalPermissionMode()
+  return (
+    <Menu positioning="below-end">
+      <MenuTrigger disableButtonEnhancement>
+        <button className="icon-btn" title={t('Weitere Aktionen')}>
+          <MoreHorizontal20Regular />
+        </button>
+      </MenuTrigger>
+      <MenuPopover>
+        <MenuList>
+          <Menu>
+            <MenuTrigger disableButtonEnhancement>
+              <MenuItem icon={<ShieldKeyhole16Regular />}>{t('Rechte in diesem Chat')}</MenuItem>
+            </MenuTrigger>
+            <MenuPopover>
+              <MenuList
+                checkedValues={{ mode: [own ?? 'settings'] }}
+                onCheckedValueChange={(_e, d) => {
+                  const v = d.checkedItems[0]
+                  setChatPermissionMode(chatId, isAgentPermissionMode(v) ? v : null)
+                }}
+              >
+                <MenuItemRadio name="mode" value="settings">
+                  {t('Wie in den Einstellungen ({mode})', { mode: permissionModeLabel(global) })}
+                </MenuItemRadio>
+                <MenuDivider />
+                {AGENT_PERMISSION_MODES.map((m) => (
+                  <MenuItemRadio key={m} name="mode" value={m}>
+                    {permissionModeLabel(m)}
+                  </MenuItemRadio>
+                ))}
+              </MenuList>
+            </MenuPopover>
+          </Menu>
+          <MenuDivider />
+          <MenuItem icon={<Delete20Regular />} onClick={() => void deleteChat(chatId)}>
+            {t('Chat löschen')}
+          </MenuItem>
+        </MenuList>
+      </MenuPopover>
+    </Menu>
+  )
+}
+
+// Hinweis über der Eingabe, solange ein Chat anders darf als in den Einstellungen
+function ModeNote(): JSX.Element | null {
+  const chatId = useAgent((s) => s.chatId)
+  const own = useAgent((s) => s.chats.find((c) => c.id === s.chatId)?.permissionMode)
+  const global = useGlobalPermissionMode()
+  if (!chatId || !own || own === global) return null
+  return (
+    <div className="agent-mode-note">
+      <ShieldKeyhole16Regular />
+      <span className="grow">{t('In diesem Chat: {mode}', { mode: permissionModeLabel(own) })}</span>
+      <button className="agent-link-btn" onClick={() => setChatPermissionMode(chatId, null)}>
+        {t('Wie in den Einstellungen')}
       </button>
     </div>
   )
@@ -331,7 +396,7 @@ function Item({ chatId, item }: { chatId: string; item: AgentItem }): JSX.Elemen
 }
 
 function Permission({ chatId, item }: { chatId: string; item: Extract<AgentItem, { kind: 'permission' }> }): JSX.Element {
-  const answer = (a: 'allow' | 'always' | 'deny') => void api.answerAgentPermission(chatId, item.id, a)
+  const answer = (a: 'allow' | 'deny') => void api.answerAgentPermission(chatId, item.id, a)
   return (
     <div className={`agent-permission ${item.state}`}>
       <div className="agent-permission-head">
@@ -344,9 +409,6 @@ function Permission({ chatId, item }: { chatId: string; item: Extract<AgentItem,
         <div className="agent-row">
           <Button size="small" appearance="primary" onClick={() => answer('allow')}>
             {t('Erlauben')}
-          </Button>
-          <Button size="small" onClick={() => answer('always')}>
-            {t('Immer erlauben')}
           </Button>
           <Button size="small" appearance="subtle" onClick={() => answer('deny')}>
             {t('Ablehnen')}
@@ -500,6 +562,7 @@ function Input({ running }: { running: boolean }): JSX.Element {
     <div className="agent-input-wrap">
       {mention && <PickList picks={picks} sel={sel} query={mention.query} onPick={choose} />}
       {error && <div className="agent-notice error">{error}</div>}
+      <ModeNote />
       <div className="agent-composer">
         {(focusAttached || refs.length > 0) && (
           <div className="agent-chips">

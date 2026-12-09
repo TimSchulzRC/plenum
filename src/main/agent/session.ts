@@ -3,7 +3,7 @@
 // mit resume fort. Übersetzt die Nachrichten des SDK in Einträge für den Verlauf (AgentItem).
 import { query, type CanUseTool, type PermissionResult, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { randomUUID } from 'node:crypto'
-import { AGENT_SERVER, toolLabel, toolNeedsPermission, type AgentItem, type AgentPermissionAnswer } from '@shared/agent'
+import { AGENT_SERVER, sdkPermissionMode, toolLabel, toolNeedsPermission, type AgentItem, type AgentPermissionAnswer, type AgentPermissionMode } from '@shared/agent'
 import { t } from '@shared/i18n'
 import type { InProcessServer } from './inprocess'
 
@@ -15,8 +15,10 @@ export interface SessionOptions {
   server: InProcessServer
   resume?: string
   model?: string
-  alwaysAllowed(): string[]
-  allowAlways(tool: string): void
+  // Modus beim Start, später per setMode
+  permissionMode: AgentPermissionMode
+  // Werkzeuge, die ohne Rückfrage laufen (Plenums lesende Werkzeuge)
+  allowedTools: string[]
   // Neuer oder geänderter Eintrag im Verlauf
   onItem(item: AgentItem): void
   onSessionId(id: string): void
@@ -45,11 +47,13 @@ export class AgentSession {
   private tools = new Map<string, Extract<AgentItem, { kind: 'tool' }>>()
   private permissions = new Map<string, { item: Extract<AgentItem, { kind: 'permission' }>; resolve: (r: PermissionResult) => void }>()
   private reportedServers = false
+  private mode: AgentPermissionMode
 
   private readonly o: SessionOptions
 
   constructor(o: SessionOptions) {
     this.o = o
+    this.mode = o.permissionMode
   }
 
   get running(): boolean {
@@ -76,7 +80,10 @@ export class AgentSession {
         settingSources: ['user', 'project', 'local'],
         systemPrompt: { type: 'preset', preset: 'claude_code', append: this.o.systemPrompt },
         mcpServers: { [AGENT_SERVER]: { type: 'sdk', name: AGENT_SERVER, instance: this.o.server as never } },
-        permissionMode: 'default',
+        permissionMode: sdkPermissionMode(this.mode),
+        // Erlaubt den Wechsel nach bypass während der Sitzung. Welcher Modus gilt, bestimmt permissionMode.
+        allowDangerouslySkipPermissions: true,
+        allowedTools: this.o.allowedTools,
         canUseTool: this.canUseTool,
         // Rückfragen stellt der Agent als Text, Planungsmodus gibt es hier nicht
         disallowedTools: ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode'],
@@ -112,13 +119,25 @@ export class AgentSession {
     }
   }
 
+  // Modus wechseln, auch mitten in einer Antwort. Klappt das nicht, endet die Sitzung, die nächste Frage
+  // setzt sie mit dem neuen Modus fort.
+  async setMode(mode: AgentPermissionMode): Promise<void> {
+    if (mode === this.mode || this.closed) return
+    this.mode = mode
+    try {
+      await this.q?.setPermissionMode(sdkPermissionMode(mode))
+    } catch (e) {
+      this.o.log('warn', `[agent] Modus nicht gewechselt: ${(e as Error).message}`)
+      if (!this.busy) this.close()
+    }
+  }
+
   answer(itemId: string, answer: AgentPermissionAnswer): void {
     const p = this.permissions.get(itemId)
     if (!p) return
     this.permissions.delete(itemId)
     p.item.state = answer === 'deny' ? 'denied' : 'allowed'
     this.o.onItem({ ...p.item })
-    if (answer === 'always') this.o.allowAlways(p.item.tool)
     p.resolve(answer === 'deny' ? { behavior: 'deny', message: 'Der Nutzer hat das nicht erlaubt.' } : { behavior: 'allow' })
   }
 
@@ -144,13 +163,16 @@ export class AgentSession {
     }
   }
 
+  // Im Modus auto kommt Claude Code nur hierher, wenn der Klassifikator unsicher ist, in bypass nie.
+  // In ask laufen lesende Werkzeuge ohne Rückfrage, alles andere fragt.
   private canUseTool: CanUseTool = (tool, input, { signal }) => {
-    if (!toolNeedsPermission(tool, this.o.alwaysAllowed())) return Promise.resolve({ behavior: 'allow', updatedInput: input })
+    if (this.mode === 'ask' && !toolNeedsPermission(tool)) return Promise.resolve({ behavior: 'allow', updatedInput: input })
     const { label, detail } = toolLabel(tool, input)
     const item: Extract<AgentItem, { kind: 'permission' }> = { kind: 'permission', id: `p-${randomUUID()}`, tool, label, detail: permissionDetail(input) ?? detail, state: 'pending' }
-    this.o.onItem({ ...item })
     return new Promise<PermissionResult>((resolve) => {
+      // Erst merken, dann zeigen: Eine Antwort kann sofort kommen
       this.permissions.set(item.id, { item, resolve: (r) => resolve(r.behavior === 'allow' ? { ...r, updatedInput: input } : r) })
+      this.o.onItem({ ...item })
       signal.addEventListener('abort', () => {
         if (!this.permissions.has(item.id)) return
         this.permissions.delete(item.id)
@@ -204,6 +226,9 @@ export class AgentSession {
       case 'system':
         if (m.subtype === 'init') {
           this.o.onSessionId(m.session_id)
+          // Ohne Auto-Modus (etwa bei manchen Abos) startet Claude Code mit Rückfragen
+          if (this.mode === 'auto' && m.permissionMode !== 'auto' && !this.reportedServers)
+            this.notice(t('Claude Code bietet den automatischen Modus hier nicht an. Der Agent fragt deshalb vor Änderungen.'), 'info')
           if (!this.reportedServers) {
             this.reportedServers = true
             const failed = m.mcp_servers.filter((s) => s.status === 'failed' && s.name !== AGENT_SERVER).map((s) => s.name)

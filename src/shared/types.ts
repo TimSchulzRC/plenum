@@ -1,5 +1,6 @@
 // Gemeinsame Typen für Hauptprozess, Preloads und Oberfläche.
 import type { LanguageSetting, TimeFormat } from './i18n'
+import type { AgentPermissionMode } from './agent'
 
 export type AccountStatus = 'starting' | 'login-required' | 'connecting' | 'ready' | 'error'
 
@@ -823,7 +824,8 @@ export interface AppSettings {
   agentClaudePath?: string
   agentModel?: string
   // Werkzeuge, die der Agent ohne Rückfrage nutzen darf („Immer erlauben“), z. B. mcp__orbis__update
-  agentAllowedTools?: string[]
+  // Wie viel der Agent ohne Rückfrage darf, Standard auto
+  agentPermissionMode?: AgentPermissionMode
 }
 
 // Wie in Outlook: eine Viertelstunde vor Beginn. 0 heißt bei Beginn.

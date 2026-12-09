@@ -1,7 +1,8 @@
 // Agent in der App: Zustand der Seitenleiste, Bezüge, Verlauf und was der Agent in der App auslöst
 // (Entwürfe, Öffnen). Der Verlauf liegt im Hauptprozess, hier steht nur, was gerade zu sehen ist.
 import { create } from 'zustand'
-import { parseAgentLink, type AgentAction, type AgentChatSummary, type AgentItem, type AgentLink, type AgentRef, type AgentStatus } from '@shared/agent'
+import { DEFAULT_AGENT_PERMISSION_MODE, parseAgentLink, type AgentAction, type AgentChatSummary, type AgentItem, type AgentLink, type AgentPermissionMode, type AgentRef, type AgentStatus } from '@shared/agent'
+import { t } from '@shared/i18n'
 import type { MailReplyKind } from '@shared/types'
 import { api, onEvent } from '../api'
 import { track } from '../analytics'
@@ -121,6 +122,28 @@ export async function selectChat(chatId: string | null): Promise<void> {
   const chat = await api.getAgentChat(chatId)
   if (!chat) return
   useAgent.setState((s) => ({ items: { ...s.items, [chatId]: chat.items } }))
+}
+
+// ---------- Rechte ----------
+
+export function permissionModeLabel(mode: AgentPermissionMode): string {
+  return mode === 'bypass' ? t('Alles erlauben') : mode === 'ask' ? t('Immer fragen') : t('Automatisch')
+}
+
+export function permissionModeHint(mode: AgentPermissionMode): string {
+  if (mode === 'bypass') return t('Der Agent fragt nie. Er darf alles, was Claude Code auf diesem Rechner und in deinen MCP-Servern darf.')
+  if (mode === 'ask') return t('Der Agent fragt vor jedem Schritt, der etwas ändert. Lesen geht ohne Rückfrage.')
+  return t('Claude Code prüft jeden Schritt selbst und fragt nur, wenn er unsicher ist.')
+}
+
+// Modus aus den Einstellungen, für Chats ohne eigenen
+export function useGlobalPermissionMode(): AgentPermissionMode {
+  return useStore((s) => s.settings?.agentPermissionMode ?? DEFAULT_AGENT_PERMISSION_MODE)
+}
+
+// Nur für diesen Chat abweichend, null: wieder wie in den Einstellungen
+export function setChatPermissionMode(chatId: string, mode: AgentPermissionMode | null): void {
+  void api.setAgentChatPermissionMode(chatId, mode)
 }
 
 export async function deleteChat(chatId: string): Promise<void> {

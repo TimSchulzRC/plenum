@@ -823,6 +823,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       if ('language' in patch) applyLocale()
       if ('timeFormat' in patch) setTimeFormat(settings.timeFormat)
       if ('eventReminders' in patch) fetchAllReminders()
+      if ('agentPermissionMode' in patch) agent?.applyPermissionMode()
       broadcast('settings', settings)
       pushPrefs()
       return settings
@@ -877,6 +878,10 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     },
     stopAgent: (id) => agent.stop(id),
     answerAgentPermission: (chatId, itemId, answer) => agent.answer(chatId, itemId, answer),
+    setAgentChatPermissionMode: (chatId, mode) => {
+      agent.setChatPermissionMode(chatId, mode)
+      analytics.track('agent_permission_mode_changed', { mode: mode ?? 'default', scope: 'chat' })
+    },
     getAnalyticsInfo: () => ({ available: analytics.available, installId: analytics.installId }),
     sendFeedback: (kind, message) => analytics.sendFeedback(kind, message)
   }
@@ -938,12 +943,7 @@ function startAgent(): void {
     dir: join(app.getPath('userData'), 'agent'),
     tools,
     server: () => inProcessServer(mcpProtocol(AGENT_SERVER, tools)),
-    settings: () => ({ claudePath: settings.agentClaudePath, model: settings.agentModel, allowedTools: settings.agentAllowedTools }),
-    allowTool: (tool) => {
-      settings = { ...settings, agentAllowedTools: [...new Set([...(settings.agentAllowedTools ?? []), tool])] }
-      store.saveSettings(settings)
-      broadcast('settings', settings)
-    },
+    settings: () => ({ claudePath: settings.agentClaudePath, model: settings.agentModel, permissionMode: settings.agentPermissionMode }),
     emitStatus: (s) => broadcast('agent-status', s),
     emitChats: (list) => broadcast('agent-chats', list),
     emitItem: (chatId, item) => broadcast('agent-item', { chatId, item }),

@@ -9,6 +9,8 @@ import {
   parseAgentLink,
   parseAuthStatus,
   parseVersion,
+  plenumAllowedTools,
+  sdkPermissionMode,
   signInUrl,
   toolLabel,
   toolNeedsPermission,
@@ -61,7 +63,13 @@ test('chat titles come from the first question or the first reference', () => {
 
 // ---------- Rückfragen ----------
 
-test('reading runs without asking, changing asks', () => {
+test('auto is the default mode and maps to the SDK modes', () => {
+  assert.equal(sdkPermissionMode('auto'), 'auto')
+  assert.equal(sdkPermissionMode('bypass'), 'bypassPermissions')
+  assert.equal(sdkPermissionMode('ask'), 'default')
+})
+
+test('in ask mode reading runs without asking, changing asks', () => {
   assert.equal(toolNeedsPermission('Read'), false)
   assert.equal(toolNeedsPermission('WebFetch'), false)
   assert.equal(toolNeedsPermission('Bash'), true)
@@ -69,9 +77,11 @@ test('reading runs without asking, changing asks', () => {
   assert.equal(toolNeedsPermission('mcp__plenum__get_mail'), false)
   assert.equal(toolNeedsPermission('mcp__plenum__draft_mail'), false)
   assert.equal(toolNeedsPermission('mcp__plenum__set_out_of_office'), true)
-  // Fremde Server fragen, bis der Nutzer „Immer erlauben“ wählt
   assert.equal(toolNeedsPermission('mcp__orbis__create'), true)
-  assert.equal(toolNeedsPermission('mcp__orbis__create', ['mcp__orbis__create']), false)
+})
+
+test('Plenum tools that only read or draft skip approval in every mode', () => {
+  assert.deepEqual(plenumAllowedTools(['get_mail', 'draft_mail', 'set_out_of_office']), ['mcp__plenum__get_mail', 'mcp__plenum__draft_mail'])
 })
 
 test('tool rows name the action and the key input', () => {

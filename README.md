@@ -70,7 +70,7 @@ Press ⌘J (Ctrl+J on Windows and Linux) or click the sparkle in the title bar t
 
 - The agent is your own [Claude Code](https://code.claude.com/docs/en/setup) with your own Claude plan. Plenum does not ship a model and has no API key. If you are not signed in, Plenum starts the normal `claude auth login` for you.
 - The mail, chat or channel you have open goes along with the question. Type `@` to attach other mails, chats or people.
-- Your other MCP servers and skills from Claude Code, for example a task system, work in the agent too. Plenum asks before any tool that changes something outside Plenum.
+- Your other MCP servers and skills from Claude Code, for example a task system, work in the agent too. By default Claude Code's auto mode decides which steps need your approval. Settings › Agent can switch to never asking or to always asking.
 
 Details are in [docs/agent.md](docs/agent.md).
 

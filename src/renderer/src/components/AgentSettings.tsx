@@ -1,10 +1,9 @@
-import { Button, Dropdown, Input, Option } from '@fluentui/react-components'
-import { Dismiss16Regular } from '@fluentui/react-icons'
+import { Button, Dropdown, Input, Option, Radio, RadioGroup } from '@fluentui/react-components'
 import { useEffect, useState } from 'react'
-import { toolLabel } from '@shared/agent'
+import { AGENT_PERMISSION_MODES, DEFAULT_AGENT_PERMISSION_MODE, type AgentPermissionMode } from '@shared/agent'
 import { t } from '@shared/i18n'
 import { api } from '../api'
-import { refreshStatus, setAgentOpen, useAgent } from '../lib/agent'
+import { permissionModeHint, permissionModeLabel, refreshStatus, setAgentOpen, useAgent, useGlobalPermissionMode } from '../lib/agent'
 import { useStore } from '../store'
 
 const MODELS: { id: string; label: () => string }[] = [
@@ -19,10 +18,10 @@ export function AgentSettings(): JSX.Element | null {
   const settings = useStore((s) => s.settings)
   const status = useAgent((s) => s.status)
   const [path, setPath] = useState(settings?.agentClaudePath ?? '')
+  const mode = useGlobalPermissionMode()
   useEffect(() => void refreshStatus(true), [])
   if (!settings) return null
   const auth = status?.auth
-  const allowed = settings.agentAllowedTools ?? []
   const savePath = async () => {
     const v = path.trim()
     if (v === (settings.agentClaudePath ?? '')) return
@@ -96,25 +95,23 @@ export function AgentSettings(): JSX.Element | null {
         </div>
       </section>
       <section>
-        <h2>{t('Ohne Nachfrage erlaubt')}</h2>
-        <p className="hint">
-          {t('Lesen darf der Agent immer. Bevor er etwas ändert, etwa in Orbis oder auf dem Rechner, fragt er. Was du mit „Immer erlauben“ freigibst, steht hier.')}
-        </p>
-        {allowed.length === 0 ? (
-          <div className="row hint">{t('Noch nichts.')}</div>
-        ) : (
-          allowed.map((tool) => (
-            <div key={tool} className="row">
-              <div className="grow">
-                {toolLabel(tool).label}
-                <div className="hint">{tool}</div>
-              </div>
-              <button className="icon-btn" title={t('Entfernen')} onClick={() => void api.setSettings({ agentAllowedTools: allowed.filter((x) => x !== tool) })}>
-                <Dismiss16Regular />
-              </button>
-            </div>
-          ))
-        )}
+        <h2>{t('Rechte des Agenten')}</h2>
+        <RadioGroup value={mode} onChange={(_e, d) => void api.setSettings({ agentPermissionMode: d.value as AgentPermissionMode })}>
+          {AGENT_PERMISSION_MODES.map((m) => (
+            <Radio
+              key={m}
+              value={m}
+              label={
+                <span>
+                  {permissionModeLabel(m)}
+                  {m === DEFAULT_AGENT_PERMISSION_MODE && <span className="hint"> · {t('Standard')}</span>}
+                  <div className="hint">{permissionModeHint(m)}</div>
+                </span>
+              }
+            />
+          ))}
+        </RadioGroup>
+        <div className="row hint">{t('Ein einzelner Chat kann davon abweichen: im Menü oben in der Agent-Leiste.')}</div>
       </section>
     </>
   )

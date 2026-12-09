@@ -40,6 +40,23 @@ export default {
   'Claude meldet ein Problem mit dem Abo oder der Abrechnung.': 'Claude reports a problem with the plan or billing.',
   'Das Nutzungslimit von Claude ist gerade erreicht. Versuche es später noch einmal.': 'Claude’s usage limit is reached right now. Try again later.',
   'Claude hat mit einem Fehler geantwortet ({code}).': 'Claude answered with an error ({code}).',
+  'Claude Code bietet den automatischen Modus hier nicht an. Der Agent fragt deshalb vor Änderungen.':
+    'Claude Code does not offer auto mode here, so the agent asks before changes.',
+
+  // Rechte
+  Automatisch: 'Automatic',
+  'Alles erlauben': 'Allow everything',
+  'Immer fragen': 'Always ask',
+  'Claude Code prüft jeden Schritt selbst und fragt nur, wenn er unsicher ist.': 'Claude Code checks each step itself and only asks when it is unsure.',
+  'Der Agent fragt nie. Er darf alles, was Claude Code auf diesem Rechner und in deinen MCP-Servern darf.':
+    'The agent never asks. It may do anything Claude Code may do on this computer and in your MCP servers.',
+  'Der Agent fragt vor jedem Schritt, der etwas ändert. Lesen geht ohne Rückfrage.': 'The agent asks before every step that changes something. Reading needs no approval.',
+  'Rechte des Agenten': 'Agent permissions',
+  'Ein einzelner Chat kann davon abweichen: im Menü oben in der Agent-Leiste.': 'A single chat can differ, from the menu at the top of the agent sidebar.',
+  'Rechte in diesem Chat': 'Permissions in this chat',
+  'Wie in den Einstellungen ({mode})': 'As in settings ({mode})',
+  'Wie in den Einstellungen': 'As in settings',
+  'In diesem Chat: {mode}': 'In this chat: {mode}',
 
   // AgentPanel
   Agent: 'Agent',
@@ -78,7 +95,6 @@ export default {
   'Frag nach Mails, Chats und Terminen. Mit @ hängst du eine Mail, einen Chat oder eine Person an.':
     'Ask about mail, chats and events. Type @ to attach a mail, a chat or a person.',
   'Darf der Agent das?': 'May the agent do this?',
-  'Immer erlauben': 'Always allow',
   'Geht mit der Frage mit. Klick schaltet es ab.': 'Sent with the question. Click to leave it out.',
   'Geht nicht mit. Klick hängt es an.': 'Not sent. Click to attach it.',
   'Frag den Agenten … (@ für Mail, Chat, Person)': 'Ask the agent … (@ for mail, chat, person)',
@@ -99,10 +115,6 @@ export default {
   'Nicht angemeldet. Die Anmeldung startest du in der Agent-Leiste.': 'Not signed in. Start the sign-in from the agent sidebar.',
   Modell: 'Model',
   'Gilt für neue Chats.': 'Applies to new chats.',
-  'Ohne Nachfrage erlaubt': 'Allowed without asking',
-  'Lesen darf der Agent immer. Bevor er etwas ändert, etwa in Orbis oder auf dem Rechner, fragt er. Was du mit „Immer erlauben“ freigibst, steht hier.':
-    'The agent may always read. Before it changes anything, for example in Orbis or on this computer, it asks. What you allowed with "Always allow" is listed here.',
-  'Noch nichts.': 'Nothing yet.',
   'Der Agent nutzt Claude Code auf diesem Rechner mit deinem Claude-Abo. Er liest Mails, Chats und Termine aller Konten, dazu die MCP-Server aus Claude Code, etwa Orbis.':
     'The agent uses Claude Code on this computer with your Claude plan. It reads mail, chats and events of all accounts, plus the MCP servers set up in Claude Code, such as Orbis.',
 
