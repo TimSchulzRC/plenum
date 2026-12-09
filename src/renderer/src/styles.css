@@ -5559,6 +5559,37 @@ button.tree-twisty:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Erledigte Werkzeugzeilen, zugeklappt zu einer Zeile */
+.agent-tools-toggle {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.agent-tools-toggle .agent-tool-icon {
+  color: var(--fg-3);
+}
+.agent-tools-toggle:hover .agent-tool-label {
+  color: var(--fg);
+}
+.agent-tools-failed {
+  flex-shrink: 0;
+  color: var(--danger-fg);
+}
+.agent-tools-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  padding-left: 20px;
+}
+.agent-tools-list .agent-tool + .agent-tool {
+  margin-top: 0;
+}
 .agent-thinking {
   display: flex;
   align-items: center;

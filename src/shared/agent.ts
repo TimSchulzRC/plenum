@@ -83,6 +83,25 @@ export type AgentItem =
   | { kind: 'permission'; id: string; tool: string; label: string; detail?: string; state: 'pending' | 'allowed' | 'denied' }
   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error' }
 
+// Aufeinanderfolgende Werkzeugzeilen bilden einen Block. Er klappt zu, sobald danach etwas kommt
+// (meist die Antwort) und keins seiner Werkzeuge mehr läuft. Solange er der letzte Eintrag ist, bleibt er offen.
+export type AgentToolItem = Extract<AgentItem, { kind: 'tool' }>
+export type AgentRow = Exclude<AgentItem, AgentToolItem> | { kind: 'tools'; id: string; items: AgentToolItem[]; settled: boolean }
+
+export function groupAgentItems(items: AgentItem[]): AgentRow[] {
+  const rows: AgentRow[] = []
+  for (const item of items) {
+    const last = rows[rows.length - 1]
+    if (item.kind !== 'tool') rows.push(item)
+    else if (last?.kind === 'tools') last.items.push(item)
+    else rows.push({ kind: 'tools', id: item.id, items: [item], settled: false })
+  }
+  rows.forEach((row, i) => {
+    if (row.kind === 'tools') row.settled = i < rows.length - 1 && row.items.every((x) => x.state !== 'running')
+  })
+  return rows
+}
+
 export interface AgentChat extends AgentChatSummary {
   sessionId?: string
   items: AgentItem[]

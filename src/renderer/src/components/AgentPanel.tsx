@@ -2,6 +2,8 @@ import { Button, Menu, MenuDivider, MenuItem, MenuItemRadio, MenuList, MenuPopov
 import {
   Add20Regular,
   ArrowUp20Filled,
+  ChevronDown12Regular,
+  ChevronRight12Regular,
   Chat16Regular,
   Checkmark12Regular,
   Delete20Regular,
@@ -22,8 +24,8 @@ import DOMPurify from 'dompurify'
 import { Marked } from 'marked'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import { orderAccounts, primaryAccountId } from '@shared/accounts'
-import { AGENT_PERMISSION_MODES, isAgentPermissionMode, type AgentItem, type AgentRef, type AgentStatus } from '@shared/agent'
-import { t } from '@shared/i18n'
+import { AGENT_PERMISSION_MODES, groupAgentItems, isAgentPermissionMode, type AgentItem, type AgentRef, type AgentRow, type AgentStatus, type AgentToolItem } from '@shared/agent'
+import { t, tn } from '@shared/i18n'
 import { searchChannels, searchChats } from '@shared/search'
 import type { MailSummary, Person } from '@shared/types'
 import { api } from '../api'
@@ -320,6 +322,7 @@ function Conversation(): JSX.Element {
     pinned.current = true
   }, [chatId])
 
+  const rows = useMemo(() => groupAgentItems(items), [items])
   const last = items[items.length - 1]
   const thinking = running && (!last || last.kind === 'user' || (last.kind === 'tool' && last.state !== 'running') || (last.kind === 'permission' && last.state !== 'pending'))
   return (
@@ -335,7 +338,7 @@ function Conversation(): JSX.Element {
         {items.length === 0 ? (
           <Welcome />
         ) : (
-          items.map((item) => <Item key={item.id} chatId={chatId!} item={item} />)
+          rows.map((row) => <Item key={row.id} chatId={chatId!} item={row} />)
         )}
         {thinking && (
           <div className="agent-thinking">
@@ -374,7 +377,7 @@ function Welcome(): JSX.Element {
   )
 }
 
-function Item({ chatId, item }: { chatId: string; item: AgentItem }): JSX.Element {
+function Item({ chatId, item }: { chatId: string; item: AgentRow }): JSX.Element {
   switch (item.kind) {
     case 'user':
       return (
@@ -391,19 +394,43 @@ function Item({ chatId, item }: { chatId: string; item: AgentItem }): JSX.Elemen
       )
     case 'assistant':
       return <Markdown text={item.text} streaming={item.streaming} />
-    case 'tool':
-      return (
-        <div className={`agent-tool ${item.state}`} title={item.detail}>
-          <span className="agent-tool-icon">{item.state === 'running' ? <Spinner size="extra-tiny" /> : item.state === 'error' ? <DismissCircle12Regular /> : <Checkmark12Regular />}</span>
-          <span className="agent-tool-label">{item.label}</span>
-          {item.detail && <span className="agent-tool-detail">{item.detail}</span>}
-        </div>
-      )
+    case 'tools':
+      return <ToolGroup tools={item.items} settled={item.settled} />
     case 'permission':
       return <Permission chatId={chatId} item={item} />
     case 'notice':
       return <div className={`agent-notice ${item.tone}`}>{item.text}</div>
   }
+}
+
+// Werkzeugzeilen eines Schritts. Sind sie durch und kommt danach die Antwort, klappen sie zu einer Zeile zusammen.
+function ToolGroup({ tools, settled }: { tools: AgentToolItem[]; settled: boolean }): JSX.Element {
+  const [open, setOpen] = useState(false)
+  const rows = tools.map((x) => <ToolRow key={x.id} item={x} />)
+  if (!settled) return <>{rows}</>
+  const failed = tools.some((x) => x.state === 'error')
+  const labels = [...new Set(tools.map((x) => x.label))].join(' · ')
+  return (
+    <div className="agent-tools">
+      <button className="agent-tool agent-tools-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="agent-tool-icon">{open ? <ChevronDown12Regular /> : <ChevronRight12Regular />}</span>
+        <span className="agent-tool-label">{tn(tools.length, '{n} Schritt', '{n} Schritte')}</span>
+        {!open && <span className="agent-tool-detail">{labels}</span>}
+        {failed && <DismissCircle12Regular className="agent-tools-failed" />}
+      </button>
+      {open && <div className="agent-tools-list">{rows}</div>}
+    </div>
+  )
+}
+
+function ToolRow({ item }: { item: AgentToolItem }): JSX.Element {
+  return (
+    <div className={`agent-tool ${item.state}`} title={item.detail}>
+      <span className="agent-tool-icon">{item.state === 'running' ? <Spinner size="extra-tiny" /> : item.state === 'error' ? <DismissCircle12Regular /> : <Checkmark12Regular />}</span>
+      <span className="agent-tool-label">{item.label}</span>
+      {item.detail && <span className="agent-tool-detail">{item.detail}</span>}
+    </div>
+  )
 }
 
 function Permission({ chatId, item }: { chatId: string; item: Extract<AgentItem, { kind: 'permission' }> }): JSX.Element {

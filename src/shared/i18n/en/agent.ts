@@ -64,6 +64,8 @@ export default {
   'Agent ({shortcut})': 'Agent ({shortcut})',
   'Frühere Chats': 'Earlier chats',
   'Noch keine Chats': 'No chats yet',
+  '{n} Schritt': '{n} step',
+  '{n} Schritte': '{n} steps',
   'Neuer Chat': 'New chat',
   'Chat löschen': 'Delete chat',
   'Schließen ({shortcut})': 'Close ({shortcut})',

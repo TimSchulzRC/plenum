@@ -33,6 +33,8 @@ Plenum's own tools that read or open a draft never ask, in any mode. A single ch
 
 The agent opens in two places. ⌘J or the sparkle in the title bar opens it as a sidebar next to whatever is open, and the open mail or chat goes with the question. The agent also has its own page under Files in the left bar (⌘7). It lists your earlier chats on the left and shows the selected chat at full height. Both show the same chats. On the page the sidebar stays closed. When the agent opens a draft or you click one of its links there, Plenum switches to the mail or chat and keeps the conversation open in the sidebar next to it.
 
+Each step the agent takes (reading a mail, searching, opening a draft) shows as a line while it runs. Once the answer arrives, those steps fold into one line such as "3 steps". Click it to see them again.
+
 ## Chats
 
 Chats are kept in Plenum's app data (`agent/`) and continue the same Claude Code session, also after a restart. The Claude Code process stops after 10 minutes without a question and resumes on the next one.
