@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createFolder, downloadDriveItem, driveSources, entryLocation, graphNext, listDrive, MAX_DOWNLOAD, PartialUpload, PREVIEW_MAX, previewDriveItem, previewKind, TEXT_PREVIEW_MAX, toEntry, uploadToFolder } from '../src/main/engine/drive.ts'
 import { GRAPH } from '../src/main/engine/chat-files.ts'
-import { driveKey, sortEntries, sortedLocation } from '../src/renderer/src/lib/drive.ts'
+import { ancestorKeys, cachedPage, childFolders, driveKey, expandable, onPageStored, sortEntries, sortedLocation, storePage } from '../src/renderer/src/lib/drive.ts'
 import { usageFor } from '../src/main/usage-events.ts'
 
 type Call = { url: string; init?: { method?: string; body?: unknown; headers?: Record<string, string> } }
@@ -376,6 +376,41 @@ test('Liste: Ordner zuerst, Zahlen nach Wert, Suche und Zuletzt in Graph-Reihenf
   assert.equal(sortedLocation({ kind: 'search', query: 'x' }), false)
   assert.notEqual(driveKey('a', { kind: 'folder', driveId: 'd', itemId: '1' }), driveKey('a', { kind: 'folder', driveId: 'd', itemId: '2' }))
   assert.notEqual(driveKey('a', { kind: 'my' }), driveKey('b', { kind: 'my' }))
+})
+
+test('Baum: Unterordner sortiert, Bibliotheken als Ordner, aufklappen nur entlang des Pfads', () => {
+  const c = new Intl.Collator('de', { numeric: true, sensitivity: 'base' })
+  const items = [
+    { id: 'f', driveId: 'd', name: 'Datei.docx', folder: false },
+    { id: '10', driveId: 'd', name: 'Projekt 10', folder: true },
+    { id: '2', driveId: 'd', name: 'Projekt 2', folder: true },
+    { id: 'root', driveId: 'lib', name: 'Dokumente', folder: true }
+  ]
+  assert.deepEqual(childFolders(items, c), [
+    { loc: { kind: 'folder', driveId: 'lib', itemId: 'root' }, name: 'Dokumente' },
+    { loc: { kind: 'folder', driveId: 'd', itemId: '2' }, name: 'Projekt 2' },
+    { loc: { kind: 'folder', driveId: 'd', itemId: '10' }, name: 'Projekt 10' }
+  ])
+  assert.equal(expandable({ kind: 'group', groupId: 'g' }), true)
+  assert.equal(expandable({ kind: 'recent' }), false)
+  assert.equal(expandable({ kind: 'search', query: 'x' }), false)
+  const team = { loc: { kind: 'group', groupId: 'g' } as const, name: 'Vertrieb' }
+  const sub = { loc: { kind: 'folder', driveId: 'd', itemId: '2' } as const, name: 'Projekt 2' }
+  const leaf = { loc: { kind: 'folder', driveId: 'd', itemId: '3' } as const, name: 'Angebote' }
+  assert.deepEqual(ancestorKeys('a', [team, sub, leaf]), [driveKey('a', team.loc), driveKey('a', sub.loc)])
+  assert.deepEqual(ancestorKeys('a', [team]), [])
+  // Aus „Zuletzt verwendet“ geöffnete Ordner stehen nicht im Baum
+  assert.deepEqual(ancestorKeys('a', [{ loc: { kind: 'recent' }, name: 'Zuletzt' }, sub]), [])
+})
+
+test('Seiten-Cache: Liste und Baum sehen dieselben Seiten', () => {
+  const seen: string[] = []
+  const off = onPageStored((key, page) => seen.push(`${key}:${page.items.length}`))
+  storePage('a|my', { items: [{ id: 'x', driveId: 'd', name: 'x', folder: true }] })
+  assert.equal(cachedPage('a|my')?.items.length, 1)
+  off()
+  storePage('a|my', { items: [] })
+  assert.deepEqual(seen, ['a|my:1'])
 })
 
 test('Nutzungsdaten: Art des Orts und Anzahlen, nie Namen, Suchbegriffe oder IDs', () => {

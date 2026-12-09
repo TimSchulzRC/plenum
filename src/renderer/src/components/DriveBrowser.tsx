@@ -30,17 +30,14 @@ import { api } from '../api'
 import { listTime } from '../lib/format'
 import { fileSize } from '../lib/mail'
 import { ipcErrorText } from '../lib/calendar'
-import { driveKey, sortEntries, sortedLocation } from '../lib/drive'
+import { cachedPage, driveKey, sortEntries, sortedLocation, storePage, type Crumb } from '../lib/drive'
 import { FilePreview } from './FilePreview'
 
 // Wie im Chat: größere Dateien liest die Oberfläche nicht ein
 const MAX_UPLOAD_BYTES = 250 * 1024 * 1024
 
-type Crumb = { loc: DriveLocation; name: string }
 type Notice = { kind: 'error' | 'info'; text: string; path?: string }
 
-// Zuletzt geladene Seiten: Zurück und erneutes Öffnen zeigen sofort etwas, abgeglichen wird danach
-const pages = new Map<string, DrivePage>()
 
 const ICON_BY_EXT: [RegExp, () => JSX.Element][] = [
   [/^pdf$/, () => <DocumentPdf20Regular />],
@@ -62,11 +59,27 @@ export function EntryIcon({ entry }: { entry: DriveEntry }): JSX.Element {
 // Inhalt eines Orts in OneDrive oder SharePoint: oben Brotkrumen und Knöpfe, darunter die Liste.
 // Ordner öffnen sich in der Liste, Dateien in der Vorschau über der Liste. Bearbeiten geht im Browser
 // (eine lokale Kopie verlöre die Änderungen), Notizbücher öffnen sich gleich dort.
-export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: string; root: DriveLocation; rootName: string; aside?: ReactNode }): JSX.Element {
-  const [crumbs, setCrumbs] = useState<Crumb[]>([{ loc: root, name: rootName }])
+// path: Pfad, mit dem die Liste startet (Ordner aus dem Baum der Seitenleiste). onNavigate meldet jeden Wechsel.
+export function DriveBrowser({
+  accountId,
+  root,
+  rootName,
+  path,
+  onNavigate,
+  aside
+}: {
+  accountId: string
+  root: DriveLocation
+  rootName: string
+  path?: Crumb[]
+  onNavigate?: (crumbs: Crumb[]) => void
+  aside?: ReactNode
+}): JSX.Element {
+  const [crumbs, setCrumbs] = useState<Crumb[]>(() => (path?.length ? path : [{ loc: root, name: rootName }]))
+  useEffect(() => onNavigate?.(crumbs), [crumbs, onNavigate])
   const here = crumbs[crumbs.length - 1]
   const key = driveKey(accountId, here.loc)
-  const [page, setPage] = useState<DrivePage | null>(() => pages.get(key) ?? null)
+  const [page, setPage] = useState<DrivePage | null>(() => cachedPage(key) ?? null)
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -85,7 +98,7 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
   useEffect(() => {
     let alive = true
     loads.current++
-    setPage(pages.get(key) ?? null)
+    setPage(cachedPage(key) ?? null)
     setError(null)
     setSelected(null)
     setPreview(null)
@@ -94,7 +107,7 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
       .listDrive(accountId, here.loc)
       .then((p) => {
         if (!alive) return
-        pages.set(key, p)
+        storePage(key, p)
         setPage(p)
       })
       .catch((e) => alive && setError(ipcErrorText(e)))
@@ -121,7 +134,7 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
       .then((more) => {
         if (loads.current !== from) return
         const merged = { ...page, items: [...page.items, ...more.items], next: more.next }
-        pages.set(key, merged)
+        storePage(key, merged)
         setPage(merged)
       })
       .catch((e) => loads.current === from && setNotice({ kind: 'error', text: ipcErrorText(e) }))
