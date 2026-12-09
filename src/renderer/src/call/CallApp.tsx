@@ -731,6 +731,9 @@ export default function CallApp(): JSX.Element {
   // Geschlossener Hinweis auf den Wartebereich: wer gerade wartet. Ändert sich das, erscheint er wieder.
   const lobbyKey = (lobby ?? []).map((p) => p.id).sort().join('|')
   const [dismissedLobby, setDismissedLobby] = useState('')
+  useEffect(() => {
+    if (lobbyKey !== dismissedLobby) setDismissedLobby('')
+  }, [lobbyKey, dismissedLobby])
 
   useEffect(() => {
     if (!notice) return
