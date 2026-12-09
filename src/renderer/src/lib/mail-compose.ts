@@ -193,16 +193,28 @@ function blank(accountId: string, kind: ComposeKind): ComposeDraft {
   return { cid: newId(), accountId, kind, to: [], cc: [], toText: '', ccText: '', showCc: false, subject: '', html: '', text: '', files: [], uploaded: {}, touched: false, updated: Date.now(), rev: 0 }
 }
 
+// Vorgaben, etwa aus einem Entwurf des Agenten: ersetzen Empfänger und bei neuen Mails den Betreff.
+// html steht im Editor, text ist derselbe Inhalt als Klartext.
+export interface ComposePrefill {
+  to?: string[]
+  cc?: string[]
+  subject?: string
+  html: string
+  text: string
+}
+
 // Neue Mail, oder Antwort mit den Empfängern und dem Betreff, die Outlook vorschlägt. me: eigene Adressen.
-export function startCompose(o: { kind: 'new'; accountId: string } | { kind: MailReplyKind; accountId: string; source: MailMessage; me: string[] }): string {
+export function startCompose(
+  o: ({ kind: 'new'; accountId: string } | { kind: MailReplyKind; accountId: string; source: MailMessage; me: string[] }) & { prefill?: ComposePrefill }
+): string {
   const d = blank(o.accountId, o.kind)
-  if (o.kind !== 'new') {
-    const s = o.source
+  const s = o.kind !== 'new' ? o.source : undefined
+  // Empfänger als Chips, mit dem Namen aus der beantworteten Mail
+  const known = s ? [s.from, ...(s.replyTo ?? []), ...s.to, ...s.cc] : []
+  const chips = (list: string[]): Attendee[] =>
+    list.map((address) => ({ address, name: known.find((a) => a?.address.toLowerCase() === address.toLowerCase())?.name || undefined }))
+  if (s && o.kind !== 'new') {
     const initial = replyDraft(s, o.kind, o.me)
-    // Empfänger als Chips, mit dem Namen aus der beantworteten Mail
-    const known = [s.from, ...(s.replyTo ?? []), ...s.to, ...s.cc]
-    const chips = (list: string[]): Attendee[] =>
-      list.map((address) => ({ address, name: known.find((a) => a?.address.toLowerCase() === address.toLowerCase())?.name || undefined }))
     Object.assign(d, {
       sourceId: s.id,
       quote: { from: s.from, received: s.received, subject: s.subject, preview: s.preview },
@@ -212,7 +224,16 @@ export function startCompose(o: { kind: 'new'; accountId: string } | { kind: Mai
       subject: initial.subject
     })
   }
+  const p = o.prefill
+  if (p) {
+    if (p.to) d.to = chips(p.to)
+    if (p.cc) Object.assign(d, { cc: chips(p.cc), showCc: p.cc.length > 0 })
+    if (o.kind === 'new' && p.subject) d.subject = p.subject
+    // Ein vorbereiteter Text ist schon eine Änderung: gleich als Entwurf speichern
+    Object.assign(d, { html: p.html, text: p.text, touched: true })
+  }
   put(d)
+  if (p) schedule(d.cid)
   return d.cid
 }
 

@@ -191,7 +191,7 @@ export function imageUrls(html: string): string[] {
 
 // ---------- Konten ----------
 
-function label(a: McpAccount): string {
+export function label(a: McpAccount): string {
   const i = a.info()
   return i.upn || i.label
 }
@@ -259,7 +259,7 @@ function knows(a: McpAccount, conversationId: string): boolean {
   return a.chats().some((c) => c.id === id) || a.teams().some((t) => t.channels.some((c) => c.id === id))
 }
 
-function accountFor(deps: ToolDeps, conversationId: string, arg: unknown): McpAccount {
+export function accountFor(deps: ToolDeps, conversationId: string, arg: unknown): McpAccount {
   const { ready } = readyAccounts(deps, arg)
   const found = ready.filter((a) => knows(a, conversationId))
   if (found.length) return found[0]
@@ -538,7 +538,7 @@ function addrs(list: MailAddress[], max = 20): string[] | undefined {
 }
 
 // Konten, deren Postfach erreichbar ist. Ohne Mail-Token gibt es nur einen Hinweis.
-function mailAccounts(deps: ToolDeps, arg: unknown): { ready: McpAccount[]; warnings: string[] } {
+export function mailAccounts(deps: ToolDeps, arg: unknown): { ready: McpAccount[]; warnings: string[] } {
   const r = readyAccounts(deps, arg)
   const ready = r.ready.filter((a) => a.hasMail())
   const warnings = [
@@ -690,7 +690,7 @@ async function runMailQuery(deps: ToolDeps, accountArg: unknown, o: MailRun): Pr
 }
 
 // Mail-IDs gelten nur im eigenen Postfach. Ohne account der Reihe nach probieren.
-async function findMail<T>(deps: ToolDeps, accountArg: unknown, fn: (a: McpAccount) => Promise<T>): Promise<{ a: McpAccount; value: T }> {
+export async function findMail<T>(deps: ToolDeps, accountArg: unknown, fn: (a: McpAccount) => Promise<T>): Promise<{ a: McpAccount; value: T }> {
   const { ready } = mailAccounts(deps, accountArg)
   let last: unknown
   for (const a of ready) {

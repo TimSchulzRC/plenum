@@ -1,0 +1,219 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  agentLink,
+  agentPrompt,
+  chatTitle,
+  claudeCandidates,
+  claudeInstallOptions,
+  contextBlock,
+  parseAgentLink,
+  parseAuthStatus,
+  parseVersion,
+  plenumAllowedTools,
+  sdkPermissionMode,
+  signInUrl,
+  toolLabel,
+  toolNeedsPermission,
+  type AgentAction,
+  type AgentRef
+} from '../src/shared/agent.ts'
+import { createAppTools } from '../src/main/agent/app-tools.ts'
+import { inProcessServer } from '../src/main/agent/inprocess.ts'
+import { McpProtocol } from '../src/main/mcp/protocol.ts'
+import type { McpAccount, McpMail } from '../src/main/mcp/tools.ts'
+import type { AccountInfo, ChatSummary } from '../src/shared/types.ts'
+
+// ---------- Links und Kontext ----------
+
+test('plenum links round-trip, also with odd ids', () => {
+  const link = { kind: 'mail' as const, account: 'tim@firma.de', id: 'AAMk/abc+def==' }
+  const href = agentLink(link)
+  assert.equal(href, 'plenum://mail/tim%40firma.de/AAMk%2Fabc%2Bdef%3D%3D')
+  assert.deepEqual(parseAgentLink(href), link)
+  assert.deepEqual(parseAgentLink('plenum://chat/acc-1/19:abc@thread.v2'), { kind: 'chat', account: 'acc-1', id: '19:abc@thread.v2' })
+  assert.equal(parseAgentLink('https://example.com'), null)
+  assert.equal(parseAgentLink('plenum://event/acc/1'), null)
+})
+
+test('context block carries content, links and the open item', () => {
+  const mail: AgentRef = { kind: 'mail', accountId: 'acc-1', id: 'm1', title: 'Angebot "Q4"', subtitle: 'Kim Fabrik' }
+  const person: AgentRef = { kind: 'person', accountId: 'acc-1', id: '8:orgid:anna', title: 'Anna Berg', subtitle: 'anna@firma.de' }
+  const block = contextBlock(
+    [
+      { ref: mail, content: '{"subject":"Angebot"}' },
+      { ref: person },
+      { ref: { kind: 'chat', accountId: 'acc-1', id: '19:x', title: 'Team' }, error: 'nicht gefunden' }
+    ],
+    mail
+  )
+  assert.match(block, /^<plenum_context>/)
+  assert.match(block, /<item kind="mail" account="acc-1" id="m1" title="Angebot &quot;Q4&quot;" subtitle="Kim Fabrik" link="plenum:\/\/mail\/acc-1\/m1" open_in_app="true">/)
+  assert.match(block, /\{"subject":"Angebot"\}/)
+  assert.match(block, /<item kind="person"[^>]*subtitle="anna@firma.de">\n<\/item>/)
+  assert.match(block, /\(not readable: nicht gefunden\)/)
+  assert.equal(agentPrompt('Hallo', []), 'Hallo')
+  assert.match(agentPrompt('Fasse zusammen', [{ ref: mail }]), /<\/plenum_context>\n\nFasse zusammen$/)
+})
+
+test('chat titles come from the first question or the first reference', () => {
+  assert.equal(chatTitle('  Was ist   offen? ', []), 'Was ist offen?')
+  assert.equal(chatTitle('', [{ kind: 'mail', accountId: 'a', id: '1', title: 'Rechnung 42' }]), 'Rechnung 42')
+  assert.equal(chatTitle('x'.repeat(80), []).length, 59)
+})
+
+// ---------- Rückfragen ----------
+
+test('auto is the default mode and maps to the SDK modes', () => {
+  assert.equal(sdkPermissionMode('auto'), 'auto')
+  assert.equal(sdkPermissionMode('bypass'), 'bypassPermissions')
+  assert.equal(sdkPermissionMode('ask'), 'default')
+})
+
+test('in ask mode reading runs without asking, changing asks', () => {
+  assert.equal(toolNeedsPermission('Read'), false)
+  assert.equal(toolNeedsPermission('WebFetch'), false)
+  assert.equal(toolNeedsPermission('Bash'), true)
+  assert.equal(toolNeedsPermission('Write'), true)
+  assert.equal(toolNeedsPermission('mcp__plenum__get_mail'), false)
+  assert.equal(toolNeedsPermission('mcp__plenum__draft_mail'), false)
+  assert.equal(toolNeedsPermission('mcp__plenum__set_out_of_office'), true)
+  assert.equal(toolNeedsPermission('mcp__orbis__create'), true)
+})
+
+test('Plenum tools that only read or draft skip approval in every mode', () => {
+  assert.deepEqual(plenumAllowedTools(['get_mail', 'draft_mail', 'set_out_of_office']), ['mcp__plenum__get_mail', 'mcp__plenum__draft_mail'])
+})
+
+test('tool rows name the action and the key input', () => {
+  assert.deepEqual(toolLabel('mcp__plenum__search_mail', { query: 'Rechnung' }), { label: 'Mails durchsucht', detail: 'Rechnung' })
+  assert.equal(toolLabel('mcp__orbis__add_update', {}).label, 'Orbis: add update')
+  assert.equal(toolLabel('mcp__claude_ai_Docs__search_documents', {}).label, 'Docs: search documents')
+  assert.equal(toolLabel('Bash', { command: 'ls' }).detail, 'ls')
+})
+
+// ---------- Claude Code ----------
+
+test('auth status, version and sign-in URL from the CLI output', () => {
+  assert.deepEqual(parseAuthStatus('{"loggedIn":true,"authMethod":"claude.ai","email":"kim@beispiel.de","orgName":"Beispiel","subscriptionType":"team"}'), {
+    loggedIn: true,
+    method: 'claude.ai',
+    email: 'kim@beispiel.de',
+    org: 'Beispiel',
+    subscription: 'team'
+  })
+  assert.deepEqual(parseAuthStatus('{"loggedIn":false}'), { loggedIn: false, method: undefined, email: undefined, org: undefined, subscription: undefined })
+  assert.equal(parseAuthStatus('not json'), undefined)
+  assert.equal(parseVersion('2.1.340 (Claude Code)'), '2.1.340')
+  const out = "Opening browser to sign in…\nIf the browser didn't open, visit: https://claude.ai/oauth/authorize?code=true&client_id=x\nPaste code here if prompted >"
+  assert.equal(signInUrl(out), 'https://claude.ai/oauth/authorize?code=true&client_id=x')
+  // Fremde Adressen zählen nicht
+  assert.equal(signInUrl('visit https://claude.ai.evil.example/login'), undefined)
+  assert.equal(signInUrl('visit https://console.anthropic.com/oauth'), 'https://console.anthropic.com/oauth')
+})
+
+test('install hint offers the command for the system first', () => {
+  const ids = (p: string) => claudeInstallOptions(p).map((o) => o.id)
+  assert.deepEqual(ids('darwin'), ['script', 'brew'])
+  assert.deepEqual(ids('linux'), ['script'])
+  assert.deepEqual(ids('win32'), ['script', 'winget'])
+  assert.match(claudeInstallOptions('linux')[0].command, /^curl -fsSL https:\/\/claude\.ai\/install\.sh \| bash$/)
+  assert.match(claudeInstallOptions('win32')[0].command, /install\.ps1/)
+})
+
+test('claude is searched in PATH first, then the usual folders', () => {
+  const list = claudeCandidates('/home/kim', 'linux', '/usr/bin:/opt/x/bin')
+  assert.equal(list[0], '/usr/bin/claude')
+  assert.equal(list[1], '/opt/x/bin/claude')
+  assert.ok(list.includes('/home/kim/.local/bin/claude'))
+  assert.ok(list.includes('/opt/homebrew/bin/claude'))
+  assert.equal(new Set(list).size, list.length)
+})
+
+// ---------- Werkzeuge der App ----------
+
+function account(id: string, upn: string, o: { parentId?: string; chats?: string[]; mails?: string[] } = {}): McpAccount {
+  const info: AccountInfo = { id, label: upn, upn, displayName: upn, status: 'ready', unread: 0, teamsUnread: 0, activityUnread: 0, parentId: o.parentId } as AccountInfo
+  const chats = (o.chats ?? []).map((c) => ({ id: c, kind: 'group', title: c, members: [] }) as unknown as ChatSummary)
+  return {
+    id,
+    info: () => info,
+    chats: () => chats,
+    teams: () => [],
+    hasMail: () => !!o.mails,
+    async mail(mid: string) {
+      if (!o.mails?.includes(mid)) throw Object.assign(new Error('ErrorItemNotFound'), { status: 404 })
+      return { id: mid, subject: `Betreff ${mid}` } as McpMail
+    }
+  } as unknown as McpAccount
+}
+
+function tools(accounts: McpAccount[], window = true, primary?: string) {
+  const actions: AgentAction[] = []
+  const list = createAppTools({ accounts: () => accounts, act: (a) => (window ? (actions.push(a), true) : false), primary: () => primary })
+  const run = (name: string, args: Record<string, unknown>) => list.find((t) => t.name === name)!.run(args)
+  return { run, actions }
+}
+
+test('draft_mail replies in the account that has the mail', async () => {
+  const { run, actions } = tools([account('a1', 'tim@firma.de', { mails: ['m1'] }), account('a2', 'tim@privat.de', { mails: ['m2'] })])
+  const res = (await run('draft_mail', { body: 'Danke, passt so.', reply_to_message_id: 'm2', reply_kind: 'replyAll' })) as Record<string, unknown>
+  assert.equal(res.account, 'tim@privat.de')
+  assert.deepEqual(actions, [{ kind: 'mail-draft', accountId: 'a2', reply: { mailId: 'm2', kind: 'replyAll' }, to: undefined, cc: undefined, markdown: 'Danke, passt so.' }])
+})
+
+test('draft_mail for a new mail uses the main account and checks addresses', async () => {
+  const { run, actions } = tools([account('g1', 'tim@gast.de', { parentId: 'a1', mails: [] }), account('a1', 'tim@firma.de', { mails: [] })])
+  await run('draft_mail', { body: 'Hallo', to: ['kim@beispiel.de'], subject: 'Termin' })
+  assert.equal((actions[0] as { accountId: string }).accountId, 'a1')
+  await assert.rejects(run('draft_mail', { body: 'Hallo', to: ['Kim Beispiel'] }), /keine E-Mail-Adresse/)
+  await assert.rejects(run('draft_mail', { body: 'Hallo' }), /braucht to oder cc/)
+})
+
+test('draft_mail for a new mail prefers the main account from the settings', async () => {
+  const { run, actions } = tools([account('a1', 'tim@firma.de', { mails: [] }), account('a2', 'tim@privat.de', { mails: [] })], true, 'a2')
+  await run('draft_mail', { body: 'Hallo', to: ['kim@beispiel.de'] })
+  assert.equal((actions[0] as { accountId: string }).accountId, 'a2')
+})
+
+test('draft_chat_message picks the account that knows the chat', async () => {
+  const { run, actions } = tools([account('a1', 'tim@firma.de', { chats: ['19:a'] }), account('a2', 'tim@gast.de', { chats: ['19:b'] })])
+  await run('draft_chat_message', { conversation_id: '19:b', body: 'Bin gleich da' })
+  assert.deepEqual(actions, [{ kind: 'chat-draft', accountId: 'a2', conversationId: '19:b', markdown: 'Bin gleich da' }])
+})
+
+test('app tools fail clearly without a window', async () => {
+  const { run } = tools([account('a1', 'tim@firma.de', { chats: ['19:a'] })], false)
+  await assert.rejects(run('draft_chat_message', { conversation_id: '19:a', body: 'x' }), /kein offenes Fenster/)
+})
+
+// ---------- MCP im Prozess ----------
+
+test('the in-process server answers JSON-RPC over the SDK transport', async () => {
+  const protocol = new McpProtocol({ name: 'plenum', title: 'Plenum', version: '1.0.0', instructions: '' }, [
+    { name: 'ping', title: 'Ping', description: 'Antwortet', inputSchema: { type: 'object', properties: {} }, run: async () => ({ ok: true }) }
+  ])
+  const server = inProcessServer(protocol)
+  const sent: unknown[] = []
+  let started = false
+  const transport = {
+    onmessage: undefined as ((m: unknown) => void) | undefined,
+    start: async () => void (started = true),
+    send: async (m: unknown) => void sent.push(m),
+    close: async () => undefined
+  }
+  await server.connect(transport)
+  assert.ok(started)
+  transport.onmessage!({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+  transport.onmessage!({ jsonrpc: '2.0', method: 'notifications/initialized' })
+  transport.onmessage!({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'ping', arguments: {} } })
+  await new Promise((r) => setTimeout(r, 10))
+  assert.equal(sent.length, 2)
+  const list = sent.find((m) => (m as { id: number }).id === 1) as { result: { tools: { name: string }[] } }
+  assert.deepEqual(
+    list.result.tools.map((t) => t.name),
+    ['ping']
+  )
+  const call = sent.find((m) => (m as { id: number }).id === 2) as { result: { content: { text: string }[] } }
+  assert.match(call.result.content[0].text, /"ok":\s*true/)
+})

@@ -12,6 +12,7 @@ import {
   PersonFeedback20Regular,
   PlugConnected20Regular,
   ShieldCheckmark20Regular,
+  Sparkle20Regular,
   Wrench20Regular
 } from '@fluentui/react-icons'
 import { Fragment, useEffect, useRef, useState, type ComponentType } from 'react'
@@ -21,6 +22,9 @@ import { api } from '../api'
 import { USAGE_DATA_DOC } from '../analytics'
 import { PersonAvatar } from './Avatars'
 import { McpSettings } from './McpSettings'
+import { AgentSettings } from './AgentSettings'
+import { ClaudeInstall } from './ClaudeInstall'
+import { refreshStatus, setAgentOpen, useAgent } from '../lib/agent'
 import { PermissionSettings, permissionMissing, usePermissions } from './PermissionSettings'
 import { statusText } from './TitleBar'
 import { confirmInstall, resolveUpdateAction, updateLastChecked, updateStatusText } from '../update'
@@ -30,7 +34,7 @@ import { defaultSignature, useMailSignatures } from '../lib/mail-signatures'
 import { SignaturePreview } from './SignaturePreview'
 import { UpdateChanges } from './UpdateChanges'
 import { openICloudDialog } from './ICloudDialog'
-import { isMac } from '../lib/platform'
+import { isMac, shortcut } from '../lib/platform'
 import { ACCENTS, accentChoice, type AccentName } from '../lib/accent'
 import { useDarkMode } from '../theme'
 import { accountTitle, primaryAccountId } from '@shared/accounts'
@@ -66,6 +70,12 @@ const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
     pages: [
       { id: 'updates', label: msg('Updates'), icon: ArrowSync20Regular },
       {
+        id: 'agent',
+        label: msg('Agent'),
+        icon: Sparkle20Regular,
+        intro: msg('Der Agent nutzt Claude Code auf diesem Rechner mit deinem Claude-Abo. Er liest Mails, Chats und Termine aller Konten, dazu die MCP-Server aus Claude Code, etwa Orbis.')
+      },
+      {
         id: 'mcp',
         label: msg('Claude Code und Codex'),
         icon: PlugConnected20Regular,
@@ -89,6 +99,7 @@ const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
 export function SettingsDialog(): JSX.Element | null {
   const page = useStore((s) => s.settingsPage)
   const update = useStore((s) => s.update)
+  const agentLab = useStore((s) => !!s.settings?.agentLab)
   const [analyticsInfo, setAnalyticsInfo] = useState<{ available: boolean; installId?: string } | null>(null)
   const [perms, setPerms] = usePermissions(page !== null, page === 'permissions')
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -121,7 +132,7 @@ export function SettingsDialog(): JSX.Element | null {
 
   if (!page) return null
 
-  const hidden = (id: SettingsPage) => (id === 'updates' && !update) || ((id === 'privacy' || id === 'feedback') && !analyticsInfo?.available)
+  const hidden = (id: SettingsPage) => (id === 'updates' && !update) || ((id === 'privacy' || id === 'feedback') && !analyticsInfo?.available) || (id === 'agent' && !agentLab)
   const groups = GROUPS.map((g) => ({ ...g, pages: g.pages.filter((p) => !hidden(p.id)) }))
   const all = groups.flatMap((g) => g.pages)
   const current = all.find((p) => p.id === page) ?? all[0]
@@ -170,6 +181,7 @@ export function SettingsDialog(): JSX.Element | null {
           {current.id === 'devices' && <DevicesPage />}
           {current.id === 'permissions' && <PermissionSettings perms={perms} onChange={setPerms} />}
           {current.id === 'updates' && <UpdatesPage />}
+          {current.id === 'agent' && <AgentSettings />}
           {current.id === 'mcp' && <McpSettings />}
           {current.id === 'labs' && <LabsPage />}
           {current.id === 'privacy' && analyticsInfo && <PrivacyPage available={analyticsInfo.available} installId={analyticsInfo.installId} />}
@@ -497,7 +509,49 @@ function LabsPage(): JSX.Element | null {
           />
         </div>
       )}
+      <div className="row">
+        <div className="grow">
+          {t('Agent')}
+          <div className="hint">
+            {t('Beantwortet Fragen zu Mails, Chats und Terminen und schreibt Entwürfe in Plenums Editor. Braucht Claude Code auf diesem Rechner und ein Claude-Abo.')}
+          </div>
+        </div>
+        <Switch checked={!!settings.agentLab} onChange={(_e, d) => set({ agentLab: d.checked })} />
+      </div>
+      {settings.agentLab && <AgentLabStatus />}
     </section>
+  )
+}
+
+// Unter dem Schalter: ist Claude Code da und angemeldet? Fehlt es, steht hier gleich die Anleitung.
+function AgentLabStatus(): JSX.Element {
+  const status = useAgent((s) => s.status)
+  useEffect(() => void refreshStatus(true), [])
+  const openAgent = () => {
+    useStore.getState().closeSettings()
+    setAgentOpen(true)
+  }
+  if (!status || (status.checking && !status.cli.found && !status.cli.error)) return <div className="row hint">{t('Claude Code wird gesucht …')}</div>
+  if (!status.cli.found)
+    return (
+      <div className="row agent-lab-setup">
+        <div className="grow">
+          {t('Claude Code fehlt auf diesem Rechner.')}
+          <ClaudeInstall error={status.cli.error} />
+        </div>
+      </div>
+    )
+  return (
+    <div className="row">
+      <div className="grow hint">
+        {status.auth?.loggedIn
+          ? t('Bereit. Den Agenten öffnest du mit {shortcut} oder oben rechts.', { shortcut: shortcut('J') })
+          : t('Claude Code {version} ist da. Angemeldet wird in der Agent-Leiste.', { version: status.cli.version ?? '' })}
+      </div>
+      <Button size="small" appearance={status.auth?.loggedIn ? 'secondary' : 'primary'} onClick={openAgent}>
+        {status.auth?.loggedIn ? t('Agent öffnen') : t('Anmelden')}
+      </Button>
+    </div>
   )
 }
 

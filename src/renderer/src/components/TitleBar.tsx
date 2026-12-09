@@ -1,5 +1,5 @@
 import { Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Tooltip } from '@fluentui/react-components'
-import { ArrowLeft20Regular, ArrowRight20Regular, Search20Regular, MoreHorizontal20Regular, Settings20Regular, ArrowSync20Regular, Mail20Regular } from '@fluentui/react-icons'
+import { ArrowLeft20Regular, ArrowRight20Regular, Search20Regular, MoreHorizontal20Regular, Settings20Regular, ArrowSync20Regular, Mail20Regular, Sparkle20Regular } from '@fluentui/react-icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { orderAccounts, primaryAccountId } from '@shared/accounts'
 import { interleave, searchChannels, searchChats } from '@shared/search'
@@ -15,11 +15,14 @@ import { AccountTag, useAccounts } from './AccountGroups'
 import { ChatAvatar, MailAvatar, PersonAvatar, TeamAvatar } from './Avatars'
 import { ProfileMenu } from './ProfileMenu'
 import { mod, shortcut } from '../lib/platform'
+import { toggleAgent, useAgent, useAgentLab } from '../lib/agent'
 
 export function TitleBar(): JSX.Element {
   const accounts = useStore((s) => s.accounts)
   const back = useStore((s) => s.back.length)
   const fwd = useStore((s) => s.forward.length)
+  const agentOpen = useAgent((s) => s.open)
+  const agentLab = useAgentLab()
 
   return (
     <div className="titlebar">
@@ -35,6 +38,13 @@ export function TitleBar(): JSX.Element {
         <GlobalSearch />
       </div>
       <div className="right">
+        {agentLab && (
+          <Tip content={t('Agent ({shortcut})', { shortcut: shortcut('J') })}>
+            <button className={`icon-btn${agentOpen ? ' active' : ''}`} aria-pressed={agentOpen} onClick={toggleAgent}>
+              <Sparkle20Regular />
+            </button>
+          </Tip>
+        )}
         <Menu positioning="below-end">
           <MenuTrigger disableButtonEnhancement>
             <button className="icon-btn" title={t('Einstellungen und mehr')}>

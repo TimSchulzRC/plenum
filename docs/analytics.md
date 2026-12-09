@@ -45,6 +45,7 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `setting_preferredCamera`, `setting_preferredMic`, `setting_preferredSpeaker` | `chosen`, `default` (nie der Gerätename) |
 | `setting_mailSwipeLeft`, `setting_mailSwipeRight` | `delete`, `archive`, `read`, `flag`, `none` |
 | `setting_mailChatLab` | Experiment Mail als Chat an (`true`, `false`) |
+| `setting_agentLab` | Experiment Agent an (`true`, `false`) |
 | `setting_mailSignatureModel` | `true`, `false` |
 | `setting_mailSignature` | `true`: bei mindestens einem Konto ist eine Outlook-Signatur als Standard gewählt (nie Name oder Inhalt) |
 | `setting_primaryAccount` | `chosen`, `default` (nie das Konto) |
@@ -52,6 +53,7 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `setting_mcp` | MCP-Server an (`true`, `false`) |
 | `setting_orbisDesign` | Neues Design an (`true`, `false`) |
 | `setting_orbisAccent` | Akzentfarbe des neuen Designs: `amber` (Standard), `orange`, `rose`, `violet`, `blue`, `teal`, `green`, `graphite`. Steht auch bei ausgeschaltetem Design da |
+| `setting_agentPermissionMode` | Rechte des Agenten (`auto`, `bypass`, `ask`) |
 
 Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Einstellung die aktiven Installationen der letzten 30 Tage mit jedem Wert. Dort steht auch, wie viele Installationen jede Funktion genutzt haben.
 
@@ -64,7 +66,7 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `app_focused` | ein Fenster der App bekommt den Fokus, höchstens alle 30 Minuten | `route` |
 | `$screen` | Ansicht gewechselt | `$screen_name`: `welcome`, `chat`, `teams`, `activity`, `mail`, `calendar`, `calls`, `files`, `settings`; bei `settings` zusätzlich `settings_page` (`accounts`, `appearance`, `notifications`, `devices`, `permissions`, `updates`, `mcp`, `privacy`, `feedback`, `diagnostics`); bei `activity` und `calls` mit mehreren Konten zusätzlich `grouped_by_account` (Liste nach Konto gruppiert) |
 | `keyboard_shortcut` | Tastenkürzel im Hauptfenster | `shortcut` |
-| `setting_changed` | Einstellung geändert (z. B. `language` mit `system`, `de`, `en`), auch der Schalter „Nach Konto gruppieren“ in Aktivität und Anrufen (`groupActivityByAccount`, `groupCallsByAccount`) und die Wischaktionen der Mailliste (`mailSwipeLeft`, `mailSwipeRight` mit `delete`, `archive`, `read`, `flag`, `none`), das Hauptkonto in Einstellungen › Konten (`primaryAccount` mit `changed`, ohne das Konto), die Terminerinnerung eines Kontos (`eventReminder` mit den Minuten vor Beginn oder `off`, ohne das Konto), das neue Design (`orbisDesign`) und seine Akzentfarbe (`orbisAccent` mit dem Namen der Farbe), das Wiedereinschalten der Nutzungsdaten (`usageData` mit `true`) | `setting`, `value` |
+| `setting_changed` | Einstellung geändert (z. B. `language` mit `system`, `de`, `en`), auch der Schalter „Nach Konto gruppieren“ in Aktivität und Anrufen (`groupActivityByAccount`, `groupCallsByAccount`) und die Wischaktionen der Mailliste (`mailSwipeLeft`, `mailSwipeRight` mit `delete`, `archive`, `read`, `flag`, `none`), das Hauptkonto in Einstellungen › Konten (`primaryAccount` mit `changed`, ohne das Konto), die Terminerinnerung eines Kontos (`eventReminder` mit den Minuten vor Beginn oder `off`, ohne das Konto), das neue Design (`orbisDesign`) und seine Akzentfarbe (`orbisAccent` mit dem Namen der Farbe), die Rechte des Agenten (`agentPermissionMode` mit `auto`, `bypass`, `ask`), das Wiedereinschalten der Nutzungsdaten (`usageData` mit `true`) | `setting`, `value` |
 | `feedback_sent` | Feedback abgeschickt | `kind`, `message`, `message_length` |
 
 ### Konten und Verbindung
@@ -175,6 +177,17 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `mcp_command_copied` | Befehl oder Konfiguration kopiert | `client` (`claude`, `codex`, `json`, `toml`) |
 | `mcp_token_reset` | neuer Schlüssel | |
 | `mcp_tool_called` | ein Agent ruft ein Werkzeug auf, je Werkzeug höchstens alle 10 Minuten | `tool` (nur der Name, nie Argumente oder Ergebnisse) |
+
+### Agent in der App
+
+| Ereignis | Wann | Eigenschaften |
+| --- | --- | --- |
+| `agent_opened`, `agent_closed` | Agent-Leiste auf- oder zugeklappt | |
+| `agent_ask_about` | „Agent fragen“ an einer Mail, einem Chat oder Kanal | `kind` (`mail`, `chat`) |
+| `agent_message_sent` | Frage an den Agenten geschickt | `refs` (Anzahl der Bezüge), `focus` (`mail`, `chat`, `none`), `new_chat`; nie der Text |
+| `agent_tool_called` | der Agent ruft ein Werkzeug von Plenum auf, je Werkzeug höchstens alle 10 Minuten | `tool` (nur der Name) |
+| `agent_link_opened` | Quellenlink in einer Antwort angeklickt | `kind` (`mail`, `chat`) |
+| `agent_permission_mode_changed` | Rechte nur für einen Chat geändert | `mode` (`auto`, `bypass`, `ask`, `default` für wieder wie in den Einstellungen), `scope` (`chat`) |
 
 ### Mitteilungen und Updates
 

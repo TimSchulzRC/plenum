@@ -1,5 +1,5 @@
 import { Spinner, Tooltip } from '@fluentui/react-components'
-import { ChevronDown16Regular, ChevronRight16Regular, Dismiss20Regular, LockClosed12Regular } from '@fluentui/react-icons'
+import { ChevronDown16Regular, ChevronRight16Regular, Dismiss20Regular, LockClosed12Regular, Sparkle20Regular } from '@fluentui/react-icons'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type UIEvent } from 'react'
 import { t, tn } from '@shared/i18n'
 import type { Channel, ChannelThread, Message, Person, Team } from '@shared/types'
@@ -11,6 +11,8 @@ import { MessageItem } from '../components/MessageItem'
 import { PaneResizer } from '../components/PaneResizer'
 import { COLUMNS } from '../lib/pane-width'
 import { draftKey } from '../lib/drafts'
+import { askAgentAbout, setAgentFocus, useAgentLab } from '../lib/agent'
+import type { AgentRef } from '@shared/agent'
 import { matchMentions } from '../lib/mentions'
 import { dayLabel, listTime, sameDay } from '../lib/format'
 import { cacheKey, channelCache, fetchChannel, fetchReplies, prefetchChannel, replyCache, prefetchReplies, useHoverPrefetch } from '../lib/prefetch'
@@ -170,6 +172,11 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
   const names = useCallback((m: string) => personName(snapshot, m), [snapshot])
   // Wie ein Chat: Beiträge nach ihrer Zeit, neue Antworten schieben einen Beitrag nicht nach unten
   const posts = useMemo(() => [...threads].sort((a, b) => a.root.time - b.root.time), [threads])
+  // Der offene Kanal geht als Bezug an den Agenten
+  const agentRef = useMemo<AgentRef>(() => ({ kind: 'chat', accountId, id: channel.id, title: channel.displayName, subtitle: team.displayName }), [accountId, channel.id, channel.displayName, team.displayName])
+  useEffect(() => setAgentFocus(agentRef), [agentRef])
+  useEffect(() => () => setAgentFocus(null), [])
+  const agentLab = useAgentLab()
   const open = openId ? threads.find((t) => t.id === openId) : undefined
   const { scroller, stick, onScroll } = useStickToBottom(posts)
 
@@ -272,6 +279,13 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
             </div>
             <AccountChip />
           </div>
+          {agentLab && (
+            <Tooltip content={t('Agent zu diesem Kanal fragen')} relationship="label">
+              <button className="icon-btn" onClick={() => askAgentAbout(agentRef)}>
+                <Sparkle20Regular />
+              </button>
+            </Tooltip>
+          )}
         </div>
         {tab === 'files' &&
           (guest ? (

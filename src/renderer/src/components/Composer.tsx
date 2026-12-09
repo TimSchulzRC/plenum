@@ -19,6 +19,7 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, us
 import { t } from '@shared/i18n'
 import type { ChatFile, Gif, Message, Person } from '@shared/types'
 import { getDraft, setDraft } from '../lib/drafts'
+import { useDraftReload } from '../lib/agent'
 import { shortcutAt } from '../lib/emoji-shortcuts'
 import { gifHtml } from '../lib/gif'
 import { EMOJI_PICKER, EMOJI_SHORTCUTS } from '../lib/html'
@@ -320,6 +321,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     document.execCommand('insertText', false, hit.emoji + (gap ? ' ' : ''))
   }
 
+  // Entwurf des Agenten für diesen Chat: neu laden, auch wenn der Chat schon offen ist
+  const reload = useDraftReload((r) => (r.key === draftKey ? r.n : 0))
   // Gespeicherten Entwurf zurückholen: beim Öffnen und wenn das Bearbeiten einer Nachricht endet
   useLayoutEffect(() => {
     const el = editor.current
@@ -333,9 +336,12 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     if (d?.subject) setShowFormat(true)
     setFiles(att)
     setEmpty(!hasContent(el))
-    if (document.activeElement === el) caretToEnd(el)
+    if (document.activeElement === el || reload) {
+      el.focus()
+      caretToEnd(el)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftKey])
+  }, [draftKey, reload])
 
   const addImages = (files: File[], at?: { x: number; y: number }) => {
     const draft = draftId.current

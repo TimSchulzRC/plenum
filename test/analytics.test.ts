@@ -158,6 +158,7 @@ test('Stand der Einstellungen: fehlende Werte als Standard der App', () => {
   assert.equal(snap.setting_mailChatLab, false)
   assert.equal(snap.setting_orbisDesign, false)
   assert.equal(snap.setting_orbisAccent, 'amber')
+  assert.equal(snap.setting_agentLab, false)
   assert.equal(snap.setting_mailSwipeLeft, 'archive')
   assert.equal(snap.setting_mailSwipeRight, 'delete')
   assert.equal(snap.setting_callVideoFit, 'contain')

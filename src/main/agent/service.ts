@@ -1,0 +1,379 @@
+// Agent in der App: Chats mit Verlauf (im Datenordner), Status und Anmeldung von Claude Code, Kontext aus
+// der App. Electron-frei bis auf das, was index.ts hereingibt.
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  agentPrompt,
+  chatTitle,
+  DEFAULT_AGENT_PERMISSION_MODE,
+  isAgentPermissionMode,
+  plenumAllowedTools,
+  type AgentPermissionMode,
+  type AgentChat,
+  type AgentChatSummary,
+  type AgentItem,
+  type AgentPermissionAnswer,
+  type AgentRef,
+  type AgentStatus,
+  type ResolvedRef
+} from '@shared/agent'
+import type { ToolDef } from '../mcp/protocol'
+import { authStatus, agentEnv, cliInfo, SignInProcess, type SignInMethod } from './cli'
+import { AgentSession } from './session'
+import type { InProcessServer } from './inprocess'
+
+export interface AgentServiceDeps {
+  dir: string
+  // Plenums Werkzeuge, für den Kontext der Bezüge
+  tools: ToolDef[]
+  server: () => InProcessServer
+  settings(): { claudePath?: string; model?: string; permissionMode?: AgentPermissionMode }
+  emitStatus(s: AgentStatus): void
+  emitChats(list: AgentChatSummary[]): void
+  emitItem(chatId: string, item: AgentItem): void
+  openExternal(url: string): void
+  log(level: 'info' | 'warn', msg: string): void
+}
+
+const MAX_CHATS = 100
+const MAX_CONTEXT = 16_000
+
+export const AGENT_INSTRUCTIONS = [
+  'In this session you are not working on code. You are the assistant built into Plenum, the desktop app in which the user reads and writes Microsoft Teams chats, Outlook mail and calendar for all of their accounts.',
+  'Plenum gives you its data through the mcp__plenum__* tools (accounts, chats, channels, mail, attachments, calendar, calls, activity). The user may also have other MCP servers and skills configured (for example a task or knowledge system); use them when the request calls for it.',
+  'A user message can start with a <plenum_context> block that Plenum adds. It holds the items the user referenced with @ or has open in the app (open_in_app="true"), usually with their content. "This mail" or "this chat" means the open item. Do not repeat the block back.',
+  'Drafts: never paste a mail or chat message as text for the user to copy. Call mcp__plenum__draft_mail (use reply_to_message_id for replies, so the right account, recipients and quoted thread are set) or mcp__plenum__draft_chat_message. Plenum opens the draft in its editor and the user sends it. Do not add a signature. After drafting, say in one sentence what you drafted; do not repeat the draft.',
+  'Write drafts in the language of the thread and in the user\'s style from earlier messages: short, direct, no filler.',
+  'Sources: when an answer relies on a mail or chat, link it as markdown, [subject or chat title](plenum://mail/<account>/<message_id>) or [title](plenum://chat/<account>/<conversation_id>), with the account as the tools return it. The user clicks the link to open it in Plenum.',
+  'Answer in the user\'s language. Keep answers short and concrete: lead with what matters, use a list only for several separate items, and quote the exact wording or date from the source when the user may check it.',
+  'You may act on the user\'s behalf: use the tools you need without asking first in text. Depending on the user\'s settings, Plenum may still ask them before a step; if they deny it, continue without it. Drafts are never sent by you, the user sends them.'
+].join('\n')
+
+interface Index {
+  chats: AgentChatSummary[]
+}
+
+export class AgentService {
+  private status: AgentStatus = { cli: { found: false }, checking: true }
+  private signIn?: SignInProcess
+  private chats = new Map<string, AgentChat>()
+  private sessions = new Map<string, AgentSession>()
+  private saveTimers = new Map<string, NodeJS.Timeout>()
+  private checking?: Promise<AgentStatus>
+
+  private readonly d: AgentServiceDeps
+
+  constructor(deps: AgentServiceDeps) {
+    this.d = deps
+    mkdirSync(this.chatDir(), { recursive: true })
+    mkdirSync(this.cwd(), { recursive: true })
+    for (const c of this.readIndex().chats) this.chats.set(c.id, { ...c, permissionMode: isAgentPermissionMode(c.permissionMode) ? c.permissionMode : undefined, running: false, items: [] })
+  }
+
+  // Modus eines Chats: eigener, sonst der aus den Einstellungen
+  private mode(chat: AgentChat): AgentPermissionMode {
+    return chat.permissionMode ?? this.d.settings().permissionMode ?? DEFAULT_AGENT_PERMISSION_MODE
+  }
+
+  // Einstellung geändert: laufende Sitzungen ohne eigenen Modus übernehmen sie
+  applyPermissionMode(): void {
+    for (const [id, session] of this.sessions) {
+      const chat = this.chats.get(id)
+      if (chat) void session.setMode(this.mode(chat))
+    }
+  }
+
+  // Abweichender Modus nur für diesen Chat, null: wieder wie in den Einstellungen
+  setChatPermissionMode(chatId: string, mode: AgentPermissionMode | null): void {
+    const chat = this.chats.get(chatId)
+    if (!chat) return
+    chat.permissionMode = mode ?? undefined
+    void this.sessions.get(chatId)?.setMode(this.mode(chat))
+    this.writeIndex()
+    this.d.emitChats(this.list())
+  }
+
+  // ---------- Status und Anmeldung ----------
+
+  getStatus(refresh = false): Promise<AgentStatus> {
+    return !refresh && this.checked ? Promise.resolve(this.status) : this.check()
+  }
+
+  private checked = false
+  private check(): Promise<AgentStatus> {
+    this.checking ??= (async () => {
+      this.setStatus({ ...this.status, checking: true })
+      try {
+        const cli = await cliInfo(this.d.settings().claudePath)
+        const auth = cli.found && cli.path ? await authStatus(cli.path).catch(() => undefined) : undefined
+        this.checked = true
+        return this.setStatus({ cli, auth, signIn: this.signIn?.state, checking: false })
+      } finally {
+        this.checking = undefined
+      }
+    })()
+    return this.checking
+  }
+
+  private setStatus(s: AgentStatus): AgentStatus {
+    this.status = s
+    this.d.emitStatus(s)
+    return s
+  }
+
+  async startSignIn(method: SignInMethod): Promise<AgentStatus> {
+    const st = await this.getStatus()
+    if (!st.cli.found || !st.cli.path) throw new Error('Claude Code ist nicht installiert')
+    this.signIn?.cancel()
+    let opened = false
+    const proc = new SignInProcess(
+      (s) => {
+        // Die CLI öffnet den Browser selbst. Unter macOS aus dem Dock klappt das nicht immer, deshalb hier auch.
+        if (s.url && !opened) {
+          opened = true
+          this.d.openExternal(s.url)
+        }
+        this.setStatus({ ...this.status, signIn: s })
+      },
+      () => {
+        if (this.signIn === proc) this.signIn = undefined
+        void this.check()
+      }
+    )
+    this.signIn = proc
+    await proc.start(st.cli.path, method)
+    return this.setStatus({ ...this.status, signIn: proc.state })
+  }
+
+  signInCode(code: string): void {
+    this.signIn?.sendCode(code)
+  }
+
+  cancelSignIn(): void {
+    this.signIn?.cancel()
+    this.signIn = undefined
+    this.setStatus({ ...this.status, signIn: undefined })
+  }
+
+  // ---------- Chats ----------
+
+  list(): AgentChatSummary[] {
+    return [...this.chats.values()]
+      .map(({ id, title, updatedAt, permissionMode }) => ({ id, title, updatedAt, running: !!this.sessions.get(id)?.running, permissionMode }))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+  }
+
+  get(id: string): AgentChat | null {
+    const c = this.load(id)
+    return c ? { ...c, running: !!this.sessions.get(id)?.running } : null
+  }
+
+  delete(id: string): void {
+    this.sessions.get(id)?.close()
+    this.sessions.delete(id)
+    this.chats.delete(id)
+    clearTimeout(this.saveTimers.get(id))
+    this.saveTimers.delete(id)
+    rmSync(this.chatFile(id), { force: true })
+    this.writeIndex()
+    this.d.emitChats(this.list())
+  }
+
+  // Frage stellen. Ohne chatId beginnt ein neuer Chat. Gibt die ID des Chats zurück.
+  async send(chatId: string | undefined, text: string, refs: AgentRef[], focus?: AgentRef): Promise<string> {
+    // Wird der Agent währenddessen ausgeschaltet, startet diese Frage nichts mehr
+    const epoch = this.epoch
+    const st = await this.getStatus()
+    if (!st.cli.found || !st.cli.path) throw new Error('Claude Code ist nicht installiert')
+    const chat = (chatId && this.load(chatId)) || this.create(text, refs)
+    const user: AgentItem = { kind: 'user', id: `u-${randomUUID()}`, text, refs }
+    this.upsert(chat, user)
+    const resolved = await this.resolve(refs)
+    const prompt = agentPrompt(text, resolved, focus)
+    let session = this.sessions.get(chat.id)
+    // Scheitert der Moduswechsel, endet die alte Sitzung und eine neue setzt den Chat fort
+    if (session?.alive && !(await session.setMode(this.mode(chat)))) session = undefined
+    if (!session?.alive) {
+      const env = await agentEnv()
+      if (epoch !== this.epoch) throw new Error('Der Agent wurde beendet')
+      session = this.session(chat, st.cli.path, env)
+      this.sessions.set(chat.id, session)
+      session.start()
+    } else if (epoch !== this.epoch) throw new Error('Der Agent wurde beendet')
+    session.send(prompt)
+    this.d.emitChats(this.list())
+    return chat.id
+  }
+
+  async stop(chatId: string): Promise<void> {
+    await this.sessions.get(chatId)?.interrupt()
+  }
+
+  answer(chatId: string, itemId: string, answer: AgentPermissionAnswer): void {
+    this.sessions.get(chatId)?.answer(itemId, answer)
+  }
+
+  // Zählt jedes shutdown(), damit eine Frage, die gerade noch lädt, danach nichts mehr startet
+  private epoch = 0
+
+  shutdown(): void {
+    this.epoch++
+    this.signIn?.cancel()
+    for (const s of this.sessions.values()) s.close()
+    for (const [id, timer] of this.saveTimers) {
+      clearTimeout(timer)
+      this.save(id)
+    }
+  }
+
+  private session(chat: AgentChat, cliPath: string, env: NodeJS.ProcessEnv): AgentSession {
+    const s = this.d.settings()
+    return new AgentSession({
+      cliPath,
+      cwd: this.cwd(),
+      env,
+      systemPrompt: AGENT_INSTRUCTIONS,
+      server: this.d.server(),
+      resume: chat.sessionId,
+      model: s.model,
+      permissionMode: this.mode(chat),
+      allowedTools: plenumAllowedTools(this.d.tools.map((x) => x.name)),
+      onItem: (item) => this.upsert(chat, item),
+      onSessionId: (id) => {
+        if (chat.sessionId === id) return
+        chat.sessionId = id
+        this.scheduleSave(chat.id)
+      },
+      onIdle: () => this.d.emitChats(this.list()),
+      onClose: (error) => {
+        if (this.sessions.get(chat.id)?.alive === false) this.sessions.delete(chat.id)
+        if (error) {
+          this.d.log('warn', `[agent] Sitzung beendet: ${error}`)
+          this.upsert(chat, { kind: 'notice', id: `n-${randomUUID()}`, text: error.slice(0, 1000), tone: 'error' })
+        }
+        this.d.emitChats(this.list())
+      },
+      log: this.d.log
+    })
+  }
+
+  private create(text: string, refs: AgentRef[]): AgentChat {
+    const chat: AgentChat = { id: randomUUID(), title: chatTitle(text, refs), updatedAt: Date.now(), running: false, items: [] }
+    this.chats.set(chat.id, chat)
+    // Älteste Chats fallen weg
+    const old = [...this.chats.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(MAX_CHATS)
+    for (const c of old) this.delete(c.id)
+    this.writeIndex()
+    return chat
+  }
+
+  private upsert(chat: AgentChat, item: AgentItem): void {
+    const i = chat.items.findIndex((x) => x.id === item.id)
+    if (i >= 0) chat.items[i] = item
+    else chat.items.push(item)
+    chat.updatedAt = Date.now()
+    this.d.emitItem(chat.id, item)
+    this.scheduleSave(chat.id)
+  }
+
+  // Inhalt der Bezüge über dieselben Werkzeuge, die der Agent hat
+  private async resolve(refs: AgentRef[]): Promise<ResolvedRef[]> {
+    // fromEnd: bei Chats zählen die neuesten Nachrichten, sie stehen am Ende
+    const run = async (name: string, args: Record<string, unknown>, fromEnd = false): Promise<string> => {
+      const tool = this.d.tools.find((x) => x.name === name)
+      if (!tool) throw new Error(`${name} fehlt`)
+      const out = await tool.run(args)
+      const text =
+        out && typeof out === 'object' && Array.isArray((out as { content?: unknown }).content)
+          ? ((out as { content: { type: string; text?: string }[] }).content.find((c) => c.type === 'text')?.text ?? '')
+          : JSON.stringify(out)
+      if (text.length <= MAX_CONTEXT) return text
+      return fromEnd ? `(gekürzt, ältere über das Werkzeug) …\n${text.slice(-MAX_CONTEXT)}` : `${text.slice(0, MAX_CONTEXT)}\n… (gekürzt, mehr über das Werkzeug)`
+    }
+    return Promise.all(
+      refs.map(async (ref): Promise<ResolvedRef> => {
+        try {
+          if (ref.kind === 'mail') return { ref, content: await run('get_mail', { message_id: ref.id, account: ref.accountId, max_chars: 12_000 }) }
+          if (ref.kind === 'chat') return { ref, content: await run('get_messages', { conversation_id: ref.id, account: ref.accountId, limit: 40 }, true) }
+          return { ref }
+        } catch (e) {
+          return { ref, error: (e as Error).message }
+        }
+      })
+    )
+  }
+
+  // ---------- Dateien ----------
+
+  private cwd(): string {
+    return join(this.d.dir, 'workspace')
+  }
+
+  private chatDir(): string {
+    return join(this.d.dir, 'chats')
+  }
+
+  private chatFile(id: string): string {
+    return join(this.chatDir(), `${id.replace(/[^\w-]/g, '')}.json`)
+  }
+
+  private load(id: string): AgentChat | null {
+    const c = this.chats.get(id)
+    if (!c) return null
+    if (c.items.length || c.sessionId) return c
+    try {
+      const saved = JSON.parse(readFileSync(this.chatFile(id), 'utf8')) as Partial<AgentChat>
+      if (Array.isArray(saved.items)) c.items = saved.items.map(settle)
+      if (typeof saved.sessionId === 'string') c.sessionId = saved.sessionId
+    } catch {
+      /* noch nichts gespeichert */
+    }
+    return c
+  }
+
+  private scheduleSave(id: string): void {
+    clearTimeout(this.saveTimers.get(id))
+    this.saveTimers.set(
+      id,
+      setTimeout(() => {
+        this.saveTimers.delete(id)
+        this.save(id)
+      }, 800)
+    )
+  }
+
+  private save(id: string): void {
+    const c = this.chats.get(id)
+    if (!c) return
+    try {
+      writeFileSync(this.chatFile(id), JSON.stringify({ id: c.id, title: c.title, updatedAt: c.updatedAt, sessionId: c.sessionId, items: c.items }))
+      this.writeIndex()
+    } catch (e) {
+      this.d.log('warn', `[agent] Chat nicht gespeichert: ${(e as Error).message}`)
+    }
+  }
+
+  private readIndex(): Index {
+    try {
+      const raw = JSON.parse(readFileSync(join(this.d.dir, 'chats.json'), 'utf8')) as Partial<Index>
+      const known = new Set(readdirSync(this.chatDir()).map((f) => f.replace(/\.json$/, '')))
+      return { chats: (raw.chats ?? []).filter((c) => typeof c?.id === 'string' && known.has(c.id)) }
+    } catch {
+      return { chats: [] }
+    }
+  }
+
+  private writeIndex(): void {
+    const chats = this.list().map(({ id, title, updatedAt, permissionMode }) => ({ id, title, updatedAt, running: false, permissionMode }))
+    writeFileSync(join(this.d.dir, 'chats.json'), JSON.stringify({ chats }))
+  }
+}
+
+// Gespeicherte Einträge nach einem Neustart: Was lief, ist vorbei
+function settle(item: AgentItem): AgentItem {
+  if (item.kind === 'tool' && item.state === 'running') return { ...item, state: 'error' }
+  if (item.kind === 'permission' && item.state === 'pending') return { ...item, state: 'denied' }
+  if (item.kind === 'assistant' && item.streaming) return { ...item, streaming: false }
+  return item
+}

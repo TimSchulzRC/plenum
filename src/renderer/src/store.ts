@@ -257,7 +257,7 @@ export function initStore(): void {
   })
 }
 
-function applyNavigate(n: NavigateRequest): void {
+export function applyNavigate(n: NavigateRequest): void {
   const s = useStore.getState()
   // Klick auf eine Mitteilung: die Unterhaltung zeigen, nicht das Einstellungsfenster davor
   if (n.view !== 'settings') s.closeSettings()

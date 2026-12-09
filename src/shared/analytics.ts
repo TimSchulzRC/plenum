@@ -178,7 +178,8 @@ const BOOLEAN_SETTINGS = [
   'groupActivityByAccount',
   'groupCallsByAccount',
   'mailChatLab',
-  'orbisDesign'
+  'orbisDesign',
+  'agentLab'
 ] as const
 const accentLabel = (v: string | undefined): string => v || 'amber'
 const DEVICE_SETTINGS = ['preferredCamera', 'preferredMic', 'preferredSpeaker'] as const
@@ -195,6 +196,7 @@ export function settingsChanges(prev: AppSettings, next: AppSettings): TrackedEv
   if (prev.callVideoFit !== next.callVideoFit) add('callVideoFit', next.callVideoFit ?? 'contain')
   if (prev.mailSwipeLeft !== next.mailSwipeLeft) add('mailSwipeLeft', next.mailSwipeLeft ?? 'default')
   if (prev.mailSwipeRight !== next.mailSwipeRight) add('mailSwipeRight', next.mailSwipeRight ?? 'default')
+  if ((prev.agentPermissionMode ?? 'auto') !== (next.agentPermissionMode ?? 'auto')) add('agentPermissionMode', next.agentPermissionMode ?? 'auto')
   // Fehlt der Wert, ist die Signatursuche mit Apple Intelligence an
   if ((prev.mailSignatureModel !== false) !== (next.mailSignatureModel !== false)) add('mailSignatureModel', next.mailSignatureModel !== false)
   // Ebenso die Emoji-Kürzel
@@ -258,13 +260,15 @@ export function settingsSnapshot(s: AppSettings, ctx: SettingsContext): Record<s
     setting_mailChatLab: !!s.mailChatLab,
     setting_orbisDesign: !!s.orbisDesign,
     setting_orbisAccent: accentLabel(s.orbisAccent),
+    setting_agentLab: !!s.agentLab,
     setting_mailSignatureModel: s.mailSignatureModel !== false,
     // Eine Outlook-Signatur ist bei mindestens einem Konto als Standard gewählt
     setting_mailSignature: signatures.some((m) => !!m.newDefault || !!m.replyDefault),
     setting_primaryAccount: s.primaryAccountId ? 'chosen' : 'default',
     // Minuten vor Beginn oder off. Mehrere Hauptkonten mit verschiedenen Werten: mixed, ohne Konto: null
     setting_eventReminder: reminders.length === 0 ? null : reminders.length > 1 ? 'mixed' : reminders[0] === false ? 'off' : reminders[0],
-    setting_mcp: ctx.mcpEnabled
+    setting_mcp: ctx.mcpEnabled,
+    setting_agentPermissionMode: s.agentPermissionMode ?? 'auto'
   }
 }
 

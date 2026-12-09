@@ -52,6 +52,7 @@ import type {
   UpdateState
 } from './types'
 import type { McpInfo } from './mcp'
+import type { AgentAction, AgentChat, AgentChatSummary, AgentItem, AgentPermissionAnswer, AgentPermissionMode, AgentRef, AgentStatus } from './agent'
 import type { Locale } from './i18n'
 import type { AnalyticsProps, FeedbackKind, UiErrorReport } from './analytics'
 import type { MediaCommand, MediaHostMessage } from './calling/media-host'
@@ -244,6 +245,21 @@ export interface ApiMethods {
   setMcpEnabled(on: boolean): McpInfo
   resetMcpToken(): McpInfo
 
+  // Agent (Claude Code des Nutzers). refresh: Installation und Anmeldung neu prüfen.
+  getAgentStatus(refresh?: boolean): AgentStatus
+  // Anmeldung über `claude auth login`, die Seite öffnet sich im Browser. code: Code von der Seite, falls verlangt.
+  agentSignIn(method: 'claudeai' | 'console'): AgentStatus
+  agentSignInCode(code: string): void
+  agentSignInCancel(): void
+  listAgentChats(): AgentChatSummary[]
+  getAgentChat(chatId: string): AgentChat | null
+  deleteAgentChat(chatId: string): void
+  // Frage stellen. Ohne chatId ein neuer Chat. refs: Bezüge mit Inhalt, focus: was in der App offen ist.
+  sendAgentMessage(chatId: string | null, text: string, refs: AgentRef[], focus?: AgentRef): string
+  stopAgent(chatId: string): void
+  setAgentChatPermissionMode(chatId: string, mode: AgentPermissionMode | null): void
+  answerAgentPermission(chatId: string, itemId: string, answer: AgentPermissionAnswer): void
+
   // Nutzungsdaten und Feedback (PostHog). available: die App wurde mit Projektschlüssel gebaut.
   getAnalyticsInfo(): { available: boolean; installId?: string }
   sendFeedback(kind: FeedbackKind, message: string): void
@@ -276,6 +292,11 @@ export interface EventMap {
   'activity-updated': { accountId: string }
   'update-state': UpdateState
   mcp: McpInfo
+  'agent-status': AgentStatus
+  'agent-chats': AgentChatSummary[]
+  'agent-item': { chatId: string; item: AgentItem }
+  // Entwurf öffnen oder etwas zeigen, ausgelöst vom Agenten
+  'agent-action': AgentAction
   // Klick auf einen Anhang in der Chat-Ansicht einer Mail (MAIL_FILE_LINK)
   'mail-file-link': string
   // Entfernen oder Backspace, während der Fokus im Mailtext (iframe) steht

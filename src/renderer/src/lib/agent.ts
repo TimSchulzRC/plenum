@@ -1,0 +1,295 @@
+// Agent in der App: Zustand der Seitenleiste, Bezüge, Verlauf und was der Agent in der App auslöst
+// (Entwürfe, Öffnen). Der Verlauf liegt im Hauptprozess, hier steht nur, was gerade zu sehen ist.
+import { create } from 'zustand'
+import { DEFAULT_AGENT_PERMISSION_MODE, parseAgentLink, type AgentAction, type AgentChatSummary, type AgentItem, type AgentLink, type AgentPermissionMode, type AgentRef, type AgentStatus } from '@shared/agent'
+import { t } from '@shared/i18n'
+import type { MailReplyKind } from '@shared/types'
+import { api, onEvent } from '../api'
+import { track } from '../analytics'
+import { applyNavigate, useStore } from '../store'
+import { draftKey, getDraft, setDraft } from './drafts'
+import { markdownToMailHtml } from './mail-markdown'
+import { pastedMailHtml } from './mail-editor'
+
+const WIDTH_KEY = 'agent.width'
+const OPEN_KEY = 'agent.open'
+
+function stored(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function store(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    /* nur eine Bequemlichkeit */
+  }
+}
+
+interface AgentUi {
+  open: boolean
+  width: number
+  status?: AgentStatus
+  chats: AgentChatSummary[]
+  // Chat in der Leiste, null: neuer Chat
+  chatId: string | null
+  items: Record<string, AgentItem[]>
+  // Was in der App offen ist (Mail, Chat), geht mit der Frage mit, solange useFocus an ist
+  focus: AgentRef | null
+  useFocus: boolean
+  // Per @ oder „Agent fragen“ angehängt, für die nächste Frage
+  refs: AgentRef[]
+  error?: string
+}
+
+export const useAgent = create<AgentUi>(() => ({
+  open: stored(OPEN_KEY) === '1',
+  width: Math.min(720, Math.max(300, Number(stored(WIDTH_KEY)) || 380)),
+  chats: [],
+  chatId: null,
+  items: {},
+  focus: null,
+  useFocus: true,
+  refs: []
+}))
+
+export const sameRef = (a: AgentRef, b: AgentRef) => a.kind === b.kind && a.id === b.id && a.accountId === b.accountId
+
+export function setAgentOpen(open: boolean): void {
+  useAgent.setState({ open })
+  store(OPEN_KEY, open ? '1' : '0')
+  if (open) void refreshStatus(false)
+  track(open ? 'agent_opened' : 'agent_closed')
+}
+
+export function toggleAgent(): void {
+  if (!useStore.getState().settings?.agentLab) return
+  setAgentOpen(!useAgent.getState().open)
+}
+
+export function setAgentWidth(width: number): void {
+  const w = Math.min(720, Math.max(300, Math.round(width)))
+  useAgent.setState({ width: w })
+  store(WIDTH_KEY, String(w))
+}
+
+// Ansichten melden, was offen ist. Ein neuer Gegenstand schaltet den Bezug wieder ein.
+export function setAgentFocus(ref: AgentRef | null): void {
+  const cur = useAgent.getState().focus
+  if (cur === ref || (cur && ref && sameRef(cur, ref) && cur.title === ref.title)) return
+  useAgent.setState({ focus: ref, useFocus: !ref || !cur || !sameRef(cur, ref) ? true : useAgent.getState().useFocus })
+}
+
+export function addAgentRef(ref: AgentRef): void {
+  const s = useAgent.getState()
+  if (s.refs.some((r) => sameRef(r, ref)) || (s.focus && s.useFocus && sameRef(s.focus, ref))) return
+  useAgent.setState({ refs: [...s.refs, ref] })
+}
+
+export function removeAgentRef(ref: AgentRef): void {
+  const s = useAgent.getState()
+  if (s.focus && sameRef(s.focus, ref)) useAgent.setState({ useFocus: false })
+  useAgent.setState({ refs: s.refs.filter((r) => !sameRef(r, ref)) })
+}
+
+// „Agent fragen“ an einer Mail oder einem Chat: Leiste auf, neuer Chat mit diesem Bezug
+export function askAgentAbout(ref: AgentRef): void {
+  const s = useAgent.getState()
+  if (s.chatId) useAgent.setState({ chatId: null })
+  useAgent.setState({ refs: s.refs.some((r) => sameRef(r, ref)) ? s.refs : [...s.refs, ref] })
+  setAgentOpen(true)
+  track('agent_ask_about', { kind: ref.kind })
+}
+
+export async function refreshStatus(force: boolean): Promise<AgentStatus | undefined> {
+  try {
+    const status = await api.getAgentStatus(force)
+    useAgent.setState({ status })
+    return status
+  } catch {
+    return undefined
+  }
+}
+
+export async function selectChat(chatId: string | null): Promise<void> {
+  useAgent.setState({ chatId, error: undefined })
+  if (!chatId) return
+  const chat = await api.getAgentChat(chatId)
+  if (!chat) return
+  useAgent.setState((s) => ({ items: { ...s.items, [chatId]: chat.items } }))
+}
+
+// ---------- Rechte ----------
+
+export function permissionModeLabel(mode: AgentPermissionMode): string {
+  return mode === 'bypass' ? t('Alles erlauben') : mode === 'ask' ? t('Immer fragen') : t('Automatisch')
+}
+
+export function permissionModeHint(mode: AgentPermissionMode): string {
+  if (mode === 'bypass') return t('Der Agent fragt nie. Er darf alles, was Claude Code auf diesem Rechner und in deinen MCP-Servern darf.')
+  if (mode === 'ask') return t('Der Agent fragt vor jedem Schritt, der etwas ändert. Lesen geht ohne Rückfrage, ebenso, was du in Claude Code selbst erlaubt hast.')
+  return t('Claude Code prüft jeden Schritt selbst und fragt nur, wenn er unsicher ist.')
+}
+
+// Modus aus den Einstellungen, für Chats ohne eigenen
+// Der Agent ist ein Experiment: ohne Schalter unter Einstellungen › Experimente kein Knopf, keine Leiste, kein ⌘J
+export function useAgentLab(): boolean {
+  return useStore((s) => !!s.settings?.agentLab)
+}
+
+export function useGlobalPermissionMode(): AgentPermissionMode {
+  return useStore((s) => s.settings?.agentPermissionMode ?? DEFAULT_AGENT_PERMISSION_MODE)
+}
+
+// Nur für diesen Chat abweichend, null: wieder wie in den Einstellungen
+export function setChatPermissionMode(chatId: string, mode: AgentPermissionMode | null): void {
+  void api.setAgentChatPermissionMode(chatId, mode)
+}
+
+export async function deleteChat(chatId: string): Promise<void> {
+  await api.deleteAgentChat(chatId)
+  useAgent.setState((s) => {
+    const items = { ...s.items }
+    delete items[chatId]
+    return { items, chatId: s.chatId === chatId ? null : s.chatId }
+  })
+}
+
+// Was mit der nächsten Frage mitgeht: angehängte Bezüge und, wenn an, das Offene
+export function pendingRefs(s: Pick<AgentUi, 'refs' | 'focus' | 'useFocus'>): { refs: AgentRef[]; focus?: AgentRef } {
+  const focus = s.focus && s.useFocus ? s.focus : undefined
+  const refs = focus && !s.refs.some((r) => sameRef(r, focus)) ? [focus, ...s.refs] : s.refs
+  return { refs, focus }
+}
+
+export async function sendToAgent(text: string): Promise<boolean> {
+  const s = useAgent.getState()
+  const { refs, focus } = pendingRefs(s)
+  if (!text.trim() && !refs.length) return false
+  try {
+    const chatId = await api.sendAgentMessage(s.chatId, text.trim(), refs, focus)
+    useAgent.setState({ refs: [], error: undefined })
+    if (chatId !== useAgent.getState().chatId) await selectChat(chatId)
+    return true
+  } catch (e) {
+    useAgent.setState({ error: (e as Error).message.replace(/^Error invoking remote method 'api': (Error: )?/, '') })
+    return false
+  }
+}
+
+let initialized = false
+export function initAgent(): void {
+  if (initialized) return
+  initialized = true
+  onEvent('agent-status', (status) => useAgent.setState({ status }))
+  onEvent('agent-chats', (chats) => useAgent.setState({ chats }))
+  onEvent('agent-item', ({ chatId, item }) =>
+    useAgent.setState((s) => {
+      const list = s.items[chatId]
+      if (!list) return s.chatId === chatId ? { items: { ...s.items, [chatId]: [item] } } : s
+      const i = list.findIndex((x) => x.id === item.id)
+      const next = i >= 0 ? [...list.slice(0, i), item, ...list.slice(i + 1)] : [...list, item]
+      return { items: { ...s.items, [chatId]: next } }
+    })
+  )
+  onEvent('agent-action', runAgentAction)
+  void api.listAgentChats().then((chats) => useAgent.setState({ chats }))
+  if (useAgent.getState().open) void refreshStatus(false)
+}
+
+// ---------- Was der Agent in der App auslöst ----------
+
+// Entwurf für den Mail-Bereich. MailView holt ihn ab, sobald er zu sehen ist.
+export interface ComposeRequest {
+  accountId: string
+  reply?: { mailId: string; kind: MailReplyKind }
+  to?: string[]
+  cc?: string[]
+  subject?: string
+  html: string
+  // Klartext des Entwurfs, der Markdown des Agenten
+  text: string
+}
+export const useComposeRequest = create<{ request: ComposeRequest | null }>(() => ({ request: null }))
+
+// Chat, dessen Eingabefeld den Entwurf neu laden soll, auch wenn es schon offen ist
+export const useDraftReload = create<{ key: string | null; n: number }>(() => ({ key: null, n: 0 }))
+
+export function markdownHtml(markdown: string): string {
+  return pastedMailHtml(markdownToMailHtml(markdown))
+}
+
+// Was der Agent zuletzt in ein Chat-Eingabefeld geschrieben hat, je Entwurf, als Klartext
+const agentDrafts = new Map<string, string>()
+
+// Klartext mit einfachen Leerzeichen wie die Vorschau des Eingabefelds. DOMParser lädt keine Bilder.
+const plainText = (html: string) =>
+  (new DOMParser().parseFromString(html.replace(/<br\s*\/?>|<\/?(?:div|p|li|h[1-6]|blockquote|pre|tr)\b[^>]*>/gi, ' $&'), 'text/html').body.textContent ?? '').replace(/\s+/g, ' ').trim()
+
+export function runAgentAction(a: AgentAction): void {
+  const s = useStore.getState()
+  s.closeSettings()
+  if (a.kind === 'mail-draft') {
+    useComposeRequest.setState({ request: { accountId: a.accountId, reply: a.reply, to: a.to, cc: a.cc, subject: a.subject, html: markdownHtml(a.markdown), text: a.markdown } })
+    s.setView('mail')
+    return
+  }
+  if (a.kind === 'chat-draft') {
+    const key = draftKey(a.accountId, a.conversationId)
+    // Bereinigt wie Eingefügtes: Bilder laden nichts nach, Links nur ins Netz
+    const html = markdownHtml(a.markdown)
+    const text = plainText(html)
+    // Selbst Getipptes bleibt unter dem Entwurf stehen, statt verloren zu gehen. Ein unveränderter
+    // früherer Entwurf des Agenten wird ersetzt. Verglichen wird der ganze Text, nicht die Vorschau.
+    const prev = getDraft(key)
+    const old = prev ? plainText(prev.html) || prev.text.trim() : ''
+    // Bilder sind kein Text: Mit einem Bild gilt der Entwurf immer als geändert
+    const image = !!prev && /<img[^>]*\ssrc=/i.test(prev.html)
+    const keep = !!prev && (image || (!!old && old !== text && old !== agentDrafts.get(key)))
+    const subject = prev?.subject
+    setDraft(key, keep ? { html: `${html}<div><br></div>${prev.html}`, subject, text: `${text} ${old}`.slice(0, 200) } : { html, subject, text: text.slice(0, 200) })
+    // Mit Getipptem darunter gilt der Entwurf als eigener, ein weiterer Entwurf kommt wieder darüber
+    if (keep) agentDrafts.delete(key)
+    else agentDrafts.set(key, text)
+    useDraftReload.setState((d) => ({ key, n: d.n + 1 }))
+    applyNavigate({ accountId: a.accountId, view: 'chat', conversationId: a.conversationId })
+    return
+  }
+  openAgentLink(a.target)
+}
+
+// Konto zu dem, was der Agent nennt: id, Mailadresse oder Name. Bei Chats das Konto, das ihn kennt.
+export function linkAccount(link: AgentLink): string | undefined {
+  const s = useStore.getState()
+  const q = link.account.toLowerCase()
+  const all = [...s.accounts, ...s.icloudAccounts]
+  const exact = all.filter((a) => a.id.toLowerCase() === q || a.upn?.toLowerCase() === q)
+  const matches = exact.length ? exact : all.filter((a) => [a.label, a.displayName].some((x) => x?.toLowerCase() === q))
+  if (link.kind === 'chat') {
+    const knows = (id: string) => {
+      const snap = s.snapshots[id]
+      return !!snap && (snap.chats.some((c) => c.id === link.id) || snap.teams.some((t) => t.channels.some((c) => c.id === link.id)))
+    }
+    return (matches.find((a) => knows(a.id)) ?? s.accounts.find((a) => knows(a.id)) ?? matches[0])?.id
+  }
+  // Gastmandanten teilen das Postfach des Kontos, die Mail gehört zum Hauptkonto
+  return (matches.find((a) => !a.parentId) ?? matches[0])?.id
+}
+
+export function openAgentLink(link: AgentLink): boolean {
+  const accountId = linkAccount(link)
+  if (!accountId) return false
+  track('agent_link_opened', { kind: link.kind })
+  if (link.kind === 'mail') applyNavigate({ accountId, view: 'mail', mailId: link.id })
+  else applyNavigate({ accountId, view: 'chat', conversationId: link.id })
+  return true
+}
+
+export function openAgentHref(href: string): boolean {
+  const link = parseAgentLink(href)
+  return link ? openAgentLink(link) : false
+}
