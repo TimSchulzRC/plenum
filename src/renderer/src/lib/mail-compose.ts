@@ -124,7 +124,7 @@ export function saveCompose(s: Storage | undefined, items: Record<string, Compos
       const fit: unknown[] = []
       const unsynced = (d: (typeof slim)[number]) => (d.savedRev === d.rev ? 1 : 0)
       const order = slim
-        .filter((d) => d.kind === 'new' || !d.draftId || d.whole || 'template' in d)
+        .filter((d) => d.kind === 'new' || !d.draftId || d.whole || ('template' in d && !!d.template))
         .sort((a, b) => unsynced(a) - unsynced(b) || JSON.stringify(a).length - JSON.stringify(b).length)
       for (const d of order) {
         try {
@@ -498,6 +498,7 @@ export function fromServer(m: MailMessage): ComposeDraft {
   // So wie er ist, gilt er als gespeichert: Erst eine Änderung schreibt ihn neu
   d.savedBody = JSON.stringify(draftBody(d).body)
   d.savedHead = JSON.stringify(head(d))
+  d.savedRev = d.rev
   return d
 }
 
