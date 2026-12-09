@@ -4,6 +4,7 @@ import { OUTLOOK_AUDIENCES, type Family } from './tokens'
 import { guestSession } from '../tenants'
 import { log } from '../log'
 import { uploadAmsImage } from './ams'
+import { automaticRepliesBody, automaticRepliesUrl } from './out-of-office'
 import { GIPHY_PATH, giphyRequest } from './giphy'
 import { DELETE_EVENT_TEXTS, REPLY_ACTION, REPLY_TEXTS, firstWriter, graphEventBody, graphReplyBody, mayTryNextWriter, outlookEventBody, outlookReplyBody } from './events'
 import {
@@ -41,7 +42,7 @@ import {
   type MailApi,
   type MailQuery
 } from './mail'
-import type { EventResponse, MailDraft, MailFile, MailFolderKind, MailReactionType, MailReplyKind, NewCalendarEvent } from '@shared/types'
+import type { EventResponse, OutOfOffice, MailDraft, MailFile, MailFolderKind, MailReactionType, MailReplyKind, NewCalendarEvent } from '@shared/types'
 import { msg, t } from '@shared/i18n'
 
 export class ApiError extends Error {
@@ -634,6 +635,15 @@ export class TeamsApi {
 
   mailMessage(id: string): Promise<any> {
     return this.mail((api) => [messageUrl(api, id)])
+  }
+
+  // Abwesenheit (automatische Antworten), siehe out-of-office.ts. Zeiten in UTC.
+  automaticReplies(): Promise<any> {
+    return this.mail((api) => [automaticRepliesUrl(api), { headers: { prefer: 'outlook.timezone="UTC"' } }])
+  }
+
+  setAutomaticReplies(o: OutOfOffice): Promise<any> {
+    return this.mail((api) => [automaticRepliesUrl(api, true), { method: 'PATCH', body: automaticRepliesBody(o, api) }])
   }
 
   // Termin zu einer Einladungs-Mail, Zeiten in UTC

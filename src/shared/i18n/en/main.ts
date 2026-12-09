@@ -224,5 +224,9 @@ export default {
   'Eingehender Anruf': 'Incoming call',
 
   // main/engine/outlook-signatures.ts
-  'Unerwartete Antwort von Outlook': 'Unexpected response from Outlook'
+  'Unerwartete Antwort von Outlook': 'Unexpected response from Outlook',
+
+  // main/account.ts (Abwesenheit)
+  'Das Ende liegt in der Vergangenheit.': 'The end is in the past.',
+  'Ohne Antwort an deine Organisation zeigt Teams „Nicht im Büro“ nicht.': 'Teams only shows "Out of office" with a reply to your organization.'
 } satisfies Record<string, string>

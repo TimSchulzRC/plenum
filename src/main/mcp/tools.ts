@@ -1,4 +1,4 @@
-// Werkzeuge des lokalen MCP-Servers. Alle lesen nur. Die Daten kommen über McpAccount aus den
+// Werkzeuge des lokalen MCP-Servers. Alle lesen nur, außer set_out_of_office. Die Daten kommen über McpAccount aus den
 // laufenden Konten (siehe source.ts). Ohne Electron-Abhängigkeiten, damit `pnpm test` die
 // Werkzeuge mit Testkonten prüfen kann.
 import type {
@@ -13,9 +13,12 @@ import type {
   MailMessage,
   MailSummary,
   Message,
+  OutOfOffice,
+  OutOfOfficeAudience,
   Person,
   Team
 } from '@shared/types'
+import { outOfOfficeState, replyHtml, replyText } from '@shared/out-of-office'
 import type { MailQuery } from '../engine/mail'
 import type { ToolDef, ToolResult } from './protocol'
 
@@ -51,6 +54,9 @@ export interface McpAccount {
   mailQuery(q: MailQuery, next?: string): Promise<{ items: MailSummary[]; next?: string }>
   mail(id: string): Promise<McpMail>
   mailAttachment(messageId: string, attachmentId: string): Promise<{ name: string; contentType?: string; data: Uint8Array }>
+  // Abwesenheit (automatische Antworten) im Postfach des Kontos. set liefert den neuen Stand.
+  outOfOffice(): Promise<OutOfOffice>
+  setOutOfOffice(o: OutOfOffice): Promise<OutOfOffice>
 }
 
 // Eine Mail für den Agenten: der Text schon als Klartext (HTML umgewandelt in source.ts)
@@ -95,6 +101,16 @@ export function parseTime(v: unknown, field: string): number | undefined {
   const t = Date.parse(s)
   if (Number.isNaN(t)) throw new ToolError(`${field}: „${s}“ ist kein Datum. Erwartet wird z. B. 2026-11-25 oder 2026-11-25T14:00:00+01:00.`)
   return t
+}
+
+// Wie parseTime, dazu „15:00“ für heute um diese Uhrzeit
+function parseWhen(v: unknown, field: string, now: number): number | undefined {
+  const m = typeof v === 'string' ? v.trim().match(/^(\d{1,2}):(\d{2})$/) : null
+  if (!m) return parseTime(v, field)
+  if (Number(m[1]) > 23 || Number(m[2]) > 59) throw new ToolError(`${field}: „${m[0]}“ ist keine Uhrzeit`)
+  const d = new Date(now)
+  d.setHours(Number(m[1]), Number(m[2]), 0, 0)
+  return d.getTime()
 }
 
 function int(v: unknown, def: number, min: number, max: number): number {
@@ -201,6 +217,28 @@ function readyAccounts(deps: ToolDeps, arg: unknown): { ready: McpAccount[]; war
   if (ready.length === 0) throw new ToolError(`Kein passendes Konto ist verbunden. ${warnings.join('; ')}`)
   return { ready, warnings }
 }
+
+// Konten mit eigenem Postfach. Gastmandanten teilen sich das Postfach ihres Hauptkontos.
+function mailboxAccounts(deps: ToolDeps, arg: unknown): { ready: McpAccount[]; warnings: string[] } {
+  const { ready, warnings } = readyAccounts(deps, arg)
+  const own = ready.filter((a) => !a.info().parentId)
+  if (!own.length) throw new ToolError('Gastmandanten haben kein eigenes Postfach. Nimm das Hauptkonto aus list_accounts.')
+  return { ready: own, warnings }
+}
+
+function formatOutOfOffice(o: OutOfOffice, now: number): Record<string, unknown> {
+  return {
+    state: outOfOfficeState(o, now),
+    status: o.status,
+    start: o.status === 'scheduled' ? localIso(o.start) : undefined,
+    end: o.status === 'scheduled' ? localIso(o.end) : undefined,
+    message: replyText(o.internalMessage) || undefined,
+    external_audience: o.externalAudience,
+    external_message: o.externalAudience !== 'none' ? replyText(o.externalMessage) || undefined : undefined
+  }
+}
+
+const AUDIENCES: OutOfOfficeAudience[] = ['none', 'contactsOnly', 'all']
 
 function baseId(conversationId: string): string {
   return conversationId.replace(/;messageid=\d+$/, '')
@@ -1159,6 +1197,86 @@ export function createTools(deps: ToolDeps): ToolDef[] {
         const { value: f } = await findMail(deps, args.account, (x) => x.mailAttachment(id, att))
         return fileResult(deps, f.name, f.contentType ?? 'application/octet-stream', f.data)
       }
+    },
+    {
+      name: 'get_out_of_office',
+      title: 'Abwesenheit lesen',
+      description:
+        'Liest die Abwesenheit (automatische Antworten) je Konto: an oder aus, Zeitraum und Antworttexte. state: off, on (gilt jetzt), planned (beginnt später) oder expired (Zeitraum vorbei).',
+      inputSchema: schema({ account: ACCOUNT_PROP }),
+      run: async (args) => {
+        const { ready, warnings } = mailboxAccounts(deps, args.account)
+        const errors: string[] = []
+        const list = await pool(ready, 2, async (a) => {
+          try {
+            return { account: label(a), ...formatOutOfOffice(await a.outOfOffice(), now()) }
+          } catch (e) {
+            errors.push(`${label(a)}: ${(e as Error).message}`)
+            return undefined
+          }
+        })
+        return { out_of_office: list.filter(Boolean), errors: errors.length ? errors : undefined, warnings: warnings.length ? warnings : undefined }
+      }
+    },
+    {
+      name: 'set_out_of_office',
+      title: 'Abwesenheit setzen',
+      writes: true,
+      description:
+        'Schaltet die Abwesenheit (automatische Antworten im Postfach) ein oder aus, auf Wunsch nur von start bis end. Teams zeigt in dieser Zeit den lila Status „Nicht im Büro“ und die Nachricht als Notiz. Exchange schaltet selbst ein und aus, Plenum muss dafür nicht laufen. Teams übernimmt den Status nach einigen Minuten. Beispiel halber Tag: enabled true, start heute 15:00, end morgen 08:00. Ohne account gilt es für alle Hauptkonten. Weggelassene Texte und external_audience bleiben, wie sie sind.',
+      inputSchema: schema(
+        {
+          account: { type: 'string', description: 'Konto als E-Mail-Adresse, Name oder id aus list_accounts. Ohne Angabe: alle Hauptkonten.' },
+          enabled: { type: 'boolean', description: 'true: Abwesenheit an, false: aus' },
+          start: { type: 'string', description: 'Beginn (ISO 8601 oder HH:MM für heute). Ohne start, aber mit end: ab sofort.' },
+          end: { type: 'string', description: 'Ende (ISO 8601 oder HH:MM für heute). Ohne start und end: an, bis man sie ausschaltet.' },
+          message: { type: 'string', description: 'Antwort an Personen in der eigenen Organisation (Text, Zeilenumbrüche erlaubt)' },
+          external_audience: { type: 'string', enum: AUDIENCES, description: 'Antwort nach außen: none, contactsOnly oder all' },
+          external_message: { type: 'string', description: 'Antwort nach außen. Fehlt sie, schaltet der Aufruf die Antwort nach außen ein und ist noch keine gespeichert, gilt message.' }
+        },
+        ['enabled']
+      ),
+      run: async (args) => {
+        if (typeof args.enabled !== 'boolean') throw new ToolError('enabled fehlt (true oder false)')
+        // Alle Hauptkonten nur ohne account, nie wegen eines leeren oder falschen Werts
+        if (args.account !== undefined && !str(args.account)) throw new ToolError('account muss eine E-Mail-Adresse, ein Name oder eine id sein. Für alle Hauptkonten account weglassen.')
+        const t0 = now()
+        const start = parseWhen(args.start, 'start', t0)
+        const end = parseWhen(args.end, 'end', t0)
+        if (args.enabled && start != null && end == null) throw new ToolError('Mit start braucht es auch end. Für „bis auf Weiteres“ start und end weglassen.')
+        if (!args.enabled && (start != null || end != null)) throw new ToolError('start und end gelten nur mit enabled: true')
+        if (end != null && end <= (start ?? t0)) throw new ToolError('end muss nach start und in der Zukunft liegen')
+        const audience = str(args.external_audience)
+        if (audience && !AUDIENCES.includes(audience as OutOfOfficeAudience)) throw new ToolError(`external_audience: erlaubt sind ${AUDIENCES.join(', ')}`)
+        const message = typeof args.message === 'string' ? args.message : undefined
+        const externalMessage = typeof args.external_message === 'string' ? args.external_message : undefined
+        const { ready, warnings } = mailboxAccounts(deps, args.account)
+        const errors: string[] = []
+        const list = await pool(ready, 2, async (a) => {
+          try {
+            const current = await a.outOfOffice()
+            const nextAudience = (audience as OutOfOfficeAudience | undefined) ?? current.externalAudience
+            // Die interne Antwort nur, wenn dieser Aufruf die Antwort nach außen einschaltet und noch keine gespeichert ist
+            const switchedOn = !!audience && audience !== 'none' && current.externalAudience === 'none'
+            const savedExternal = !!replyText(current.externalMessage) || /<img\b/i.test(current.externalMessage)
+            const externalText = externalMessage ?? (switchedOn && !savedExternal && message != null ? message : undefined)
+            const next: OutOfOffice = {
+              status: !args.enabled ? 'disabled' : end != null ? 'scheduled' : 'alwaysEnabled',
+              start: args.enabled && end != null ? (start ?? t0) : undefined,
+              end: args.enabled ? end : undefined,
+              internalMessage: message != null ? replyHtml(message) : current.internalMessage,
+              externalMessage: externalText != null ? replyHtml(externalText) : current.externalMessage,
+              externalAudience: nextAudience
+            }
+            return { account: label(a), ...formatOutOfOffice(await a.setOutOfOffice(next), now()) }
+          } catch (e) {
+            errors.push(`${label(a)}: ${(e as Error).message}`)
+            return undefined
+          }
+        })
+        if (!list.some(Boolean)) throw new ToolError(`Abwesenheit nicht gesetzt. ${errors.join('; ')}`)
+        return { out_of_office: list.filter(Boolean), errors: errors.length ? errors : undefined, warnings: warnings.length ? warnings : undefined }
+      }
     }
   ]
   return tools
@@ -1166,10 +1284,11 @@ export function createTools(deps: ToolDeps): ToolDef[] {
 
 export const SERVER_INSTRUCTIONS = [
   'Lesender Zugriff auf Microsoft Teams und die zugehörigen Postfächer über die App Plenum, für alle dort angemeldeten Konten.',
-  'Nichts davon sendet, ändert oder markiert etwas als gelesen.',
+  'Nichts davon sendet oder markiert etwas als gelesen. Ändern lässt sich nur die eigene Abwesenheit (set_out_of_office).',
   'Ablauf: list_conversations (oder list_teams für Kanäle) liefert conversation_id, get_messages liest einen Chat, search_messages sucht über viele Chats.',
   'Dateien: list_files oder die files/images einer Nachricht, Inhalt über read_file.',
   'Anrufe: get_call_history. Erwähnungen und Antworten: get_activity. Termine: get_calendar.',
+  'Abwesenheit (lila Status „Nicht im Büro“ mit automatischen Antworten, z. B. Urlaub oder halber Tag): get_out_of_office, set_out_of_office.',
   'E-Mail: list_mail (Ordner, Standard Posteingang) oder search_mail (Exchange-Suche im ganzen Postfach) liefern message_id, get_mail den vollen Text, read_mail_attachment einen Anhang.',
   'Ohne account gelten die Werkzeuge für alle Konten. Zeiten sind Ortszeit mit Versatz (ISO 8601).'
 ].join(' ')

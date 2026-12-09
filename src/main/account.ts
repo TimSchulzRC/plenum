@@ -64,6 +64,7 @@ import type {
   Message,
   MessagePreview,
   Person,
+  OutOfOffice,
   Presence,
   Team,
   TenantInfo
@@ -79,6 +80,7 @@ import { CHAT_APP, openSocket, stableEndpointId, Trouter } from './calling/trout
 import { isActive, PresenceReporter } from './presence-reporter'
 import { mapAttendees } from '@shared/attendees'
 import { mapCalendars } from './engine/calendars'
+import { outOfOfficeProblem, parseAutomaticReplies } from './engine/out-of-office'
 import { advanceHorizon, isActivityRead } from '@shared/activity-read'
 import { OlderCursors } from './older-cursors'
 import { ORGANIZATIONS, OwnTokens, type OwnFailure } from './own-tokens'
@@ -1311,6 +1313,25 @@ export class AccountService extends EventEmitter<AccountEvents> {
   async setMyPresence(availability: Availability | 'Reset'): Promise<void> {
     await this.api.forceAvailability(availability === 'Reset' ? null : availability)
     setTimeout(() => void this.refreshPresence(), 800)
+  }
+
+  // ---------- Abwesenheit (automatische Antworten) ----------
+
+  async getOutOfOffice(): Promise<OutOfOffice> {
+    return parseAutomaticReplies(await this.api.automaticReplies())
+  }
+
+  // Exchange schaltet die Antworten im Zeitraum selbst ein und aus, Teams zeigt dann „Nicht im Büro“ (lila)
+  async setOutOfOffice(o: OutOfOffice): Promise<OutOfOffice> {
+    const problem = outOfOfficeProblem(o, Date.now())
+    if (problem === 'message') throw new Error(t('Ohne Antwort an deine Organisation zeigt Teams „Nicht im Büro“ nicht.'))
+    if (problem) throw new Error(problem === 'range' ? t('Das Ende muss nach dem Beginn liegen') : t('Das Ende liegt in der Vergangenheit.'))
+    const res = await this.api.setAutomaticReplies(o)
+    log.info(`[${this.id}] Abwesenheit gesetzt: ${o.status}`)
+    // Teams übernimmt den Status mit etwas Verzögerung aus Exchange
+    for (const ms of [5_000, 30_000, 120_000]) setTimeout(() => void this.refreshPresence(), ms)
+    // Graph und Outlook antworten mit den geänderten Einstellungen, ein zweiter Abruf könnte scheitern
+    return res?.automaticRepliesSetting ? parseAutomaticReplies(res.automaticRepliesSetting) : o
   }
 
   // ---------- Snapshot ----------

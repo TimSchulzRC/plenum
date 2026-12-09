@@ -40,7 +40,7 @@ Schließt du das Fenster, läuft Plenum weiter. Das Symbol in der Statusleiste h
 
 | | |
 | --- | --- |
-| **Chat** | Favoriten und eigene Abschnitte, Teams und Kanäle, Zitate, Reaktionen, Erwähnungen, GIFs, Lesebestätigung, Aktivität, Personensuche, Status |
+| **Chat** | Favoriten und eigene Abschnitte, Teams und Kanäle, Zitate, Reaktionen, Erwähnungen, GIFs, Lesebestätigung, Aktivität, Personensuche, Status, geplante Abwesenheit |
 | **Mail** | Gemeinsamer Posteingang, Ordner, Suche, Antworten und Weiterleiten, Anhänge, Kennzeichnen, Archivieren, Wischgesten, Mitteilungen |
 | **Kalender** | Woche und Arbeitswoche, jeder Kalender einzeln wählbar, neue Termine mit Teilnehmern im gewählten Kalender, Teilnehmen mit einem Klick, Erinnerungen |
 | **Anrufe** | Besprechungen und Einzelanrufe mit Kamera, Bildschirm teilen, Hintergrundbildern, Reaktionen, Hand heben, Videos in eigenen Fenstern, eingehenden Anrufen |
@@ -60,7 +60,7 @@ Die Oberfläche gibt es auf Deutsch und Englisch, die Bilder zeigen die englisch
 
 ## MCP-Server für KI-Agenten
 
-Der Server läuft auf deinem Gerät und kann nur lesen. Er deckt Chats, Kanäle, Dateien, Anrufverlauf, Aktivität, Kalender, Mail und Personen ab.
+Der Server läuft auf deinem Gerät. Er liest Chats, Kanäle, Dateien, Anrufverlauf, Aktivität, Kalender, Mail und Personen. Ändern kann er nur deine Abwesenheit, ein Agent kann dich also zum Beispiel heute ab 15 Uhr auf „Nicht im Büro“ setzen.
 
 1. Unter Einstellungen → Claude Code und Codex einschalten.
 2. Den dort gezeigten Befehl kopieren und im Terminal ausführen.

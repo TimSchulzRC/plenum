@@ -15,6 +15,8 @@ export interface ToolDef {
   title: string
   description: string
   inputSchema: Record<string, unknown>
+  // Ändert etwas (die Abwesenheit). Alle anderen Werkzeuge lesen nur.
+  writes?: boolean
   run(args: Record<string, unknown>): Promise<ToolResult | unknown>
 }
 
@@ -105,8 +107,8 @@ export class McpProtocol {
             title: t.title,
             description: t.description,
             inputSchema: t.inputSchema,
-            // Alle Werkzeuge lesen nur, sie ändern nichts in Teams.
-            annotations: { title: t.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+            // Fast alle Werkzeuge lesen nur. Das schreibende (Abwesenheit) ersetzt gespeicherte Antworttexte.
+            annotations: { title: t.title, readOnlyHint: !t.writes, destructiveHint: !!t.writes, idempotentHint: !t.writes, openWorldHint: true }
           }))
         }
       case 'tools/call': {

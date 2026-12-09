@@ -2,7 +2,7 @@
 // einmal. Gewechselt wird hier nichts, alle Konten stehen ohnehin nebeneinander in den Listen.
 // Jedes Konto ist eine Zeile, aufgeklappt zeigt sie Statusauswahl und die Knöpfe des Kontos.
 import { Avatar, Popover, PopoverSurface, PopoverTrigger } from '@fluentui/react-components'
-import { ArrowSync16Regular, Checkmark16Regular, ChevronDown16Regular, ChevronRight16Regular, PeopleList20Regular, PersonAdd20Regular, Settings16Regular } from '@fluentui/react-icons'
+import { ArrowSync16Regular, CalendarClock16Regular, Checkmark16Regular, ChevronDown16Regular, ChevronRight16Regular, PeopleList20Regular, PersonAdd20Regular, Settings16Regular } from '@fluentui/react-icons'
 import { useState } from 'react'
 import { accountTitle, orderAccounts } from '@shared/accounts'
 import type { AccountInfo, Availability, Presence } from '@shared/types'
@@ -12,6 +12,7 @@ import { track } from '../analytics'
 import { usePrimaryAccount, useStore } from '../store'
 import { PersonAvatar, presenceLabel, presenceStatus } from './Avatars'
 import { statusText } from './TitleBar'
+import { OutOfOfficeDialog } from './OutOfOfficeDialog'
 
 type StatusValue = Availability | 'Reset'
 
@@ -59,6 +60,9 @@ export function ProfileMenu(): JSX.Element {
   const [open, setOpen] = useState(false)
   // Aufgeklappte Zeile: Konto-ID oder 'all'. Immer nur eine, damit das Menü kurz bleibt.
   const [expanded, setExpanded] = useState<string>()
+  // Abwesenheit: Konto, für das der Dialog offen ist. Gastmandanten teilen sich das Postfach des Hauptkontos.
+  const [outOfOffice, setOutOfOffice] = useState<string>()
+  const mailboxes = accounts.filter((a) => !a.parentId)
   const multi = accounts.length > 1
   const close = () => {
     setOpen(false)
@@ -67,70 +71,85 @@ export function ProfileMenu(): JSX.Element {
   const toggle = (id: string) => setExpanded((e) => (e === id ? undefined : id))
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(_e, d) => {
-        setOpen(d.open)
-        if (!d.open) setExpanded(undefined)
-      }}
-      positioning="below-end"
-      trapFocus
-    >
-      <PopoverTrigger disableButtonEnhancement>
-        <button className="icon-btn" style={{ width: 36, height: 36 }} title={primary ? `${primary.label} · ${t('Status und Konten')}` : t('Konto hinzufügen')}>
-          {primary ? <PersonAvatar mri={primary.mri} name={primary.label} size={28} accountId={primary.id} /> : <PersonAdd20Regular />}
-        </button>
-      </PopoverTrigger>
-      <PopoverSurface className="pm-surface" style={{ padding: 6 }}>
-        {primary && (
-          <div className="pm-head">
-            <PersonAvatar mri={primary.mri} name={primary.label} size={48} accountId={primary.id} />
-            <div className="pm-head-text">
-              <div className="pm-name">{primary.displayName ?? primary.label}</div>
-              <div className="pm-sub">{primary.upn}</div>
-              <div className="pm-sub">{presenceLabel(presences[primary.id]) || statusText(primary.status)}</div>
+    <>
+      <Popover
+        open={open}
+        onOpenChange={(_e, d) => {
+          setOpen(d.open)
+          if (!d.open) setExpanded(undefined)
+        }}
+        positioning="below-end"
+        trapFocus
+      >
+        <PopoverTrigger disableButtonEnhancement>
+          <button className="icon-btn" style={{ width: 36, height: 36 }} title={primary ? `${primary.label} · ${t('Status und Konten')}` : t('Konto hinzufügen')}>
+            {primary ? <PersonAvatar mri={primary.mri} name={primary.label} size={28} accountId={primary.id} /> : <PersonAdd20Regular />}
+          </button>
+        </PopoverTrigger>
+        <PopoverSurface className="pm-surface" style={{ padding: 6 }}>
+          {primary && (
+            <div className="pm-head">
+              <PersonAvatar mri={primary.mri} name={primary.label} size={48} accountId={primary.id} />
+              <div className="pm-head-text">
+                <div className="pm-name">{primary.displayName ?? primary.label}</div>
+                <div className="pm-sub">{primary.upn}</div>
+                <div className="pm-sub">{presenceLabel(presences[primary.id]) || statusText(primary.status)}</div>
+              </div>
             </div>
-          </div>
-        )}
-        {!multi && primary && (
-          <>
-            <div className="pm-section">{t('Status festlegen')}</div>
-            <StatusOptions current={presences[primary.id]} disabled={primary.status !== 'ready'} onPick={(v) => (setStatus([primary], v, 'account'), close())} />
-            <div className="pm-divider" />
-            <AccountActions account={primary} onDone={close} />
-          </>
-        )}
-        {multi && (
-          <>
-            <div className="pm-section">{t('Status je Konto')}</div>
-            <AllRow accounts={accounts} presences={presences} open={expanded === 'all'} onToggle={() => toggle('all')} onPick={(v, targets) => (setStatus(targets, v, 'all'), close())} />
-            {accounts.map((a) => (
-              <AccountRow
-                key={a.id}
-                account={a}
-                primary={a.id === primary?.id}
-                presence={presences[a.id]}
-                open={expanded === a.id}
-                onToggle={() => toggle(a.id)}
-                onPick={(v) => (setStatus([a], v, 'account'), close())}
-                onDone={close}
-              />
-            ))}
-          </>
-        )}
-        <div className="pm-divider" />
-        <button
-          className="pm-item"
-          onClick={() => {
-            useStore.getState().openSettings('accounts')
-            close()
-          }}
-        >
-          <Settings16Regular />
-          {t('Konten verwalten …')}
-        </button>
-      </PopoverSurface>
-    </Popover>
+          )}
+          {!multi && primary && (
+            <>
+              <div className="pm-section">{t('Status festlegen')}</div>
+              <StatusOptions current={presences[primary.id]} disabled={primary.status !== 'ready'} onPick={(v) => (setStatus([primary], v, 'account'), close())} />
+              <div className="pm-divider" />
+              <AccountActions account={primary} onDone={close} />
+            </>
+          )}
+          {multi && (
+            <>
+              <div className="pm-section">{t('Status je Konto')}</div>
+              <AllRow accounts={accounts} presences={presences} open={expanded === 'all'} onToggle={() => toggle('all')} onPick={(v, targets) => (setStatus(targets, v, 'all'), close())} />
+              {accounts.map((a) => (
+                <AccountRow
+                  key={a.id}
+                  account={a}
+                  primary={a.id === primary?.id}
+                  presence={presences[a.id]}
+                  open={expanded === a.id}
+                  onToggle={() => toggle(a.id)}
+                  onPick={(v) => (setStatus([a], v, 'account'), close())}
+                  onDone={close}
+                />
+              ))}
+            </>
+          )}
+          <div className="pm-divider" />
+          {mailboxes.length > 0 && (
+            <button
+              className="pm-item"
+              onClick={() => {
+                setOutOfOffice(mailboxes.some((a) => a.id === primary?.id) ? primary!.id : mailboxes[0].id)
+                close()
+              }}
+            >
+              <CalendarClock16Regular />
+              {t('Abwesenheit planen …')}
+            </button>
+          )}
+          <button
+            className="pm-item"
+            onClick={() => {
+              useStore.getState().openSettings('accounts')
+              close()
+            }}
+          >
+            <Settings16Regular />
+            {t('Konten verwalten …')}
+          </button>
+        </PopoverSurface>
+      </Popover>
+      {outOfOffice && <OutOfOfficeDialog accounts={mailboxes} accountId={outOfOffice} onClose={() => setOutOfOffice(undefined)} />}
+    </>
   )
 }
 

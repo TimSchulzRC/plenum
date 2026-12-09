@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Verbindet die Werkzeuge des MCP-Servers mit den laufenden Konten. Ruft nur lesende Endpunkte auf,
-// auch bei E-Mail (GET auf Graph bzw. Outlook REST, nichts wird als gelesen markiert).
+// auch bei E-Mail (GET auf Graph bzw. Outlook REST, nichts wird als gelesen markiert). Einzige
+// Ausnahme: die eigene Abwesenheit (set_out_of_office).
 import type { AccountService } from '../account'
 import { mapCallLog, mapChatsvcMessage } from '../engine/parse'
 import { isAmsView, isChatMessagesPage } from '../engine/hosts'
@@ -128,6 +129,8 @@ export function mcpAccount(acct: AccountService): McpAccount {
       const { bodyType, body, inlineImages: _, ...rest } = await acct.getMail(id)
       return { ...rest, text: bodyType === 'html' ? mailHtmlToText(body) : body.replace(/\r\n?/g, '\n').trim() }
     },
-    mailAttachment: (id, attachmentId) => acct.getMailAttachment(id, attachmentId)
+    mailAttachment: (id, attachmentId) => acct.getMailAttachment(id, attachmentId),
+    outOfOffice: () => acct.getOutOfOffice(),
+    setOutOfOffice: (o) => acct.setOutOfOffice(o)
   }
 }
