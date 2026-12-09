@@ -18,11 +18,11 @@ import { useStore } from '../store'
 
 const ICON: Record<string, { sym: string; color: string }> = {
   mention: { sym: '@', color: '#c4314b' },
-  reply: { sym: '↩', color: '#5b5fc7' },
+  reply: { sym: '↩', color: 'var(--activity-brand)' },
   reaction: { sym: '♥', color: '#e3008c' },
-  like: { sym: '👍', color: '#5b5fc7' },
+  like: { sym: '👍', color: 'var(--activity-brand)' },
   call: { sym: '☎', color: '#c4314b' },
-  meeting: { sym: '▶', color: '#5b5fc7' },
+  meeting: { sym: '▶', color: 'var(--activity-brand)' },
   membership: { sym: '+', color: '#13a10e' },
   other: { sym: '•', color: '#616161' }
 }

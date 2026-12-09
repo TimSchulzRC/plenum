@@ -177,7 +177,8 @@ const BOOLEAN_SETTINGS = [
   'chatPreviews',
   'groupActivityByAccount',
   'groupCallsByAccount',
-  'mailChatLab'
+  'mailChatLab',
+  'orbisDesign'
 ] as const
 const DEVICE_SETTINGS = ['preferredCamera', 'preferredMic', 'preferredSpeaker'] as const
 
@@ -252,6 +253,7 @@ export function settingsSnapshot(s: AppSettings, ctx: SettingsContext): Record<s
     setting_mailSwipeLeft: s.mailSwipeLeft ?? MAIL_SWIPE_DEFAULTS.left,
     setting_mailSwipeRight: s.mailSwipeRight ?? MAIL_SWIPE_DEFAULTS.right,
     setting_mailChatLab: !!s.mailChatLab,
+    setting_orbisDesign: !!s.orbisDesign,
     setting_mailSignatureModel: s.mailSignatureModel !== false,
     // Eine Outlook-Signatur ist bei mindestens einem Konto als Standard gewählt
     setting_mailSignature: signatures.some((m) => !!m.newDefault || !!m.replyDefault),

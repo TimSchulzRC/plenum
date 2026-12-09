@@ -10,6 +10,8 @@ export default {
   'Farbschema': 'Color scheme',
   'Wie System': 'Same as system',
   'Hell': 'Light',
+  'Neues Design': 'New design',
+  'Farben aus Orbis: warmes Grau statt Lila, Links in Blau.': 'Colors from Orbis: warm gray instead of purple, blue links.',
   'Dunkel': 'Dark',
   'Nachrichtenvorschau in der Chatliste': 'Message preview in the chat list',
   'Meeting-Chats in eigenem Abschnitt': 'Meeting chats in their own section',

@@ -305,6 +305,13 @@ function AppearancePage(): JSX.Element | null {
         </RadioGroup>
       </div>
       <div className="row">
+        <div className="grow">
+          <div>{t('Neues Design')}</div>
+          <div className="hint">{t('Farben aus Orbis: warmes Grau statt Lila, Links in Blau.')}</div>
+        </div>
+        <Switch checked={!!settings.orbisDesign} onChange={(_e, d) => set({ orbisDesign: d.checked })} />
+      </div>
+      <div className="row">
         <div className="grow">{t('Nachrichtenvorschau in der Chatliste')}</div>
         <Switch checked={!!settings.chatPreviews} onChange={(_e, d) => set({ chatPreviews: d.checked })} />
       </div>
