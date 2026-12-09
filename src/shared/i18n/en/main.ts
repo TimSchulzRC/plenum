@@ -224,5 +224,8 @@ export default {
   'Eingehender Anruf': 'Incoming call',
 
   // main/engine/outlook-signatures.ts
-  'Unerwartete Antwort von Outlook': 'Unexpected response from Outlook'
+  'Unerwartete Antwort von Outlook': 'Unexpected response from Outlook',
+
+  // main/account.ts (Abwesenheit)
+  'Das Ende liegt in der Vergangenheit.': 'The end is in the past.'
 } satisfies Record<string, string>

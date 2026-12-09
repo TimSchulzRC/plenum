@@ -72,6 +72,10 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   searchPeople: () => ({ event: 'people_searched', throttleMs: 60_000 }),
   searchGifs: () => ({ event: 'gifs_searched', throttleMs: 60_000 }),
   setMyPresence: ([, availability]) => ({ event: 'presence_changed', props: { availability } }),
+  setOutOfOffice: ([, o]) => ({
+    event: 'out_of_office_set',
+    props: { status: o.status, external_audience: o.externalAudience, hours: o.status === 'scheduled' && o.start != null && o.end != null ? Math.round((o.end - o.start) / 3_600_000) : undefined }
+  }),
   createChat: ([, mris, topic]) => ({ event: 'chat_created', props: { members: mris.length, has_topic: !!topic } }),
   openChatWith: ([, , from]) => ({ event: from === 'chat' ? 'chat_opened_from_message' : 'chat_opened_from_call' }),
   reorderFolder: () => ({ event: 'chat_section_changed', props: { action: 'reorder' } }),

@@ -56,6 +56,20 @@ export interface Presence {
   outOfOffice?: boolean
 }
 
+// Automatische Antworten des Exchange-Postfachs. Teams zeigt in dieser Zeit den lila Status „Nicht im Büro“
+// und die interne Nachricht als Notiz. scheduled: nur zwischen start und end, Exchange schaltet selbst.
+// Nachrichten sind HTML wie in Outlook.
+export type OutOfOfficeStatus = 'disabled' | 'alwaysEnabled' | 'scheduled'
+export type OutOfOfficeAudience = 'none' | 'contactsOnly' | 'all'
+export interface OutOfOffice {
+  status: OutOfOfficeStatus
+  start?: number
+  end?: number
+  internalMessage: string
+  externalMessage: string
+  externalAudience: OutOfOfficeAudience
+}
+
 export interface Person {
   mri: string
   displayName: string

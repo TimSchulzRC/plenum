@@ -45,7 +45,7 @@ Closing the window keeps Plenum running. The tray icon brings it back, or start 
 
 | | |
 | --- | --- |
-| **Chat** | Favorites and your own sections, teams and channels, quotes, reactions, mentions, GIFs, read receipts, activity feed, people search, status |
+| **Chat** | Favorites and your own sections, teams and channels, quotes, reactions, mentions, GIFs, read receipts, activity feed, people search, status, scheduled out of office |
 | **Mail** | Shared inbox, folders, search, reply and forward, attachments, flag, archive, swipe gestures, notifications |
 | **Calendar** | Week and work week, every calendar selectable, new events with attendees in the calendar you pick, join with one click, reminders |
 | **Calls** | Meetings and 1:1 calls with camera, screen sharing, background images, reactions, raise hand, pop-out videos, incoming calls |
@@ -65,7 +65,7 @@ The interface is in English and German.
 
 ## MCP server for AI agents
 
-The server runs on your machine and is read-only. It covers chats, channels, files, call history, activity, calendar, mail and people.
+The server runs on your machine. It reads chats, channels, files, call history, activity, calendar, mail and people. The only thing it can change is your out-of-office status, so you can ask an agent to set you out of office from 3 pm today.
 
 1. Turn it on under Settings → Claude Code and Codex.
 2. Copy the command shown there and run it in a terminal.

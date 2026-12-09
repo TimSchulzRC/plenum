@@ -93,6 +93,7 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `gifs_searched` | GIF-Auswahl geöffnet oder gesucht, höchstens einmal pro Minute | |
 | `presence_changed` | eigener Status gesetzt, je Konto ein Ereignis | `availability` |
 | `presence_menu_set` | Status im Profilmenü gesetzt | `scope` (`all`: für alle Konten, `account`: für ein Konto), `accounts` (Zahl der Konten), `guest` (ein Gastmandant war dabei) |
+| `out_of_office_set` | Abwesenheit (automatische Antworten) im Dialog gespeichert | `status` (`disabled`, `alwaysEnabled`, `scheduled`), `external_audience` (`none`, `contactsOnly`, `all`), `hours` (Länge des Zeitraums in Stunden, nur bei `scheduled`) |
 | `chat_section_changed` | Favoriten und Abschnitte | `action` |
 | `image_action` | Bild kopiert oder gespeichert | `action` |
 | `activity_marked_read`, `chat_opened_from_call` | | |

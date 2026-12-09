@@ -146,7 +146,7 @@ export default {
   'Andere Clients und Konfigurationsdateien': 'Other clients and config files',
   'JSON-Konfiguration (.mcp.json, ~/.claude.json)': 'JSON config (.mcp.json, ~/.claude.json)',
   'Kopieren': 'Copy',
-  'Wer die Adresse kennt, kann auf diesem Gerät alles lesen, was Plenum aus deinen Konten lädt.': 'Anyone with this address can read everything Plenum loads from your accounts on this device.',
+  'Wer die Adresse kennt, kann auf diesem Gerät alles lesen, was Plenum aus deinen Konten lädt, und deine Abwesenheit setzen.': 'Anyone with this address can read everything Plenum loads from your accounts on this device and set your out-of-office status.',
   'Neuer Schlüssel': 'New key',
 
   // renderer/src/components/PermissionSettings.tsx
@@ -260,5 +260,22 @@ export default {
   'Für Termine mit Uhrzeit. Abgesagte und abgelehnte Termine kommen nicht.': 'For events with a start time. Canceled and declined events are skipped.',
   'Erinnerungen kommen erst, wenn Benachrichtigungen an sind.': 'Reminders need notifications to be turned on.',
   'Testerinnerung': 'Test reminder',
-  'Ein Beispieltermin in 15 Minuten. Teilnehmen öffnet hier nur den Kalender.': 'A sample event in 15 minutes. Join only opens the calendar here.'
+  'Ein Beispieltermin in 15 Minuten. Teilnehmen öffnet hier nur den Kalender.': 'A sample event in 15 minutes. Join only opens the calendar here.',
+
+  // renderer/src/components/OutOfOfficeDialog.tsx, ProfileMenu.tsx
+  'Abwesenheit planen …': 'Schedule out of office…',
+  'Abwesenheit planen': 'Schedule out of office',
+  'Abwesenheit nicht abrufbar: {error}': 'Could not load your out-of-office settings: {error}',
+  'Automatische Antworten aktivieren': 'Turn on automatic replies',
+  'Teams zeigt dich in dieser Zeit als „Nicht im Büro“. Exchange schaltet das selbst ein und aus, Plenum muss dafür nicht laufen.':
+    'Teams shows you as "Out of office" during this time. Exchange turns it on and off by itself, Plenum doesn\'t need to be running.',
+  'Nur in diesem Zeitraum': 'Only during this time',
+  'Uhrzeit': 'Time',
+  'Antwort an Personen in deiner Organisation': 'Reply to people in your organization',
+  'Teams zeigt sie auch als Notiz auf deinem Profil.': 'Teams also shows it as a note on your profile.',
+  'Ich bin bis … nicht erreichbar.': "I'm out of office until …",
+  'Auch außerhalb meiner Organisation antworten': 'Also reply outside my organization',
+  'Nur meinen Kontakten': 'Only my contacts',
+  'Allen externen Absendern': 'All external senders',
+  'Antwort nach außen': 'Reply to external senders'
 } satisfies Record<string, string>

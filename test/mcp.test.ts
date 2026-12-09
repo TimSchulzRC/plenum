@@ -7,7 +7,7 @@ import { createTools, decodeCursor, encodeCursor, imageUrls, localIso as localIs
 import { McpProtocol } from '../src/main/mcp/protocol.ts'
 import { McpServer } from '../src/main/mcp/server.ts'
 import { mcpCommand, mcpJsonConfig, mcpTomlConfig } from '../src/shared/mcp.ts'
-import type { AccountInfo, CallLogEntry, ChatSummary, MailFolder, Message, Team } from '../src/shared/types.ts'
+import type { AccountInfo, CallLogEntry, ChatSummary, MailFolder, Message, OutOfOffice, Team } from '../src/shared/types.ts'
 import type { MailQuery } from '../src/main/engine/mail.ts'
 
 process.env.TZ = 'Europe/Berlin'
@@ -47,6 +47,8 @@ interface FakeOpts {
   // Folgeseiten scheitern (z. B. Drosselung)
   failNextPage?: boolean
   folders?: MailFolder[]
+  parentId?: string
+  ooo?: OutOfOffice
 }
 
 function mail(id: string, hoursAgo: number, extra: Partial<McpMail> = {}): McpMail {
@@ -83,7 +85,7 @@ function fakeAccount(o: FakeOpts, log: string[] = [], queries: MailQuery[] = [])
   }
   return {
     id: o.id,
-    info: () => ({ id: o.id, label: o.upn, upn: o.upn, displayName: o.upn.split('@')[0], status: o.status ?? 'ready', unread: 0, teamsUnread: 0, activityUnread: 0 }),
+    info: () => ({ id: o.id, label: o.upn, upn: o.upn, displayName: o.upn.split('@')[0], status: o.status ?? 'ready', unread: 0, teamsUnread: 0, activityUnread: 0, parentId: o.parentId }),
     chats: () => o.chats,
     teams: () => o.teams ?? [],
     name: (mri) => ({ '8:orgid:anna': 'Anna Berg', '8:orgid:bernd': 'Bernd Klein' })[mri],
@@ -130,6 +132,14 @@ function fakeAccount(o: FakeOpts, log: string[] = [], queries: MailQuery[] = [])
     async mailAttachment(id, attachmentId) {
       if (id !== 'm1' || attachmentId !== 'att1') throw Object.assign(new Error('nicht gefunden'), { status: 404 })
       return { name: 'Bestellung.csv', contentType: 'text/csv', data: new TextEncoder().encode('Pos;Menge\n1;5') }
+    },
+    async outOfOffice() {
+      return o.ooo ?? { status: 'disabled', internalMessage: '', externalMessage: '', externalAudience: 'none' }
+    },
+    async setOutOfOffice(next) {
+      log.push(`ooo:${o.id}`)
+      o.ooo = next
+      return next
     }
   }
 }
@@ -219,7 +229,7 @@ function setup() {
   return { dir, protocol, call, json, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
 }
 
-test('Werkzeuge: alle lesen nur', async () => {
+test('Werkzeuge: alle lesen nur, außer der Abwesenheit', async () => {
   const { protocol, cleanup } = setup()
   const res = (await protocol.handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })) as { result: { tools: { name: string; annotations: { readOnlyHint: boolean } }[] } }
   const names = res.result.tools.map((t) => t.name)
@@ -239,9 +249,15 @@ test('Werkzeuge: alle lesen nur', async () => {
     'list_mail',
     'search_mail',
     'get_mail',
-    'read_mail_attachment'
+    'read_mail_attachment',
+    'get_out_of_office',
+    'set_out_of_office'
   ])
-  assert.ok(res.result.tools.every((t) => t.annotations.readOnlyHint))
+  // Nur die Abwesenheit ändert etwas
+  assert.deepEqual(
+    res.result.tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name),
+    ['set_out_of_office']
+  )
   cleanup()
 })
 
@@ -603,4 +619,60 @@ test('Mail: Gastkonten mit demselben Heimatpostfach zählen einmal, ihr 404 vers
   assert.equal(l.errors, undefined)
   const s = await call('search_mail', { query: 'angebot', limit: 1 })
   assert.deepEqual(ids(s), ['m1'])
+})
+
+function oooSetup(accounts: McpAccount[]) {
+  const protocol = new McpProtocol({ name: 'plenum', title: 'Plenum', version: '0.1.0', instructions: 'x' }, createTools({ accounts: () => accounts, saveFile: async (n) => n, now: () => NOW }))
+  return async (name: string, args: Record<string, unknown>) => {
+    const res = (await protocol.handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })) as {
+      result: { content: { text: string }[]; isError?: boolean }
+    }
+    return { error: res.result.isError ? res.result.content[0].text : undefined, data: res.result.isError ? undefined : JSON.parse(res.result.content[0].text) }
+  }
+}
+
+test('set_out_of_office: halber Tag ab 15 Uhr, Text als HTML, Gastmandanten ausgelassen', async () => {
+  const log: string[] = []
+  const work = fakeAccount({ id: 'a1', upn: 'tim@firma.de', chats: [], messages: {} }, log)
+  const guest = fakeAccount({ id: 'a1-g', upn: 'tim@firma.de', parentId: 'a1', chats: [], messages: {} }, log)
+  const call = oooSetup([work, guest])
+  const r = await call('set_out_of_office', { enabled: true, start: '15:00', end: '2026-11-26T08:00:00+01:00', message: 'Heute ab 15 Uhr nicht da.\nMorgen wieder.' })
+  assert.equal(r.error, undefined)
+  assert.deepEqual(log, ['ooo:a1'])
+  const [o] = r.data.out_of_office
+  assert.equal(o.account, 'tim@firma.de')
+  assert.equal(o.status, 'scheduled')
+  assert.equal(o.state, 'planned')
+  assert.equal(o.start, '2026-11-25T15:00:00+01:00')
+  assert.equal(o.end, '2026-11-26T08:00:00+01:00')
+  assert.equal(o.message, 'Heute ab 15 Uhr nicht da.\nMorgen wieder.')
+  const saved = await work.outOfOffice()
+  assert.equal(saved.internalMessage, '<div>Heute ab 15 Uhr nicht da.</div><div>Morgen wieder.</div>')
+  assert.equal(saved.externalAudience, 'none')
+})
+
+test('set_out_of_office: ohne Zeitraum dauerhaft an, aus behält die Texte, Fehler bei unklaren Zeiten', async () => {
+  const ooo: OutOfOffice = { status: 'disabled', internalMessage: '<p>Urlaub</p>', externalMessage: '', externalAudience: 'none' }
+  const work = fakeAccount({ id: 'a1', upn: 'tim@firma.de', chats: [], messages: {}, ooo })
+  const call = oooSetup([work])
+  const on = await call('set_out_of_office', { enabled: true, external_audience: 'all' })
+  assert.equal(on.data.out_of_office[0].status, 'alwaysEnabled')
+  assert.equal(on.data.out_of_office[0].state, 'on')
+  // Nach außen neu eingeschaltet ohne eigenen Text: der vorhandene interne bleibt, extern bleibt leer
+  assert.equal((await work.outOfOffice()).internalMessage, '<p>Urlaub</p>')
+  const off = await call('set_out_of_office', { enabled: false })
+  assert.equal(off.data.out_of_office[0].state, 'off')
+  assert.equal((await work.outOfOffice()).internalMessage, '<p>Urlaub</p>')
+  assert.match((await call('set_out_of_office', { enabled: true, start: '15:00' })).error!, /end/)
+  assert.match((await call('set_out_of_office', { enabled: true, end: '2026-11-25T10:00:00+01:00' })).error!, /end muss nach start/)
+  assert.match((await call('set_out_of_office', { enabled: false, end: '2026-11-26' })).error!, /enabled: true/)
+  assert.match((await call('set_out_of_office', { enabled: true, external_audience: 'jeder' })).error!, /external_audience/)
+})
+
+test('get_out_of_office: abgelaufener Zeitraum heißt expired', async () => {
+  const ooo: OutOfOffice = { status: 'scheduled', start: NOW - 48 * H, end: NOW - 24 * H, internalMessage: '<div>Bin weg</div>', externalMessage: '', externalAudience: 'none' }
+  const call = oooSetup([fakeAccount({ id: 'a1', upn: 'tim@firma.de', chats: [], messages: {}, ooo })])
+  const r = await call('get_out_of_office', {})
+  assert.equal(r.data.out_of_office[0].state, 'expired')
+  assert.equal(r.data.out_of_office[0].message, 'Bin weg')
 })

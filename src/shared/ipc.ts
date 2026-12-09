@@ -37,6 +37,7 @@ import type {
   Person,
   Presence,
   Availability,
+  OutOfOffice,
   CallDevices,
   TenantInfo,
   TranscriptEntry,
@@ -93,6 +94,9 @@ export interface ApiMethods {
   getPeople(accountId: string, mris: string[]): Person[]
   getPresence(accountId: string, mris: string[]): Record<string, Presence>
   setMyPresence(accountId: string, availability: Availability | 'Reset'): void
+  // Abwesenheit (automatische Antworten im Postfach), nur Hauptkonten. set liefert den neuen Stand.
+  getOutOfOffice(accountId: string): OutOfOffice
+  setOutOfOffice(accountId: string, settings: OutOfOffice): OutOfOffice
   createChat(accountId: string, mris: string[], topic?: string): string
   // Chat mit der Person im Hauptfenster öffnen, aus der Profilkarte im Anruf oder im Chat
   openChatWith(accountId: string, mri: string, from?: 'call' | 'chat'): void
