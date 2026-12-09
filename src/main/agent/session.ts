@@ -119,20 +119,25 @@ export class AgentSession {
     }
   }
 
-  // Modus wechseln, auch mitten in einer Antwort. Klappt das nicht, endet die Sitzung, die nächste Frage
-  // setzt sie mit dem neuen Modus fort.
-  async setMode(mode: AgentPermissionMode): Promise<void> {
-    if (mode === this.mode || this.closed) return
-    const prev = this.mode
+  // Modus wechseln, auch mitten in einer Antwort. Klappt das nicht, endet die Sitzung, damit nichts im
+  // alten Modus weiterläuft. false: Die nächste Frage braucht eine neue Sitzung.
+  private modeChange: Promise<boolean> = Promise.resolve(true)
+  setMode(mode: AgentPermissionMode): Promise<boolean> {
+    if (this.closed) return Promise.resolve(false)
+    // Läuft der Wechsel noch, wartet auch eine zweite Frage auf ihn
+    if (mode === this.mode) return this.modeChange
     this.mode = mode
-    try {
-      await this.q?.setPermissionMode(sdkPermissionMode(mode))
-    } catch (e) {
-      this.o.log('warn', `[agent] Modus nicht gewechselt: ${(e as Error).message}`)
-      // Es gilt weiter der alte Modus, die nächste Frage versucht es erneut
-      this.mode = prev
-      if (!this.busy) this.close()
-    }
+    this.modeChange = (async () => {
+      try {
+        await this.q?.setPermissionMode(sdkPermissionMode(mode))
+        return true
+      } catch (e) {
+        this.o.log('warn', `[agent] Modus nicht gewechselt: ${(e as Error).message}`)
+        this.close()
+        return false
+      }
+    })()
+    return this.modeChange
   }
 
   answer(itemId: string, answer: AgentPermissionAnswer): void {

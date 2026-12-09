@@ -138,5 +138,7 @@ export default {
   'Claude Code fehlt auf diesem Rechner.': 'Claude Code is missing on this computer.',
   'Bereit. Den Agenten öffnest du mit {shortcut} oder oben rechts.': 'Ready. Open the agent with {shortcut} or at the top right.',
   'Claude Code {version} ist da. Angemeldet wird in der Agent-Leiste.': 'Claude Code {version} is installed. You sign in from the agent panel.',
-  'Agent öffnen': 'Open agent'
+  'Agent öffnen': 'Open agent',
+  'Die beantwortete Mail ließ sich nicht laden, der Entwurf ist nicht offen. Frag den Agenten bitte noch einmal.':
+    'Could not load the mail to reply to, so the draft is not open. Please ask the agent again.'
 } satisfies Record<string, string>

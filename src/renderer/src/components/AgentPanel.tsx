@@ -486,7 +486,6 @@ function Input({ running }: { running: boolean }): JSX.Element {
   const focus = useAgent((s) => s.focus)
   const useFocus = useAgent((s) => s.useFocus)
   const refs = useAgent((s) => s.refs)
-  const prefill = useAgent((s) => s.prefill)
   const error = useAgent((s) => s.error)
   const [text, setText] = useState('')
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null)
@@ -497,12 +496,6 @@ function Input({ running }: { running: boolean }): JSX.Element {
   useEffect(() => {
     area.current?.focus()
   }, [chatId])
-  useEffect(() => {
-    if (prefill == null) return
-    setText(prefill)
-    useAgent.setState({ prefill: undefined })
-    area.current?.focus()
-  }, [prefill])
   // Höhe wächst mit dem Text bis zu einer Grenze
   useLayoutEffect(() => {
     const el = area.current

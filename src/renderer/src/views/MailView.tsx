@@ -58,7 +58,7 @@ import { mailDocument, type ChatFile, type ChatOptions } from '../lib/mail-html'
 import { modelRanges, modelRequest, type SigRange } from '../lib/mail-signature'
 import { setMailUnread } from '../lib/mail-unread'
 import { useMailOpenRequest, useMailSearchRequest } from '../lib/mail-open'
-import { askAgentAbout, setAgentFocus, useAgentLab, useComposeRequest } from '../lib/agent'
+import { askAgentAbout, setAgentFocus, useAgent, useAgentLab, useComposeRequest } from '../lib/agent'
 import type { AgentRef } from '@shared/agent'
 import { useMailSwipe, type SwipeAction, type SwipeSide } from '../lib/mail-swipe'
 import { keyBelongsElsewhere, mailKeyAction, type MailKeyAction } from '@shared/mail-keys'
@@ -538,7 +538,8 @@ export function MailView(): JSX.Element {
     void api
       .getMail(owner, reply.mailId)
       .then((source) => show(startCompose({ kind: reply.kind, accountId: owner, source, me: me ? [me] : [], prefill })))
-      .catch(() => show(startCompose({ kind: 'new', accountId: owner, prefill })))
+      // Keine neue Mail an ihrer Stelle: Ohne die beantwortete Mail fehlten Betreff, Verlauf und Empfänger
+      .catch(() => useAgent.setState({ error: t('Die beantwortete Mail ließ sich nicht laden, der Entwurf ist nicht offen. Frag den Agenten bitte noch einmal.') }))
   }, [composeRequest])
 
   // Suche aus der globalen Suche (⌘E): Ergebnisse zeigen, eine angeklickte Mail gleich öffnen

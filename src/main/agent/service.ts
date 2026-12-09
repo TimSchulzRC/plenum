@@ -182,22 +182,25 @@ export class AgentService {
 
   // Frage stellen. Ohne chatId beginnt ein neuer Chat. Gibt die ID des Chats zurück.
   async send(chatId: string | undefined, text: string, refs: AgentRef[], focus?: AgentRef): Promise<string> {
+    // Wird der Agent währenddessen ausgeschaltet, startet diese Frage nichts mehr
+    const epoch = this.epoch
     const st = await this.getStatus()
     if (!st.cli.found || !st.cli.path) throw new Error('Claude Code ist nicht installiert')
     const chat = (chatId && this.load(chatId)) || this.create(text, refs)
     const user: AgentItem = { kind: 'user', id: `u-${randomUUID()}`, text, refs }
     this.upsert(chat, user)
-    const epoch = this.epoch
     const resolved = await this.resolve(refs)
-    // Während der Bezüge ausgeschaltet: nichts mehr starten
-    if (epoch !== this.epoch) throw new Error('Der Agent wurde beendet')
     const prompt = agentPrompt(text, resolved, focus)
     let session = this.sessions.get(chat.id)
+    // Scheitert der Moduswechsel, endet die alte Sitzung und eine neue setzt den Chat fort
+    if (session?.alive && !(await session.setMode(this.mode(chat)))) session = undefined
     if (!session?.alive) {
-      session = this.session(chat, st.cli.path, await agentEnv())
+      const env = await agentEnv()
+      if (epoch !== this.epoch) throw new Error('Der Agent wurde beendet')
+      session = this.session(chat, st.cli.path, env)
       this.sessions.set(chat.id, session)
       session.start()
-    } else await session.setMode(this.mode(chat))
+    } else if (epoch !== this.epoch) throw new Error('Der Agent wurde beendet')
     session.send(prompt)
     this.d.emitChats(this.list())
     return chat.id
@@ -211,7 +214,7 @@ export class AgentService {
     this.sessions.get(chatId)?.answer(itemId, answer)
   }
 
-  // Zählt jedes shutdown(), damit eine Frage, die gerade ihre Bezüge lädt, danach nichts mehr startet
+  // Zählt jedes shutdown(), damit eine Frage, die gerade noch lädt, danach nichts mehr startet
   private epoch = 0
 
   shutdown(): void {

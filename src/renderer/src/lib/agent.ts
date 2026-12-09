@@ -7,7 +7,7 @@ import type { MailReplyKind } from '@shared/types'
 import { api, onEvent } from '../api'
 import { track } from '../analytics'
 import { applyNavigate, useStore } from '../store'
-import { draftKey, setDraft } from './drafts'
+import { draftKey, getDraft, setDraft } from './drafts'
 import { markdownToMailHtml } from './mail-markdown'
 import { pastedMailHtml } from './mail-editor'
 
@@ -43,8 +43,6 @@ interface AgentUi {
   useFocus: boolean
   // Per @ oder „Agent fragen“ angehängt, für die nächste Frage
   refs: AgentRef[]
-  // Text, der ins Eingabefeld soll (aus „Agent fragen“ mit Vorschlag)
-  prefill?: string
   error?: string
 }
 
@@ -99,10 +97,10 @@ export function removeAgentRef(ref: AgentRef): void {
 }
 
 // „Agent fragen“ an einer Mail oder einem Chat: Leiste auf, neuer Chat mit diesem Bezug
-export function askAgentAbout(ref: AgentRef, prefill?: string): void {
+export function askAgentAbout(ref: AgentRef): void {
   const s = useAgent.getState()
   if (s.chatId) useAgent.setState({ chatId: null })
-  useAgent.setState({ refs: s.refs.some((r) => sameRef(r, ref)) ? s.refs : [...s.refs, ref], prefill })
+  useAgent.setState({ refs: s.refs.some((r) => sameRef(r, ref)) ? s.refs : [...s.refs, ref] })
   setAgentOpen(true)
   track('agent_ask_about', { kind: ref.kind })
 }
@@ -174,7 +172,7 @@ export async function sendToAgent(text: string): Promise<boolean> {
   if (!text.trim() && !refs.length) return false
   try {
     const chatId = await api.sendAgentMessage(s.chatId, text.trim(), refs, focus)
-    useAgent.setState({ refs: [], prefill: undefined, error: undefined })
+    useAgent.setState({ refs: [], error: undefined })
     if (chatId !== useAgent.getState().chatId) await selectChat(chatId)
     return true
   } catch (e) {
@@ -225,6 +223,9 @@ export function markdownHtml(markdown: string): string {
   return pastedMailHtml(markdownToMailHtml(markdown))
 }
 
+// Was der Agent zuletzt in ein Chat-Eingabefeld geschrieben hat, je Entwurf
+const agentDrafts = new Map<string, string>()
+
 export function runAgentAction(a: AgentAction): void {
   const s = useStore.getState()
   s.closeSettings()
@@ -239,7 +240,15 @@ export function runAgentAction(a: AgentAction): void {
     const html = markdownHtml(a.markdown)
     const div = document.createElement('div')
     div.innerHTML = html
-    setDraft(key, { html, text: div.innerText.trim() })
+    const text = div.innerText.trim()
+    // Selbst Getipptes bleibt unter dem Entwurf stehen, statt verloren zu gehen. Ein unveränderter
+    // früherer Entwurf des Agenten wird ersetzt.
+    const old = getDraft(key)?.text.trim()
+    const keep = old && old !== text && old !== agentDrafts.get(key)
+    setDraft(key, keep ? { html: `${html}<div><br></div>${getDraft(key)!.html}`, text: `${text}\n\n${old}` } : { html, text })
+    // Mit Getipptem darunter gilt der Entwurf als eigener, ein weiterer Entwurf kommt wieder darüber
+    if (keep) agentDrafts.delete(key)
+    else agentDrafts.set(key, text)
     useDraftReload.setState((d) => ({ key, n: d.n + 1 }))
     applyNavigate({ accountId: a.accountId, view: 'chat', conversationId: a.conversationId })
     return
