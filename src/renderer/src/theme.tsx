@@ -47,8 +47,8 @@ const orbis: Partial<Theme> = {
   colorSubtleBackgroundSelected: 'var(--selected)',
   colorNeutralStroke1: 'var(--border-strong)',
   colorNeutralStroke2: 'var(--border)',
-  colorStrokeFocus2: 'var(--link)',
-  // Gefüllte Knöpfe in Tinte wie in Orbis, Häkchen, Schalter und Auswahl im Akzent, Links in Blau
+  colorStrokeFocus2: 'var(--brand-fg)',
+  // Alles, was im Teams-Look lila ist, trägt den Akzent: Knöpfe, Häkchen, Schalter, Auswahl, Links, Fokus
   colorBrandBackground: 'var(--brand)',
   colorBrandBackgroundHover: 'var(--brand-hover)',
   colorBrandBackgroundPressed: 'var(--brand-pressed)',
@@ -71,10 +71,10 @@ const orbis: Partial<Theme> = {
   colorBrandStroke2: 'var(--brand-soft)',
   colorBrandForeground1: 'var(--brand-fg)',
   colorBrandForeground2: 'var(--brand-fg)',
-  colorBrandForegroundLink: 'var(--link)',
-  colorBrandForegroundLinkHover: 'var(--link)',
-  colorBrandForegroundLinkPressed: 'var(--link)',
-  colorBrandForegroundLinkSelected: 'var(--link)',
+  colorBrandForegroundLink: 'var(--brand-fg)',
+  colorBrandForegroundLinkHover: 'var(--brand-fg)',
+  colorBrandForegroundLinkPressed: 'var(--brand-fg)',
+  colorBrandForegroundLinkSelected: 'var(--brand-fg)',
   shadow16: 'var(--shadow-lg)'
 }
 

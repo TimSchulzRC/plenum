@@ -113,26 +113,25 @@
   --scrim: rgba(0, 0, 0, 0.55);
 }
 
-/* Neues Design (Einstellung orbisDesign): Farben aus Orbis. Helle Flächen in warmem Grau, gefüllte
-   Knöpfe in Tinte (hell fast schwarz, dunkel fast weiß), Links und Fokus in Blau. Im Dunkeln neutrale
-   Grautöne in drei Tiefen: Seitenleiste unter der Seite, Karten und Menüs darüber.
-   Akzent ist das Gelb von Orbis oder die Farbe aus Einstellungen › Darstellung. theme.tsx setzt
-   --accent, --accent-text (Schrift, 4.5:1) und --on-accent auf <html>, die Werte hier gelten bis dahin.
-   Eigene Chat-Blasen und Teams-Kalender behalten ihre Teams-Farben. */
+/* Neues Design (Einstellung orbisDesign): Farben aus Orbis. Helle Flächen in warmem Grau, im Dunkeln
+   neutrale Grautöne in drei Tiefen: Seitenleiste unter der Seite, Karten und Menüs darüber. Alles, was
+   im Teams-Look lila ist (Knöpfe, Heute, Links, Fokus, Auswahl), trägt den Akzent: das Gelb von Orbis
+   oder die Farbe aus Einstellungen › Darstellung. theme.tsx setzt --accent, --accent-text
+   (Schrift, 4.5:1) und --on-accent auf <html>, die Werte hier gelten bis dahin.
+   Was zu Teams gehört, behält die Teams-Farben: eigene Chat-Blasen und Termine im Kalender. */
 [data-design='orbis'] {
   --accent: #be780a;
   --accent-text: #8f5a08;
   --on-accent: #121212;
   --accent-hover: color-mix(in srgb, var(--accent) 85%, var(--fg));
-  --link: #2c5fd4;
 
-  --brand: #1f1f1f;
-  --brand-hover: #3a3a3a;
-  --brand-pressed: #000000;
+  --brand: var(--accent);
+  --brand-hover: var(--accent-hover);
+  --brand-pressed: color-mix(in srgb, var(--accent) 70%, var(--fg));
   --brand-fg: var(--accent-text);
   --brand-soft: color-mix(in srgb, var(--accent) 16%, var(--surface));
-  --brand-ring: rgba(58, 111, 240, 0.32);
-  --on-brand: #ffffff;
+  --brand-ring: color-mix(in srgb, var(--accent) 35%, transparent);
+  --on-brand: var(--on-accent);
   --activity-brand: var(--accent);
 
   --frame-solid: #f0eee9;
@@ -178,13 +177,6 @@
   --accent: #f0b040;
   --accent-text: #f0b040;
   --on-accent: #121212;
-  --link: #6f97ff;
-
-  --brand: #ececec;
-  --brand-hover: #ffffff;
-  --brand-pressed: #cfcfcf;
-  --brand-ring: rgba(111, 151, 255, 0.4);
-  --on-brand: #121212;
 
   --frame-solid: #0c0c0c;
   --pane: #161616;
@@ -259,7 +251,7 @@
 }
 .accent-swatch:focus-visible,
 .accent-swatch:focus-within {
-  outline: 2px solid var(--link);
+  outline: 2px solid var(--brand-fg);
   outline-offset: 3px;
 }
 /* Eigene Farbe: Farbkreis, bis eine gewählt ist. Das Feld des Farbwählers liegt unsichtbar darüber. */
@@ -275,12 +267,22 @@
   cursor: pointer;
 }
 
-/* Links bleiben blau wie in Orbis */
-[data-design='orbis'] .bubble a,
-[data-design='orbis'] .link-btn,
-[data-design='orbis'] .mail-editor-text a,
-[data-design='orbis'] .settings .hint a {
-  color: var(--link);
+/* Kleiner Monatskalender: die gezeigte Woche in einem Hauch des Akzents */
+[data-design='orbis'] .cal-mini-grid .day.shown:not(.today) {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+/* Termine gehören zu Teams und behalten Balken, Fläche und Rahmen in den Teams-Farben */
+[data-design='orbis'] .cal-event,
+[data-design='orbis'] .allday .ev {
+  --brand-fg: #5b5fc7;
+  --selected: rgba(91, 95, 199, 0.12);
+  --selected-strong: rgba(91, 95, 199, 0.2);
+}
+[data-design='orbis'][data-theme='dark'] .cal-event,
+[data-design='orbis'][data-theme='dark'] .allday .ev {
+  --brand-fg: #7f85f5;
+  --selected: rgba(127, 133, 245, 0.16);
+  --selected-strong: rgba(127, 133, 245, 0.26);
 }
 
 * {

@@ -309,7 +309,7 @@ function AppearancePage(): JSX.Element | null {
       <div className="row">
         <div className="grow">
           <div>{t('Neues Design')}</div>
-          <div className="hint">{t('Farben aus Orbis: warmes Grau und ein Akzent in Gelb statt Lila.')}</div>
+          <div className="hint">{t('Farben aus Orbis: warmes Grau und Gelb als Akzent statt Lila. Termine und Chats aus Teams bleiben lila.')}</div>
         </div>
         <Switch checked={!!settings.orbisDesign} onChange={(_e, d) => set({ orbisDesign: d.checked })} />
       </div>

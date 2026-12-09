@@ -21,7 +21,7 @@ export default {
   'Blau': 'Blue',
   'Türkis': 'Teal',
   'Grün': 'Green',
-  'Farben aus Orbis: warmes Grau und ein Akzent in Gelb statt Lila.': 'Colors from Orbis: warm gray and a yellow accent instead of purple.',
+  'Farben aus Orbis: warmes Grau und Gelb als Akzent statt Lila. Termine und Chats aus Teams bleiben lila.': 'Colors from Orbis: warm gray and a yellow accent instead of purple. Events and chats from Teams stay purple.',
   'Dunkel': 'Dark',
   'Nachrichtenvorschau in der Chatliste': 'Message preview in the chat list',
   'Meeting-Chats in eigenem Abschnitt': 'Meeting chats in their own section',
