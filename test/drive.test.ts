@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createFolder, downloadDriveItem, driveSources, entryLocation, graphNext, listDrive, MAX_DOWNLOAD, PartialUpload, toEntry, uploadToFolder } from '../src/main/engine/drive.ts'
+import { createFolder, downloadDriveItem, driveSources, entryLocation, graphNext, listDrive, MAX_DOWNLOAD, PartialUpload, PREVIEW_MAX, previewDriveItem, previewKind, TEXT_PREVIEW_MAX, toEntry, uploadToFolder } from '../src/main/engine/drive.ts'
 import { GRAPH } from '../src/main/engine/chat-files.ts'
 import { driveKey, sortEntries, sortedLocation } from '../src/renderer/src/lib/drive.ts'
 import { usageFor } from '../src/main/usage-events.ts'
@@ -274,6 +274,66 @@ test('Download: vorsignierte Adresse ohne Token, Ordner, Notizbücher und große
   assert.equal(fetched.length, 1)
 })
 
+test('Vorschau: Art nach Endung, Office-Dateien als PDF, HTML und SVG-Quelltext nie als Seite', () => {
+  assert.deepEqual(previewKind('Bericht.PDF'), { kind: 'pdf', mime: 'application/pdf' })
+  assert.deepEqual(previewKind('Angebot Nord.docx'), { kind: 'pdf', mime: 'application/pdf', convert: 'pdf' })
+  assert.equal(previewKind('Zahlen.xlsx')?.convert, 'pdf')
+  assert.equal(previewKind('Folien.pptx')?.convert, 'pdf')
+  assert.deepEqual(previewKind('foto.JPG'), { kind: 'image', mime: 'image/jpeg' })
+  assert.equal(previewKind('logo.svg')?.kind, 'image')
+  assert.equal(previewKind('clip.mp4')?.kind, 'video')
+  assert.equal(previewKind('memo.m4a')?.kind, 'audio')
+  assert.deepEqual(previewKind('seite.html'), { kind: 'text', mime: 'text/plain' })
+  assert.equal(previewKind('notizen.md')?.kind, 'text')
+  assert.equal(previewKind('archiv.zip'), null)
+  assert.equal(previewKind('ohne-endung'), null)
+  assert.equal(previewKind('.pdf'), null)
+})
+
+test('Vorschau: direkt geladen, umgewandelt über die Weiterleitung, sonst Grund statt Fehler', async () => {
+  const fetched: string[] = []
+  const located: string[] = []
+  const fetchBytes = async (url: string) => (fetched.push(url), new Uint8Array([7]))
+  const link = 'https://contoso.sharepoint.com/_layouts/15/download.aspx?UniqueId=abc&tempauth=xyz'
+  const pdfLink = 'https://contoso.sharepoint.com/transform/pdf?tempauth=xyz'
+  const locate = async (url: string) => {
+    located.push(url)
+    if (url.includes('/items/broken/')) throw Object.assign(new Error('graph 406'), { status: 406 })
+    if (url.includes('/items/gone/')) throw Object.assign(new Error('graph 404'), { status: 404 })
+    return pdfLink
+  }
+  const { graph } = fakeGraph([
+    [`${GRAPH}/drives/d/items/img`, () => ({ name: 'Foto.png', size: 1, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/doc`, () => ({ name: 'Angebot.docx', size: 1, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/broken`, () => ({ name: 'Alt.doc', size: 1 })],
+    [`${GRAPH}/drives/d/items/gone`, () => ({ name: 'Weg.xlsx', size: 1 })],
+    [`${GRAPH}/drives/d/items/zip`, () => ({ name: 'a.zip', size: 1, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/note`, () => ({ name: 'Notizen', package: { type: 'oneNote' } })],
+    [`${GRAPH}/drives/d/items/huge`, () => ({ name: 'film.mp4', size: PREVIEW_MAX + 1, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/longtext`, () => ({ name: 'log.txt', size: TEXT_PREVIEW_MAX + 1, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/dir`, () => ({ name: 'x', folder: {} })]
+  ])
+  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, 'd', 'img'), { kind: 'image', name: 'Foto.png', mime: 'image/png', data: new Uint8Array([7]) })
+  assert.deepEqual(fetched, [link])
+  assert.deepEqual(located, [])
+
+  // Office: nicht die Datei selbst laden, sondern die umgewandelte, ohne Token über die vorsignierte Adresse
+  const doc = await previewDriveItem(graph, fetchBytes, locate, 'd', 'doc')
+  assert.deepEqual(doc, { kind: 'pdf', name: 'Angebot.docx', mime: 'application/pdf', data: new Uint8Array([7]) })
+  assert.deepEqual(located, [`${GRAPH}/drives/d/items/doc/content?format=pdf`])
+  assert.deepEqual(fetched, [link, pdfLink])
+
+  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, 'd', 'broken'), { kind: 'none', name: 'Alt.doc', reason: 'convert' })
+  await assert.rejects(previewDriveItem(graph, fetchBytes, locate, 'd', 'gone'), (e: any) => e.status === 404)
+  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, 'd', 'zip'), { kind: 'none', name: 'a.zip', reason: 'type' })
+  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, 'd', 'note'), { kind: 'none', name: 'Notizen', reason: 'type' })
+  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, 'd', 'huge'), { kind: 'none', name: 'film.mp4', reason: 'size' })
+  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, 'd', 'longtext'), { kind: 'none', name: 'log.txt', reason: 'size' })
+  await assert.rejects(previewDriveItem(graph, fetchBytes, locate, 'd', 'dir'))
+  // Nichts davon hat weitere Dateien geladen
+  assert.equal(fetched.length, 2)
+})
+
 test('Hochladen in den gezeigten Ordner, neuer Ordner mit Nummer bei gleichem Namen', async () => {
   const { graph, calls } = fakeGraph([
     [/\/content\?/, () => ({ id: 'N1', parentReference: { driveId: 'b!d' } })],
@@ -329,6 +389,7 @@ test('Nutzungsdaten: Art des Orts und Anzahlen, nie Namen, Suchbegriffe oder IDs
   const up = usageFor('uploadDriveFiles', ['acc-1', { driveId: 'b!secret', itemId: 'P' }, [{ name: 'Vertrag.pdf', contentType: 'application/pdf', data: new Uint8Array() }]], ctx)
   assert.deepEqual(up, { event: 'files_uploaded', props: { count: 1 } })
   assert.deepEqual(usageFor('openDriveItem', ['acc-1', 'b!secret', 'item-9', 'download'], ctx), { event: 'file_opened', props: { mode: 'download' } })
+  assert.deepEqual(usageFor('previewDriveItem', ['acc-1', 'b!secret', 'F1'], ctx), { event: 'file_previewed' })
   assert.deepEqual(usageFor('createDriveFolder', ['acc-1', { driveId: 'b!secret', itemId: 'P' }, 'Geheim'], ctx), { event: 'files_folder_created' })
   assert.doesNotMatch(JSON.stringify([list, search, up]), /secret|item-9|Gehalt|Vertrag|acc-1/)
 })

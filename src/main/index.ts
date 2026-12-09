@@ -9,6 +9,7 @@ import { canStorePasswords, loadICloud, saveICloud } from './icloud/store'
 import { CallManager } from './calls'
 import { TeamsSounds } from './teams-sounds'
 import { handleMediaProtocol, registerMediaScheme } from './media-protocol'
+import { holdPreviewPdf } from './preview-files'
 import { imageAction } from './image-actions'
 import { chooseFolder, deliverAttachment, downloadsDir, saveAttachmentsTo, showSavedFile, type AttachmentFile } from './mail-files'
 import { SignatureModel } from './signature-model'
@@ -747,6 +748,12 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     listDrive: (id, loc, next) => get(id).listDrive(loc, next),
     getDriveSources: (id) => get(id).getDriveSources(),
     openDriveItem: async (id, driveId, itemId, mode) => deliverAttachment(sender(), await get(id).getDriveFile(driveId, itemId), mode),
+    previewDriveItem: async (id, driveId, itemId) => {
+      const p = await get(id).previewDriveItem(driveId, itemId)
+      if (p.kind === 'pdf') return { kind: 'pdf', name: p.name, url: holdPreviewPdf(p.name, p.data) }
+      if (p.kind === 'none') return p
+      return { kind: p.kind, name: p.name, mime: p.mime, data: p.data }
+    },
     uploadDriveFiles: (id, folder, files) => get(id).uploadDriveFiles(folder, files),
     createDriveFolder: (id, folder, name) => get(id).createDriveFolder(folder, name),
     getActivity: (id) => get(id).getActivity(),

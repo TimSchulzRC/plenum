@@ -9,6 +9,7 @@ import {
   DocumentCopy20Regular,
   DocumentPdf20Regular,
   DocumentText20Regular,
+  Eye20Regular,
   Folder20Regular,
   FolderAdd20Regular,
   FolderOpen20Regular,
@@ -30,6 +31,7 @@ import { listTime } from '../lib/format'
 import { fileSize } from '../lib/mail'
 import { ipcErrorText } from '../lib/calendar'
 import { driveKey, sortEntries, sortedLocation } from '../lib/drive'
+import { FilePreview } from './FilePreview'
 
 // Wie im Chat: größere Dateien liest die Oberfläche nicht ein
 const MAX_UPLOAD_BYTES = 250 * 1024 * 1024
@@ -58,8 +60,8 @@ export function EntryIcon({ entry }: { entry: DriveEntry }): JSX.Element {
 }
 
 // Inhalt eines Orts in OneDrive oder SharePoint: oben Brotkrumen und Knöpfe, darunter die Liste.
-// Ordner öffnen sich in der Liste, Dateien im Browser (Office-Dateien lassen sich dort bearbeiten,
-// eine lokale Kopie verlöre die Änderungen).
+// Ordner öffnen sich in der Liste, Dateien in der Vorschau über der Liste. Bearbeiten geht im Browser
+// (eine lokale Kopie verlöre die Änderungen), Notizbücher öffnen sich gleich dort.
 export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: string; root: DriveLocation; rootName: string; aside?: ReactNode }): JSX.Element {
   const [crumbs, setCrumbs] = useState<Crumb[]>([{ loc: root, name: rootName }])
   const here = crumbs[crumbs.length - 1]
@@ -74,6 +76,8 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
   const [dropping, setDropping] = useState(false)
   const [newFolder, setNewFolder] = useState(false)
   const [reload, setReload] = useState(0)
+  const [preview, setPreview] = useState<DriveEntry | null>(null)
+  const list = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   // Zählt jedes Laden der ersten Seite. Eine Folgeseite, die danach ankommt, gehört zu einem alten Stand.
   const loads = useRef(0)
@@ -84,6 +88,7 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
     setPage(pages.get(key) ?? null)
     setError(null)
     setSelected(null)
+    setPreview(null)
     setLoading(true)
     api
       .listDrive(accountId, here.loc)
@@ -128,8 +133,17 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
       setCrumbs((c) => [...c, { loc: { kind: 'folder', driveId: e.driveId, itemId: e.id }, name: e.name }])
       return
     }
-    if (e.webUrl) void api.openExternal(e.webUrl)
+    if (e.package) {
+      if (e.webUrl) void api.openExternal(e.webUrl)
+      return
+    }
+    setPreview(e)
   }
+
+  const closePreview = useCallback(() => {
+    setPreview(null)
+    list.current?.focus()
+  }, [])
 
   const save = useCallback(
     async (e: DriveEntry, mode: 'open' | 'download' | 'saveAs') => {
@@ -258,6 +272,7 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
         </div>
       )}
       <div
+        ref={list}
         className={`drive-list ${dropping ? 'drop' : ''}`}
         tabIndex={0}
         onKeyDown={onKeyDown}
@@ -342,6 +357,11 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
                           {t('Öffnen')}
                         </MenuItem>
                       )}
+                      {!e.folder && !e.package && (
+                        <MenuItem icon={<Eye20Regular />} onClick={() => setPreview(e)}>
+                          {t('Vorschau')}
+                        </MenuItem>
+                      )}
                       {e.webUrl && (
                         <MenuItem icon={<Open20Regular />} onClick={() => void api.openExternal(e.webUrl!)}>
                           {t('Im Browser öffnen')}
@@ -383,6 +403,7 @@ export function DriveBrowser({ accountId, root, rootName, aside }: { accountId: 
         )}
         {dropping && <div className="drive-drop">{t('Zum Hochladen loslassen')}</div>}
       </div>
+      {preview && <FilePreview accountId={accountId} entry={preview} onClose={closePreview} />}
       {newFolder && folder && (
         <NewFolderDialog
           onClose={() => setNewFolder(false)}

@@ -74,5 +74,15 @@ export default {
   'Erstellen': 'Create',
   'Abbrechen': 'Cancel',
   'Schließen': 'Close',
-  'Im Ordner zeigen': 'Show in folder'
+  'Im Ordner zeigen': 'Show in folder',
+
+  // renderer: FilePreview
+  'Vorschau': 'Preview',
+  'Vorschau: {name}': 'Preview: {name}',
+  'Vorschau wird geladen …': 'Loading preview…',
+  'Keine Vorschau: {error}': 'No preview: {error}',
+  'Die Datei ist zu groß für die Vorschau.': 'The file is too large to preview.',
+  'OneDrive konnte für diese Datei keine Vorschau erstellen.': 'OneDrive couldn’t create a preview of this file.',
+  'Für diesen Dateityp gibt es keine Vorschau.': 'There’s no preview for this file type.',
+  'Schließen (Esc)': 'Close (Esc)'
 }

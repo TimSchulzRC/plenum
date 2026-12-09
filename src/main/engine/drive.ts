@@ -2,7 +2,7 @@
 // Alles läuft über Graph mit dem eigenen Token (Files.ReadWrite.All, Sites.ReadWrite.All). Der Token geht
 // nie an *.sharepoint.com: Downloads nehmen die vorsignierte Adresse aus Graph, ohne Token und Cookies.
 // Ohne Electron-Abhängigkeit, damit die Tests die Datei direkt laden können.
-import type { DriveEntry, DriveFolder, DriveLocation, DrivePage, DriveSource, DriveSources } from '@shared/types'
+import type { DriveEntry, DriveFolder, DriveLocation, DrivePage, DrivePreviewKind, DrivePreviewNone, DriveSource, DriveSources } from '@shared/types'
 import { t } from '@shared/i18n'
 import { driveFileName, GRAPH, uploadDriveFile, type GraphRequest, type SessionRequest } from './chat-files'
 
@@ -263,6 +263,92 @@ export async function downloadDriveItem(
   if (typeof link !== 'string' || !link.startsWith('https://')) throw new Error(t('OneDrive hat keine Download-Adresse geliefert'))
   const data = await fetchBytes(link)
   return { name: typeof item?.name === 'string' ? item.name : t('Datei'), contentType: item?.file?.mimeType, data }
+}
+
+// ---------- Vorschau in der App ----------
+
+// Größere Dateien zeigt die Vorschau nicht, sie landen ganz im Speicher und gehen per IPC an die Oberfläche
+export const PREVIEW_MAX = 100 * 1024 * 1024
+export const TEXT_PREVIEW_MAX = 2 * 1024 * 1024
+
+// Was Chromium selbst zeigen kann, mit dem MIME-Typ für den Blob (bestimmt, wie die Oberfläche ihn öffnet)
+const SHOWN: Record<string, [DrivePreviewKind, string]> = {
+  pdf: ['pdf', 'application/pdf'],
+  png: ['image', 'image/png'],
+  jpg: ['image', 'image/jpeg'],
+  jpeg: ['image', 'image/jpeg'],
+  gif: ['image', 'image/gif'],
+  webp: ['image', 'image/webp'],
+  bmp: ['image', 'image/bmp'],
+  avif: ['image', 'image/avif'],
+  ico: ['image', 'image/x-icon'],
+  svg: ['image', 'image/svg+xml'],
+  mp4: ['video', 'video/mp4'],
+  m4v: ['video', 'video/mp4'],
+  mov: ['video', 'video/quicktime'],
+  webm: ['video', 'video/webm'],
+  ogv: ['video', 'video/ogg'],
+  mp3: ['audio', 'audio/mpeg'],
+  m4a: ['audio', 'audio/mp4'],
+  aac: ['audio', 'audio/aac'],
+  wav: ['audio', 'audio/wav'],
+  oga: ['audio', 'audio/ogg'],
+  ogg: ['audio', 'audio/ogg'],
+  opus: ['audio', 'audio/ogg'],
+  flac: ['audio', 'audio/flac']
+}
+
+// Als Text, auch HTML und SVG-Quelltext nicht: die Oberfläche zeigt Text nur in <pre>
+const TEXT = new Set(
+  'txt md markdown csv tsv json xml log yml yaml ini cfg conf toml env properties vtt srt html htm css js mjs cjs ts tsx jsx py rb php java kt swift c h cpp hpp cs go rs sh bash zsh ps1 bat sql r tex'.split(' ')
+)
+
+// Graph wandelt diese Formate in PDF um (driveItem content?format=pdf)
+const TO_PDF = new Set('doc docx epub eml msg odp ods odt pps ppsx ppt pptx rtf tif tiff xls xlsm xlsx'.split(' '))
+
+export function previewKind(name: string): { kind: DrivePreviewKind; mime: string; convert?: 'pdf' } | null {
+  const dot = name.lastIndexOf('.')
+  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
+  if (SHOWN[ext]) return { kind: SHOWN[ext][0], mime: SHOWN[ext][1] }
+  if (TEXT.has(ext)) return { kind: 'text', mime: 'text/plain' }
+  if (TO_PDF.has(ext)) return { kind: 'pdf', mime: 'application/pdf', convert: 'pdf' }
+  return null
+}
+
+export type LoadedPreview = { kind: DrivePreviewKind; name: string; mime: string; data: Uint8Array } | DrivePreviewNone
+
+// Datei für die Vorschau laden. Umgewandelte Dateien nennt Graph per Weiterleitung auf eine vorsignierte
+// Adresse: locate liefert sie, ohne ihr mit dem Token zu folgen, fetchBytes lädt dann ohne Token.
+export async function previewDriveItem(
+  graph: GraphRequest,
+  fetchBytes: (url: string) => Promise<Uint8Array>,
+  locate: (url: string) => Promise<string>,
+  driveId: string,
+  itemId: string
+): Promise<LoadedPreview> {
+  const item = await graph(itemUrl(driveId, itemId))
+  const name = typeof item?.name === 'string' ? item.name : t('Datei')
+  if (item?.folder) throw new Error(t('Ordner lassen sich nicht herunterladen'))
+  const p = item?.package ? null : previewKind(name)
+  if (!p) return { kind: 'none', name, reason: 'type' }
+  const size = Number(item?.size)
+  if (size > (p.kind === 'text' ? TEXT_PREVIEW_MAX : PREVIEW_MAX)) return { kind: 'none', name, reason: 'size' }
+  if (p.convert) {
+    let link: string
+    try {
+      link = await locate(`${GRAPH}/drives/${enc(driveId)}/items/${enc(itemId)}/content?format=${p.convert}`)
+    } catch (e) {
+      // Fehlende Rechte oder gelöschte Datei melden, sonst kann Graph diese Datei nicht umwandeln
+      const status = (e as { status?: number })?.status
+      if (status === 401 || status === 403 || status === 404 || status === 429 || status === 503) throw e
+      return { kind: 'none', name, reason: 'convert' }
+    }
+    if (!link.startsWith('https://')) return { kind: 'none', name, reason: 'convert' }
+    return { kind: p.kind, name, mime: p.mime, data: await fetchBytes(link) }
+  }
+  const link = item?.['@microsoft.graph.downloadUrl']
+  if (typeof link !== 'string' || !link.startsWith('https://')) throw new Error(t('OneDrive hat keine Download-Adresse geliefert'))
+  return { kind: p.kind, name, mime: p.mime, data: await fetchBytes(link) }
 }
 
 // Scheitert eine Datei, sind die davor schon oben. Der Fehler sagt, wie viele.

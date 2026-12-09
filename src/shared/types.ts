@@ -494,6 +494,18 @@ export interface DrivePage {
   folder?: DriveFolder
 }
 
+// Vorschau einer Datei in der App. Office-Dateien wandelt Graph in PDF um.
+export type DrivePreviewKind = 'pdf' | 'image' | 'video' | 'audio' | 'text'
+
+export type DrivePreviewNone = { kind: 'none'; name: string; reason: 'type' | 'size' | 'convert' }
+
+export type DrivePreview =
+  // PDF unter tmimg://preview/…, angezeigt von Chromium
+  | { kind: 'pdf'; name: string; url: string }
+  | { kind: Exclude<DrivePreviewKind, 'pdf'>; name: string; mime: string; data: Uint8Array }
+  // Keine Vorschau: Dateityp unbekannt, Datei zu groß oder Umwandlung gescheitert
+  | DrivePreviewNone
+
 export interface DriveSource {
   kind: 'team' | 'site'
   id: string

@@ -15,6 +15,7 @@ import type {
   DriveFolder,
   DriveLocation,
   DrivePage,
+  DrivePreview,
   DriveSources,
   NewCalendarEvent,
   MailAttachmentsSaved,
@@ -169,6 +170,8 @@ export interface ApiMethods {
   getDriveSources(accountId: string): DriveSources
   // Kopie öffnen, in den Download-Ordner laden oder „Speichern unter …“. Gibt den gespeicherten Pfad zurück.
   openDriveItem(accountId: string, driveId: string, itemId: string, mode: 'open' | 'download' | 'saveAs'): string | null
+  // Vorschau in der App: Datei laden, Office-Dateien als PDF
+  previewDriveItem(accountId: string, driveId: string, itemId: string): DrivePreview
   // In einen Ordner hochladen, gleiche Namen bekommen eine Nummer. Gibt die Zahl der Dateien zurück.
   uploadDriveFiles(accountId: string, folder: Pick<DriveFolder, 'driveId' | 'itemId'>, files: ChatFile[]): number
   createDriveFolder(accountId: string, folder: Pick<DriveFolder, 'driveId' | 'itemId'>, name: string): DriveEntry

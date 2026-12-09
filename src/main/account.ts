@@ -7,7 +7,7 @@ import { chromeUserAgent, Engine, engineSession } from './engine/engine'
 import { TeamsApi, ApiError, clientMessageId } from './engine/api'
 import { amsImageIds, replaceInlineImages } from './engine/ams'
 import { channelFilesTarget, chatFilesTarget, filesEntry, inviteMembers, inviteRecipients, uploadDriveFile, type UploadTarget } from './engine/chat-files'
-import { createFolder, downloadDriveItem, driveSources, listDrive, MAX_DOWNLOAD, PartialUpload, uploadToFolder } from './engine/drive'
+import { createFolder, downloadDriveItem, driveSources, listDrive, MAX_DOWNLOAD, PartialUpload, previewDriveItem, uploadToFolder, type LoadedPreview } from './engine/drive'
 import { inlineToLoad, Limiter, MailImageStore, type ImageEntry } from './engine/mail-images'
 import { contentId, isTeamsItem, mapAttachment, mapFolder, mapMessage, mapReactions, mapReply, REACTION_GAP_MS, reactionSettled, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
 import { mailSignatures, parseSignatureBodies, parseSignatureList, signatureBodiesUrl, signatureListUrl } from './engine/outlook-signatures'
@@ -2028,16 +2028,40 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return driveSources(this.driveGraph())
   }
 
+  // Vorsignierte Adresse in SharePoint: globales fetch statt der Sitzung, ohne Token und Cookies
+  private async presignedBytes(url: string): Promise<Uint8Array> {
+    const res = await fetch(url)
+    if (!res.ok) throw new Error(t('Die Datei ließ sich nicht laden (HTTP {status}).', { status: res.status }))
+    if (Number(res.headers.get('content-length') ?? 0) > MAX_DOWNLOAD) throw new Error(t('Die Datei ist größer als {mb} MB. Öffne sie im Browser.', { mb: MAX_DOWNLOAD / 1024 / 1024 }))
+    return new Uint8Array(await res.arrayBuffer())
+  }
+
   async getDriveFile(driveId: string, itemId: string): Promise<{ name: string; contentType?: string; data: Uint8Array }> {
     const graph = this.driveGraph()
     try {
-      // Vorsignierte Adresse in SharePoint: globales fetch statt der Sitzung, ohne Token und Cookies
-      return await downloadDriveItem(graph, async (url) => {
-        const res = await fetch(url)
-        if (!res.ok) throw new Error(t('Die Datei ließ sich nicht laden (HTTP {status}).', { status: res.status }))
-        if (Number(res.headers.get('content-length') ?? 0) > MAX_DOWNLOAD) throw new Error(t('Die Datei ist größer als {mb} MB. Öffne sie im Browser.', { mb: MAX_DOWNLOAD / 1024 / 1024 }))
-        return new Uint8Array(await res.arrayBuffer())
-      }, driveId, itemId)
+      return await downloadDriveItem(graph, (url) => this.presignedBytes(url), driveId, itemId)
+    } catch (e) {
+      throw this.driveError(e)
+    }
+  }
+
+  async previewDriveItem(driveId: string, itemId: string): Promise<LoadedPreview> {
+    const graph = this.driveGraph()
+    try {
+      return await previewDriveItem(
+        graph,
+        (url) => this.presignedBytes(url),
+        async (url) => {
+          try {
+            return await this.engine.redirectTarget('graph', url)
+          } catch (e) {
+            const status = (e as { status?: number }).status
+            throw status ? new ApiError(status, `graph ${status}`) : e
+          }
+        },
+        driveId,
+        itemId
+      )
     } catch (e) {
       throw this.driveError(e)
     }

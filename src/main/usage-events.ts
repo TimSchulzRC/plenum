@@ -104,6 +104,7 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   // Dateien: nur die Art des Orts und Anzahlen, nie Namen, Pfade oder IDs. Folgeseiten zählen nicht.
   listDrive: ([, loc, next]) => (next ? null : { event: loc.kind === 'search' ? 'files_searched' : 'files_listed', props: { location: loc.kind }, throttleMs: loc.kind === 'search' ? 60_000 : undefined }),
   openDriveItem: ([, , , mode]) => ({ event: 'file_opened', props: { mode } }),
+  previewDriveItem: () => ({ event: 'file_previewed' }),
   uploadDriveFiles: ([, , files]) => ({ event: 'files_uploaded', props: { count: files.length } }),
   createDriveFolder: () => ({ event: 'files_folder_created' }),
   createEvent: ([, ev]) => ({
