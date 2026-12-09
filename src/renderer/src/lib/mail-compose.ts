@@ -67,6 +67,10 @@ export interface ComposeDraft {
   savedAt?: number
   updated: number
   rev: number
+  // rev beim letzten vollständigen Speichern: gleich rev, wenn alles auf dem Server liegt
+  savedRev?: number
+  // Wird gerade gesendet: Das Formular ist gesperrt, auch nach einem Wechsel der Ansicht
+  sending?: boolean
 }
 
 interface Storage {
@@ -93,7 +97,7 @@ export function loadCompose(s: Storage | undefined, now = Date.now()): Record<st
       if (d.kind !== 'new' && d.draftId && !d.whole && !d.template) continue
       // Dateien ohne Inhalt, die noch nicht am Entwurf hingen, sind verloren
       const files = (Array.isArray(d.files) ? d.files : []).filter((f) => d.uploaded?.[f.key])
-      out[d.cid] = { ...d, files, uploaded: d.uploaded ?? {}, status: undefined, error: undefined, discarded: undefined }
+      out[d.cid] = { ...d, files, uploaded: d.uploaded ?? {}, status: undefined, error: undefined, discarded: undefined, sending: undefined }
     }
     return out
   } catch {
@@ -111,7 +115,8 @@ export function saveCompose(s: Storage | undefined, items: Record<string, Compos
   } catch {
     // Zu groß (lange Zitate): ohne Zitat. Solche Antworten verwirft loadCompose, ihr Entwurf liegt auf dem Server.
     try {
-      s.setItem(STORAGE_KEY, JSON.stringify(list.map(({ template: _t, ...d }) => d)))
+      // Nur bei Antworten, die ganz auf dem Server liegen: Was nur hier steht, bleibt samt Zitat
+      s.setItem(STORAGE_KEY, JSON.stringify(list.map(({ template, ...d }) => (d.savedRev === d.rev ? d : { ...d, template }))))
     } catch {
       /* Dann bleibt es bis zum Beenden im Speicher, auf dem Server liegt der Entwurf ohnehin */
     }
@@ -191,7 +196,8 @@ export function startCompose(o: { kind: 'new'; accountId: string } | { kind: Mai
 // Eingaben übernehmen. Ab der ersten Änderung gibt es einen Entwurf, gespeichert nach SAVE_DELAY Ruhe.
 export function updateCompose(cid: string, p: Partial<Pick<ComposeDraft, 'to' | 'cc' | 'toText' | 'ccText' | 'showCc' | 'subject' | 'html' | 'text' | 'files' | 'sig'>>, touch = true): void {
   const cur = getCompose(cid)
-  if (!cur || cur.discarded) return
+  // Während des Sendens ginge eine Änderung nicht mehr mit
+  if (!cur || cur.discarded || cur.sending) return
   patch(cid, { ...p, touched: cur.touched || touch, updated: Date.now(), rev: cur.rev + 1 })
   if (cur.touched || touch) schedule(cid)
 }
@@ -319,7 +325,7 @@ async function saveOnce(cid: string, force = false): Promise<void> {
       template: cur.template ?? r.template,
       modified: r.modified ?? cur.modified,
       uploaded,
-      ...(r.error ? {} : { savedBody: bodyKey, savedHead: headKey }),
+      ...(r.error ? {} : { savedBody: bodyKey, savedHead: headKey, savedRev: rev }),
       status: r.error ? 'error' : 'saved',
       error: r.error,
       savedAt: Date.now()
@@ -362,29 +368,35 @@ export async function discardCompose(cid: string): Promise<void> {
   }
 }
 
-// Anderes Konto für eine neue Mail: Der Entwurf zieht um. Den im alten Postfach erst löschen, wenn der neue steht.
+// Anderes Konto für eine neue Mail: Der Entwurf zieht um. Den im alten Postfach erst löschen, wenn der neue
+// vollständig steht. Dateien, deren Inhalt nach einem Neustart nur noch dort liegt, kommen nicht mit, der alte
+// Entwurf bleibt dann unter „Entwürfe“.
 export async function changeComposeAccount(cid: string, accountId: string): Promise<void> {
   const d = getCompose(cid)
-  if (!d || d.accountId === accountId) return
+  if (!d || d.accountId === accountId || d.sending) return
   clearTimer(cid)
   await settled(cid)
   const cur = getCompose(cid)
   if (!cur) return
-  const old = cur.draftId ? { accountId: cur.accountId, id: cur.draftId } : undefined
-  patch(cid, { accountId, draftId: undefined, template: undefined, modified: undefined, uploaded: {}, savedBody: undefined, savedHead: undefined, sig: undefined, rev: cur.rev + 1 })
+  const keepOld = cur.files.some((f) => !f.data)
+  const old = cur.draftId && !keepOld ? { accountId: cur.accountId, id: cur.draftId } : undefined
+  const files = cur.files.filter((f) => f.data)
+  patch(cid, { accountId, draftId: undefined, template: undefined, modified: undefined, uploaded: {}, files, savedBody: undefined, savedHead: undefined, sig: undefined, rev: cur.rev + 1 })
   if (!cur.touched) return
   try {
     await saveDraft(cid)
   } catch {
     return
   }
-  if (old && getCompose(cid)?.draftId) void api.deleteMail(old.accountId, old.id).catch(() => undefined)
+  const now = getCompose(cid)
+  if (old && now?.draftId && now.status === 'saved') void api.deleteMail(old.accountId, old.id).catch(() => undefined)
 }
 
 // Senden: letzter Stand in den Entwurf, dann den Entwurf verschicken. Scheitert es, bleibt er unter „Entwürfe“.
 export async function sendCompose(cid: string): Promise<void> {
   clearTimer(cid)
   // In der Warteschlange bis zum Ende: Ein Kontowechsel oder Verwerfen kommt erst danach dran
+  patch(cid, { sending: true })
   await queue(cid, async () => {
     await saveOnce(cid, true)
     const d = getCompose(cid)
@@ -395,6 +407,9 @@ export async function sendCompose(cid: string): Promise<void> {
     await api.sendMailDraft(d.accountId, d.draftId, stats)
     drop(cid)
     useCompose.setState((s) => ({ created: { accountId: d.accountId, n: (s.created?.n ?? 0) + 1 } }))
+  }).catch((e) => {
+    patch(cid, { sending: false })
+    throw e
   })
 }
 
@@ -473,17 +488,16 @@ export async function openServerDraft(accountId: string, draftId: string): Promi
       const { state, message } = await serverState(cur)
       if (state === 'same' || state === 'offline') return cur.cid
       drop(cur.cid)
-      if (state === 'changed' && message) {
-        const d = fromServer(message)
-        put(d)
-        return d.cid
-      }
+      if (state === 'changed' && message) return adopt(message)
       throw new Error(t('Den Entwurf gibt es nicht mehr'))
     }
   }
-  const m = await api.getMail(accountId, draftId)
-  // Zweimal schnell geöffnet: einen Stand je Entwurf
-  const again = Object.values(useCompose.getState().items).find((x) => x.accountId === accountId && x.draftId === draftId && !x.discarded)
+  return adopt(await api.getMail(accountId, draftId))
+}
+
+// Entwurf vom Server als Formular. Zweimal schnell geöffnet: ein Stand je Entwurf.
+function adopt(m: MailMessage): string {
+  const again = Object.values(useCompose.getState().items).find((x) => x.accountId === m.accountId && x.draftId === m.id && !x.discarded)
   if (again) return again.cid
   const d = fromServer(m)
   put(d)

@@ -64,13 +64,19 @@ test('Angefangene Mails überstehen den Neustart, ohne Dateiinhalt und Status', 
 
 test('Zu groß für den Speicher: ohne Zitat, alte und kaputte Einträge fallen weg', () => {
   const s = memoryStorage(2000)
-  saveCompose(s, { c1: draft({ template: 'x'.repeat(5000) }) })
+  saveCompose(s, { c1: draft({ template: 'x'.repeat(5000), savedRev: 3 }) })
   const back = loadCompose(s, NOW)
   assert.equal(back.c1.template, undefined)
   assert.equal(back.c1.html, '<div>Passt</div>')
   // Mit Entwurf auf dem Server ohne Zitat nicht weiterschreiben, sonst ersetzte der Text das Zitat
-  saveCompose(s, { c1: draft({ draftId: 'AAMkEntwurf', template: 'x'.repeat(5000) }), c2: draft({ cid: 'c2', kind: 'new', draftId: 'AAMkNeu' }) })
+  saveCompose(s, { c1: draft({ draftId: 'AAMkEntwurf', template: 'x'.repeat(5000), savedRev: 3 }), c2: draft({ cid: 'c2', kind: 'new', draftId: 'AAMkNeu' }) })
   assert.deepEqual(Object.keys(loadCompose(s, NOW)), ['c2'])
+  // Was nur hier steht, behält sein Zitat (dafür lassen sich andere Einträge kürzen)
+  const big = memoryStorage(9000)
+  saveCompose(big, { c1: draft({ draftId: 'AAMkEntwurf', template: 'x'.repeat(5000), savedRev: 2 }), c3: draft({ cid: 'c3', draftId: 'AAMkAlt', template: 'y'.repeat(5000), savedRev: 3 }) })
+  const kept = loadCompose(big, NOW)
+  assert.deepEqual(Object.keys(kept), ['c1'])
+  assert.equal(kept.c1.template?.length, 5000)
   s.setItem('mail.compose', JSON.stringify([draft({ updated: NOW - 31 * 86_400_000 }), { cid: 1 }, null]))
   assert.deepEqual(loadCompose(s, NOW), {})
   s.setItem('mail.compose', '{kaputt')

@@ -3421,6 +3421,10 @@ button {
   color: var(--fg-3);
   margin-right: 6px;
 }
+/* Sperrt die Signatur beim Senden, ohne das Layout zu ändern */
+.compose-lock {
+  display: contents;
+}
 /* „Entwurf gespeichert um 10:32“ wie in Outlook */
 .compose-saved {
   font-size: 12px;

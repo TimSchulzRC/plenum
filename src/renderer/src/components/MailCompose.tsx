@@ -93,7 +93,9 @@ function ComposeForm({
   const account = accounts.find((a) => a.id === accountId)
   // Was das Feld beim Öffnen zeigt: der gespeicherte Stand
   const [initialHtml] = useState(d.html)
-  const [busy, setBusy] = useState(false)
+  const [sendingHere, setBusy] = useState(false)
+  // Auch nach einem Wechsel der Ansicht gesperrt, solange die Mail noch rausgeht
+  const busy = sendingHere || !!d.sending
   // Dateien werden noch eingelesen: so lange kein Senden, sonst fehlten sie in der Mail
   const [reading, setReading] = useState(0)
   const [error, setError] = useState<string>()
@@ -347,7 +349,11 @@ function ComposeForm({
           placeholder={reply && !d.whole ? (docked ? t('Deine Antwort. Der bisherige Verlauf kommt automatisch darunter.') : t('Deine Nachricht. Die ursprüngliche Mail hängt die App darunter.')) : t('Deine Nachricht')}
         />
       </div>
-      {!d.whole && <ComposeSignature sigs={sigs} status={sigStatus} value={sig} onChange={(v) => set({ sig: v })} onRetry={retrySigs} />}
+      {!d.whole && (
+        <fieldset className="compose-lock" disabled={busy}>
+          <ComposeSignature sigs={sigs} status={sigStatus} value={sig} onChange={(v) => set({ sig: v })} onRetry={retrySigs} />
+        </fieldset>
+      )}
       {error && <div className="mail-error">{error}</div>}
       {quote && !docked && (
         <div className="compose-quote">
