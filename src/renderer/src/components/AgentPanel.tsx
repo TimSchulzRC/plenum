@@ -1,4 +1,4 @@
-import { Button, Menu, MenuDivider, MenuItem, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Spinner, Tooltip } from '@fluentui/react-components'
+import { Button, Menu, MenuDivider, MenuItem, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Popover, PopoverSurface, PopoverTrigger, Spinner, Tooltip } from '@fluentui/react-components'
 import {
   Add20Regular,
   ArrowUp20Filled,
@@ -24,7 +24,7 @@ import DOMPurify from 'dompurify'
 import { Marked } from 'marked'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import { orderAccounts, primaryAccountId } from '@shared/accounts'
-import { AGENT_PERMISSION_MODES, groupAgentItems, isAgentPermissionMode, type AgentItem, type AgentRef, type AgentRow, type AgentStatus, type AgentToolItem } from '@shared/agent'
+import { AGENT_PERMISSION_MODES, chatUnread, groupAgentItems, isAgentPermissionMode, type AgentItem, type AgentRef, type AgentRow, type AgentStatus, type AgentToolItem } from '@shared/agent'
 import { t, tn } from '@shared/i18n'
 import { searchChannels, searchChats } from '@shared/search'
 import type { MailSummary, Person } from '@shared/types'
@@ -33,6 +33,7 @@ import { listTime } from '../lib/format'
 import { addressLabel } from '../lib/mail'
 import { shortcut } from '../lib/platform'
 import { ClaudeInstall } from './ClaudeInstall'
+import { AgentChatList } from './AgentChatList'
 import {
   addAgentRef,
   deleteChat,
@@ -121,23 +122,7 @@ function Header({ ready }: { ready: boolean }): JSX.Element {
       </div>
       {ready && (
         <>
-          <Menu positioning="below-end">
-            <MenuTrigger disableButtonEnhancement>
-              <button className="icon-btn" title={t('Frühere Chats')} disabled={!chats.length}>
-                <History20Regular />
-              </button>
-            </MenuTrigger>
-            <MenuPopover>
-              <MenuList className="agent-history">
-                {chats.slice(0, 40).map((c) => (
-                  <MenuItem key={c.id} onClick={() => void selectChat(c.id)} secondaryContent={listTime(c.updatedAt)}>
-                    {c.running ? '● ' : ''}
-                    {c.title || t('Neuer Chat')}
-                  </MenuItem>
-                ))}
-              </MenuList>
-            </MenuPopover>
-          </Menu>
+          <ChatsButton />
           <button className="icon-btn" title={t('Neuer Chat')} disabled={!chatId} onClick={() => void selectChat(null)}>
             <Add20Regular />
           </button>
@@ -148,6 +133,26 @@ function Header({ ready }: { ready: boolean }): JSX.Element {
         <Dismiss20Regular />
       </button>
     </div>
+  )
+}
+
+// Chatliste wie auf der Seite des Agenten. Der Punkt am Knopf zeigt, dass ein anderer Chat auf dich wartet.
+function ChatsButton(): JSX.Element {
+  const [open, setOpen] = useState(false)
+  const count = useAgent((s) => s.chats.length)
+  const pending = useAgent((s) => s.chats.some((c) => c.id !== s.chatId && (c.waiting || chatUnread(c))))
+  return (
+    <Popover open={open} onOpenChange={(_e, d) => setOpen(d.open)} positioning="below-end" trapFocus>
+      <PopoverTrigger disableButtonEnhancement>
+        <button className="icon-btn agent-chats-btn" title={t('Chats')} aria-label={pending ? t('Chats, einer wartet auf dich') : t('Chats')} disabled={!count}>
+          <History20Regular />
+          {pending && <span className="agent-chats-dot" />}
+        </button>
+      </PopoverTrigger>
+      <PopoverSurface className="agent-chats-popover">
+        <AgentChatList onPick={() => setOpen(false)} />
+      </PopoverSurface>
+    </Popover>
   )
 }
 

@@ -64,6 +64,11 @@ export class AgentSession {
     return this.busy
   }
 
+  // Eine Freigabe wartet auf den Nutzer
+  get awaitingUser(): boolean {
+    return this.permissions.size > 0
+  }
+
   get alive(): boolean {
     return !this.closed
   }

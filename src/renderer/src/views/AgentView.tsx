@@ -1,14 +1,14 @@
-import { Spinner, Tooltip } from '@fluentui/react-components'
-import { Add20Regular, Chat20Regular, Sparkle20Regular } from '@fluentui/react-icons'
+import { Tooltip } from '@fluentui/react-components'
+import { Add20Regular, Sparkle20Regular } from '@fluentui/react-icons'
 import { useEffect } from 'react'
 import { t } from '@shared/i18n'
+import { AgentChatList } from '../components/AgentChatList'
 import { AgentPanelBody, ChatMenu } from '../components/AgentPanel'
 import { PaneResizer } from '../components/PaneResizer'
 import { refreshStatus, selectChat, useAgent } from '../lib/agent'
-import { listTime } from '../lib/format'
 import { COLUMNS } from '../lib/pane-width'
 
-// Eigene Seite des Agenten in der Leiste links: frühere Chats als Liste, der Chat in voller Breite.
+// Eigene Seite des Agenten in der Leiste links: Chats als Liste (AgentChatList), der Chat in voller Breite.
 // Dieselben Chats wie in der Seitenleiste (⌘J), die auf dieser Seite nicht aufgeht.
 export function AgentView(): JSX.Element {
   const chats = useAgent((s) => s.chats)
@@ -31,15 +31,8 @@ export function AgentView(): JSX.Element {
             </button>
           </Tooltip>
         </div>
-        <nav className="list-scroll" aria-label={t('Frühere Chats')}>
-          {chats.length === 0 && <div className="folder-note">{t('Noch keine Chats')}</div>}
-          {chats.map((c) => (
-            <button key={c.id} className={`folder-row agent-chat-row${c.id === chatId ? ' selected' : ''}`} aria-current={c.id === chatId || undefined} disabled={!ready} onClick={() => void selectChat(c.id)}>
-              {c.running ? <Spinner size="extra-tiny" /> : <Chat20Regular />}
-              <span className="name">{c.title || t('Neuer Chat')}</span>
-              <span className="agent-chat-time">{listTime(c.updatedAt)}</span>
-            </button>
-          ))}
+        <nav className="list-scroll" aria-label={t('Chats')}>
+          <AgentChatList disabled={!ready} />
         </nav>
         <PaneResizer column={COLUMNS.mailFolders} />
       </div>

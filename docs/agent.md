@@ -31,7 +31,9 @@ Plenum's own tools that read or open a draft never ask, in any mode. A single ch
 
 ## Sidebar and page
 
-The agent opens in two places. ⌘J or the sparkle in the title bar opens it as a sidebar next to whatever is open, and the open mail or chat goes with the question. The agent also has its own page under Files in the left bar (⌘7). It lists your earlier chats on the left and shows the selected chat at full height. Both show the same chats. On the page the sidebar stays closed. When the agent opens a draft or you click one of its links there, Plenum switches to the mail or chat and keeps the conversation open in the sidebar next to it.
+The agent opens in two places. ⌘J or the sparkle in the title bar opens it as a sidebar next to whatever is open, and the open mail or chat goes with the question. The agent also has its own page under Files in the left bar (⌘7). It lists your chats on the left and shows the selected chat at full height. Both show the same chats. On the page the sidebar stays closed. When the agent opens a draft or you click one of its links there, Plenum switches to the mail or chat and keeps the conversation open in the sidebar next to it.
+
+The chat list works like the one in T3 Code, on the page and behind the clock button in the sidebar. "Waiting for you" on top holds chats that ask for your approval, then chats with an answer you have not seen yet (marked with a dot), then the rest. Below, folded by default, are the chats that are still working. Once they finish they move back up. Hover a chat and click the check mark when you are done with it. It moves to "Done" at the bottom, and a new question opens it again.
 
 Each step the agent takes (reading a mail, searching, opening a draft) shows as a line while it runs. Once the answer arrives, those steps fold into one line such as "3 steps". Click it to see them again.
 

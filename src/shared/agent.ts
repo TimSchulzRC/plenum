@@ -71,6 +71,26 @@ export interface AgentChatSummary {
   running: boolean
   // Nur für diesen Chat abweichend von der Einstellung
   permissionMode?: AgentPermissionMode
+  // Eine Freigabe wartet auf den Nutzer
+  waiting?: boolean
+  // Vom Nutzer als erledigt markiert, eine neue Frage öffnet ihn wieder
+  done?: boolean
+  // Zuletzt angesehen. Neueres gilt als ungelesen, ohne Wert gilt alles als gelesen.
+  seenAt?: number
+}
+
+export const chatUnread = (c: AgentChatSummary) => !c.running && c.seenAt != null && c.updatedAt > c.seenAt
+
+// Liste wie in T3 Code: oben, was auf den Nutzer wartet (Freigaben, dann Ungelesenes, dann der Rest),
+// darunter, was gerade arbeitet, ganz unten Erledigtes
+export function groupAgentChats(chats: AgentChatSummary[]): { attention: AgentChatSummary[]; working: AgentChatSummary[]; done: AgentChatSummary[] } {
+  const rank = (c: AgentChatSummary) => (c.waiting ? 0 : chatUnread(c) ? 1 : 2)
+  const byTime = (a: AgentChatSummary, b: AgentChatSummary) => b.updatedAt - a.updatedAt
+  return {
+    attention: chats.filter((c) => c.waiting || (!c.running && !c.done)).sort((a, b) => rank(a) - rank(b) || byTime(a, b)),
+    working: chats.filter((c) => c.running && !c.waiting).sort(byTime),
+    done: chats.filter((c) => c.done && !c.running && !c.waiting).sort(byTime)
+  }
 }
 
 export type AgentToolState = 'running' | 'done' | 'error'

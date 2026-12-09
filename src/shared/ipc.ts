@@ -254,6 +254,10 @@ export interface ApiMethods {
   listAgentChats(): AgentChatSummary[]
   getAgentChat(chatId: string): AgentChat | null
   deleteAgentChat(chatId: string): void
+  // Als erledigt markieren oder wieder öffnen
+  setAgentChatDone(chatId: string, done: boolean): void
+  // Der Nutzer sieht den Chat
+  markAgentChatSeen(chatId: string): void
   // Frage stellen. Ohne chatId ein neuer Chat. refs: Bezüge mit Inhalt, focus: was in der App offen ist.
   sendAgentMessage(chatId: string | null, text: string, refs: AgentRef[], focus?: AgentRef): string
   stopAgent(chatId: string): void

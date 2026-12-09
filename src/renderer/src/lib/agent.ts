@@ -45,6 +45,8 @@ interface AgentUi {
   refs: AgentRef[]
   // Noch nicht gesendeter Text der Eingabe
   input: string
+  // Zugeklappte Abschnitte der Chatliste, beide anfangs zu
+  collapsed: { working: boolean; done: boolean }
   error?: string
 }
 
@@ -57,7 +59,8 @@ export const useAgent = create<AgentUi>(() => ({
   focus: null,
   useFocus: true,
   refs: [],
-  input: ''
+  input: '',
+  collapsed: { working: true, done: true }
 }))
 
 export const sameRef = (a: AgentRef, b: AgentRef) => a.kind === b.kind && a.id === b.id && a.accountId === b.accountId
@@ -154,6 +157,19 @@ export function setChatPermissionMode(chatId: string, mode: AgentPermissionMode 
   void api.setAgentChatPermissionMode(chatId, mode)
 }
 
+export function setChatDone(chatId: string, done: boolean): void {
+  void api.setAgentChatDone(chatId, done)
+}
+
+// Der offene Chat gilt als gelesen, solange er auf der Seite des Agenten oder in der Leiste zu sehen ist
+function markVisibleSeen(): void {
+  const a = useAgent.getState()
+  const s = useStore.getState()
+  if (!a.chatId || !s.settings?.agentLab || (s.view !== 'agent' && !a.open)) return
+  const chat = a.chats.find((c) => c.id === a.chatId)
+  if (chat && (chat.seenAt ?? 0) < chat.updatedAt) void api.markAgentChatSeen(chat.id)
+}
+
 export async function deleteChat(chatId: string): Promise<void> {
   await api.deleteAgentChat(chatId)
   useAgent.setState((s) => {
@@ -201,6 +217,12 @@ export function initAgent(): void {
     })
   )
   onEvent('agent-action', runAgentAction)
+  useAgent.subscribe((a, prev) => {
+    if (a.chats !== prev.chats || a.chatId !== prev.chatId || a.open !== prev.open) markVisibleSeen()
+  })
+  useStore.subscribe((s, prev) => {
+    if (s.view !== prev.view) markVisibleSeen()
+  })
   void api.listAgentChats().then((chats) => useAgent.setState({ chats }))
   if (useAgent.getState().open) void refreshStatus(false)
 }

@@ -5259,9 +5259,97 @@ button.tree-twisty:hover {
   margin: 0 auto;
   padding-top: 48px;
 }
-.agent-chat-row:disabled {
-  cursor: default;
+/* Chatliste des Agenten (AgentChatList): Zeile mit Auswahlknopf und Häkchen, das beim Zeigen erscheint */
+.agent-chat-row {
+  position: relative;
+  gap: 0;
+  padding: 0;
+}
+.agent-chat-icon {
+  display: inline-flex;
+  width: 20px;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.agent-chat-row.disabled {
   opacity: 0.6;
+}
+.agent-chat-pick {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 0 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.agent-chat-pick:disabled {
+  cursor: default;
+}
+.agent-chat-row.unread .name {
+  color: var(--fg);
+  font-weight: 650;
+}
+.agent-chat-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--unread-dot);
+  flex-shrink: 0;
+}
+.folder-row svg.agent-chat-waiting {
+  color: var(--brand-fg);
+}
+/* Liegt über der Uhrzeit und ersetzt sie beim Zeigen, so stehen die Zeiten aller Zeilen bündig */
+.agent-chat-action {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  transform: translateY(-50%);
+  opacity: 0;
+}
+.agent-chat-row:hover .agent-chat-action,
+.agent-chat-action:focus-visible {
+  opacity: 1;
+}
+.agent-chat-row:hover .agent-chat-time {
+  visibility: hidden;
+}
+.section-title.static {
+  cursor: default;
+}
+.section-title.static:hover {
+  color: var(--fg-3);
+}
+.agent-section-count {
+  font-weight: 400;
+  color: var(--fg-4);
+}
+.agent-chats-btn {
+  position: relative;
+}
+.agent-chats-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--unread-dot);
+}
+.agent-chats-popover {
+  width: 320px;
+  max-height: min(520px, 70vh);
+  overflow-y: auto;
+  padding: 4px 6px 8px;
 }
 .agent-chat-time {
   flex-shrink: 0;
