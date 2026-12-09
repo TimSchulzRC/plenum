@@ -161,11 +161,13 @@ export function setChatDone(chatId: string, done: boolean): void {
   void api.setAgentChatDone(chatId, done)
 }
 
-// Der offene Chat gilt als gelesen, solange er auf der Seite des Agenten oder in der Leiste zu sehen ist
+// Der offene Chat gilt als gelesen, solange er auf der Seite des Agenten oder in der Leiste zu sehen ist.
+// Ohne angemeldetes Claude Code zeigen beide nur die Einrichtung, nicht den Chat.
 function markVisibleSeen(): void {
   const a = useAgent.getState()
   const s = useStore.getState()
-  if (!a.chatId || !s.settings?.agentLab || (s.view !== 'agent' && !a.open)) return
+  const ready = !!a.status?.cli.found && !!a.status.auth?.loggedIn
+  if (!a.chatId || !ready || !s.settings?.agentLab || (s.view !== 'agent' && !a.open)) return
   const chat = a.chats.find((c) => c.id === a.chatId)
   if (chat && (chat.seenAt ?? 0) < chat.updatedAt) void api.markAgentChatSeen(chat.id)
 }
@@ -218,7 +220,7 @@ export function initAgent(): void {
   )
   onEvent('agent-action', runAgentAction)
   useAgent.subscribe((a, prev) => {
-    if (a.chats !== prev.chats || a.chatId !== prev.chatId || a.open !== prev.open) markVisibleSeen()
+    if (a.chats !== prev.chats || a.chatId !== prev.chatId || a.open !== prev.open || a.status !== prev.status) markVisibleSeen()
   })
   useStore.subscribe((s, prev) => {
     if (s.view !== prev.view) markVisibleSeen()

@@ -140,7 +140,7 @@ function Header({ ready }: { ready: boolean }): JSX.Element {
 function ChatsButton(): JSX.Element {
   const [open, setOpen] = useState(false)
   const count = useAgent((s) => s.chats.length)
-  const pending = useAgent((s) => s.chats.some((c) => c.id !== s.chatId && (c.waiting || chatUnread(c))))
+  const pending = useAgent((s) => s.chats.some((c) => c.id !== s.chatId && (c.waiting || (chatUnread(c) && !c.done))))
   return (
     <Popover open={open} onOpenChange={(_e, d) => setOpen(d.open)} positioning="below-end" trapFocus>
       <PopoverTrigger disableButtonEnhancement>
