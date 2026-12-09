@@ -343,10 +343,13 @@ function AccentRow({ value, onChange }: { value: string | undefined; onChange: (
   const dark = useDarkMode()
   const names: Record<AccentName, string> = {
     amber: t('Gelb'),
-    blue: t('Blau'),
-    green: t('Grün'),
+    orange: t('Orange'),
     rose: t('Rot'),
-    violet: t('Violett')
+    violet: t('Violett'),
+    blue: t('Blau'),
+    teal: t('Türkis'),
+    green: t('Grün'),
+    graphite: t('Graphit')
   }
   return (
     <div className="row">
