@@ -43,6 +43,10 @@ interface AgentUi {
   useFocus: boolean
   // Per @ oder „Agent fragen“ angehängt, für die nächste Frage
   refs: AgentRef[]
+  // Noch nicht gesendeter Text der Eingabe
+  input: string
+  // Zugeklappte Abschnitte der Chatliste, beide anfangs zu
+  collapsed: { working: boolean; done: boolean }
   error?: string
 }
 
@@ -54,7 +58,9 @@ export const useAgent = create<AgentUi>(() => ({
   items: {},
   focus: null,
   useFocus: true,
-  refs: []
+  refs: [],
+  input: '',
+  collapsed: { working: true, done: true }
 }))
 
 export const sameRef = (a: AgentRef, b: AgentRef) => a.kind === b.kind && a.id === b.id && a.accountId === b.accountId
@@ -67,7 +73,8 @@ export function setAgentOpen(open: boolean): void {
 }
 
 export function toggleAgent(): void {
-  if (!useStore.getState().settings?.agentLab) return
+  // Auf der eigenen Seite des Agenten bleibt die Leiste zu
+  if (!useStore.getState().settings?.agentLab || useStore.getState().view === 'agent') return
   setAgentOpen(!useAgent.getState().open)
 }
 
@@ -150,6 +157,21 @@ export function setChatPermissionMode(chatId: string, mode: AgentPermissionMode 
   void api.setAgentChatPermissionMode(chatId, mode)
 }
 
+export function setChatDone(chatId: string, done: boolean): void {
+  void api.setAgentChatDone(chatId, done)
+}
+
+// Der offene Chat gilt als gelesen, solange er auf der Seite des Agenten oder in der Leiste zu sehen ist.
+// Ohne angemeldetes Claude Code zeigen beide nur die Einrichtung, nicht den Chat.
+function markVisibleSeen(): void {
+  const a = useAgent.getState()
+  const s = useStore.getState()
+  const ready = !!a.status?.cli.found && !!a.status.auth?.loggedIn
+  if (!a.chatId || !ready || !s.settings?.agentLab || (s.view !== 'agent' && !a.open)) return
+  const chat = a.chats.find((c) => c.id === a.chatId)
+  if (chat && (chat.seenAt ?? 0) < chat.updatedAt) void api.markAgentChatSeen(chat.id)
+}
+
 export async function deleteChat(chatId: string): Promise<void> {
   await api.deleteAgentChat(chatId)
   useAgent.setState((s) => {
@@ -197,6 +219,12 @@ export function initAgent(): void {
     })
   )
   onEvent('agent-action', runAgentAction)
+  useAgent.subscribe((a, prev) => {
+    if (a.chats !== prev.chats || a.chatId !== prev.chatId || a.open !== prev.open || a.status !== prev.status) markVisibleSeen()
+  })
+  useStore.subscribe((s, prev) => {
+    if (s.view !== prev.view) markVisibleSeen()
+  })
   void api.listAgentChats().then((chats) => useAgent.setState({ chats }))
   if (useAgent.getState().open) void refreshStatus(false)
 }
@@ -230,9 +258,15 @@ const agentDrafts = new Map<string, string>()
 const plainText = (html: string) =>
   (new DOMParser().parseFromString(html.replace(/<br\s*\/?>|<\/?(?:div|p|li|h[1-6]|blockquote|pre|tr)\b[^>]*>/gi, ' $&'), 'text/html').body.textContent ?? '').replace(/\s+/g, ' ').trim()
 
+// Führt der Agent von seiner eigenen Seite weg (Entwurf, Link), geht der Chat in der Leiste weiter
+function keepChatVisible(): void {
+  if (useStore.getState().view === 'agent' && !useAgent.getState().open) setAgentOpen(true)
+}
+
 export function runAgentAction(a: AgentAction): void {
   const s = useStore.getState()
   s.closeSettings()
+  keepChatVisible()
   if (a.kind === 'mail-draft') {
     useComposeRequest.setState({ request: { accountId: a.accountId, reply: a.reply, to: a.to, cc: a.cc, subject: a.subject, html: markdownHtml(a.markdown), text: a.markdown } })
     s.setView('mail')
@@ -284,6 +318,7 @@ export function openAgentLink(link: AgentLink): boolean {
   const accountId = linkAccount(link)
   if (!accountId) return false
   track('agent_link_opened', { kind: link.kind })
+  keepChatVisible()
   if (link.kind === 'mail') applyNavigate({ accountId, view: 'mail', mailId: link.id })
   else applyNavigate({ accountId, view: 'chat', conversationId: link.id })
   return true

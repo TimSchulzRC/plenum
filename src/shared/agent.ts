@@ -71,6 +71,26 @@ export interface AgentChatSummary {
   running: boolean
   // Nur für diesen Chat abweichend von der Einstellung
   permissionMode?: AgentPermissionMode
+  // Eine Freigabe wartet auf den Nutzer
+  waiting?: boolean
+  // Vom Nutzer als erledigt markiert, eine neue Frage öffnet ihn wieder
+  done?: boolean
+  // Zuletzt angesehen. Neueres gilt als ungelesen, ohne Wert gilt alles als gelesen.
+  seenAt?: number
+}
+
+export const chatUnread = (c: AgentChatSummary) => !c.running && c.seenAt != null && c.updatedAt > c.seenAt
+
+// Liste wie in T3 Code: oben, was auf den Nutzer wartet (Freigaben, dann Ungelesenes, dann der Rest),
+// darunter, was gerade arbeitet, ganz unten Erledigtes
+export function groupAgentChats(chats: AgentChatSummary[]): { attention: AgentChatSummary[]; working: AgentChatSummary[]; done: AgentChatSummary[] } {
+  const rank = (c: AgentChatSummary) => (c.waiting ? 0 : chatUnread(c) ? 1 : 2)
+  const byTime = (a: AgentChatSummary, b: AgentChatSummary) => b.updatedAt - a.updatedAt
+  return {
+    attention: chats.filter((c) => c.waiting || (!c.running && !c.done)).sort((a, b) => rank(a) - rank(b) || byTime(a, b)),
+    working: chats.filter((c) => c.running && !c.waiting).sort(byTime),
+    done: chats.filter((c) => c.done && !c.running && !c.waiting).sort(byTime)
+  }
 }
 
 export type AgentToolState = 'running' | 'done' | 'error'
@@ -82,6 +102,25 @@ export type AgentItem =
   | { kind: 'tool'; id: string; tool: string; label: string; detail?: string; state: AgentToolState }
   | { kind: 'permission'; id: string; tool: string; label: string; detail?: string; state: 'pending' | 'allowed' | 'denied' }
   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error' }
+
+// Aufeinanderfolgende Werkzeugzeilen bilden einen Block. Er klappt zu, sobald danach etwas kommt
+// (meist die Antwort) und keins seiner Werkzeuge mehr läuft. Solange er der letzte Eintrag ist, bleibt er offen.
+export type AgentToolItem = Extract<AgentItem, { kind: 'tool' }>
+export type AgentRow = Exclude<AgentItem, AgentToolItem> | { kind: 'tools'; id: string; items: AgentToolItem[]; settled: boolean }
+
+export function groupAgentItems(items: AgentItem[]): AgentRow[] {
+  const rows: AgentRow[] = []
+  for (const item of items) {
+    const last = rows[rows.length - 1]
+    if (item.kind !== 'tool') rows.push(item)
+    else if (last?.kind === 'tools') last.items.push(item)
+    else rows.push({ kind: 'tools', id: item.id, items: [item], settled: false })
+  }
+  rows.forEach((row, i) => {
+    if (row.kind === 'tools') row.settled = i < rows.length - 1 && row.items.every((x) => x.state !== 'running')
+  })
+  return rows
+}
 
 export interface AgentChat extends AgentChatSummary {
   sessionId?: string

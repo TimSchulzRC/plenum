@@ -12,7 +12,9 @@ import {
   Mail24Filled,
   Mail24Regular,
   Settings24Regular,
-  Settings24Filled
+  Settings24Filled,
+  Sparkle24Filled,
+  Sparkle24Regular
 } from '@fluentui/react-icons'
 import { Tooltip } from '@fluentui/react-components'
 import { useEffect, useMemo, type ComponentType } from 'react'
@@ -25,6 +27,7 @@ import { warmMail } from '../lib/mail-lists'
 import { hoverIntent } from '../lib/cache'
 import { HOVER_DELAY } from '../lib/prefetch'
 import { shortcut } from '../lib/platform'
+import { useAgentLab } from '../lib/agent'
 
 interface Item {
   view: View
@@ -40,13 +43,16 @@ const ITEMS: Item[] = [
   { view: 'mail', label: msg('E-Mail'), shortcut: '3', icon: Mail24Regular, active: Mail24Filled },
   { view: 'calendar', label: msg('Kalender'), shortcut: '4', icon: CalendarLtr24Regular, active: CalendarLtr24Filled },
   { view: 'calls', label: msg('Anrufe'), shortcut: '5', icon: Call24Regular, active: Call24Filled },
-  { view: 'files', label: msg('Dateien'), shortcut: '6', icon: Folder24Regular, active: Folder24Filled }
+  { view: 'files', label: msg('Dateien'), shortcut: '6', icon: Folder24Regular, active: Folder24Filled },
+  // Nur mit dem Experiment agentLab
+  { view: 'agent', label: msg('Agent'), shortcut: '7', icon: Sparkle24Regular, active: Sparkle24Filled }
 ]
 
 export function Rail(): JSX.Element {
   const view = useStore((s) => s.view)
   const settingsOpen = useStore((s) => s.settingsPage !== null)
   const accounts = useStore((s) => s.accounts)
+  const agentLab = useAgentLab()
   useMailUnreadPolling()
   const mail = useMailUnread((s) => Object.values(s.counts).reduce((n, c) => n + c, 0))
   // Chatliste und Aktivität zeigen alle Konten, also zählen ihre Knöpfe auch alle
@@ -63,7 +69,7 @@ export function Rail(): JSX.Element {
   useEffect(() => warmOnHover.cancel, [warmOnHover])
   return (
     <nav className="rail">
-      {ITEMS.map((it) => {
+      {ITEMS.filter((it) => it.view !== 'agent' || agentLab).map((it) => {
         const active = view === it.view && !settingsOpen
         const Icon = active ? it.active : it.icon
         const badge = badges[it.view] ?? 0

@@ -882,7 +882,7 @@ export interface NavigateRequest {
 // Was im Hauptfenster offen war. Der Hauptprozess hebt es auf, wenn er ein verstecktes Hauptfenster
 // freigibt (src/main/main-window.ts), und die neue Oberfläche macht dort weiter.
 export interface SavedNav {
-  view: 'activity' | 'chat' | 'teams' | 'mail' | 'calendar' | 'calls' | 'files'
+  view: 'activity' | 'chat' | 'teams' | 'mail' | 'calendar' | 'calls' | 'files' | 'agent'
   currentAccountId?: string
   selection: Record<string, { chatId?: string; newChat?: boolean; teamId?: string; channelId?: string; activityId?: string }>
 }

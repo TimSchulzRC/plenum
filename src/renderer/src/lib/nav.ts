@@ -3,7 +3,8 @@
 // (shared/accounts primaryAccountId).
 import type { NavigateRequest, Team } from '@shared/types'
 
-export type View = 'activity' | 'chat' | 'teams' | 'mail' | 'calendar' | 'calls' | 'files'
+// agent: eigene Seite des Agenten, nur mit dem Experiment agentLab
+export type View = 'activity' | 'chat' | 'teams' | 'mail' | 'calendar' | 'calls' | 'files' | 'agent'
 
 export interface Selection {
   chatId?: string

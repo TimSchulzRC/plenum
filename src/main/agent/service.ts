@@ -68,7 +68,16 @@ export class AgentService {
     this.d = deps
     mkdirSync(this.chatDir(), { recursive: true })
     mkdirSync(this.cwd(), { recursive: true })
-    for (const c of this.readIndex().chats) this.chats.set(c.id, { ...c, permissionMode: isAgentPermissionMode(c.permissionMode) ? c.permissionMode : undefined, running: false, items: [] })
+    for (const c of this.readIndex().chats)
+      this.chats.set(c.id, {
+        ...c,
+        permissionMode: isAgentPermissionMode(c.permissionMode) ? c.permissionMode : undefined,
+        done: c.done === true || undefined,
+        seenAt: typeof c.seenAt === 'number' ? c.seenAt : undefined,
+        running: false,
+        waiting: undefined,
+        items: []
+      })
   }
 
   // Modus eines Chats: eigener, sonst der aus den Einstellungen
@@ -160,13 +169,34 @@ export class AgentService {
 
   list(): AgentChatSummary[] {
     return [...this.chats.values()]
-      .map(({ id, title, updatedAt, permissionMode }) => ({ id, title, updatedAt, running: !!this.sessions.get(id)?.running, permissionMode }))
+      .map(({ id, title, updatedAt, permissionMode, done, seenAt }) => {
+        const session = this.sessions.get(id)
+        return { id, title, updatedAt, running: !!session?.running, waiting: !!session?.awaitingUser, permissionMode, done, seenAt }
+      })
       .sort((a, b) => b.updatedAt - a.updatedAt)
   }
 
   get(id: string): AgentChat | null {
     const c = this.load(id)
     return c ? { ...c, running: !!this.sessions.get(id)?.running } : null
+  }
+
+  // Als erledigt markieren oder wieder öffnen
+  setDone(id: string, done: boolean): void {
+    const chat = this.chats.get(id)
+    if (!chat || !!chat.done === done) return
+    chat.done = done || undefined
+    this.writeIndex()
+    this.d.emitChats(this.list())
+  }
+
+  // Der Nutzer sieht den Chat: Bis hierher gilt er als gelesen
+  markSeen(id: string): void {
+    const chat = this.chats.get(id)
+    if (!chat || (chat.seenAt ?? 0) >= chat.updatedAt) return
+    chat.seenAt = chat.updatedAt
+    this.writeIndex()
+    this.d.emitChats(this.list())
   }
 
   delete(id: string): void {
@@ -189,6 +219,9 @@ export class AgentService {
     const chat = (chatId && this.load(chatId)) || this.create(text, refs)
     const user: AgentItem = { kind: 'user', id: `u-${randomUUID()}`, text, refs }
     this.upsert(chat, user)
+    // Eine neue Frage öffnet einen erledigten Chat wieder, die eigene Frage ist gelesen
+    chat.done = undefined
+    chat.seenAt = chat.updatedAt
     const resolved = await this.resolve(refs)
     const prompt = agentPrompt(text, resolved, focus)
     let session = this.sessions.get(chat.id)
@@ -275,6 +308,8 @@ export class AgentService {
     chat.updatedAt = Date.now()
     this.d.emitItem(chat.id, item)
     this.scheduleSave(chat.id)
+    // Freigaben ändern, ob der Chat auf den Nutzer wartet
+    if (item.kind === 'permission') this.d.emitChats(this.list())
   }
 
   // Inhalt der Bezüge über dieselben Werkzeuge, die der Agent hat
@@ -365,7 +400,7 @@ export class AgentService {
   }
 
   private writeIndex(): void {
-    const chats = this.list().map(({ id, title, updatedAt, permissionMode }) => ({ id, title, updatedAt, running: false, permissionMode }))
+    const chats = this.list().map(({ id, title, updatedAt, permissionMode, done, seenAt }) => ({ id, title, updatedAt, running: false, permissionMode, done, seenAt }))
     writeFileSync(join(this.d.dir, 'chats.json'), JSON.stringify({ chats }))
   }
 }

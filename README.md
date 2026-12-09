@@ -68,7 +68,7 @@ The interface is in English and German.
 
 The agent is an experiment: turn it on under Settings › Labs. If Claude Code is not installed yet, Plenum shows the install command and picks it up once it is there.
 
-Press ⌘J (Ctrl+J on Windows and Linux) or click the sparkle in the title bar to open the agent next to your mail and chats. Ask it what is still unanswered, what was agreed in a chat, or let it draft a reply: the draft opens in Plenum's editor in the right account, and you send it yourself.
+Press ⌘J (Ctrl+J on Windows and Linux) or click the sparkle in the title bar to open the agent next to your mail and chats. For longer work it has its own page under Files in the left bar (⌘7), with your earlier chats listed. Ask it what is still unanswered, what was agreed in a chat, or let it draft a reply: the draft opens in Plenum's editor in the right account, and you send it yourself.
 
 - The agent is your own [Claude Code](https://code.claude.com/docs/en/setup) with your own Claude plan. Plenum does not ship a model and has no API key. If you are not signed in, Plenum starts the normal `claude auth login` for you.
 - The mail, chat or channel you have open goes along with the question. Type `@` to attach other mails, chats or people.

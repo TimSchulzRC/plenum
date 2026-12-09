@@ -873,6 +873,11 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     listAgentChats: () => agent.list(),
     getAgentChat: (id) => agent.get(id),
     deleteAgentChat: (id) => agent.delete(id),
+    setAgentChatDone: (id, done) => {
+      agent.setDone(id, done)
+      analytics.track('agent_chat_done', { done })
+    },
+    markAgentChatSeen: (id) => agent.markSeen(id),
     sendAgentMessage: async (chatId, text, refs, focus) => {
       if (!settings.agentLab) throw new Error('Der Agent ist ausgeschaltet (Einstellungen › Experimente)')
       const id = await agent.send(chatId ?? undefined, text, refs, focus)

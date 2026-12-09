@@ -64,6 +64,11 @@ export class AgentSession {
     return this.busy
   }
 
+  // Eine Freigabe wartet auf den Nutzer
+  get awaitingUser(): boolean {
+    return this.permissions.size > 0
+  }
+
   get alive(): boolean {
     return !this.closed
   }
@@ -111,10 +116,11 @@ export class AgentSession {
   // Laufende Antwort abbrechen, die Sitzung bleibt
   async interrupt(): Promise<void> {
     for (const [id, p] of this.permissions) {
+      // Erst entfernen, dann zeigen: Die Chatliste fragt beim Zeigen, ob noch etwas wartet
+      this.permissions.delete(id)
       p.item.state = 'denied'
       this.o.onItem({ ...p.item })
       p.resolve({ behavior: 'deny', message: 'Vom Nutzer abgebrochen', interrupt: true })
-      this.permissions.delete(id)
     }
     try {
       await this.q?.interrupt()

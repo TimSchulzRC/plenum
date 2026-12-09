@@ -22,7 +22,9 @@ export function TitleBar(): JSX.Element {
   const back = useStore((s) => s.back.length)
   const fwd = useStore((s) => s.forward.length)
   const agentOpen = useAgent((s) => s.open)
-  const agentLab = useAgentLab()
+  const view = useStore((s) => s.view)
+  // Auf der eigenen Seite des Agenten keine Leiste und kein Knopf dafür
+  const agentLab = useAgentLab() && view !== 'agent'
 
   return (
     <div className="titlebar">

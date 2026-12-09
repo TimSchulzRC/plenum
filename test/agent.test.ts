@@ -6,7 +6,10 @@ import {
   chatTitle,
   claudeCandidates,
   claudeInstallOptions,
+  chatUnread,
   contextBlock,
+  groupAgentChats,
+  groupAgentItems,
   parseAgentLink,
   parseAuthStatus,
   parseVersion,
@@ -16,6 +19,7 @@ import {
   toolLabel,
   toolNeedsPermission,
   type AgentAction,
+  type AgentItem,
   type AgentRef
 } from '../src/shared/agent.ts'
 import { createAppTools } from '../src/main/agent/app-tools.ts'
@@ -216,4 +220,38 @@ test('the in-process server answers JSON-RPC over the SDK transport', async () =
   )
   const call = sent.find((m) => (m as { id: number }).id === 2) as { result: { content: { text: string }[] } }
   assert.match(call.result.content[0].text, /"ok":\s*true/)
+})
+
+test('groupAgentItems folds finished tool calls once something follows them', () => {
+  const tool = (id: string, state: 'running' | 'done' | 'error' = 'done'): AgentItem => ({ kind: 'tool', id, tool: 'x', label: id, state })
+  const user: AgentItem = { kind: 'user', id: 'u', text: 'q', refs: [] }
+  const answer: AgentItem = { kind: 'assistant', id: 'a', text: 'ok' }
+  const rows = groupAgentItems([user, tool('t1'), tool('t2', 'error'), answer, tool('t3')])
+  assert.deepEqual(
+    rows.map((r) => (r.kind === 'tools' ? `tools:${r.items.map((x) => x.id).join('+')}:${r.settled}` : r.kind)),
+    ['user', 'tools:t1+t2:true', 'assistant', 'tools:t3:false']
+  )
+  // Ein Werkzeug läuft noch: offen, auch wenn schon etwas folgt
+  const running = groupAgentItems([tool('t1', 'running'), { kind: 'permission', id: 'p', tool: 'x', label: 'p', state: 'pending' }])
+  assert.equal(running[0].kind === 'tools' && running[0].settled, false)
+})
+
+test('groupAgentChats puts what waits for the user on top, working and done below', () => {
+  const c = (id: string, updatedAt: number, x: Partial<import('../src/shared/agent.ts').AgentChatSummary> = {}) => ({ id, title: id, updatedAt, running: false, ...x })
+  const chats = [
+    c('old', 10),
+    c('unread', 20, { seenAt: 15 }),
+    c('approval', 5, { running: true, waiting: true }),
+    c('busy', 30, { running: true }),
+    c('closed', 40, { done: true }),
+    c('reopened-run', 50, { done: true, running: true })
+  ]
+  const g = groupAgentChats(chats)
+  assert.deepEqual(g.attention.map((x) => x.id), ['approval', 'unread', 'old'])
+  assert.deepEqual(g.working.map((x) => x.id), ['reopened-run', 'busy'])
+  assert.deepEqual(g.done.map((x) => x.id), ['closed'])
+  // Ohne seenAt gilt ein Chat als gelesen, während er läuft ebenso
+  assert.equal(chatUnread(c('a', 20)), false)
+  assert.equal(chatUnread(c('b', 20, { seenAt: 10, running: true })), false)
+  assert.equal(chatUnread(c('c', 20, { seenAt: 20 })), false)
 })
