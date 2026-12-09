@@ -260,6 +260,9 @@ export default {
   'Für Termine mit Uhrzeit. Abgesagte und abgelehnte Termine kommen nicht.': 'For events with a start time. Canceled and declined events are skipped.',
   'Erinnerungen kommen erst, wenn Benachrichtigungen an sind.': 'Reminders need notifications to be turned on.',
   'Testerinnerung': 'Test reminder',
+  'Damit Erinnerungen stehen bleiben, bis du teilnimmst oder sie schließt, stell Plenum in den Mitteilungen von macOS auf „Dauerhaft“ (in älteren Versionen „Hinweise“).':
+    'To keep reminders on screen until you join or dismiss them, set Plenum to "Persistent" in macOS Notifications ("Alerts" in older versions).',
+  'Mitteilungsstil': 'Notification style',
   'Ein Beispieltermin in 15 Minuten. Teilnehmen öffnet hier nur den Kalender.': 'A sample event in 15 minutes. Join only opens the calendar here.',
 
   // renderer/src/components/OutOfOfficeDialog.tsx, ProfileMenu.tsx

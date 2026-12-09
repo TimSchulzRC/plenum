@@ -331,6 +331,9 @@ function fetchAllReminders(): void {
 }
 
 function remindEvents(): void {
+  // Vorbei oder schon in der Besprechung: Erinnerung aus der Mitteilungszentrale nehmen, auch wenn Mitteilungen
+  // inzwischen aus sind
+  liveNotifications.closeRead(stillOpen)
   // Aus: nichts als erinnert merken, damit fällige Erinnerungen nach dem Einschalten noch kommen
   if (!settings.notifications) return
   const now = Date.now()
@@ -347,11 +350,10 @@ function remindEvents(): void {
       title: event.subject,
       body: reminderBody(event, now),
       until: event.end,
-      joinUrl: joinLink(event)
+      joinUrl: joinLink(event),
+      threadId: event.threadId
     })
   }
-  // Vorbei: Erinnerung aus der Mitteilungszentrale nehmen
-  liveNotifications.closeRead(stillOpen)
 }
 
 // Jemand hat die Besprechung gestartet, wie in Teams mit Teilnehmen. Gehört sie zu einem Termin in den nächsten
@@ -371,13 +373,15 @@ function notifyMeetingStarted(m: MeetingStarted): void {
     // Ohne Termin: Ende aus dem Chat, bei Serien ist das oft der erste Termin, dann eine Stunde
     until: event?.end ?? (m.end && m.end > now ? m.end : now + 60 * 60_000),
     joinUrl: m.joinUrl || (event && joinLink(event)),
-    chatId: m.conversationId
+    chatId: m.conversationId,
+    threadId: m.conversationId
   })
 }
 
-// Mitteilung noch offen lassen? Unterhaltungen und Mails, solange sie ungelesen sind, Termine bis zu ihrem Ende.
+// Mitteilung noch offen lassen? Unterhaltungen und Mails, solange sie ungelesen sind, Termine bis zu ihrem Ende
+// oder bis man in der Besprechung ist. Vorschau, Verbinden und Lobby zählen noch nicht, das kann scheitern.
 function stillOpen(k: NotificationKey): boolean {
-  if (k.kind === 'event') return Date.now() < (k.until ?? 0)
+  if (k.kind === 'event') return Date.now() < (k.until ?? 0) && !(calls.state?.phase === 'in-call' && calls.inMeeting(k.threadId, k.joinUrl))
   return accounts.get(k.accountId)?.isUnread(k) ?? false
 }
 
@@ -398,7 +402,11 @@ function showNotification(n: NotifyPayload): void {
     // Bei Terminen nur Uhrzeit und Ort, die Vorschau-Einstellung gilt für Nachrichten und Mails
     body: settings.showMessagePreview || n.kind === 'event' ? n.body : n.kind === 'mail' ? t('Neue E-Mail') : t('Neue Nachricht'),
     silent: !settings.notificationSound,
-    actions: n.joinUrl ? [{ type: 'button', text: t('Teilnehmen') }] : undefined
+    actions: n.joinUrl ? [{ type: 'button', text: t('Teilnehmen') }] : undefined,
+    // Terminerinnerungen bleiben stehen, bis man teilnimmt, sie schließt oder der Termin vorbei ist. Unter Linux
+    // und Windows über timeoutType, auf dem Mac legt das der Mitteilungsstil der App fest („Dauerhaft“, Hinweis in
+    // Einstellungen › Benachrichtigungen).
+    timeoutType: n.kind === 'event' ? 'never' : 'default'
   })
   // Neue Mitteilung zu einem Termin ersetzt die ältere (Erinnerung vorher, dann Beginn oder Start)
   if (n.kind === 'event') liveNotifications.closeWhere((k) => k.kind === 'event' && k.conversationId === n.conversationId)
@@ -1179,7 +1187,11 @@ void app.whenReady().then(() => {
   lastUpdate = updater.state
   buildMenu()
   setupIpc()
-  calls = new CallManager(broadcast, () => quitting)
+  // Beginnt ein Anruf, verschwindet die Erinnerung an diese Besprechung gleich, nicht erst im nächsten Takt
+  calls = new CallManager((event, payload) => {
+    broadcast(event, payload)
+    if (event === 'call-state') liveNotifications.closeRead(stillOpen)
+  }, () => quitting)
   sounds = new TeamsSounds({ dir: join(app.getPath('userData'), 'sounds'), fetch: (url) => net.fetch(url), log: (text) => log.info(text) })
   setTimeout(() => void sounds.warm(), 20_000)
   pushPrefs()

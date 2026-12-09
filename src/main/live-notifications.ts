@@ -10,8 +10,10 @@ export interface NotificationKey {
   conversationId: string
   kind: 'chat' | 'channel' | 'activity' | 'mail' | 'event'
   activityId?: string
-  // Termine: Ende, danach schließt die Erinnerung
+  // Termine: Ende, danach schließt die Erinnerung, und woran ein Anruf die Besprechung erkennt
   until?: number
+  threadId?: string
+  joinUrl?: string
 }
 
 interface Closable {
