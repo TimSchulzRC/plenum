@@ -232,6 +232,8 @@ test('Zwei Gegenseiten auf denselben Eintrag in einem Schritt: beide Schreibvorg
     s.typeOp({ op: 'addField', type: TASK, field: { name: 'Blockiert durch', kind: 'relation', target: TASK, multiple: true, inverseName: 'Blockiert' } }, USER)
     const blocks = s.type(TASK)!.fields.find((f) => f.name === 'Blockiert')!
     assert.throws(() => s.update(t.id, { title: 'Vertrag prüfen', values: { [blocks.id]: [t.id] } }, USER), /mit sich selbst/)
+    const blockedBy = s.type(TASK)!.fields.find((f) => f.name === 'Blockiert durch')!
+    assert.throws(() => s.update(t.id, { values: { [blockedBy.id]: [t.id] } }, USER), /mit sich selbst/)
     assert.equal(s.item(t.id)!.title, 'Vertrag lesen')
   })
 })

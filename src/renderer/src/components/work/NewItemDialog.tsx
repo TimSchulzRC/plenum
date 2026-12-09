@@ -1,7 +1,7 @@
 // Neuer Eintrag im Dialog: aus einer Mail, einer Chat-Nachricht, vom Brett oder über „Neu“.
 // Die Quelle steht schon drin, Titel und Felder lassen sich vor dem Anlegen anpassen.
 import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Option, Textarea } from '@fluentui/react-components'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { firstOption, type FieldDef, type TypeDef, type Value } from '@shared/items/model'
 import { F, TASK, fieldName, titleName, typeName, typeSingular } from '@shared/items/system'
@@ -20,6 +20,7 @@ export function NewItemDialog(): JSX.Element | null {
   const [body, setBody] = useState('')
   const [values, setValues] = useState<Record<string, Value>>({})
   const [busy, setBusy] = useState(false)
+  const form = useRef<HTMLFormElement>(null)
   useEffect(() => {
     if (!draft) return
     setTypeId(draft.type)
@@ -37,6 +38,9 @@ export function NewItemDialog(): JSX.Element | null {
   const fields = type ? type.fields.filter(editable).filter((f) => f.kind !== 'source' || !!values[f.id]) : []
   const submit = async () => {
     if (!type || !title.trim() || busy) return
+    // Ein Feld mit ungültigem Text (etwa keine Zahl) erst berichtigen
+    const bad = form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
+    if (bad) return bad.focus()
     setBusy(true)
     const v: Record<string, Value> = {}
     for (const f of type.fields) if (values[f.id] != null && editable(f)) v[f.id] = values[f.id]
@@ -58,6 +62,7 @@ export function NewItemDialog(): JSX.Element | null {
           <DialogTitle>{type ? t('Neu: {type}', { type: typeSingular(type) }) : t('Neuer Eintrag')}</DialogTitle>
           <DialogContent>
             <form
+              ref={form}
               className="work-dialog-form"
               onSubmit={(e) => {
                 e.preventDefault()

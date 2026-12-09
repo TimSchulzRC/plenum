@@ -47,7 +47,9 @@ const MAIL: McpMail = {
 
 const CHATS: ChatSummary[] = [
   { id: '19:anna-me', kind: 'oneOnOne', title: 'Anna Berg', members: ['8:orgid:me', '8:orgid:anna'], lastActivity: NOW - 5 * H, unread: false, lastMessage: { id: 'c1', from: '8:orgid:anna', fromName: 'Anna Berg', text: 'Danke!', time: NOW - 5 * H, isMine: false } },
-  { id: '19:group', kind: 'group', title: 'Projektgruppe', members: ['8:orgid:me', '8:orgid:anna', '8:orgid:bernd'], lastActivity: NOW - 1 * H, unread: false }
+  { id: '19:group', kind: 'group', title: 'Projektgruppe', members: ['8:orgid:me', '8:orgid:anna', '8:orgid:bernd'], lastActivity: NOW - 1 * H, unread: false },
+  // Kanäle stehen auch unter den Chats
+  { id: '19:general@thread.tacv2', kind: 'channel', title: 'Allgemein', members: [], lastActivity: NOW - 1 * H, unread: false }
 ]
 
 const EVENTS: CalendarEvent[] = [

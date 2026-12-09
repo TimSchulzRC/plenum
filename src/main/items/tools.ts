@@ -246,9 +246,10 @@ async function sourceArg(deps: ItemToolDeps, v: unknown): Promise<SourceRef | un
   const conv = str(o.conversation_id)
   if (conv) {
     const a = accountFor(toolDeps, conv, o.account)
-    const chat = a.chats().find((c) => c.id === conv)
-    const team = chat ? undefined : a.teams().find((t) => t.channels.some((c) => c.id === conv))
+    // Kanäle können auch unter den Chats stehen: zuerst in den Teams suchen
+    const team = a.teams().find((t) => t.channels.some((c) => c.id === conv))
     const channel = team?.channels.find((c) => c.id === conv)
+    const chat = channel ? undefined : a.chats().find((c) => c.id === conv)
     const ref: SourceRef = { kind: 'chat', accountId: a.id, mailbox: a.info().upn, conversationId: conv, title: chat?.title ?? (channel ? `${team!.displayName} › ${channel.displayName}` : undefined), channel: !!channel || undefined, teamId: team?.id }
     const messageId = str(o.message_id)
     // Antwort im Kanal: der Beitrag, wie get_messages ihn als thread_id nimmt

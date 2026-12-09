@@ -161,15 +161,19 @@ export function notify(notice: Notice | null, ms = 6000): void {
 // ---------- Ändern ----------
 
 // Antwort und Fehler einer Änderung nur zeigen, wenn das Experiment seitdem nicht aus war.
-// Sonst füllte eine späte Antwort die eben geleerten Daten wieder.
+// Sonst füllte eine späte Antwort die eben geleerten Daten wieder. Dann bleibt auch das Versprechen
+// offen, damit kein Aufrufer weitermacht (Hinweis „angelegt“, Dialog wieder öffnen).
 async function mutate<T>(call: () => Promise<T>, then: (r: T) => void): Promise<T> {
   const gen = generation
+  const abandoned = () => new Promise<never>(() => undefined)
   try {
     const r = await call()
-    if (gen === generation) then(r)
+    if (gen !== generation) return abandoned()
+    then(r)
     return r
   } catch (e) {
-    if (gen === generation) notify({ text: ipcErrorText(e), tone: 'error' }, 8000)
+    if (gen !== generation) return abandoned()
+    notify({ text: ipcErrorText(e), tone: 'error' }, 8000)
     throw e
   }
 }

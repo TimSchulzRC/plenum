@@ -178,6 +178,10 @@ export function updateItem(ctx: OpsContext, current: Item, patch: ItemPatch, by:
     next.body = body
   }
   const { values, mirrors } = applyValues(ctx, type, current.values, patch.values ?? undefined)
+  // Auch nicht über das Feld selbst: Die Gegenseite schriebe später auf den Eintrag und verlöre seine übrigen Änderungen
+  for (const f of type.fields) {
+    if (f.kind === 'relation' && !f.mirror && asList(values[f.id]).includes(current.id)) throw new ValueError(`„${current.title}“ lässt sich nicht mit sich selbst verknüpfen`)
+  }
   for (const key of new Set([...Object.keys(current.values), ...Object.keys(values)])) {
     if (!same(current.values[key], values[key])) diff[key] = [current.values[key], values[key]]
   }

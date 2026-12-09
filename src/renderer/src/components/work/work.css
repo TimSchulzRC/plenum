@@ -670,6 +670,9 @@ span.work-th {
   background: var(--content);
   border-color: var(--brand);
 }
+.work-input.invalid {
+  border-color: var(--danger);
+}
 .work-input::placeholder {
   color: var(--fg-4);
 }

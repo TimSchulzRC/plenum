@@ -108,6 +108,7 @@ export class PersonContacts {
         if (emails.length && a.hasMail()) {
           try {
             for (const email of emails.slice(0, 3)) {
+              if (off()) break
               const res = await a.mailQuery({ search: personMailSearch(email), top: 8 })
               for (const m of res.items) {
                 if (out.mails.some((x) => x.id === m.id)) continue

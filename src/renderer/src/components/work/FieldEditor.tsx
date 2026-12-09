@@ -68,19 +68,28 @@ function textOf(field: FieldDef, v: Value | undefined): string {
 function TextEditor({ field, value, onChange, readOnly, inputMode }: Props & { inputMode?: 'decimal' }): JSX.Element {
   const shown = textOf(field, value)
   const [text, setText] = useState(shown)
+  // Keine Zahl: Der Text bleibt stehen, rot, bis er stimmt oder leer ist. Der Dialog „Neu“ legt so nicht an.
+  const [invalid, setInvalid] = useState(false)
   const focused = useRef(false)
+  // Escape: Das Verlassen danach speichert nicht (es sähe noch den alten Text)
+  const discard = useRef(false)
   useEffect(() => {
     if (!focused.current) setText(shown)
   }, [shown])
   const commit = () => {
     focused.current = false
+    setInvalid(false)
+    if (discard.current) {
+      discard.current = false
+      return
+    }
     if (text.trim() === shown.trim()) return
     if (!text.trim()) return onChange(null)
     // Zahlen in der Sprache der App lesen. Was hier keine Zahl ist, geht nicht an die freiere Lesart des Hauptprozesses.
     if (field.kind === 'number') {
       const n = parseLocalNumber(text)
       if (n !== undefined) return onChange(n)
-      setText(shown)
+      setInvalid(true)
       return notify({ text: t('„{value}“ ist keine Zahl', { value: text.trim() }), tone: 'error' })
     }
     // Mehrere Werte durch Komma getrennt, der Hauptprozess prüft sie
@@ -90,7 +99,8 @@ function TextEditor({ field, value, onChange, readOnly, inputMode }: Props & { i
   return (
     <span className="work-text-field">
       <input
-        className="work-input"
+        className={`work-input ${invalid ? 'invalid' : ''}`}
+        aria-invalid={invalid || undefined}
         value={text}
         inputMode={inputMode}
         disabled={readOnly}
@@ -104,6 +114,7 @@ function TextEditor({ field, value, onChange, readOnly, inputMode }: Props & { i
           if (e.key === 'Escape') {
             setText(shown)
             focused.current = false
+            discard.current = true
             ;(e.target as HTMLInputElement).blur()
           }
         }}
