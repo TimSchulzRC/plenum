@@ -56,12 +56,13 @@ const orbis: Partial<Theme> = {
   colorCompoundBrandBackground: 'var(--accent)',
   colorCompoundBrandBackgroundHover: 'var(--accent-hover)',
   colorCompoundBrandBackgroundPressed: 'var(--accent-hover)',
-  colorCompoundBrandForeground1: 'var(--accent)',
-  colorCompoundBrandForeground1Hover: 'var(--accent-hover)',
-  colorCompoundBrandForeground1Pressed: 'var(--accent-hover)',
-  colorCompoundBrandStroke: 'var(--accent)',
-  colorCompoundBrandStrokeHover: 'var(--accent-hover)',
-  colorCompoundBrandStrokePressed: 'var(--accent-hover)',
+  // Radioknopf: Punkt und Ring ohne Füllung dahinter, deshalb im Ton für Symbole (3:1)
+  colorCompoundBrandForeground1: 'var(--accent-mark)',
+  colorCompoundBrandForeground1Hover: 'var(--accent-mark)',
+  colorCompoundBrandForeground1Pressed: 'var(--accent-mark)',
+  colorCompoundBrandStroke: 'var(--accent-mark)',
+  colorCompoundBrandStrokeHover: 'var(--accent-mark)',
+  colorCompoundBrandStrokePressed: 'var(--accent-mark)',
   // Häkchen und Schalterknopf auf dem Akzent
   colorNeutralForegroundInverted: 'var(--on-accent)',
   colorNeutralForegroundInvertedHover: 'var(--on-accent)',
@@ -87,17 +88,17 @@ function systemDark(): boolean {
 
 type Look = Pick<AppSettings, 'theme' | 'orbisDesign' | 'orbisAccent'>
 
-const ACCENT_VARS = ['--accent', '--accent-text', '--on-accent']
+const ACCENT_VARS = ['--accent', '--on-accent', '--accent-text', '--accent-mark']
 
 // Setzt die Akzentfarbe des neuen Designs als CSS-Variablen auf <html>, ohne Wert entfernt es sie.
-// Die Einstellungen rufen es beim Ziehen im Farbwähler direkt auf, gespeichert wird erst am Ende.
-export function applyAccent(value: string | undefined | null, dark: boolean): void {
+function applyAccent(value: string | undefined | null, dark: boolean): void {
   const style = document.documentElement.style
   if (value === null) return ACCENT_VARS.forEach((v) => style.removeProperty(v))
-  const { accent, text, on } = accentTones(value, dark)
-  style.setProperty('--accent', accent)
-  style.setProperty('--accent-text', text)
+  const { fill, on, text, mark } = accentTones(value, dark)
+  style.setProperty('--accent', fill)
   style.setProperty('--on-accent', on)
+  style.setProperty('--accent-text', text)
+  style.setProperty('--accent-mark', mark)
 }
 
 function useLook(): Look & { sys: boolean } {

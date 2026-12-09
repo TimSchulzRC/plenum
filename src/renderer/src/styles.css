@@ -16,6 +16,7 @@
   --on-brand: #fff;
   /* Symbole für Antworten und Besprechungen in der Aktivität, weiß auf Farbe */
   --activity-brand: #5b5fc7;
+  --activity-brand-fg: #fff;
 
   --frame: transparent;
   --frame-solid: #ebebeb;
@@ -116,23 +117,26 @@
 /* Neues Design (Einstellung orbisDesign): Farben aus Orbis. Helle Flächen in warmem Grau, im Dunkeln
    neutrale Grautöne in drei Tiefen: Seitenleiste unter der Seite, Karten und Menüs darüber. Alles, was
    im Teams-Look lila ist (Knöpfe, Heute, Links, Fokus, Auswahl), trägt den Akzent: das Gelb von Orbis
-   oder die Farbe aus Einstellungen › Darstellung. theme.tsx setzt --accent, --accent-text
-   (Schrift, 4.5:1) und --on-accent auf <html>, die Werte hier gelten bis dahin.
+   oder eine der Farben aus Einstellungen › Darstellung (lib/accent.ts, je Modus abgestimmt).
+   theme.tsx setzt auf <html> --accent (Fläche), --on-accent (Schrift darauf), --accent-text (Schrift,
+   4.5:1) und --accent-mark (Symbole, 3:1). Die Werte hier sind das Gelb und gelten bis dahin.
    Was zu Teams gehört, behält die Teams-Farben: eigene Chat-Blasen und Termine im Kalender. */
 [data-design='orbis'] {
-  --accent: #be780a;
-  --accent-text: #8f5a08;
-  --on-accent: #121212;
-  --accent-hover: color-mix(in srgb, var(--accent) 85%, var(--fg));
+  --accent: #eba937;
+  --on-accent: #1f1f1f;
+  --accent-text: #875800;
+  --accent-mark: #a86f00;
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, var(--fg));
 
   --brand: var(--accent);
   --brand-hover: var(--accent-hover);
-  --brand-pressed: color-mix(in srgb, var(--accent) 70%, var(--fg));
+  --brand-pressed: color-mix(in srgb, var(--accent) 76%, var(--fg));
   --brand-fg: var(--accent-text);
   --brand-soft: color-mix(in srgb, var(--accent) 16%, var(--surface));
   --brand-ring: color-mix(in srgb, var(--accent) 35%, transparent);
   --on-brand: var(--on-accent);
   --activity-brand: var(--accent);
+  --activity-brand-fg: var(--on-accent);
 
   --frame-solid: #f0eee9;
   --pane: #f0eee9;
@@ -155,8 +159,8 @@
 
   --fg: #1f1f1f;
   --fg-2: #3d3d3d;
-  --fg-3: #5e5e5e;
-  --fg-4: #6b6b6b;
+  --fg-3: #575757;
+  --fg-4: #646464;
 
   --bubble-other: #ffffff;
 
@@ -165,7 +169,7 @@
   --danger-fg: #bc362d;
   --badge: #d1453b;
   --success: #23905f;
-  --unread-dot: var(--accent);
+  --unread-dot: var(--accent-mark);
 
   --shadow-sm: 0 1px 2px rgba(15, 15, 15, 0.08);
   --shadow: 0 1px 3px rgba(15, 15, 15, 0.08), 0 0 0 1px rgba(15, 15, 15, 0.05);
@@ -175,8 +179,9 @@
 
 [data-design='orbis'][data-theme='dark'] {
   --accent: #f0b040;
+  --on-accent: #141414;
   --accent-text: #f0b040;
-  --on-accent: #121212;
+  --accent-mark: #f0b040;
 
   --frame-solid: #0c0c0c;
   --pane: #161616;
@@ -199,8 +204,8 @@
 
   --fg: #ececec;
   --fg-2: #d4d4d4;
-  --fg-3: #a3a3a3;
-  --fg-4: #8f8f8f;
+  --fg-3: #a8a8a8;
+  --fg-4: #979797;
 
   --bubble-other: #1c1c1c;
 
@@ -224,7 +229,7 @@
 }
 /* Seitenleiste: gewählter Bereich im Akzent, darunter ein heller Hauch davon wie in Orbis */
 [data-design='orbis'] .rail-item.active {
-  color: var(--accent);
+  color: var(--accent-mark);
 }
 [data-design='orbis'] .rail-item.active > svg {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
@@ -245,26 +250,12 @@
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
   cursor: pointer;
 }
-.accent-swatch[aria-checked='true'],
-.accent-swatch.selected {
+.accent-swatch[aria-checked='true'] {
   box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--fg-3);
 }
-.accent-swatch:focus-visible,
-.accent-swatch:focus-within {
+.accent-swatch:focus-visible {
   outline: 2px solid var(--brand-fg);
   outline-offset: 3px;
-}
-/* Eigene Farbe: Farbkreis, bis eine gewählt ist. Das Feld des Farbwählers liegt unsichtbar darüber. */
-.accent-swatch.custom {
-  background: conic-gradient(#e5484d, #f0b040, #46c8d2, #2f6ae0, #b58cf0, #e5484d);
-}
-.accent-swatch.custom input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
 }
 
 /* Kleiner Monatskalender: die gezeigte Woche in einem Hauch des Akzents */
