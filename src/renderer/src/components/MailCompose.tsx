@@ -254,7 +254,7 @@ function ComposeForm({
           }}
         />
         <div style={{ flex: 1 }} />
-        <span className="compose-title">{t(TITLES[kind])}</span>
+        <span className="compose-title">{d.whole ? t('Entwurf') : t(TITLES[kind])}</span>
         {saved && (
           <span className={`compose-saved${d.status === 'error' ? ' error' : ''}`} title={d.status === 'error' ? d.error : undefined}>
             {saved}
