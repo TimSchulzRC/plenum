@@ -43,6 +43,8 @@ const PLACES: { kind: 'my' | 'recent' | 'shared'; label: Msg; icon: JSX.Element 
 // Über den Wechsel der Ansicht hinweg: was offen war, Teams und Websites je Konto
 let lastSel: Sel | null = null
 const sourceCache = new Map<string, DriveSources>()
+// Jüngste Anfrage je Konto: nur sie darf den Cache setzen oder leeren
+const sourceSeq = new Map<string, number>()
 let lastCollapsed: string[] = []
 let lastExpanded: string[] = []
 const treeCache = new Map<string, Children>()
@@ -176,15 +178,20 @@ export function FilesView(): JSX.Element {
     let alive = true
     for (const id of readyKey.split(',').filter(Boolean)) {
       if (reload === 0 && sourceCache.has(id)) continue
+      const seq = (sourceSeq.get(id) ?? 0) + 1
+      sourceSeq.set(id, seq)
+      const latest = () => sourceSeq.get(id) === seq
       api
         .getDriveSources(id)
         .then((s) => {
+          if (!latest()) return
           // Fehlschläge (etwa Graph noch nicht bereit) nicht merken: Beim nächsten Öffnen erneut laden
           if (s.error) sourceCache.delete(id)
           else sourceCache.set(id, s)
           if (alive) setSources((cur) => ({ ...cur, [id]: s }))
         })
         .catch((e) => {
+          if (!latest()) return
           sourceCache.delete(id)
           if (alive) setSources((cur) => ({ ...cur, [id]: { error: ipcErrorText(e) } }))
         })
