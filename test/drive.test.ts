@@ -343,12 +343,20 @@ test('Meine Dateien: Wurzel ohne parentReference bekommt die Bibliothek nachgefr
   const page = await listDrive(graph, { kind: 'my' })
   assert.deepEqual(page.folder, { driveId: 'b!mine', itemId: 'R', name: 'root', webUrl: 'https://contoso-my.sharepoint.com/personal/x/Documents' })
   assert.ok(calls.some((c) => c.url.includes('/children?') && /\$select=[^&]*remoteItem/.test(c.url)))
+  // Scheitert die Nachfrage, bleibt die Liste, nur ohne Ordner zum Hochladen
+  const down = fakeGraph([
+    [`${GRAPH}/me/drive/root/children`, () => ({ value: [{ id: 'x', name: 'a.txt', file: {}, parentReference: { driveId: 'b!mine' } }] })],
+    [`${GRAPH}/me/drive/root?`, () => ({ id: 'R', name: 'root' })]
+  ])
+  const partial = await listDrive(down.graph, { kind: 'my' })
+  assert.equal(partial.items.length, 1)
+  assert.equal(partial.folder, undefined)
 })
 
 test('Hochladen in den gezeigten Ordner, neuer Ordner mit Nummer bei gleichem Namen', async () => {
   const { graph, calls } = fakeGraph([
-    [/\/content\?/, () => ({ id: 'N1', parentReference: { driveId: 'b!d' } })],
-    // Nachfragen nach dem Upload scheitert: Der Upload zählt trotzdem
+    // Antwort ohne parentReference wie im Beispiel von Graph, Nachfragen scheitert: Der Upload zählt trotzdem
+    [/\/content\?/, () => ({ id: 'N1', name: 'a.txt' })],
     [`${GRAPH}/drives/b!d/items/N1?`, () => {
       throw Object.assign(new Error('graph 503'), { status: 503 })
     }],

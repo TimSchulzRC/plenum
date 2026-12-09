@@ -125,7 +125,7 @@ async function folderPage(graph: GraphRequest, base: string, meta?: any): Promis
   let folder = toFolder(m)
   // Die Wurzel einer Bibliothek nennt ihre Bibliothek nicht immer, dann diese selbst fragen
   if (!folder && typeof m?.id === 'string' && base.endsWith('/root')) {
-    const drive = await graph(`${base.slice(0, -'/root'.length)}?$select=id`)
+    const drive = await graph(`${base.slice(0, -'/root'.length)}?$select=id`).catch(() => null)
     if (typeof drive?.id === 'string') folder = { driveId: drive.id, itemId: m.id, name: m.name, webUrl: m.webUrl }
   }
   return { items: entries(list?.value), next: graphNext(list?.['@odata.nextLink']), folder }

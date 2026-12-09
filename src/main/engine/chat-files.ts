@@ -136,8 +136,9 @@ export async function uploadDriveFile(graph: GraphRequest, session: SessionReque
     done = last as DriveItem
   }
   const driveId = done?.parentReference?.driveId
-  if (!done?.id || !driveId) throw new Error(t('OneDrive hat den Upload nicht bestätigt'))
+  if (!done?.id) throw new Error(t('OneDrive hat den Upload nicht bestätigt'))
   if (!details) return done
+  if (!driveId) throw new Error(t('OneDrive hat den Upload nicht bestätigt'))
   // Die Upload-Antwort kennt webDavUrl und sharepointIds nicht
   return (await graph(`${GRAPH}/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(done.id)}?${ITEM_FIELDS}`)) as DriveItem
 }

@@ -47,6 +47,8 @@ let lastCollapsed: string[] = []
 let lastExpanded: string[] = []
 const treeCache = new Map<string, Children>()
 let visits = 0
+// Steigt mit „Neu laden“: Antworten älterer Baum-Anfragen gelten dann nicht mehr
+let treeGen = 0
 
 // Dateien aller Konten in OneDrive und SharePoint. Links je Konto die festen Orte, Teams und
 // SharePoint-Websites, rechts die Liste. Gastmandanten fehlen: Ihr Graph-Token gehört zum Heimatmandanten.
@@ -107,6 +109,7 @@ export function FilesView(): JSX.Element {
       const page = cachedPage(key)
       if (page && !page.next) return setNode(key, childFolders(page.items, collator))
       setNode(key, 'loading')
+      const gen = treeGen
       void (async () => {
         try {
           let p = await api.listDrive(accountId, loc)
@@ -114,11 +117,12 @@ export function FilesView(): JSX.Element {
             const more = await api.listDrive(accountId, loc, p.next)
             p = { ...p, items: [...p.items, ...more.items], next: more.next }
           }
+          if (gen !== treeGen) return
           // Den Baum direkt füllen: Ist die Ansicht inzwischen weg, hört niemand auf storePage
           setNode(key, childFolders(p.items, collator))
           storePage(key, p)
         } catch (e) {
-          setNode(key, { error: ipcErrorText(e) })
+          if (gen === treeGen) setNode(key, { error: ipcErrorText(e) })
         }
       })()
     },
@@ -176,10 +180,14 @@ export function FilesView(): JSX.Element {
         .getDriveSources(id)
         .then((s) => {
           // Fehlschläge (etwa Graph noch nicht bereit) nicht merken: Beim nächsten Öffnen erneut laden
-          if (!s.error) sourceCache.set(id, s)
+          if (s.error) sourceCache.delete(id)
+          else sourceCache.set(id, s)
           if (alive) setSources((cur) => ({ ...cur, [id]: s }))
         })
-        .catch((e) => alive && setSources((cur) => ({ ...cur, [id]: { error: ipcErrorText(e) } })))
+        .catch((e) => {
+          sourceCache.delete(id)
+          if (alive) setSources((cur) => ({ ...cur, [id]: { error: ipcErrorText(e) } }))
+        })
     }
     return () => {
       alive = false
@@ -189,6 +197,7 @@ export function FilesView(): JSX.Element {
   // Neu laden leert auch den Baum, aufgeklappte Ordner laden neu
   useEffect(() => {
     if (reload === 0) return
+    treeGen++
     treeCache.clear()
     setChildren({})
     for (const key of lastExpanded) {
