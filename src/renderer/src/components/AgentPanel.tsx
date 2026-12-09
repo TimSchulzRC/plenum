@@ -537,7 +537,8 @@ function Input({ running }: { running: boolean }): JSX.Element {
     if (!text.trim() && !pending.refs.length) return
     const value = text
     setText('')
-    if (!(await sendToAgent(value))) setText(value)
+    // Zurück nur in eine leere Eingabe, inzwischen Getipptes bleibt
+    if (!(await sendToAgent(value)) && !useAgent.getState().input) setText(value)
   }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (mention && picks.length) {
