@@ -3421,6 +3421,16 @@ button {
   color: var(--fg-3);
   margin-right: 6px;
 }
+/* „Entwurf gespeichert um 10:32“ wie in Outlook */
+.compose-saved {
+  font-size: 12px;
+  color: var(--fg-3);
+  margin-right: 6px;
+  white-space: nowrap;
+}
+.compose-saved.error {
+  color: var(--danger-fg);
+}
 .compose-fields {
   display: flex;
   flex-direction: column;

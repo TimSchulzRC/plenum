@@ -762,7 +762,10 @@ export function signatureForSend(html: string): { html: string; files: MailFile[
   const doc = document.implementation.createHTMLDocument('')
   doc.body.innerHTML = html
   const files: MailFile[] = []
-  const stamp = Date.now().toString(36)
+  // Aus dem Inhalt: Dieselbe Signatur gibt dieselben Content-IDs, so lädt ein Entwurf das Logo nur einmal hoch
+  let h = 0x811c9dc5
+  for (let i = 0; i < html.length; i++) h = Math.imul(h ^ html.charCodeAt(i), 0x01000193)
+  const stamp = (h >>> 0).toString(36)
   for (const img of doc.body.querySelectorAll('img')) {
     const m = (img.getAttribute('src') ?? '').match(/^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/=\s]+)$/)
     if (!m) continue

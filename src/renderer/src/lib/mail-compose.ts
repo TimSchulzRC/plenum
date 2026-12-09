@@ -1,0 +1,501 @@
+// Mails im Verfassen. Was im Formular steht, übersteht den Wechsel in eine andere Ansicht und einen Neustart
+// (localStorage) und liegt nach einer kurzen Pause als Entwurf unter „Entwürfe“, wie bei Outlook im Web.
+// Antworten kommen beim nächsten Öffnen der Mail unten wieder, Entwürfe aus dem Ordner öffnen sich zum
+// Weiterschreiben. Gespeichert wird nur, was sich seit dem letzten Mal geändert hat.
+
+import { create } from 'zustand'
+import DOMPurify from 'dompurify'
+import type { MailAddress, MailDraftBody, MailDraftSave, MailFile, MailMessage, MailReplyKind, MailSendStats } from '@shared/types'
+import { t } from '@shared/i18n'
+import { api } from '../api'
+import type { Attendee } from '../components/AttendeesInput'
+import type { SignatureChoice } from '../components/ComposeSignature'
+import { ipcErrorText, parseAttendees } from './calendar'
+import { replyDraft } from './mail'
+import { mailHtmlForSend } from './mail-editor'
+import { cleanSignature, signatureForSend } from './mail-html'
+
+export type ComposeKind = 'new' | MailReplyKind
+
+export interface ComposeFile {
+  key: string
+  name: string
+  contentType: string
+  size: number
+  // Base64, bis die Datei am Entwurf hängt. Im localStorage nie.
+  data?: string
+}
+
+export interface ComposeDraft {
+  cid: string
+  accountId: string
+  kind: ComposeKind
+  // Beantwortete oder weitergeleitete Mail: zum Anlegen des Entwurfs und um die Antwort beim nächsten
+  // Öffnen der Mail wieder unten zu zeigen
+  sourceId?: string
+  // Kopf der ursprünglichen Mail für die Vorschau unter dem Formular
+  quote?: { from?: MailAddress; received: number; subject: string; preview: string }
+  // Entwurf unter „Entwürfe“, sobald gespeichert
+  draftId?: string
+  // Zitat, das Exchange beim Anlegen der Antwort geliefert hat (siehe MailDraftBody)
+  template?: string
+  // Entwurf, der nicht aus der App stammt: Der ganze Text samt Zitat steht im Feld
+  whole?: boolean
+  // Stand auf dem Server nach dem letzten Speichern (ms)
+  modified?: number
+  to: Attendee[]
+  cc: Attendee[]
+  toText: string
+  ccText: string
+  showCc: boolean
+  subject: string
+  html: string
+  text: string
+  files: ComposeFile[]
+  sig?: SignatureChoice
+  // Anhänge am Entwurf: Schlüssel (Datei oder sig:<Content-ID>) → ID am Server
+  uploaded: Record<string, string>
+  // Was zuletzt gespeichert wurde, um nur Änderungen zu schicken
+  savedBody?: string
+  savedHead?: string
+  // Erst wenn man etwas geändert hat, gibt es einen Entwurf
+  touched: boolean
+  // Verworfen: Das Formular ist zu, der Entwurf auf dem Server wird noch gelöscht
+  discarded?: boolean
+  status?: 'saving' | 'saved' | 'error'
+  error?: string
+  savedAt?: number
+  updated: number
+  rev: number
+}
+
+interface Storage {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+}
+
+const STORAGE_KEY = 'mail.compose'
+const MAX_AGE = 30 * 86_400_000
+export const SAVE_DELAY = 1500
+
+const storage: Storage | undefined = typeof localStorage === 'undefined' ? undefined : localStorage
+
+export function loadCompose(s: Storage | undefined, now = Date.now()): Record<string, ComposeDraft> {
+  try {
+    const raw: unknown = JSON.parse(s?.getItem(STORAGE_KEY) ?? '[]')
+    if (!Array.isArray(raw)) return {}
+    const out: Record<string, ComposeDraft> = {}
+    for (const d of raw as ComposeDraft[]) {
+      if (!d || typeof d.cid !== 'string' || typeof d.accountId !== 'string' || typeof d.html !== 'string' || !d.touched) continue
+      if (!(d.updated > now - MAX_AGE)) continue
+      // Dateien ohne Inhalt, die noch nicht am Entwurf hingen, sind verloren
+      const files = (Array.isArray(d.files) ? d.files : []).filter((f) => d.uploaded?.[f.key])
+      out[d.cid] = { ...d, files, uploaded: d.uploaded ?? {}, status: undefined, error: undefined, discarded: undefined }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+export function saveCompose(s: Storage | undefined, items: Record<string, ComposeDraft>): void {
+  if (!s) return
+  const list = Object.values(items)
+    .filter((d) => d.touched && !d.discarded)
+    .map((d) => ({ ...d, files: d.files.map(({ data: _data, ...f }) => f), status: undefined, error: undefined }))
+  try {
+    s.setItem(STORAGE_KEY, JSON.stringify(list))
+  } catch {
+    // Zu groß (lange Zitate): ohne Zitat. Der Entwurf lebt dann weiter, nur die Antwort darüber nicht.
+    try {
+      s.setItem(STORAGE_KEY, JSON.stringify(list.map(({ template: _t, ...d }) => d)))
+    } catch {
+      /* Dann bleibt es bis zum Beenden im Speicher, auf dem Server liegt der Entwurf ohnehin */
+    }
+  }
+}
+
+export const useCompose = create<{ items: Record<string, ComposeDraft>; created: { accountId: string; n: number } | null }>(() => ({
+  items: loadCompose(storage),
+  created: null
+}))
+
+export const getCompose = (cid: string): ComposeDraft | undefined => useCompose.getState().items[cid]
+
+let persistTimer: ReturnType<typeof setTimeout> | undefined
+function persistNow(): void {
+  if (persistTimer !== undefined) clearTimeout(persistTimer)
+  persistTimer = undefined
+  saveCompose(storage, useCompose.getState().items)
+}
+function persist(): void {
+  if (persistTimer !== undefined) clearTimeout(persistTimer)
+  persistTimer = setTimeout(persistNow, 400)
+}
+if (typeof window !== 'undefined') window.addEventListener('beforeunload', persistNow)
+
+function put(d: ComposeDraft): void {
+  useCompose.setState((s) => ({ items: { ...s.items, [d.cid]: d } }))
+  persist()
+}
+
+function patch(cid: string, p: Partial<ComposeDraft>): ComposeDraft | undefined {
+  const cur = getCompose(cid)
+  if (!cur) return undefined
+  const next = { ...cur, ...p }
+  put(next)
+  return next
+}
+
+function drop(cid: string): void {
+  useCompose.setState((s) => {
+    const items = { ...s.items }
+    delete items[cid]
+    return { items }
+  })
+  persist()
+}
+
+const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
+
+function blank(accountId: string, kind: ComposeKind): ComposeDraft {
+  return { cid: newId(), accountId, kind, to: [], cc: [], toText: '', ccText: '', showCc: false, subject: '', html: '', text: '', files: [], uploaded: {}, touched: false, updated: Date.now(), rev: 0 }
+}
+
+// Neue Mail, oder Antwort mit den Empfängern und dem Betreff, die Outlook vorschlägt. me: eigene Adressen.
+export function startCompose(o: { kind: 'new'; accountId: string } | { kind: MailReplyKind; accountId: string; source: MailMessage; me: string[] }): string {
+  const d = blank(o.accountId, o.kind)
+  if (o.kind !== 'new') {
+    const s = o.source
+    const initial = replyDraft(s, o.kind, o.me)
+    // Empfänger als Chips, mit dem Namen aus der beantworteten Mail
+    const known = [s.from, ...(s.replyTo ?? []), ...s.to, ...s.cc]
+    const chips = (list: string[]): Attendee[] =>
+      list.map((address) => ({ address, name: known.find((a) => a?.address.toLowerCase() === address.toLowerCase())?.name || undefined }))
+    Object.assign(d, {
+      sourceId: s.id,
+      quote: { from: s.from, received: s.received, subject: s.subject, preview: s.preview },
+      to: chips(initial.to),
+      cc: chips(initial.cc),
+      showCc: initial.cc.length > 0,
+      subject: initial.subject
+    })
+  }
+  put(d)
+  return d.cid
+}
+
+// Eingaben übernehmen. Ab der ersten Änderung gibt es einen Entwurf, gespeichert nach SAVE_DELAY Ruhe.
+export function updateCompose(cid: string, p: Partial<Pick<ComposeDraft, 'to' | 'cc' | 'toText' | 'ccText' | 'showCc' | 'subject' | 'html' | 'text' | 'files' | 'sig'>>, touch = true): void {
+  const cur = getCompose(cid)
+  if (!cur || cur.discarded) return
+  patch(cid, { ...p, touched: cur.touched || touch, updated: Date.now(), rev: cur.rev + 1 })
+  if (cur.touched || touch) schedule(cid)
+}
+
+// ---------- Speichern ----------
+
+const timers = new Map<string, ReturnType<typeof setTimeout>>()
+const chains = new Map<string, Promise<void>>()
+
+function clearTimer(cid: string): void {
+  const timer = timers.get(cid)
+  if (timer !== undefined) clearTimeout(timer)
+  timers.delete(cid)
+}
+
+function schedule(cid: string): void {
+  clearTimer(cid)
+  timers.set(
+    cid,
+    setTimeout(() => {
+      timers.delete(cid)
+      // Fehler stehen am Entwurf (status), der nächste Versuch kommt mit der nächsten Änderung
+      void saveDraft(cid).catch(() => undefined)
+    }, SAVE_DELAY)
+  )
+}
+
+// Nacheinander je Entwurf, sonst entstünde er doppelt
+function queue(cid: string, fn: () => Promise<void>): Promise<void> {
+  const next = (chains.get(cid) ?? Promise.resolve()).catch(() => undefined).then(fn)
+  chains.set(cid, next)
+  void next
+    .catch(() => undefined)
+    .finally(() => {
+      if (chains.get(cid) === next) chains.delete(cid)
+    })
+  return next
+}
+
+// Wartet, bis laufende Speichervorgänge fertig sind
+export const settled = (cid: string): Promise<void> => (chains.get(cid) ?? Promise.resolve()).catch(() => undefined)
+
+export function saveDraft(cid: string): Promise<void> {
+  clearTimer(cid)
+  return queue(cid, () => saveOnce(cid))
+}
+
+// Was unter dem Text als Signatur steht: nur die dieses Kontos
+function signatureHtml(d: ComposeDraft): string {
+  return !d.whole && d.sig?.name && d.sig.accountId === d.accountId ? cleanSignature({ html: d.sig.html, text: '' }) : ''
+}
+
+// Ganzer Text eines fremden Entwurfs: so wie im Feld, ohne Skripte
+export const wholeForSave = (html: string): string => DOMPurify.sanitize(html)
+
+export function draftBody(d: ComposeDraft): { body: MailDraftBody; sigFiles: MailFile[]; signature: boolean } {
+  if (d.whole) return { body: { whole: wholeForSave(d.html) }, sigFiles: [], signature: false }
+  const sig = signatureHtml(d)
+  const sent = sig ? signatureForSend(sig) : undefined
+  const html = d.html ? mailHtmlForSend(d.html) : ''
+  return { body: { html: html || undefined, text: d.text, signature: sent?.html }, sigFiles: sent?.files ?? [], signature: !!sent }
+}
+
+export function recipients(d: Pick<ComposeDraft, 'to' | 'cc' | 'toText' | 'ccText'>): { to: string[]; cc: string[] } {
+  const list = (chips: Attendee[], text: string) => {
+    const addrs = chips.map((a) => a.address)
+    return [...addrs, ...parseAttendees(text).valid.filter((v) => !addrs.some((c) => c.toLowerCase() === v.toLowerCase()))]
+  }
+  return { to: list(d.to, d.toText), cc: list(d.cc, d.ccText) }
+}
+
+// Welche Anhänge hochzuladen und welche am Entwurf zu löschen sind
+export function attachmentPlan(d: Pick<ComposeDraft, 'files' | 'uploaded'>, sigFiles: MailFile[]): { add: MailDraftSave['add']; remove: string[] } {
+  const want: { key: string; name: string; contentType: string; data?: string; contentId?: string }[] = [
+    ...d.files,
+    ...sigFiles.map((f) => ({ ...f, key: `sig:${f.contentId}` }))
+  ]
+  const add = want.flatMap((w) =>
+    !d.uploaded[w.key] && w.data ? [{ key: w.key, name: w.name, contentType: w.contentType, data: w.data, ...(w.contentId ? { contentId: w.contentId } : {}) }] : []
+  )
+  const keys = new Set(want.map((w) => w.key))
+  const remove = Object.entries(d.uploaded)
+    .filter(([k]) => !keys.has(k))
+    .map(([, id]) => id)
+  return { add, remove }
+}
+
+function head(d: ComposeDraft): { to: string[]; cc: string[]; subject?: string } {
+  // Bei Antworten setzt Exchange den Betreff, das Feld ist dort fest
+  return { ...recipients(d), ...(d.kind === 'new' ? { subject: d.subject } : {}) }
+}
+
+async function saveOnce(cid: string, force = false): Promise<void> {
+  const d = getCompose(cid)
+  if (!d || d.discarded || !(d.touched || force)) return
+  const { body, sigFiles } = draftBody(d)
+  const bodyKey = JSON.stringify(body)
+  const h = head(d)
+  const headKey = JSON.stringify(h)
+  const plan = attachmentPlan(d, sigFiles)
+  const first = !d.draftId
+  if (!first && bodyKey === d.savedBody && headKey === d.savedHead && !plan.add.length && !plan.remove.length) {
+    if (d.status === 'error') patch(cid, { status: 'saved', error: undefined })
+    return
+  }
+  const rev = d.rev
+  patch(cid, { status: 'saving' })
+  const save: MailDraftSave = {
+    ...(d.draftId ? { id: d.draftId } : {}),
+    kind: d.kind,
+    ...(first && d.sourceId ? { source: d.sourceId } : {}),
+    ...h,
+    ...(first || bodyKey !== d.savedBody ? { body: d.template && !('whole' in body) ? { ...body, template: d.template } : body } : {}),
+    add: plan.add,
+    remove: plan.remove
+  }
+  try {
+    const r = await api.saveMailDraft(d.accountId, save)
+    const cur = getCompose(cid)
+    if (!cur) return
+    const uploaded = { ...cur.uploaded, ...r.added }
+    if (!r.error) for (const [k, id] of Object.entries(uploaded)) if (plan.remove.includes(id)) delete uploaded[k]
+    // Hochgeladene Dateien brauchen ihren Inhalt nicht mehr
+    const files = cur.files.map((f) => (uploaded[f.key] && f.data ? { ...f, data: undefined } : f))
+    patch(cid, {
+      draftId: r.id,
+      template: cur.template ?? r.template,
+      modified: r.modified ?? cur.modified,
+      uploaded,
+      files,
+      ...(r.error ? {} : { savedBody: bodyKey, savedHead: headKey }),
+      status: r.error ? 'error' : 'saved',
+      error: r.error,
+      savedAt: Date.now()
+    })
+    if (first) useCompose.setState((s) => ({ created: { accountId: d.accountId, n: (s.created?.n ?? 0) + 1 } }))
+    // Verworfen, während das Anlegen lief: den neuen Entwurf gleich wieder weg
+    if (cur.discarded) return
+    if (cur.rev !== rev) schedule(cid)
+  } catch (e) {
+    patch(cid, { status: 'error', error: ipcErrorText(e) })
+    throw e
+  }
+}
+
+// Formular geschlossen, ohne zu senden oder zu verwerfen (andere Mail, andere Ansicht): Geändertes gleich
+// speichern, ein unberührtes Formular fällt weg
+export function releaseCompose(cid: string): void {
+  const d = getCompose(cid)
+  if (!d) return
+  if (!d.touched) {
+    clearTimer(cid)
+    drop(cid)
+    return
+  }
+  void saveDraft(cid).catch(() => undefined)
+}
+
+// Verwerfen: Formular zu und den Entwurf in „Gelöschte Elemente“, wie Outlook
+export async function discardCompose(cid: string): Promise<void> {
+  const d = getCompose(cid)
+  if (!d) return
+  clearTimer(cid)
+  patch(cid, { discarded: true })
+  await settled(cid)
+  const cur = getCompose(cid)
+  drop(cid)
+  if (cur?.draftId) {
+    await api.deleteMail(cur.accountId, cur.draftId).catch(() => undefined)
+    useCompose.setState((s) => ({ created: { accountId: cur.accountId, n: (s.created?.n ?? 0) + 1 } }))
+  }
+}
+
+// Anderes Konto für eine neue Mail: Der Entwurf zieht um, der im alten Postfach geht weg
+export async function changeComposeAccount(cid: string, accountId: string): Promise<void> {
+  const d = getCompose(cid)
+  if (!d || d.accountId === accountId) return
+  clearTimer(cid)
+  await settled(cid)
+  const cur = getCompose(cid)
+  if (!cur) return
+  const old = cur.draftId ? { accountId: cur.accountId, id: cur.draftId } : undefined
+  // Dateien, die schon am alten Entwurf hingen, haben keinen Inhalt mehr hier: Sie fallen weg
+  const files = cur.files.filter((f) => f.data)
+  patch(cid, { accountId, draftId: undefined, template: undefined, modified: undefined, uploaded: {}, files, savedBody: undefined, savedHead: undefined, sig: undefined, rev: cur.rev + 1 })
+  if (old) void api.deleteMail(old.accountId, old.id).catch(() => undefined)
+  if (cur.touched) schedule(cid)
+}
+
+// Senden: letzter Stand in den Entwurf, dann den Entwurf verschicken. Scheitert es, bleibt er unter „Entwürfe“.
+export async function sendCompose(cid: string): Promise<void> {
+  clearTimer(cid)
+  await settled(cid)
+  await queue(cid, () => saveOnce(cid, true))
+  const d = getCompose(cid)
+  if (!d) return
+  if (d.status === 'error' || !d.draftId) throw new Error(d.error ?? t('Kein Entwurf angelegt'))
+  const { to, cc } = recipients(d)
+  const stats: MailSendStats = { kind: d.kind, recipients: to.length + cc.length, attachments: d.files.length, signature: !!signatureHtml(d) }
+  await api.sendMailDraft(d.accountId, d.draftId, stats)
+  drop(cid)
+  useCompose.setState((s) => ({ created: { accountId: d.accountId, n: (s.created?.n ?? 0) + 1 } }))
+}
+
+// ---------- Wieder öffnen ----------
+
+const isGone = (e: unknown) => /\b404\b|ErrorItemNotFound|not found/i.test(String((e as Error)?.message ?? e))
+
+// Ist der gespeicherte Stand noch der auf dem Server? Sonst hat jemand den Entwurf anderswo geändert,
+// gesendet oder gelöscht. 'offline': Server nicht erreichbar, der eigene Stand gilt.
+async function serverState(d: ComposeDraft): Promise<{ state: 'same' | 'changed' | 'gone' | 'offline'; message?: MailMessage }> {
+  if (!d.draftId) return { state: 'same' }
+  try {
+    const m = await api.getMail(d.accountId, d.draftId)
+    if (!m.isDraft) return { state: 'gone' }
+    return { state: m.modified && d.modified && m.modified !== d.modified ? 'changed' : 'same', message: m }
+  } catch (e) {
+    return { state: isGone(e) ? 'gone' : 'offline' }
+  }
+}
+
+// Antwort auf diese Mail, die noch offen ist. Hat jemand den Entwurf inzwischen anderswo gesendet,
+// gelöscht oder geändert, gilt der eigene Stand nicht mehr.
+export async function resumeReply(accountId: string, sourceId: string): Promise<string | undefined> {
+  const list = Object.values(useCompose.getState().items)
+    .filter((d) => d.accountId === accountId && d.sourceId === sourceId && d.touched && !d.discarded)
+    .sort((a, b) => b.updated - a.updated)
+  const d = list[0]
+  if (!d) return undefined
+  await settled(d.cid)
+  const cur = getCompose(d.cid)
+  if (!cur || cur.discarded) return undefined
+  const { state } = await serverState(cur)
+  if (state === 'same' || state === 'offline') return cur.cid
+  drop(cur.cid)
+  return undefined
+}
+
+// Eingefügter Text aus dem Feld eines Entwurfs, der nicht aus der App stammt: ohne Stile, die die ganze
+// App umfärben würden
+export function editorHtml(m: Pick<MailMessage, 'body' | 'bodyType'>): string {
+  if (m.bodyType === 'text') return m.body.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r?\n/g, '<br>')
+  return DOMPurify.sanitize(m.body, { FORBID_TAGS: ['style', 'link', 'meta', 'title', 'base'] })
+}
+
+export function fromServer(m: MailMessage): ComposeDraft {
+  const chips = (list: MailAddress[]): Attendee[] => list.filter((a) => a.address).map((a) => ({ address: a.address, name: a.name }))
+  const files = m.attachments.filter((a) => !a.isInline).map((a) => ({ key: `srv:${a.id}`, name: a.name, contentType: a.contentType ?? 'application/octet-stream', size: a.size }))
+  const d: ComposeDraft = {
+    ...blank(m.accountId, 'new'),
+    draftId: m.id,
+    whole: true,
+    modified: m.modified,
+    to: chips(m.to),
+    cc: chips(m.cc),
+    showCc: m.cc.length > 0,
+    subject: m.subject === t('(Kein Betreff)') ? '' : m.subject,
+    html: editorHtml(m),
+    files,
+    uploaded: Object.fromEntries(files.map((f) => [f.key, f.key.slice(4)])),
+    touched: true
+  }
+  // So wie er ist, gilt er als gespeichert: Erst eine Änderung schreibt ihn neu
+  d.savedBody = JSON.stringify(draftBody(d).body)
+  d.savedHead = JSON.stringify(head(d))
+  return d
+}
+
+// Entwurf aus dem Ordner „Entwürfe“ zum Weiterschreiben: der eigene Stand, wenn er noch der auf dem
+// Server ist, sonst der Entwurf, wie er auf dem Server liegt
+export async function openServerDraft(accountId: string, draftId: string): Promise<string> {
+  const own = Object.values(useCompose.getState().items).find((d) => d.accountId === accountId && d.draftId === draftId && !d.discarded)
+  if (own) {
+    await settled(own.cid)
+    const cur = getCompose(own.cid)
+    if (cur && !cur.discarded) {
+      const { state, message } = await serverState(cur)
+      if (state === 'same' || state === 'offline') return cur.cid
+      drop(cur.cid)
+      if (state === 'changed' && message) {
+        const d = fromServer(message)
+        put(d)
+        return d.cid
+      }
+      throw new Error(t('Den Entwurf gibt es nicht mehr'))
+    }
+  }
+  const d = fromServer(await api.getMail(accountId, draftId))
+  put(d)
+  return d.cid
+}
+
+// Entwurf in der Liste gelöscht oder archiviert: Die Antwort dazu kommt nicht wieder
+export function forgetDraft(accountId: string, draftId: string): void {
+  for (const d of Object.values(useCompose.getState().items)) {
+    if (d.accountId !== accountId || d.draftId !== draftId) continue
+    clearTimer(d.cid)
+    drop(d.cid)
+  }
+}
+
+// Beim Start der Mail-Ansicht: Was noch nicht auf dem Server liegt (App vor dem Speichern beendet), nachholen
+export function savePending(ready: (accountId: string) => boolean): void {
+  for (const d of Object.values(useCompose.getState().items)) {
+    if (!d.touched || d.discarded || !ready(d.accountId) || chains.has(d.cid) || timers.has(d.cid)) continue
+    const { body, sigFiles } = draftBody(d)
+    const dirty = !d.draftId || JSON.stringify(body) !== d.savedBody || JSON.stringify(head(d)) !== d.savedHead || attachmentPlan(d, sigFiles).add.length > 0
+    if (dirty) void saveDraft(d.cid).catch(() => undefined)
+  }
+}

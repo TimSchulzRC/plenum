@@ -21,10 +21,10 @@ import {
   mailPageApi,
   mailQueryUrl,
   messageActionUrl,
+  modifiedUrl,
   messageUrl,
   mailEventUrl,
   messagesUrl,
-  newDraftBody,
   NO_MAIL_TOKEN,
   REACT_TO_ITEM_URL,
   reactToItemBody,
@@ -32,8 +32,6 @@ import {
   reactionsUrl,
   ownAddressUrl,
   pascalize,
-  recipientsPatch,
-  replyDraftBody,
   replyUrl,
   sentSinceUrl,
   tokenValid,
@@ -42,7 +40,7 @@ import {
   type MailApi,
   type MailQuery
 } from './mail'
-import type { EventResponse, OutOfOffice, MailDraft, MailFile, MailFolderKind, MailReactionType, MailReplyKind, NewCalendarEvent } from '@shared/types'
+import type { EventResponse, OutOfOffice, MailFile, MailFolderKind, MailReactionType, MailReplyKind, NewCalendarEvent } from '@shared/types'
 import { msg, t } from '@shared/i18n'
 
 export class ApiError extends Error {
@@ -732,15 +730,26 @@ export class TeamsApi {
     return this.mail((api) => [messageActionUrl(api, id, 'move'), { method: 'POST', body: { destinationId: folderName(api, destination) } }])
   }
 
-  // Entwurf: neue Mail oder Antwort/Weiterleitung mit Zitat, bei Antworten danach die Empfänger
-  async createMailDraft(draft: MailDraft, reply?: { id: string; kind: MailReplyKind }): Promise<string> {
+  // Entwurf anlegen: neue Mail (body aus newDraftBody) oder Antwort/Weiterleitung mit Zitat (replyDraftBody).
+  // Gibt die angelegte Nachricht zurück, mit id, body und lastModifiedDateTime.
+  async createMailDraft(body: Record<string, unknown>, reply?: { id: string; kind: MailReplyKind }): Promise<any> {
     const res = reply
-      ? await this.mail((api) => [messageActionUrl(api, reply.id, CREATE_REPLY[api][reply.kind]), { method: 'POST', body: replyDraftBody(draft, reply.kind) }])
-      : await this.mail((api) => [`${MAIL_BASE[api]}/messages`, { method: 'POST', body: newDraftBody(draft) }])
+      ? await this.mail((api) => [messageActionUrl(api, reply.id, CREATE_REPLY[api][reply.kind]), { method: 'POST', body }])
+      : await this.mail((api) => [`${MAIL_BASE[api]}/messages`, { method: 'POST', body }])
     if (!res?.id) throw new ApiError(0, t('Kein Entwurf angelegt'))
-    const id = String(res.id)
-    if (reply) await this.mail((api) => [messageActionUrl(api, id), { method: 'PATCH', body: recipientsPatch(draft) }])
-    return id
+    return res
+  }
+
+  patchMail(id: string, body: Record<string, unknown>): Promise<any> {
+    return this.mail((api) => [messageActionUrl(api, id), { method: 'PATCH', body }])
+  }
+
+  mailModified(id: string): Promise<any> {
+    return this.mail((api) => [modifiedUrl(api, id)])
+  }
+
+  deleteMailAttachment(draftId: string, attachmentId: string): Promise<any> {
+    return this.mail((api) => [messageActionUrl(api, draftId, `attachments/${encodeURIComponent(attachmentId)}`), { method: 'DELETE' }])
   }
 
   addMailAttachment(draftId: string, file: MailFile): Promise<any> {

@@ -84,14 +84,9 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   setChatMuted: ([accountId, conversationId, muted], ctx) => ({ event: muted ? 'chat_muted' : 'chat_unmuted', props: { conversation_kind: ctx.conversationKind(accountId, conversationId) } }),
   markActivityRead: () => ({ event: 'activity_marked_read' }),
   markActivityItemRead: () => ({ event: 'activity_item_opened' }),
-  sendMail: ([, draft, reply]) => ({
+  sendMailDraft: ([, , stats]) => ({
     event: 'mail_sent',
-    props: {
-      kind: reply?.kind ?? 'new',
-      recipients: draft.to.length + draft.cc.length,
-      attachments: draft.attachments.filter((f) => !f.contentId).length,
-      signature: !!draft.signature
-    }
+    props: { kind: stats.kind, recipients: stats.recipients, attachments: stats.attachments, signature: stats.signature }
   }),
   deleteMail: () => ({ event: 'mail_deleted' }),
   archiveMail: () => ({ event: 'mail_archived' }),

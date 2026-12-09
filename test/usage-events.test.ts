@@ -98,16 +98,11 @@ test('Termin gelöscht: ohne Konto oder Termin-ID', () => {
 })
 
 test('Mail gesendet: Art und Anzahl, nie Adressen, Betreff, Text oder Dateinamen', () => {
-  const draft = { to: ['kim@fabrikam.de'], cc: ['robin@fabrikam.de'], subject: 'Geheim', text: 'Vertraulich', attachments: [{ name: 'plan.pdf', contentType: 'application/pdf', data: 'AAA' }] }
-  const spec = usageFor('sendMail', ['acc-1', draft, { id: 'AAMk', kind: 'replyAll' }], ctx)
+  const spec = usageFor('sendMailDraft', ['acc-1', 'AAMkGeheim', { kind: 'replyAll', recipients: 2, attachments: 1, signature: false }], ctx)
   assert.deepEqual(spec, { event: 'mail_sent', props: { kind: 'replyAll', recipients: 2, attachments: 1, signature: false } })
-  assert.doesNotMatch(JSON.stringify(spec), /fabrikam|Geheim|Vertraulich|plan|AAMk|acc-1/)
-  // Mit Signatur: nur ob, nie der Inhalt. Das Logo zählt nicht als Anhang.
-  const signed = { ...draft, signature: '<p>Alex Beispiel · Contoso GmbH</p>', attachments: [...draft.attachments, { name: 'logo.png', contentType: 'image/png', data: 'BBB', contentId: 'logo@x' }] }
-  const s2 = usageFor('sendMail', ['acc-1', signed], ctx)
-  assert.deepEqual(s2?.props, { kind: 'new', recipients: 2, attachments: 1, signature: true })
-  assert.doesNotMatch(JSON.stringify(s2), /Alex|Contoso|logo/)
-  assert.equal(usageFor('sendMail', ['acc-1', draft], ctx)?.props?.kind, 'new')
+  assert.doesNotMatch(JSON.stringify(spec), /AAMk|acc-1/)
+  // Entwürfe speichern zählt nicht
+  assert.equal(usageFor('saveMailDraft', ['acc-1', { kind: 'new', to: ['kim@fabrikam.de'], cc: [], add: [], remove: [] }], ctx), null)
 })
 
 test('Ton im Anruf: Stummschalten zählt jedes Mal, der Lautstärkeregler höchstens einmal pro Minute', () => {

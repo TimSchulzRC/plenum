@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { attachmentPlan, loadCompose, recipients, saveCompose, type ComposeDraft } from '../src/renderer/src/lib/mail-compose.ts'
+
+function memoryStorage(limit = Infinity) {
+  const data = new Map<string, string>()
+  return {
+    data,
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      if (v.length > limit) throw new Error('QuotaExceededError')
+      data.set(k, v)
+    }
+  }
+}
+
+const NOW = Date.UTC(2026, 11, 9, 12)
+
+function draft(p: Partial<ComposeDraft> = {}): ComposeDraft {
+  return {
+    cid: 'c1',
+    accountId: 'a',
+    kind: 'reply',
+    sourceId: 'AAMkQuelle',
+    to: [{ address: 'kim@fabrikam.de', name: 'Kim' }],
+    cc: [],
+    toText: '',
+    ccText: '',
+    showCc: false,
+    subject: 'AW: Angebot',
+    html: '<div>Passt</div>',
+    text: 'Passt',
+    files: [],
+    uploaded: {},
+    touched: true,
+    updated: NOW,
+    rev: 3,
+    ...p
+  }
+}
+
+test('Angefangene Mails überstehen den Neustart, ohne Dateiinhalt und Status', () => {
+  const s = memoryStorage()
+  const d = draft({
+    draftId: 'AAMkEntwurf',
+    template: '<html><body><hr>Zitat</body></html>',
+    files: [
+      { key: 'f1', name: 'plan.pdf', contentType: 'application/pdf', size: 3, data: 'AAA' },
+      { key: 'f2', name: 'neu.pdf', contentType: 'application/pdf', size: 3, data: 'BBB' }
+    ],
+    uploaded: { f1: 'att-1' },
+    status: 'saving'
+  })
+  saveCompose(s, { c1: d, c2: draft({ cid: 'c2', touched: false }), c3: draft({ cid: 'c3', discarded: true }) })
+  assert.doesNotMatch(s.data.get('mail.compose')!, /AAA|BBB/)
+  const back = loadCompose(s, NOW)
+  assert.deepEqual(Object.keys(back), ['c1'])
+  // Die hochgeladene Datei bleibt (ohne Inhalt), die noch nicht hochgeladene ist verloren
+  assert.deepEqual(back.c1.files, [{ key: 'f1', name: 'plan.pdf', contentType: 'application/pdf', size: 3 }])
+  assert.equal(back.c1.draftId, 'AAMkEntwurf')
+  assert.equal(back.c1.template, '<html><body><hr>Zitat</body></html>')
+  assert.equal(back.c1.status, undefined)
+})
+
+test('Zu groß für den Speicher: ohne Zitat, alte und kaputte Einträge fallen weg', () => {
+  const s = memoryStorage(2000)
+  saveCompose(s, { c1: draft({ template: 'x'.repeat(5000) }) })
+  const back = loadCompose(s, NOW)
+  assert.equal(back.c1.template, undefined)
+  assert.equal(back.c1.html, '<div>Passt</div>')
+  s.setItem('mail.compose', JSON.stringify([draft({ updated: NOW - 31 * 86_400_000 }), { cid: 1 }, null]))
+  assert.deepEqual(loadCompose(s, NOW), {})
+  s.setItem('mail.compose', '{kaputt')
+  assert.deepEqual(loadCompose(s, NOW), {})
+  assert.deepEqual(loadCompose(undefined, NOW), {})
+})
+
+test('Anhänge: nur Neues hochladen, Entferntes am Entwurf löschen, Signaturbilder einmal', () => {
+  const logo = { name: 'signatur-1.png', contentType: 'image/png', data: 'LOGO', contentId: 'signatur-1-abc@te' }
+  const d = draft({
+    files: [
+      { key: 'f1', name: 'plan.pdf', contentType: 'application/pdf', size: 3 },
+      { key: 'f2', name: 'neu.pdf', contentType: 'application/pdf', size: 3, data: 'BBB' }
+    ],
+    uploaded: { f1: 'att-1', gone: 'att-9', 'sig:signatur-1-abc@te': 'att-2' }
+  })
+  const plan = attachmentPlan(d, [logo])
+  assert.deepEqual(plan.add, [{ key: 'f2', name: 'neu.pdf', contentType: 'application/pdf', data: 'BBB' }])
+  assert.deepEqual(plan.remove, ['att-9'])
+  // Andere Signatur: altes Logo weg, neues hoch
+  const other = { ...logo, data: 'NEU', contentId: 'signatur-1-xyz@te' }
+  const p2 = attachmentPlan({ files: [], uploaded: { 'sig:signatur-1-abc@te': 'att-2' } }, [other])
+  assert.deepEqual(p2.add, [{ key: 'sig:signatur-1-xyz@te', name: 'signatur-1.png', contentType: 'image/png', data: 'NEU', contentId: 'signatur-1-xyz@te' }])
+  assert.deepEqual(p2.remove, ['att-2'])
+})
+
+test('Empfänger: Chips und getippte Adressen, ohne Doppelte', () => {
+  const r = recipients(draft({ toText: 'KIM@fabrikam.de, robin@fabrikam.de', ccText: 'kein-mail' }))
+  assert.deepEqual(r, { to: ['kim@fabrikam.de', 'robin@fabrikam.de'], cc: [] })
+})

@@ -50,6 +50,8 @@ export const MailEditor = forwardRef<
   MailEditorHandle,
   {
     placeholder: string
+    // Text beim Öffnen, etwa aus einem gespeicherten Entwurf (HTML wie im Feld)
+    initialHtml?: string
     autoFocus?: boolean
     disabled?: boolean
     // html wie im Feld, text als Klartext (für die Anzeige im Verlauf)
@@ -57,10 +59,10 @@ export const MailEditor = forwardRef<
     // Eingefügte oder hineingezogene Dateien ohne Text: als Anhang
     onFiles: (files: File[]) => void
   }
->(function MailEditor({ placeholder, autoFocus, disabled, onChange, onFiles }, ref) {
+>(function MailEditor({ placeholder, initialHtml, autoFocus, disabled, onChange, onFiles }, ref) {
   const el = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState<Partial<Record<State | 'link', boolean>>>({})
-  const [empty, setEmpty] = useState(true)
+  const [empty, setEmpty] = useState(!initialHtml)
   // Strg+Umschalt+V: nur den Text einfügen
   const plainPaste = useRef(false)
   const dragging = useRef(false)
@@ -70,6 +72,7 @@ export const MailEditor = forwardRef<
 
   useImperativeHandle(ref, () => ({ focus: () => el.current?.focus() }), [])
   useEffect(() => {
+    if (initialHtml && el.current) el.current.innerHTML = initialHtml
     if (autoFocus) el.current?.focus()
   }, [])
 

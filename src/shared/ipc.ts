@@ -19,7 +19,9 @@ import type {
   DriveSources,
   NewCalendarEvent,
   MailAttachmentsSaved,
-  MailDraft,
+  MailDraftSave,
+  MailDraftSaved,
+  MailSendStats,
   MailFolder,
   MailSignatures,
   MailMessage,
@@ -161,7 +163,10 @@ export interface ApiMethods {
   // Eigene Reaktion setzen, ändern oder mit null entfernen. Gibt den neuen Stand zurück, null wenn er sich
   // danach nicht lesen ließ.
   setMailReaction(accountId: string, messageId: string, reaction: MailReactionType | null): MailReactions | null
-  sendMail(accountId: string, draft: MailDraft, reply?: { id: string; kind: MailReplyKind }): void
+  // Entwurf unter „Entwürfe“ anlegen oder ändern (nur Microsoft), siehe MailDraftSave
+  saveMailDraft(accountId: string, draft: MailDraftSave): MailDraftSaved
+  // Gespeicherten Entwurf senden. stats nur für die Nutzungsdaten.
+  sendMailDraft(accountId: string, draftId: string, stats: MailSendStats): void
   // Signaturen mit Apple Intelligence: erste Signaturzeile je Teil, null wenn das Modell fehlt oder aus ist
   findSignaturesWithModel(parts: MailSignaturePart[]): (number | null)[] | null
   signatureModelAvailable(): boolean
