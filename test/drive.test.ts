@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createFolder, downloadDriveItem, driveSources, entryLocation, graphNext, listDrive, MAX_DOWNLOAD, PartialUpload, PREVIEW_MAX, previewDriveItem, previewKind, TEXT_PREVIEW_MAX, toEntry, uploadToFolder } from '../src/main/engine/drive.ts'
+import { createFolder, downloadDriveItem, driveSources, entryLocation, graphNext, listDrive, MAX_DOWNLOAD, PartialUpload, PREVIEW_MAX, previewDriveItem, previewKind, readDriveItem, snippetText, TEXT_PREVIEW_MAX, toEntry, uploadToFolder } from '../src/main/engine/drive.ts'
 import { GRAPH } from '../src/main/engine/chat-files.ts'
 import { ancestorKeys, cachedPage, childFolders, driveKey, expandable, onPageStored, sortEntries, sortedLocation, storePage } from '../src/renderer/src/lib/drive.ts'
 import { usageFor } from '../src/main/usage-events.ts'
@@ -166,6 +166,18 @@ test('Zuletzt verwendet und freigegeben: mit Ort', async () => {
   const { graph } = fakeGraph([[`${GRAPH}/me/drive/`, () => ({ value: [FILE] })]])
   assert.equal((await listDrive(graph, { kind: 'recent' })).items[0].location, 'Angebote')
   assert.equal((await listDrive(graph, { kind: 'shared' })).items[0].location, 'Angebote')
+})
+
+test('Suche: Fundstelle aus Microsoft Search als Klartext', async () => {
+  const summary = 'Lieferung bis <c0>Ende</c0> März<ddd/>Preis &amp; Menge &lt;fest&gt;'
+  const { graph } = fakeGraph([
+    [`${GRAPH}/search/query`, () => ({ value: [{ hitsContainers: [{ hits: [{ resource: FILE, summary }, { resource: FOLDER }] }] }] })]
+  ])
+  const p = await listDrive(graph, { kind: 'search', query: 'Ende' })
+  assert.equal(p.items[0].snippet, 'Lieferung bis Ende März … Preis & Menge <fest>')
+  assert.equal(p.items[1].snippet, undefined)
+  assert.equal(snippetText(''), undefined)
+  assert.equal(snippetText(42), undefined)
 })
 
 test('Suche: Microsoft Search mit Versatz, sonst nur das eigene OneDrive', async () => {
@@ -449,4 +461,48 @@ test('Nutzungsdaten: Art des Orts und Anzahlen, nie Namen, Suchbegriffe oder IDs
   assert.deepEqual(usageFor('previewDriveItem', ['acc-1', 'b!secret', 'F1'], ctx), { event: 'file_previewed' })
   assert.deepEqual(usageFor('createDriveFolder', ['acc-1', { driveId: 'b!secret', itemId: 'P' }, 'Geheim'], ctx), { event: 'files_folder_created' })
   assert.doesNotMatch(JSON.stringify([list, search, up]), /secret|item-9|Gehalt|Vertrag|acc-1/)
+})
+
+test('Lesen für den Agenten: Word und PowerPoint als PDF, Tabellen im Original, PDF auf Wunsch', async () => {
+  const fetched: string[] = []
+  const located: string[] = []
+  const fetchBytes = async (url: string) => (fetched.push(url), new Uint8Array([9]))
+  const link = 'https://contoso.sharepoint.com/_layouts/15/download.aspx?UniqueId=abc&tempauth=xyz'
+  const pdfLink = 'https://contoso.sharepoint.com/transform/pdf?tempauth=xyz'
+  const locate = async (url: string) => {
+    located.push(url)
+    if (url.includes('/items/broken/')) throw Object.assign(new Error('graph 406'), { status: 406 })
+    if (url.includes('/items/denied/')) throw Object.assign(new Error('graph 403'), { status: 403 })
+    return pdfLink
+  }
+  const { graph } = fakeGraph([
+    [`${GRAPH}/drives/d/items/doc`, () => ({ name: 'Angebot Nord.docx', size: 1, file: { mimeType: 'application/msword' }, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/xls`, () => ({ name: 'Zahlen.xlsx', size: 1, file: { mimeType: 'application/vnd.ms-excel' }, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/broken`, () => ({ name: 'Alt.doc', size: 1, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/denied`, () => ({ name: 'Geheim.pptx', size: 1, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/txt`, () => ({ name: 'notiz.txt', size: 1, file: { mimeType: 'text/plain' }, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/dir`, () => ({ name: 'Ordner.docx', folder: {} })]
+  ])
+
+  assert.deepEqual(await readDriveItem(graph, fetchBytes, locate, 'd', 'doc', 'auto'), {
+    name: 'Angebot Nord.pdf',
+    contentType: 'application/pdf',
+    data: new Uint8Array([9]),
+    convertedFrom: 'Angebot Nord.docx'
+  })
+  assert.deepEqual(located, [`${GRAPH}/drives/d/items/doc/content?format=pdf`])
+  assert.deepEqual(fetched, [pdfLink])
+
+  // Tabellen bleiben bei auto im Original, mit pdf umgewandelt
+  assert.equal((await readDriveItem(graph, fetchBytes, locate, 'd', 'xls', 'auto')).name, 'Zahlen.xlsx')
+  assert.equal((await readDriveItem(graph, fetchBytes, locate, 'd', 'xls', 'pdf')).name, 'Zahlen.pdf')
+  assert.equal((await readDriveItem(graph, fetchBytes, locate, 'd', 'doc', 'original')).name, 'Angebot Nord.docx')
+  // pdf für Dateien, die Graph nicht umwandelt: das Original
+  assert.equal((await readDriveItem(graph, fetchBytes, locate, 'd', 'txt', 'pdf')).contentType, 'text/plain')
+
+  // Scheitert die Umwandlung, liefert auto das Original, pdf den Fehler; fehlende Rechte immer als Fehler
+  assert.equal((await readDriveItem(graph, fetchBytes, locate, 'd', 'broken', 'auto')).name, 'Alt.doc')
+  await assert.rejects(readDriveItem(graph, fetchBytes, locate, 'd', 'broken', 'pdf'), (e: any) => e.status === 406)
+  await assert.rejects(readDriveItem(graph, fetchBytes, locate, 'd', 'denied', 'auto'), (e: any) => e.status === 403)
+  await assert.rejects(readDriveItem(graph, fetchBytes, locate, 'd', 'dir', 'auto'))
 })

@@ -477,6 +477,8 @@ export interface DriveEntry {
   mimeType?: string
   // Ordnerpfad oder Website, in Suche und „Zuletzt verwendet“
   location?: string
+  // Textauszug mit dem Suchbegriff, nur in der Suche
+  snippet?: string
 }
 
 // Ordner, den die Liste zeigt. Nur in einen Ordner lässt sich hochladen.

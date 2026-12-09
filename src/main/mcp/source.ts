@@ -130,6 +130,9 @@ export function mcpAccount(acct: AccountService): McpAccount {
       return { ...rest, text: bodyType === 'html' ? mailHtmlToText(body) : body.replace(/\r\n?/g, '\n').trim() }
     },
     mailAttachment: (id, attachmentId) => acct.getMailAttachment(id, attachmentId),
+    driveSources: () => acct.getDriveSources(),
+    listDrive: (loc, next) => acct.listDrive(loc, next),
+    driveFile: (driveId, itemId, format) => acct.readDriveFile(driveId, itemId, format),
     outOfOffice: () => acct.getOutOfOffice(),
     setOutOfOffice: (o) => acct.setOutOfOffice(o)
   }

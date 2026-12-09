@@ -7,7 +7,7 @@ import { chromeUserAgent, Engine, engineSession } from './engine/engine'
 import { TeamsApi, ApiError, clientMessageId } from './engine/api'
 import { amsImageIds, replaceInlineImages } from './engine/ams'
 import { channelFilesTarget, chatFilesTarget, filesEntry, inviteMembers, inviteRecipients, uploadDriveFile, type UploadTarget } from './engine/chat-files'
-import { createFolder, downloadDriveItem, driveSources, listDrive, MAX_DOWNLOAD, PartialUpload, previewDriveItem, uploadToFolder, type LoadedPreview } from './engine/drive'
+import { createFolder, downloadDriveItem, driveSources, listDrive, MAX_DOWNLOAD, PartialUpload, previewDriveItem, readDriveItem, uploadToFolder, type LoadedPreview, type ReadFormat } from './engine/drive'
 import { inlineToLoad, Limiter, MailImageStore, type ImageEntry } from './engine/mail-images'
 import { contentId, isTeamsItem, mapAttachment, mapFolder, mapMessage, mapReactions, mapReply, REACTION_GAP_MS, reactionSettled, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
 import { mailSignatures, parseSignatureBodies, parseSignatureList, signatureBodiesUrl, signatureListUrl } from './engine/outlook-signatures'
@@ -2045,23 +2045,30 @@ export class AccountService extends EventEmitter<AccountEvents> {
     }
   }
 
+  // Ziel der Weiterleitung einer umgewandelten Datei, ohne ihr mit dem Token zu folgen
+  private async graphRedirect(url: string): Promise<string> {
+    try {
+      return await this.engine.redirectTarget('graph', url)
+    } catch (e) {
+      const status = (e as { status?: number }).status
+      throw status ? new ApiError(status, `graph ${status}`) : e
+    }
+  }
+
   async previewDriveItem(driveId: string, itemId: string): Promise<LoadedPreview> {
     const graph = this.driveGraph()
     try {
-      return await previewDriveItem(
-        graph,
-        (url) => this.presignedBytes(url),
-        async (url) => {
-          try {
-            return await this.engine.redirectTarget('graph', url)
-          } catch (e) {
-            const status = (e as { status?: number }).status
-            throw status ? new ApiError(status, `graph ${status}`) : e
-          }
-        },
-        driveId,
-        itemId
-      )
+      return await previewDriveItem(graph, (url) => this.presignedBytes(url), (url) => this.graphRedirect(url), driveId, itemId)
+    } catch (e) {
+      throw this.driveError(e)
+    }
+  }
+
+  // Für den MCP-Server: Original oder PDF (siehe readDriveItem)
+  async readDriveFile(driveId: string, itemId: string, format: ReadFormat): Promise<{ name: string; contentType?: string; data: Uint8Array; convertedFrom?: string }> {
+    const graph = this.driveGraph()
+    try {
+      return await readDriveItem(graph, (url) => this.presignedBytes(url), (url) => this.graphRedirect(url), driveId, itemId, format)
     } catch (e) {
       throw this.driveError(e)
     }

@@ -7,6 +7,10 @@ import type {
   CalendarEvent,
   CallLogEntry,
   ChatSummary,
+  DriveEntry,
+  DriveLocation,
+  DrivePage,
+  DriveSources,
   MailAddress,
   MailFolder,
   MailFolderKind,
@@ -20,6 +24,7 @@ import type {
 } from '@shared/types'
 import { outOfOfficeState, replyHtml, replyText } from '@shared/out-of-office'
 import type { MailQuery } from '../engine/mail'
+import type { ReadFormat } from '../engine/drive'
 import type { ToolDef, ToolResult } from './protocol'
 
 export interface Page<T> {
@@ -54,6 +59,11 @@ export interface McpAccount {
   mailQuery(q: MailQuery, next?: string): Promise<{ items: MailSummary[]; next?: string }>
   mail(id: string): Promise<McpMail>
   mailAttachment(messageId: string, attachmentId: string): Promise<{ name: string; contentType?: string; data: Uint8Array }>
+  // OneDrive und SharePoint über Graph (engine/drive.ts), nur Hauptkonten. next ist die Folgeseite aus der
+  // vorigen Antwort, sie bleibt im Prozess.
+  driveSources(): Promise<DriveSources>
+  listDrive(loc: DriveLocation, next?: string): Promise<DrivePage>
+  driveFile(driveId: string, itemId: string, format: ReadFormat): Promise<{ name: string; contentType?: string; data: Uint8Array; convertedFrom?: string }>
   // Abwesenheit (automatische Antworten) im Postfach des Kontos. set liefert den neuen Stand.
   outOfOffice(): Promise<OutOfOffice>
   setOutOfOffice(o: OutOfOffice): Promise<OutOfOffice>
@@ -423,12 +433,12 @@ function extFor(type: string): string {
 
 // Datei lokal ablegen und so zurückgeben, wie der Agent sie am besten liest: Text direkt, Bilder als
 // Bild, alles andere als Pfad.
-async function fileResult(deps: ToolDeps, rawName: string, contentType: string, data: Uint8Array): Promise<ToolResult> {
+async function fileResult(deps: ToolDeps, rawName: string, contentType: string, data: Uint8Array, extra: Record<string, unknown> = {}): Promise<ToolResult> {
   const type = contentType.split(';')[0].trim().toLowerCase() || 'application/octet-stream'
   let name = rawName.replace(/[/\\:]/g, '_')
   if (!/\.[a-z0-9]{1,6}$/i.test(name)) name += extFor(type)
   const path = await deps.saveFile(name, data)
-  const info = { name, type, size: data.byteLength, saved_to: path }
+  const info = { name, ...extra, type, size: data.byteLength, saved_to: path }
   if (type.startsWith('image/') && type !== 'image/svg+xml' && data.byteLength <= MAX_INLINE_IMAGE) {
     return {
       content: [
@@ -442,6 +452,53 @@ async function fileResult(deps: ToolDeps, rawName: string, contentType: string, 
     return { content: [{ type: 'text', text: JSON.stringify({ ...info, text: clip(text, MAX_INLINE_TEXT) }) }] }
   }
   return { content: [{ type: 'text', text: JSON.stringify({ ...info, note: 'Binärdatei. Den Inhalt unter saved_to mit einem passenden Werkzeug lesen.' }) }] }
+}
+
+// ---------- OneDrive und SharePoint ----------
+
+// Konten mit eigenem OneDrive und SharePoint. Gastmandanten liest die App (noch) nicht, ihr Graph-Token fehlt.
+function driveAccounts(deps: ToolDeps, arg: unknown): { ready: McpAccount[]; warnings: string[] } {
+  const { ready, warnings } = readyAccounts(deps, arg)
+  const own = ready.filter((a) => !a.info().parentId)
+  if (!own.length) throw new ToolError('Dateien in Gastmandanten sind noch nicht abrufbar. Nimm das Hauptkonto aus list_accounts.')
+  return { ready: own, warnings }
+}
+
+function formatEntry(e: DriveEntry, a?: McpAccount): Record<string, unknown> {
+  return {
+    name: e.name,
+    type: e.folder ? 'folder' : e.package ? 'notebook' : 'file',
+    drive_id: e.driveId,
+    item_id: e.id,
+    account: a ? label(a) : undefined,
+    location: e.location,
+    size: e.size,
+    items: e.childCount,
+    modified: localIso(e.modified),
+    modified_by: e.modifiedBy,
+    shared_by: e.sharedBy,
+    snippet: e.snippet,
+    web_url: e.webUrl
+  }
+}
+
+const DRIVE_PLACES = ['onedrive', 'recent', 'shared'] as const
+
+// Folgeseiten bleiben im Prozess (Graph-Adressen mit Token-Zugriff), der Agent bekommt nur einen Schlüssel
+class DriveCursors {
+  private map = new Map<string, { accountId: string; loc: DriveLocation; next: string }>()
+  put(accountId: string, loc: DriveLocation, next: string | undefined): string | undefined {
+    if (!next) return undefined
+    const key = crypto.randomUUID()
+    this.map.set(key, { accountId, loc, next })
+    if (this.map.size > 500) this.map.delete(this.map.keys().next().value!)
+    return key
+  }
+  take(key: string): { accountId: string; loc: DriveLocation; next: string } {
+    const c = this.map.get(key)
+    if (!c) throw new ToolError('cursor ist unbekannt oder abgelaufen. Ruf list_drive_folder ohne cursor neu auf.')
+    return c
+  }
 }
 
 // ---------- E-Mail ----------
@@ -646,6 +703,7 @@ function schema(props: Record<string, unknown>, required: string[] = []): Record
 
 export function createTools(deps: ToolDeps): ToolDef[] {
   const now = () => deps.now?.() ?? Date.now()
+  const cursors = new DriveCursors()
 
   const tools: ToolDef[] = [
     {
@@ -872,22 +930,188 @@ export function createTools(deps: ToolDeps): ToolDef[] {
       }
     },
     {
+      name: 'list_drive_locations',
+      title: 'Dateiorte',
+      description:
+        'Listet, wo Dateien liegen: das eigene OneDrive (place onedrive), zuletzt verwendete (recent) und für mich freigegebene Dateien (shared), die Teams mit ihren Dokumentbibliotheken (darin je Kanal ein Ordner) und die SharePoint-Websites, die das Konto öffnen darf. Den Inhalt liest list_drive_folder. Dateien in Gastmandanten fehlen noch.',
+      inputSchema: schema({ account: ACCOUNT_PROP }),
+      run: async (args) => {
+        const { ready, warnings } = driveAccounts(deps, args.account)
+        const errors: string[] = []
+        const list = await pool(ready, 2, async (a) => {
+          try {
+            const src = await a.driveSources()
+            if (src.error) errors.push(`${label(a)}: ${src.error}`)
+            return {
+              account: label(a),
+              places: [...DRIVE_PLACES],
+              teams: src.teams.map((x) => ({ team_id: x.id, name: x.name, web_url: x.webUrl })),
+              sites: src.sites.map((x) => ({ site_id: x.id, name: x.name, web_url: x.webUrl }))
+            }
+          } catch (e) {
+            errors.push(`${label(a)}: ${(e as Error).message}`)
+            return undefined
+          }
+        })
+        return { locations: list.filter(Boolean), errors: errors.length ? errors : undefined, warnings: warnings.length ? warnings : undefined }
+      }
+    },
+    {
+      name: 'list_drive_folder',
+      title: 'Ordner in OneDrive und SharePoint',
+      description:
+        'Listet den Inhalt eines Orts in OneDrive oder SharePoint: place (onedrive, recent, shared), team_id oder site_id aus list_drive_locations, channel_id (Dateien eines Kanals, conversation_id aus list_teams) oder einen Ordner mit drive_id und folder_id aus einer früheren Antwort. Ohne Angabe: das eigene OneDrive. Ordner haben type folder, ihren Inhalt liefert ein weiterer Aufruf mit drive_id und item_id als folder_id. Dateien liest read_file mit drive_id und item_id. Höchstens 200 Einträge je Aufruf, weitere mit next_cursor.',
+      inputSchema: schema({
+        account: { type: 'string', description: 'Konto als E-Mail-Adresse, Name oder id aus list_accounts. Nötig bei place und mehreren Hauptkonten.' },
+        place: { type: 'string', enum: [...DRIVE_PLACES] },
+        team_id: { type: 'string' },
+        site_id: { type: 'string' },
+        channel_id: { type: 'string' },
+        drive_id: { type: 'string' },
+        folder_id: { type: 'string', description: 'item_id eines Ordners in drive_id. Standard: die Wurzel der Bibliothek' },
+        cursor: { type: 'string', description: 'next_cursor aus der vorigen Antwort. Alle anderen Angaben entfallen dann.' }
+      }),
+      run: async (args) => {
+        const cursor = str(args.cursor)
+        let a: McpAccount | undefined
+        let loc: DriveLocation
+        let page: DrivePage | undefined
+        if (cursor) {
+          const c = cursors.take(cursor)
+          a = driveAccounts(deps, undefined).ready.find((x) => x.id === c.accountId)
+          if (!a) throw new ToolError('Das Konto dieses cursor ist nicht mehr verbunden.')
+          loc = c.loc
+          page = await a.listDrive(loc, c.next)
+        } else {
+          const place = str(args.place)
+          const teamId = str(args.team_id)
+          const siteId = str(args.site_id)
+          const channelId = str(args.channel_id)
+          const driveId = str(args.drive_id)
+          const folderId = str(args.folder_id)
+          if ([place, teamId, siteId, channelId, driveId].filter(Boolean).length > 1) throw new ToolError('Gib nur eins an: place, team_id, site_id, channel_id oder drive_id.')
+          if (folderId && !driveId) throw new ToolError('folder_id gilt nur zusammen mit drive_id')
+          if (place && !(DRIVE_PLACES as readonly string[]).includes(place)) throw new ToolError(`place: erlaubt sind ${DRIVE_PLACES.join(', ')}`)
+          loc = channelId
+            ? { kind: 'channel', channelId }
+            : teamId
+              ? { kind: 'group', groupId: teamId }
+              : siteId
+                ? { kind: 'site', siteId }
+                : driveId
+                  ? { kind: 'folder', driveId, itemId: folderId ?? 'root' }
+                  : place === 'recent'
+                    ? { kind: 'recent' }
+                    : place === 'shared'
+                      ? { kind: 'shared' }
+                      : { kind: 'my' }
+          let candidates: McpAccount[]
+          if (channelId) candidates = [accountFor(deps, channelId, args.account)]
+          else {
+            candidates = driveAccounts(deps, args.account).ready
+            if (candidates.length > 1 && (loc.kind === 'my' || loc.kind === 'recent' || loc.kind === 'shared')) {
+              throw new ToolError(`Mehrere Konten: ${candidates.map(label).join(', ')}. Gib account an.`)
+            }
+          }
+          // IDs gelten nur im Mandanten ihres Kontos. Ohne account der Reihe nach probieren.
+          let last: unknown
+          for (const c of candidates) {
+            try {
+              page = await c.listDrive(loc)
+              a = c
+              break
+            } catch (e) {
+              last = e
+            }
+          }
+          if (!a || !page) throw new ToolError((last as Error)?.message ?? 'Nicht gefunden')
+        }
+        return {
+          account: label(a),
+          folder: page.folder ? { drive_id: page.folder.driveId, folder_id: page.folder.itemId, name: page.folder.name, web_url: page.folder.webUrl } : undefined,
+          items: page.items.map((e) => formatEntry(e)),
+          next_cursor: cursors.put(a.id, loc, page.next)
+        }
+      }
+    },
+    {
+      name: 'search_drive',
+      title: 'Dateien suchen',
+      description:
+        'Sucht Dateien in OneDrive, SharePoint und den Dateien der Teams-Kanäle mit Microsoft Search, auch im Inhalt der Dateien (Word, PDF, Excel, PowerPoint …). snippet zeigt die Fundstelle. Versteht KQL, z. B. filetype:docx, author:"Erika Muster", LastModifiedTime>=2026-01-01. Inhalt einer Datei: read_file mit drive_id und item_id. Ist Microsoft Search im Mandanten aus, sucht es nur nach Namen im eigenen OneDrive.',
+      inputSchema: schema(
+        {
+          query: { type: 'string', description: 'Suchwörter oder KQL' },
+          account: ACCOUNT_PROP,
+          limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Treffer je Konto, Standard 25' }
+        },
+        ['query']
+      ),
+      run: async (args) => {
+        const query = str(args.query)
+        if (!query) throw new ToolError('query fehlt')
+        const limit = int(args.limit, 25, 1, 50)
+        const { ready, warnings } = driveAccounts(deps, args.account)
+        const errors: string[] = []
+        const found = await pool(ready, 2, async (a) => {
+          try {
+            const p = await a.listDrive({ kind: 'search', query })
+            return { a, items: p.items, more: !!p.next }
+          } catch (e) {
+            errors.push(`${label(a)}: ${(e as Error).message}`)
+            return { a, items: [] as DriveEntry[], more: false }
+          }
+        })
+        if (found.every((f) => !f.items.length) && errors.length === ready.length) throw new ToolError(`Suche fehlgeschlagen. ${errors.join('; ')}`)
+        const more = found.some((f) => f.more || f.items.length > limit)
+        if (more) warnings.push('Es gibt weitere Treffer. Suche enger fassen, z. B. mit weiteren Wörtern, filetype: oder path:.')
+        return {
+          hits: found.flatMap((f) => f.items.slice(0, limit).map((e) => formatEntry(e, f.a))),
+          more: more || undefined,
+          errors: errors.length ? errors : undefined,
+          warnings: warnings.length ? warnings : undefined
+        }
+      }
+    },
+    {
       name: 'read_file',
       title: 'Datei lesen',
       description:
-        'Lädt eine in Teams geteilte Datei oder ein Bild (url aus get_messages oder list_files). Text kommt direkt zurück, Bilder als Bild. Jede Datei landet zusätzlich in einem lokalen Ordner, der Pfad steht in der Antwort, z. B. für PDFs und Office-Dateien.',
-      inputSchema: schema(
-        {
-          url: { type: 'string', description: 'url der Datei oder des Bildes' },
-          name: { type: 'string', description: 'Dateiname zum Speichern, z. B. aus list_files' },
-          account: { type: 'string', description: 'Konto, in dem die Datei geteilt wurde. Standard: das Konto der conversation_id oder das erste' },
-          conversation_id: { type: 'string', description: 'Unterhaltung, in der die Datei geteilt wurde, um das Konto zu finden' }
+        'Lädt eine Datei aus OneDrive oder SharePoint (drive_id und item_id aus list_drive_folder oder search_drive) oder eine in Teams geteilte Datei oder ein Bild (url aus get_messages oder list_files). Text kommt direkt zurück, Bilder als Bild. Jede Datei landet zusätzlich in einem lokalen Ordner, der Pfad steht in saved_to, z. B. für PDFs und Office-Dateien. Word- und PowerPoint-Dateien aus OneDrive und SharePoint kommen standardmäßig als PDF (format auto).',
+      inputSchema: schema({
+        drive_id: { type: 'string', description: 'Bibliothek der Datei, zusammen mit item_id' },
+        item_id: { type: 'string' },
+        format: {
+          type: 'string',
+          enum: ['auto', 'original', 'pdf'],
+          description: 'Nur mit drive_id: auto (Standard) wandelt Word, PowerPoint, RTF und OpenDocument-Text in PDF um, pdf auch Excel, original lädt die Datei unverändert'
         },
-        ['url']
-      ),
+        url: { type: 'string', description: 'url der Datei oder des Bildes aus einer Nachricht' },
+        name: { type: 'string', description: 'Dateiname zum Speichern, z. B. aus list_files' },
+        account: { type: 'string', description: 'Konto der Datei. Standard: das Konto der conversation_id, bei drive_id der Reihe nach alle' },
+        conversation_id: { type: 'string', description: 'Unterhaltung, in der die Datei geteilt wurde, um das Konto zu finden' }
+      }),
       run: async (args): Promise<ToolResult> => {
+        const driveId = str(args.drive_id)
+        const itemId = str(args.item_id)
+        if (driveId || itemId) {
+          if (!driveId || !itemId) throw new ToolError('drive_id und item_id zusammen angeben')
+          const format = str(args.format) ?? 'auto'
+          if (format !== 'auto' && format !== 'original' && format !== 'pdf') throw new ToolError('format: erlaubt sind auto, original, pdf')
+          const { ready } = driveAccounts(deps, args.account)
+          let last: unknown
+          for (const a of ready) {
+            try {
+              const f = await a.driveFile(driveId, itemId, format)
+              return fileResult(deps, f.name, f.contentType ?? 'application/octet-stream', f.data, f.convertedFrom ? { converted_from: f.convertedFrom } : {})
+            } catch (e) {
+              last = e
+            }
+          }
+          throw new ToolError((last as Error)?.message ?? 'Nicht gefunden')
+        }
         const url = str(args.url)
-        if (!url || !/^https:\/\//i.test(url)) throw new ToolError('url muss eine https-Adresse sein')
+        if (!url || !/^https:\/\//i.test(url)) throw new ToolError('Gib drive_id und item_id oder eine https-url an')
         const conv = str(args.conversation_id)
         const a = conv ? accountFor(deps, conv, args.account) : readyAccounts(deps, args.account).ready[0]
         const file = await a.download(url)
@@ -1286,7 +1510,8 @@ export const SERVER_INSTRUCTIONS = [
   'Lesender Zugriff auf Microsoft Teams und die zugehörigen Postfächer über die App Plenum, für alle dort angemeldeten Konten.',
   'Nichts davon sendet oder markiert etwas als gelesen. Ändern lässt sich nur die eigene Abwesenheit (set_out_of_office).',
   'Ablauf: list_conversations (oder list_teams für Kanäle) liefert conversation_id, get_messages liest einen Chat, search_messages sucht über viele Chats.',
-  'Dateien: list_files oder die files/images einer Nachricht, Inhalt über read_file.',
+  'Dateien in OneDrive, SharePoint und Kanälen: search_drive (Microsoft Search, auch im Dateiinhalt) oder list_drive_locations und list_drive_folder, Inhalt über read_file mit drive_id und item_id.',
+  'In Chats geteilte Dateien: list_files oder die files/images einer Nachricht, Inhalt über read_file mit url.',
   'Anrufe: get_call_history. Erwähnungen und Antworten: get_activity. Termine: get_calendar.',
   'Abwesenheit (lila Status „Nicht im Büro“ mit automatischen Antworten, z. B. Urlaub oder halber Tag): get_out_of_office, set_out_of_office.',
   'E-Mail: list_mail (Ordner, Standard Posteingang) oder search_mail (Exchange-Suche im ganzen Postfach) liefern message_id, get_mail den vollen Text, read_mail_attachment einen Anhang.',

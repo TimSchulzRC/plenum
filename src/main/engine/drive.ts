@@ -136,7 +136,8 @@ const BATCH = 20
 
 // Suchtreffer tragen nicht immer die ID des driveItem (die Beispiele von Microsoft haben keine). Dann holt
 // ein $batch das Element über Website, Liste und Listeneintrag. Treffer ohne diese Angaben fallen weg.
-export async function searchEntries(graph: GraphRequest, resources: any[]): Promise<DriveEntry[]> {
+// snippets: Textauszug je Treffer (hit.summary), gleiche Reihenfolge wie resources.
+export async function searchEntries(graph: GraphRequest, resources: any[], snippets: (string | undefined)[] = []): Promise<DriveEntry[]> {
   const out = resources.map((r) => toEntry(r, true))
   const missing: { i: number; url: string }[] = []
   resources.forEach((r, i) => {
@@ -157,7 +158,26 @@ export async function searchEntries(graph: GraphRequest, resources: any[]): Prom
       if (e) out[i] = { ...e, location: entryLocation(resources[i]) ?? entryLocation(r.body) }
     }
   }
+  out.forEach((e, i) => {
+    if (e && snippets[i]) e.snippet = snippets[i]
+  })
   return out.filter((x): x is DriveEntry => !!x)
+}
+
+// Auszug aus Microsoft Search: <c0>Treffer</c0> und <ddd/> als Auslassung, sonst Klartext
+export function snippetText(summary: unknown): string | undefined {
+  if (typeof summary !== 'string') return undefined
+  const text = summary
+    .replace(/<ddd\s*\/>/gi, ' … ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return text || undefined
 }
 
 async function search(graph: GraphRequest, query: string, from: number): Promise<DrivePage> {
@@ -167,9 +187,11 @@ async function search(graph: GraphRequest, query: string, from: number): Promise
       body: { requests: [{ entityTypes: ['driveItem'], query: { queryString: query }, from, size: SEARCH_SIZE }] }
     })
     const box = res?.value?.[0]?.hitsContainers?.[0]
+    const hits: any[] = Array.isArray(box?.hits) ? box.hits : []
     const items = await searchEntries(
       graph,
-      (Array.isArray(box?.hits) ? box.hits : []).map((h: any) => h?.resource)
+      hits.map((h) => h?.resource),
+      hits.map((h) => snippetText(h?.summary))
     )
     return { items, next: box?.moreResultsAvailable ? `${SEARCH_NEXT}${from + SEARCH_SIZE}` : undefined }
   } catch (e) {
@@ -254,14 +276,19 @@ export async function driveSources(graph: GraphRequest): Promise<DriveSources> {
   return out
 }
 
+type DriveFile = { name: string; contentType?: string; data: Uint8Array }
+
 // Datei laden: Graph nennt die vorsignierte Adresse, fetchBytes lädt sie ohne Token und Cookies
 export async function downloadDriveItem(
   graph: GraphRequest,
   fetchBytes: (url: string) => Promise<Uint8Array>,
   driveId: string,
   itemId: string
-): Promise<{ name: string; contentType?: string; data: Uint8Array }> {
-  const item = await graph(itemUrl(driveId, itemId))
+): Promise<DriveFile> {
+  return originalFile(await graph(itemUrl(driveId, itemId)), fetchBytes)
+}
+
+async function originalFile(item: any, fetchBytes: (url: string) => Promise<Uint8Array>): Promise<DriveFile> {
   if (item?.folder) throw new Error(t('Ordner lassen sich nicht herunterladen'))
   if (item?.package) throw new Error(t('Notizbücher lassen sich nur im Browser öffnen'))
   if (Number(item?.size) > MAX_DOWNLOAD) throw new Error(t('Die Datei ist größer als {mb} MB. Öffne sie im Browser.', { mb: MAX_DOWNLOAD / 1024 / 1024 }))
@@ -269,6 +296,43 @@ export async function downloadDriveItem(
   if (typeof link !== 'string' || !link.startsWith('https://')) throw new Error(t('OneDrive hat keine Download-Adresse geliefert'))
   const data = await fetchBytes(link)
   return { name: typeof item?.name === 'string' ? item.name : t('Datei'), contentType: item?.file?.mimeType, data }
+}
+
+// ---------- Lesen für den MCP-Server ----------
+
+// Was „auto“ als PDF liefert: Texte und Folien, die ein Agent als Office-Datei nur als Binärdatei bekäme.
+// Tabellen bleiben im Original, ihr PDF schneidet breite Blätter ab und verliert die Zellen.
+const AUTO_PDF = new Set('doc docx epub odp odt pps ppsx ppt pptx rtf'.split(' '))
+
+export type ReadFormat = 'auto' | 'original' | 'pdf'
+
+// Datei für den Agenten: im Original oder von Graph in PDF umgewandelt (content?format=pdf). locate liest
+// die Weiterleitung auf die vorsignierte Adresse, ohne ihr mit dem Token zu folgen. Scheitert die
+// Umwandlung bei „auto“, kommt das Original.
+export async function readDriveItem(
+  graph: GraphRequest,
+  fetchBytes: (url: string) => Promise<Uint8Array>,
+  locate: (url: string) => Promise<string>,
+  driveId: string,
+  itemId: string,
+  format: ReadFormat
+): Promise<DriveFile & { convertedFrom?: string }> {
+  const item = await graph(itemUrl(driveId, itemId))
+  const name = typeof item?.name === 'string' ? item.name : t('Datei')
+  const dot = name.lastIndexOf('.')
+  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
+  const pdf = !item?.folder && !item?.package && (format === 'pdf' ? TO_PDF.has(ext) : format === 'auto' && AUTO_PDF.has(ext))
+  if (pdf) {
+    try {
+      const link = await locate(`${itemUrl(driveId, itemId)}/content?format=pdf`)
+      if (!link.startsWith('https://')) throw new Error(t('OneDrive hat keine Download-Adresse geliefert'))
+      return { name: `${name.slice(0, dot)}.pdf`, contentType: 'application/pdf', data: await fetchBytes(link), convertedFrom: name }
+    } catch (e) {
+      const status = (e as { status?: number })?.status
+      if (format === 'pdf' || status === 401 || status === 403 || status === 404 || status === 429 || status === 503) throw e
+    }
+  }
+  return originalFile(item, fetchBytes)
 }
 
 // ---------- Vorschau in der App ----------

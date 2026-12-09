@@ -15,7 +15,7 @@ Plenum includes a local MCP server. Claude Code, Codex and other MCP clients on 
 | --- | --- |
 | Accounts and people | `list_accounts`, `search_people` |
 | Chats and channels | `list_conversations`, `list_teams`, `get_messages`, `search_messages` |
-| Files | `list_files`, `read_file` |
+| Files | `search_drive`, `list_drive_locations`, `list_drive_folder`, `list_files`, `read_file` |
 | Calls, activity, calendar | `get_call_history`, `get_activity`, `get_calendar` |
 | Mail | `list_mail_folders`, `list_mail`, `search_mail`, `get_mail`, `read_mail_attachment` |
 | Out of office | `get_out_of_office`, `set_out_of_office` |
@@ -23,7 +23,11 @@ Plenum includes a local MCP server. Claude Code, Codex and other MCP clients on 
 ## Details
 
 - `search_messages` and `list_files` read the most recently active conversations from a date on (default: 30 days) and search them locally. This is not a full-text search over the whole archive.
-- `read_file` and `read_mail_attachment` also save the file to the temp folder under "Plenum MCP", so the agent can read PDFs and Office files. Files from SharePoint and OneDrive come through Microsoft Graph.
+- `search_drive` searches OneDrive, SharePoint and the files of Teams channels with Microsoft Search, including the text inside files. Each hit has a `snippet` with the matching passage. It understands KQL (`filetype:docx`, `author:"…"`, `LastModifiedTime>=2026-01-01`). If Microsoft Search is turned off in the tenant, it only searches file names in your own OneDrive.
+- `list_drive_locations` lists your OneDrive, recent and shared files, your teams and the SharePoint sites you can open. `list_drive_folder` lists one of them, a channel's files or a folder, 200 entries per call with `next_cursor` for more.
+- `read_file` takes `drive_id` and `item_id` from those tools, or the `url` of a file or image from a message. Word, PowerPoint, RTF and OpenDocument text files from OneDrive and SharePoint come as PDF, converted by Microsoft Graph (`format: auto`). `format: pdf` converts Excel too, `format: original` returns the file unchanged.
+- `read_file` and `read_mail_attachment` also save the file to the temp folder under "Plenum MCP", so the agent can read PDFs and Office files. Files from SharePoint and OneDrive come through Microsoft Graph. The token never goes to SharePoint: downloads use the pre-signed address from Graph.
+- Files in guest tenants are not available yet.
 - `search_mail` lets Exchange search the whole mailbox with words or KQL (`from:`, `subject:`, `hasattachments:true`).
 - `get_mail` returns HTML mail as readable text, table cells separated by "|" and links with their target.
 - While an account has no mail token yet, the mail tools say so in their answer.
