@@ -34,6 +34,10 @@ const IDLE_CLOSE_MS = 10 * 60_000
 
 type Block = { type: string; id?: string; name?: string; input?: unknown; text?: string; tool_use_id?: string; is_error?: boolean; content?: unknown }
 
+// Wie viel ein Modus ohne Rückfrage erlaubt
+const FREEDOM: Record<string, number> = { default: 0, plan: 0, dontAsk: 0, auto: 1, acceptEdits: 1, bypassPermissions: 2 }
+const looser = (got: string, want: string) => (FREEDOM[got] ?? 2) > (FREEDOM[want] ?? 0)
+
 export class AgentSession {
   private q?: Query
   private abort = new AbortController()
@@ -129,11 +133,16 @@ export class AgentSession {
     this.mode = mode
     this.modeChange = (async () => {
       try {
-        await this.q?.setPermissionMode(sdkPermissionMode(mode))
+        const want = sdkPermissionMode(mode)
+        const r = await this.q?.setPermissionMode(want)
+        // Claude Code nennt den Modus, der wirklich gilt. Lockerer als verlangt zählt als gescheitert.
+        if (r?.mode && looser(r.mode, want)) throw new Error(`Claude Code blieb bei ${r.mode}`)
         return true
       } catch (e) {
         this.o.log('warn', `[agent] Modus nicht gewechselt: ${(e as Error).message}`)
+        // Sofort beenden, nicht erst nach der Frist von close(): Nichts soll im alten Modus weiterlaufen
         this.close()
+        this.abort.abort()
         return false
       }
     })()

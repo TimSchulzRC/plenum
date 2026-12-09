@@ -223,8 +223,11 @@ export function markdownHtml(markdown: string): string {
   return pastedMailHtml(markdownToMailHtml(markdown))
 }
 
-// Was der Agent zuletzt in ein Chat-Eingabefeld geschrieben hat, je Entwurf
+// Was der Agent zuletzt in ein Chat-Eingabefeld geschrieben hat, je Entwurf, als Klartext
 const agentDrafts = new Map<string, string>()
+
+// Klartext mit einfachen Leerzeichen wie die Vorschau des Eingabefelds. DOMParser lädt keine Bilder.
+const plainText = (html: string) => (new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '').replace(/\s+/g, ' ').trim()
 
 export function runAgentAction(a: AgentAction): void {
   const s = useStore.getState()
@@ -238,14 +241,13 @@ export function runAgentAction(a: AgentAction): void {
     const key = draftKey(a.accountId, a.conversationId)
     // Bereinigt wie Eingefügtes: Bilder laden nichts nach, Links nur ins Netz
     const html = markdownHtml(a.markdown)
-    const div = document.createElement('div')
-    div.innerHTML = html
-    const text = div.innerText.trim()
+    const text = plainText(html)
     // Selbst Getipptes bleibt unter dem Entwurf stehen, statt verloren zu gehen. Ein unveränderter
-    // früherer Entwurf des Agenten wird ersetzt.
-    const old = getDraft(key)?.text.trim()
-    const keep = old && old !== text && old !== agentDrafts.get(key)
-    setDraft(key, keep ? { html: `${html}<div><br></div>${getDraft(key)!.html}`, text: `${text}\n\n${old}` } : { html, text })
+    // früherer Entwurf des Agenten wird ersetzt. Verglichen wird der ganze Text, nicht die Vorschau.
+    const prev = getDraft(key)
+    const old = prev ? plainText(prev.html) || prev.text.trim() : ''
+    const keep = !!prev && !!old && old !== text && old !== agentDrafts.get(key)
+    setDraft(key, keep ? { html: `${html}<div><br></div>${prev.html}`, subject: prev.subject, text: `${text} ${old}`.slice(0, 200) } : { html, text: text.slice(0, 200) })
     // Mit Getipptem darunter gilt der Entwurf als eigener, ein weiterer Entwurf kommt wieder darüber
     if (keep) agentDrafts.delete(key)
     else agentDrafts.set(key, text)
