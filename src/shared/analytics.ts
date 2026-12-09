@@ -180,6 +180,7 @@ const BOOLEAN_SETTINGS = [
   'mailChatLab',
   'orbisDesign'
 ] as const
+const accentLabel = (v: string | undefined): string => (!v ? 'amber' : v.startsWith('#') ? 'custom' : v)
 const DEVICE_SETTINGS = ['preferredCamera', 'preferredMic', 'preferredSpeaker'] as const
 
 // Geänderte Einstellungen. Gerätenamen („AirPods von …“) gehen nicht mit, nur ob eins gewählt ist.
@@ -187,6 +188,8 @@ export function settingsChanges(prev: AppSettings, next: AppSettings): TrackedEv
   const out: TrackedEvent[] = []
   const add = (setting: string, value: AnalyticsValue) => out.push({ event: 'setting_changed', props: { setting, value } })
   if (prev.theme !== next.theme) add('theme', next.theme)
+  // Akzentfarbe: Name aus der Palette, eigene Farben nur als custom
+  if (prev.orbisAccent !== next.orbisAccent) add('orbisAccent', accentLabel(next.orbisAccent))
   if ((prev.language ?? 'system') !== (next.language ?? 'system')) add('language', next.language ?? 'system')
   if ((prev.timeFormat ?? 'auto') !== (next.timeFormat ?? 'auto')) add('timeFormat', next.timeFormat ?? 'auto')
   if (prev.callVideoFit !== next.callVideoFit) add('callVideoFit', next.callVideoFit ?? 'contain')
@@ -254,6 +257,7 @@ export function settingsSnapshot(s: AppSettings, ctx: SettingsContext): Record<s
     setting_mailSwipeRight: s.mailSwipeRight ?? MAIL_SWIPE_DEFAULTS.right,
     setting_mailChatLab: !!s.mailChatLab,
     setting_orbisDesign: !!s.orbisDesign,
+    setting_orbisAccent: accentLabel(s.orbisAccent),
     setting_mailSignatureModel: s.mailSignatureModel !== false,
     // Eine Outlook-Signatur ist bei mindestens einem Konto als Standard gewählt
     setting_mailSignature: signatures.some((m) => !!m.newDefault || !!m.replyDefault),

@@ -685,6 +685,9 @@ export interface AppSettings {
   groupCallsByAccount?: boolean
   // Farben und Flächen wie in Orbis statt wie in Teams. Fehlt: aus.
   orbisDesign?: boolean
+  // Akzentfarbe im neuen Design: Name aus der Orbis-Palette (amber, blue …) oder eigene Farbe als #rrggbb.
+  // Fehlt: amber, das Gelb von Orbis.
+  orbisAccent?: string
   // Experiment: Mails als Chat zeigen, Signaturen und Kopfzeilen zitierter Nachrichten einklappen.
   // Fehlt: aus, Mails stehen da wie in Outlook.
   mailChatLab?: boolean

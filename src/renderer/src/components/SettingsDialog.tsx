@@ -31,6 +31,8 @@ import { SignaturePreview } from './SignaturePreview'
 import { UpdateChanges } from './UpdateChanges'
 import { openICloudDialog } from './ICloudDialog'
 import { isMac } from '../lib/platform'
+import { ACCENT_PALETTE, accentChoice, accentTones, type AccentName } from '../lib/accent'
+import { applyAccent, useDarkMode } from '../theme'
 import { accountTitle, primaryAccountId } from '@shared/accounts'
 import { LOCALES, getLocale, intlLocale, msg, t, tn, type LanguageSetting, type Locale, type Msg, type TimeFormat } from '@shared/i18n'
 
@@ -307,10 +309,11 @@ function AppearancePage(): JSX.Element | null {
       <div className="row">
         <div className="grow">
           <div>{t('Neues Design')}</div>
-          <div className="hint">{t('Farben aus Orbis: warmes Grau statt Lila, Links in Blau.')}</div>
+          <div className="hint">{t('Farben aus Orbis: warmes Grau und ein Akzent in Gelb statt Lila.')}</div>
         </div>
         <Switch checked={!!settings.orbisDesign} onChange={(_e, d) => set({ orbisDesign: d.checked })} />
       </div>
+      {settings.orbisDesign && <AccentRow value={settings.orbisAccent} onChange={(orbisAccent) => set({ orbisAccent })} />}
       <div className="row">
         <div className="grow">{t('Nachrichtenvorschau in der Chatliste')}</div>
         <Switch checked={!!settings.chatPreviews} onChange={(_e, d) => set({ chatPreviews: d.checked })} />
@@ -330,6 +333,62 @@ function AppearancePage(): JSX.Element | null {
         <Switch checked={settings.emojiShortcuts !== false} onChange={(_e, d) => set({ emojiShortcuts: d.checked })} />
       </div>
     </section>
+  )
+}
+
+// Akzentfarbe des neuen Designs: Farben aus der Orbis-Palette oder eine eigene. Der Farbwähler zeigt
+// beim Ziehen sofort, gespeichert wird erst, wenn er sich schließt.
+function AccentRow({ value, onChange }: { value: string | undefined; onChange: (v: string) => void }): JSX.Element {
+  const choice = accentChoice(value)
+  const dark = useDarkMode()
+  const custom = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const el = custom.current
+    if (!el) return
+    const commit = () => onChange(el.value)
+    el.addEventListener('change', commit)
+    return () => el.removeEventListener('change', commit)
+  }, [onChange])
+  const names: Record<AccentName, string> = {
+    amber: t('Gelb'),
+    red: t('Rot'),
+    pink: t('Pink'),
+    violet: t('Violett'),
+    indigo: t('Indigo'),
+    blue: t('Blau'),
+    teal: t('Türkis'),
+    green: t('Grün')
+  }
+  const isCustom = choice.startsWith('#')
+  return (
+    <div className="row">
+      <div className="grow">{t('Akzentfarbe')}</div>
+      <div className="accent-swatches" role="radiogroup" aria-label={t('Akzentfarbe')}>
+        {(Object.keys(ACCENT_PALETTE) as AccentName[]).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={choice === k}
+            aria-label={names[k]}
+            title={names[k]}
+            className="accent-swatch"
+            style={{ background: ACCENT_PALETTE[k][dark ? 'dark' : 'light'] }}
+            onClick={() => onChange(k)}
+          />
+        ))}
+        <label className="accent-swatch custom" title={t('Eigene Farbe')} aria-checked={isCustom} role="radio" style={isCustom ? { background: choice } : undefined}>
+          <input
+            ref={custom}
+            type="color"
+            aria-label={t('Eigene Farbe')}
+            value={isCustom ? choice : accentTones(value, dark).accent}
+            onInput={(e) => applyAccent(e.currentTarget.value, dark)}
+            onChange={() => undefined}
+          />
+        </label>
+      </div>
+    </div>
   )
 }
 

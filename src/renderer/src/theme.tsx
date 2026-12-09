@@ -2,6 +2,7 @@ import { FluentProvider, teamsDarkTheme, teamsLightTheme, webDarkTheme, webLight
 import { useEffect, useState, type ReactNode } from 'react'
 import type { AppSettings } from '@shared/types'
 import { api, onEvent } from './api'
+import { accentTones } from './lib/accent'
 
 const FONT = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'Helvetica Neue', sans-serif"
 
@@ -28,7 +29,8 @@ export const darkTheme: Theme = {
 
 // Neues Design (Einstellung orbisDesign): Fluent nimmt seine Farben aus denselben CSS-Variablen wie
 // styles.css, die dort unter [data-design='orbis'] die Werte aus Orbis tragen. Grundlage sind die
-// neutralen Web-Themes, damit kein Teams-Lila übrig bleibt.
+// neutralen Web-Themes, damit kein Teams-Lila übrig bleibt. Die Akzentfarbe (--accent) setzt
+// applyAccent nach der Einstellung orbisAccent.
 const orbis: Partial<Theme> = {
   ...shape,
   colorNeutralForeground1: 'var(--fg)',
@@ -45,29 +47,34 @@ const orbis: Partial<Theme> = {
   colorSubtleBackgroundSelected: 'var(--selected)',
   colorNeutralStroke1: 'var(--border-strong)',
   colorNeutralStroke2: 'var(--border)',
-  colorStrokeFocus2: 'var(--brand-fg)',
-  // Gefüllte Knöpfe, Häkchen und Schalter in Tinte wie in Orbis, Links und Auswahl in Blau
+  colorStrokeFocus2: 'var(--link)',
+  // Gefüllte Knöpfe in Tinte wie in Orbis, Häkchen, Schalter und Auswahl im Akzent, Links in Blau
   colorBrandBackground: 'var(--brand)',
   colorBrandBackgroundHover: 'var(--brand-hover)',
   colorBrandBackgroundPressed: 'var(--brand-pressed)',
   colorBrandBackgroundSelected: 'var(--brand-hover)',
-  colorCompoundBrandBackground: 'var(--brand)',
-  colorCompoundBrandBackgroundHover: 'var(--brand-hover)',
-  colorCompoundBrandBackgroundPressed: 'var(--brand-pressed)',
-  colorCompoundBrandForeground1: 'var(--brand)',
-  colorCompoundBrandForeground1Hover: 'var(--brand-hover)',
-  colorCompoundBrandForeground1Pressed: 'var(--brand-pressed)',
-  colorCompoundBrandStroke: 'var(--brand)',
-  colorCompoundBrandStrokeHover: 'var(--brand-hover)',
-  colorCompoundBrandStrokePressed: 'var(--brand-pressed)',
+  colorCompoundBrandBackground: 'var(--accent)',
+  colorCompoundBrandBackgroundHover: 'var(--accent-hover)',
+  colorCompoundBrandBackgroundPressed: 'var(--accent-hover)',
+  colorCompoundBrandForeground1: 'var(--accent)',
+  colorCompoundBrandForeground1Hover: 'var(--accent-hover)',
+  colorCompoundBrandForeground1Pressed: 'var(--accent-hover)',
+  colorCompoundBrandStroke: 'var(--accent)',
+  colorCompoundBrandStrokeHover: 'var(--accent-hover)',
+  colorCompoundBrandStrokePressed: 'var(--accent-hover)',
+  // Häkchen und Schalterknopf auf dem Akzent
+  colorNeutralForegroundInverted: 'var(--on-accent)',
+  colorNeutralForegroundInvertedHover: 'var(--on-accent)',
+  colorNeutralForegroundInvertedPressed: 'var(--on-accent)',
+  colorNeutralForegroundInvertedSelected: 'var(--on-accent)',
   colorBrandStroke1: 'var(--brand-fg)',
   colorBrandStroke2: 'var(--brand-soft)',
   colorBrandForeground1: 'var(--brand-fg)',
   colorBrandForeground2: 'var(--brand-fg)',
-  colorBrandForegroundLink: 'var(--brand-fg)',
-  colorBrandForegroundLinkHover: 'var(--brand-fg)',
-  colorBrandForegroundLinkPressed: 'var(--brand-fg)',
-  colorBrandForegroundLinkSelected: 'var(--brand-fg)',
+  colorBrandForegroundLink: 'var(--link)',
+  colorBrandForegroundLinkHover: 'var(--link)',
+  colorBrandForegroundLinkPressed: 'var(--link)',
+  colorBrandForegroundLinkSelected: 'var(--link)',
   shadow16: 'var(--shadow-lg)'
 }
 
@@ -78,13 +85,26 @@ function systemDark(): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches
 }
 
-type Look = Pick<AppSettings, 'theme' | 'orbisDesign'>
+type Look = Pick<AppSettings, 'theme' | 'orbisDesign' | 'orbisAccent'>
+
+const ACCENT_VARS = ['--accent', '--accent-text', '--on-accent']
+
+// Setzt die Akzentfarbe des neuen Designs als CSS-Variablen auf <html>, ohne Wert entfernt es sie.
+// Die Einstellungen rufen es beim Ziehen im Farbwähler direkt auf, gespeichert wird erst am Ende.
+export function applyAccent(value: string | undefined | null, dark: boolean): void {
+  const style = document.documentElement.style
+  if (value === null) return ACCENT_VARS.forEach((v) => style.removeProperty(v))
+  const { accent, text, on } = accentTones(value, dark)
+  style.setProperty('--accent', accent)
+  style.setProperty('--accent-text', text)
+  style.setProperty('--on-accent', on)
+}
 
 function useLook(): Look & { sys: boolean } {
   const [look, setLook] = useState<Look>({ theme: 'system' })
   const [sys, setSys] = useState(systemDark())
   useEffect(() => {
-    const pick = (s: AppSettings) => setLook({ theme: s.theme, orbisDesign: !!s.orbisDesign })
+    const pick = (s: AppSettings) => setLook({ theme: s.theme, orbisDesign: !!s.orbisDesign, orbisAccent: s.orbisAccent })
     void api.getSettings().then(pick)
     const off = onEvent('settings', pick)
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
@@ -117,6 +137,7 @@ export function ThemeRoot({ children, force }: { children: ReactNode; force?: 'd
     if (orbisDesign) document.documentElement.dataset.design = 'orbis'
     else delete document.documentElement.dataset.design
   }, [orbisDesign])
+  useEffect(() => applyAccent(orbisDesign ? look.orbisAccent : null, dark), [orbisDesign, look.orbisAccent, dark])
   const fluent = orbisDesign ? (dark ? orbisDarkTheme : orbisLightTheme) : dark ? darkTheme : lightTheme
   return (
     // Layout-Stile über style statt className: Fluent kopiert die Klasse auf Portal-Container (Menüs, Tooltips).

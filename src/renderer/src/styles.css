@@ -114,17 +114,26 @@
 }
 
 /* Neues Design (Einstellung orbisDesign): Farben aus Orbis. Helle Flächen in warmem Grau, gefüllte
-   Knöpfe in Tinte (hell fast schwarz, dunkel fast weiß), Links, Fokus und ungelesen in Blau. Im
-   Dunkeln neutrale Grautöne in drei Tiefen: Seitenleiste unter der Seite, Karten und Menüs darüber. */
+   Knöpfe in Tinte (hell fast schwarz, dunkel fast weiß), Links und Fokus in Blau. Im Dunkeln neutrale
+   Grautöne in drei Tiefen: Seitenleiste unter der Seite, Karten und Menüs darüber.
+   Akzent ist das Gelb von Orbis oder die Farbe aus Einstellungen › Darstellung. theme.tsx setzt
+   --accent, --accent-text (Schrift, 4.5:1) und --on-accent auf <html>, die Werte hier gelten bis dahin.
+   Eigene Chat-Blasen und Teams-Kalender behalten ihre Teams-Farben. */
 [data-design='orbis'] {
+  --accent: #be780a;
+  --accent-text: #8f5a08;
+  --on-accent: #121212;
+  --accent-hover: color-mix(in srgb, var(--accent) 85%, var(--fg));
+  --link: #2c5fd4;
+
   --brand: #1f1f1f;
   --brand-hover: #3a3a3a;
   --brand-pressed: #000000;
-  --brand-fg: #2c5fd4;
-  --brand-soft: #e6ecfb;
+  --brand-fg: var(--accent-text);
+  --brand-soft: color-mix(in srgb, var(--accent) 16%, var(--surface));
   --brand-ring: rgba(58, 111, 240, 0.32);
   --on-brand: #ffffff;
-  --activity-brand: #2f6ae0;
+  --activity-brand: var(--accent);
 
   --frame-solid: #f0eee9;
   --pane: #f0eee9;
@@ -151,17 +160,13 @@
   --fg-4: #6b6b6b;
 
   --bubble-other: #ffffff;
-  --bubble-mine: #ebe8e1;
-  --bubble-mine-fg: #1f1f1f;
-  --quote-mine: rgba(255, 255, 255, 0.55);
-  --quote-mine-hover: rgba(255, 255, 255, 0.8);
 
   --danger: #d1453b;
   --danger-hover: #b8392f;
   --danger-fg: #bc362d;
   --badge: #d1453b;
   --success: #23905f;
-  --unread-dot: #2f6ae0;
+  --unread-dot: var(--accent);
 
   --shadow-sm: 0 1px 2px rgba(15, 15, 15, 0.08);
   --shadow: 0 1px 3px rgba(15, 15, 15, 0.08), 0 0 0 1px rgba(15, 15, 15, 0.05);
@@ -170,11 +175,14 @@
 }
 
 [data-design='orbis'][data-theme='dark'] {
+  --accent: #f0b040;
+  --accent-text: #f0b040;
+  --on-accent: #121212;
+  --link: #6f97ff;
+
   --brand: #ececec;
   --brand-hover: #ffffff;
   --brand-pressed: #cfcfcf;
-  --brand-fg: #6f97ff;
-  --brand-soft: #1e2840;
   --brand-ring: rgba(111, 151, 255, 0.4);
   --on-brand: #121212;
 
@@ -203,10 +211,6 @@
   --fg-4: #8f8f8f;
 
   --bubble-other: #1c1c1c;
-  --bubble-mine: #282828;
-  --bubble-mine-fg: #ececec;
-  --quote-mine: rgba(0, 0, 0, 0.2);
-  --quote-mine-hover: rgba(0, 0, 0, 0.3);
 
   /* Gefüllt mit weißer Schrift bleibt Rot dunkel, als Schrift ist es heller */
   --danger: #d1453b;
@@ -214,7 +218,6 @@
   --danger-fg: #f06b60;
   --badge: #d1453b;
   --success: #50c88c;
-  --unread-dot: #6e96ff;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.05);
@@ -226,6 +229,58 @@
 [data-design='orbis'] .call-banner {
   background: var(--brand);
   color: var(--on-brand);
+}
+/* Seitenleiste: gewählter Bereich im Akzent, darunter ein heller Hauch davon wie in Orbis */
+[data-design='orbis'] .rail-item.active {
+  color: var(--accent);
+}
+[data-design='orbis'] .rail-item.active > svg {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+/* Akzentfarbe in Einstellungen › Darstellung: runde Farbfelder, das gewählte mit Ring */
+.accent-swatches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.accent-swatch {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+}
+.accent-swatch[aria-checked='true'],
+.accent-swatch.selected {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--fg-3);
+}
+.accent-swatch:focus-visible,
+.accent-swatch:focus-within {
+  outline: 2px solid var(--link);
+  outline-offset: 3px;
+}
+/* Eigene Farbe: Farbkreis, bis eine gewählt ist. Das Feld des Farbwählers liegt unsichtbar darüber. */
+.accent-swatch.custom {
+  background: conic-gradient(#e5484d, #f0b040, #46c8d2, #2f6ae0, #b58cf0, #e5484d);
+}
+.accent-swatch.custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* Links bleiben blau wie in Orbis */
+[data-design='orbis'] .bubble a,
+[data-design='orbis'] .link-btn,
+[data-design='orbis'] .mail-editor-text a,
+[data-design='orbis'] .settings .hint a {
+  color: var(--link);
 }
 
 * {

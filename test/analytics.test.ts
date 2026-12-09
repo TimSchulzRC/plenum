@@ -132,6 +132,12 @@ test('Einstellungen: Nutzungsdaten sind ohne Wert an, nur ein echter Wechsel zä
   assert.deepEqual(settingsChanges(off, { ...off, usageData: true }), [{ event: 'setting_changed', props: { setting: 'usageData', value: true } }])
 })
 
+test('Einstellungen: Akzentfarbe zählt als Palettenname, eigene Farben nur als custom', () => {
+  assert.deepEqual(settingsChanges(settings, { ...settings, orbisAccent: 'teal' }), [{ event: 'setting_changed', props: { setting: 'orbisAccent', value: 'teal' } }])
+  const events = settingsChanges(settings, { ...settings, orbisAccent: '#12ab34' })
+  assert.deepEqual(events, [{ event: 'setting_changed', props: { setting: 'orbisAccent', value: 'custom' } }])
+})
+
 test('Einstellungen: Gruppieren nach Konto in Aktivität und Anrufen zählt je Ansicht', () => {
   const on = { ...settings, groupActivityByAccount: true }
   assert.deepEqual(settingsChanges(settings, on), [{ event: 'setting_changed', props: { setting: 'groupActivityByAccount', value: true } }])
@@ -153,6 +159,7 @@ test('Stand der Einstellungen: fehlende Werte als Standard der App', () => {
   // Experimente sind aus, bis jemand sie einschaltet
   assert.equal(snap.setting_mailChatLab, false)
   assert.equal(snap.setting_orbisDesign, false)
+  assert.equal(snap.setting_orbisAccent, 'amber')
   assert.equal(snap.setting_mailSwipeLeft, 'archive')
   assert.equal(snap.setting_mailSwipeRight, 'delete')
   assert.equal(snap.setting_callVideoFit, 'contain')
