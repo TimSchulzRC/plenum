@@ -46,6 +46,7 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `setting_mailSwipeLeft`, `setting_mailSwipeRight` | `delete`, `archive`, `read`, `flag`, `none` |
 | `setting_mailChatLab` | Experiment Mail als Chat an (`true`, `false`) |
 | `setting_agentLab` | Experiment Agent an (`true`, `false`) |
+| `setting_workLab` | Experiment Aufgaben, Projekte und Personen an (`true`, `false`) |
 | `setting_mailSignatureModel` | `true`, `false` |
 | `setting_mailSignature` | `true`: bei mindestens einem Konto ist eine Outlook-Signatur als Standard gewählt (nie Name oder Inhalt) |
 | `setting_primaryAccount` | `chosen`, `default` (nie das Konto) |
@@ -103,7 +104,7 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `activity_marked_read`, `chat_opened_from_call` | | |
 | `activity_item_opened` | ungelesener Eintrag in der Aktivität geöffnet | |
 | `person_card_opened` | Profilkarte geöffnet (Klick auf Name oder Bild im Chat, auf eine Person im Anruf) | `context` (`chat`, `call`) |
-| `person_card_action` | Knopf in der Profilkarte | `action` (`copy_email`, `write_mail`), `context` |
+| `person_card_action` | Knopf in der Profilkarte | `action` (`copy_email`, `write_mail`, `save_person`, `open_person`), `context` |
 | `chat_opened_from_message` | Chat aus der Profilkarte im Chat geöffnet | |
 
 ### Kalender
@@ -186,9 +187,27 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `agent_ask_about` | „Agent fragen“ an einer Mail, einem Chat oder Kanal | `kind` (`mail`, `chat`) |
 | `agent_message_sent` | Frage an den Agenten geschickt | `refs` (Anzahl der Bezüge), `focus` (`mail`, `chat`, `none`), `new_chat`; nie der Text |
 | `agent_tool_called` | der Agent ruft ein Werkzeug von Plenum auf, je Werkzeug höchstens alle 10 Minuten | `tool` (nur der Name) |
-| `agent_link_opened` | Quellenlink in einer Antwort angeklickt | `kind` (`mail`, `chat`) |
+| `agent_link_opened` | Quellenlink in einer Antwort angeklickt | `kind` (`mail`, `chat`, `item`) |
 | `agent_chat_done` | Chat als erledigt markiert oder wieder geöffnet | `done` |
 | `agent_permission_mode_changed` | Rechte nur für einen Chat geändert | `mode` (`auto`, `bypass`, `ask`, `default` für wieder wie in den Einstellungen), `scope` (`chat`) |
+
+### Aufgaben, Projekte und Personen
+
+Nur mit dem Experiment. Typ ist `task`, `project`, `person` oder `custom` für eigene Datenbanken, nie deren Name. Titel, Werte, Feldnamen und Namen von Personen gehen nie raus. Ungültige Eingaben (etwa ein unbekannter Status) zählen als `api_call_failed`, ohne Fehlerbericht, denn ihre Meldung nennt oft Titel oder Werte.
+
+| Ereignis | Wann | Eigenschaften |
+| --- | --- | --- |
+| `work_page_opened` | Seite in „Aufgaben“ geöffnet | `page` (`today` oder ein Typ) |
+| `work_view_changed` | Liste, Brett oder Tabelle gewählt | `layout` (`list`, `board`, `table`), `type` |
+| `item_created` | Eintrag angelegt | `type`, `from` (`quick` Schnellerfassung, `dialog`, `board`, `mail`, `chat`, `person` Personenkarte oder Personenseite, `relation` aus einem Verknüpfungsfeld) |
+| `item_completed` | Eintrag auf einen erledigten Status gesetzt | `type` |
+| `item_deleted` | Eintrag gelöscht | `type` |
+| `item_moved_on_board` | Karte auf dem Brett in eine andere Spalte gezogen | `kind` (Art des Feldes der Spalten: `status`, `select` …) |
+| `item_source_opened` | Mail, Chat-Nachricht oder Termin einer Aufgabe geöffnet | `kind` (`mail`, `chat`, `event`) |
+| `database_created` | eigene Datenbank angelegt | `fields` (Anzahl) |
+| `field_added` | Feld angelegt | `kind` (Feldart), `type` |
+
+Was der Agent oder ein MCP-Client ändert, zählt wie seine anderen Werkzeuge als `agent_tool_called` oder `mcp_tool_called`.
 
 ### Mitteilungen und Updates
 

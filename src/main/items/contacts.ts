@@ -1,0 +1,224 @@
+// Letzte Mails, Chats und Termine mit einer Person aus allen Konten, für die Personenseite und das
+// berechnete Feld „Letzter Kontakt“. Liest nur. Ohne Electron, damit `pnpm test` es mit Testkonten prüft.
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { asMicrosoft, type Item, type LastContact, type PersonActivity } from '@shared/items/model'
+import { personEmails } from '@shared/items/values'
+import { F } from '@shared/items/system'
+import { personMailSearch } from '@shared/mail-search'
+import type { McpAccount } from '../mcp/tools'
+
+const DAY = 86_400_000
+// Termine so weit zurück und voraus
+const PAST = 60 * DAY
+const AHEAD = 30 * DAY
+// Große Runden zählen nicht als Kontakt mit einer Person
+const MAX_ATTENDEES = 12
+// Wie lange ein Letzter Kontakt als aktuell gilt
+const FRESH = 6 * 60 * 60_000
+// Höchstens so viele Personen je Durchlauf nachsehen
+const PER_RUN = 25
+
+export interface ContactDeps {
+  accounts(): McpAccount[]
+  // Datei für den Zwischenspeicher (Letzter Kontakt je Person)
+  file?: string
+  now?(): number
+  // Etwas hat sich geändert: Personen-ID → neuer Stand
+  emit?(changed: Record<string, LastContact>): void
+  log?(msg: string): void
+}
+
+interface Calendars {
+  at: number
+  events: Map<string, Awaited<ReturnType<McpAccount['calendar']>>>
+}
+
+export class PersonContacts {
+  private cache = new Map<string, LastContact>()
+  private running?: Promise<void>
+  private calendars?: Calendars
+  private readonly d: ContactDeps
+
+  constructor(d: ContactDeps) {
+    this.d = d
+    if (d.file && existsSync(d.file)) {
+      try {
+        const data = JSON.parse(readFileSync(d.file, 'utf8')) as Record<string, LastContact>
+        for (const [id, c] of Object.entries(data)) if (c && typeof c.at === 'number') this.cache.set(id, c)
+      } catch {
+        // Zwischenspeicher, der nächste Durchlauf füllt ihn neu
+      }
+    }
+  }
+
+  private now(): number {
+    return this.d.now?.() ?? Date.now()
+  }
+
+  get(personId: string): LastContact | undefined {
+    return this.cache.get(personId)
+  }
+
+  all(): Record<string, LastContact> {
+    return Object.fromEntries(this.cache)
+  }
+
+  // Kalender aller Konten, für einen Durchlauf über viele Personen nur einmal geholt
+  private async calendarsFor(accounts: McpAccount[]): Promise<Calendars['events']> {
+    const now = this.now()
+    if (this.calendars && now - this.calendars.at < 10 * 60_000) return this.calendars.events
+    const events = new Map<string, Awaited<ReturnType<McpAccount['calendar']>>>()
+    await Promise.all(
+      accounts.map(async (a) => {
+        try {
+          events.set(a.id, await a.calendar(now - PAST, now + AHEAD))
+        } catch (e) {
+          this.d.log?.(`[items] Kalender ${a.id} nicht lesbar: ${(e as Error).message}`)
+        }
+      })
+    )
+    this.calendars = { at: now, events }
+    return events
+  }
+
+  async activity(person: Item): Promise<PersonActivity> {
+    const now = this.now()
+    const emails = personEmails(person)
+    const ms = asMicrosoft(person.values[F.microsoft])
+    const out: PersonActivity = { mails: [], chats: [], events: [] }
+    const errors: string[] = []
+    const accounts = this.d.accounts()
+    const calendars = await this.calendarsFor(accounts)
+    const small = new Set<string>()
+    await Promise.all(
+      accounts.map(async (a) => {
+        const info = a.info()
+        const label = info.upn || info.displayName || a.id
+        if (info.status !== 'ready') {
+          errors.push(`${label}: nicht verbunden`)
+          return
+        }
+        // Mails, in denen die Person Absender oder Empfänger ist
+        if (emails.length && a.hasMail()) {
+          try {
+            for (const email of emails.slice(0, 3)) {
+              const res = await a.mailQuery({ search: personMailSearch(email), top: 8 })
+              for (const m of res.items) {
+                if (out.mails.some((x) => x.id === m.id)) continue
+                out.mails.push({ accountId: a.id, id: m.id, subject: m.subject, from: m.from?.name || m.from?.address, at: m.received, preview: m.preview?.slice(0, 160) })
+              }
+            }
+          } catch (e) {
+            errors.push(`${label}: ${(e as Error).message}`)
+          }
+        }
+        // Chats mit der Person: über die MRI aus dem Microsoft-Link oder aus Plenums Personen
+        const mris = new Set<string>()
+        if (ms?.mri) mris.add(ms.mri)
+        for (const email of emails) {
+          const mri = a.findPerson?.(email)?.mri
+          if (mri) mris.add(mri)
+        }
+        if (mris.size) {
+          for (const c of a.chats()) {
+            if (c.kind === 'channel' || c.kind === 'system' || c.kind === 'self' || c.hidden) continue
+            if (!c.members.some((m) => mris.has(m))) continue
+            out.chats.push({ accountId: a.id, conversationId: c.id, title: c.title, at: c.lastActivity, kind: c.kind, last: c.lastMessage?.text?.slice(0, 160) })
+          }
+        }
+        // Termine, zu denen die Person eingeladen ist oder die sie organisiert
+        for (const ev of calendars.get(a.id) ?? []) {
+          if (ev.isCancelled) continue
+          const att = (ev.attendees ?? []).map((x) => x.email?.toLowerCase()).filter(Boolean) as string[]
+          const organizer = ev.organizerEmail?.toLowerCase()
+          if (!emails.some((e) => att.includes(e) || organizer === e)) continue
+          if (out.events.some((x) => x.id === ev.id)) continue
+          out.events.push({ accountId: a.id, id: ev.id, subject: ev.subject, start: ev.start, end: ev.end })
+          if (att.length <= MAX_ATTENDEES) small.add(ev.id)
+        }
+      })
+    )
+    out.mails.sort((x, y) => y.at - x.at)
+    out.chats.sort((x, y) => y.at - x.at)
+    out.events.sort((x, y) => y.start - x.start)
+    out.mails = out.mails.slice(0, 10)
+    out.chats = out.chats.slice(0, 8)
+    out.lastContact = lastContactOf(out, now, small)
+    out.events = out.events.slice(0, 12)
+    if (errors.length) out.errors = errors
+    this.remember(person.id, out.lastContact ?? { at: 0, kind: 'mail', checkedAt: now })
+    return out
+  }
+
+  private remember(personId: string, c: LastContact): void {
+    const prev = this.cache.get(personId)
+    this.cache.set(personId, c)
+    if (prev?.at !== c.at || prev?.title !== c.title) this.d.emit?.({ [personId]: c })
+    this.save()
+  }
+
+  private saveTimer?: ReturnType<typeof setTimeout>
+  private save(): void {
+    if (!this.d.file || this.saveTimer) return
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = undefined
+      this.flush()
+    }, 2000)
+    this.saveTimer.unref?.()
+  }
+
+  flush(): void {
+    if (!this.d.file) return
+    if (this.saveTimer) clearTimeout(this.saveTimer)
+    this.saveTimer = undefined
+    try {
+      mkdirSync(dirname(this.d.file), { recursive: true })
+      const tmp = `${this.d.file}.tmp`
+      writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.cache)))
+      renameSync(tmp, this.d.file)
+    } catch (e) {
+      this.d.log?.(`[items] Letzter Kontakt nicht gespeichert: ${(e as Error).message}`)
+    }
+  }
+
+  // Sieht bei Personen nach, deren Stand älter als ein paar Stunden ist. Läuft nur einmal gleichzeitig,
+  // höchstens PER_RUN Personen, älteste zuerst.
+  refresh(persons: Item[]): Promise<void> {
+    if (this.running) return this.running
+    const now = this.now()
+    const due = persons
+      .filter((p) => personEmails(p).length || asMicrosoft(p.values[F.microsoft])?.mri)
+      .filter((p) => now - (this.cache.get(p.id)?.checkedAt ?? 0) > FRESH)
+      .sort((x, y) => (this.cache.get(x.id)?.checkedAt ?? 0) - (this.cache.get(y.id)?.checkedAt ?? 0))
+      .slice(0, PER_RUN)
+    if (!due.length) return Promise.resolve()
+    this.running = (async () => {
+      for (const p of due) {
+        try {
+          await this.activity(p)
+        } catch (e) {
+          this.d.log?.(`[items] Letzter Kontakt für eine Person nicht ermittelt: ${(e as Error).message}`)
+        }
+      }
+    })().finally(() => {
+      this.running = undefined
+    })
+    return this.running
+  }
+}
+
+// Letzter Kontakt: neueste Mail, neuester Einzelchat oder der letzte vergangene Termin in kleiner Runde
+// (small: IDs dieser Termine, ohne Angabe zählen alle). Gruppenchats zählen nicht, dort war die Person
+// vielleicht nur Mitglied. Nichts in der Zukunft.
+export function lastContactOf(a: PersonActivity, now: number, small?: Set<string>): LastContact | undefined {
+  const candidates: LastContact[] = []
+  const mail = a.mails.find((m) => m.at <= now)
+  if (mail) candidates.push({ at: mail.at, kind: 'mail', title: mail.subject, checkedAt: now })
+  const chat = a.chats.find((c) => c.kind === 'oneOnOne' && c.at <= now)
+  if (chat) candidates.push({ at: chat.at, kind: 'chat', title: chat.title, checkedAt: now })
+  const ev = a.events.find((e) => e.start <= now && (!small || small.has(e.id)))
+  if (ev) candidates.push({ at: ev.start, kind: 'event', title: ev.subject, checkedAt: now })
+  candidates.sort((x, y) => y.at - x.at)
+  return candidates[0]
+}

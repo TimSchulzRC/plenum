@@ -50,6 +50,8 @@ export interface McpAccount {
   activity(): Promise<ActivityItem[]>
   calendar(start: number, end: number): Promise<CalendarEvent[]>
   searchPeople(query: string): Promise<Person[]>
+  // Bekannte Person zu einer Mailadresse, ohne Anfrage (für Plenums Personen)
+  findPerson?(email: string): Person | undefined
   download(url: string): Promise<Download>
   // E-Mail über Graph oder Outlook REST (engine/mail.ts). hasMail ist false, solange es noch keinen
   // Token dafür gibt.

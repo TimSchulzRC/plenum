@@ -38,6 +38,12 @@ import { agentWorkspace, AgentService } from './agent/service'
 import { createAppTools } from './agent/app-tools'
 import { inProcessServer } from './agent/inprocess'
 import { AGENT_SERVER, type AgentAction } from '@shared/agent'
+import { ItemService } from './items/service'
+import { FileItemsStore } from './items/store'
+import { PersonContacts } from './items/contacts'
+import { createItemTools, ITEM_INSTRUCTIONS } from './items/tools'
+import { USER } from '@shared/items/origin'
+import { PERSON } from '@shared/items/system'
 import { openPermissionSettings, permissions, requestPermission } from './permissions'
 import { settingsChanges, settingsSnapshot, updateEvents } from '@shared/analytics'
 import type { ApiMethods } from '@shared/ipc'
@@ -127,6 +133,8 @@ let sounds: TeamsSounds
 let updater: Updater
 let mcp: McpServer
 let agent: AgentService
+let itemService: ItemService | undefined
+let contacts: PersonContacts | undefined
 let quitting = false
 let focusContext: { accountId?: string; conversationId?: string } = {}
 
@@ -870,26 +878,63 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       agent.setChatPermissionMode(chatId, mode)
       analytics.track('agent_permission_mode_changed', { mode: mode ?? 'default', scope: 'chat' })
     },
+    getItems: () => {
+      const s = workItems()
+      return { ...s.state(), contacts: personContacts().all(), readOnly: s.readOnly }
+    },
+    createItem: (input, opts) => workItems().create(input, USER, opts),
+    updateItem: (id, patch, opts) => workItems().update(id, patch, USER, opts),
+    deleteItem: (id) => workItems().remove(id, USER),
+    restoreItem: (id) => workItems().restore(id, USER),
+    itemHistory: (id) => workItems().history(id),
+    itemTypeOp: (op) => workItems().typeOp(op, USER),
+    personActivity: (id) => {
+      const person = workItems().item(id)
+      if (!person || person.type !== PERSON) throw new Error('Diese Person gibt es nicht')
+      return personContacts().activity(person)
+    },
+    refreshLastContacts: () => {
+      void personContacts().refresh(workItems().liveItems().filter((x) => x.type === PERSON))
+    },
     getAnalyticsInfo: () => ({ available: analytics.available, installId: analytics.installId }),
     sendFeedback: (kind, message) => analytics.sendFeedback(kind, message)
   }
 }
 
-// Werkzeuge über Plenums Daten, für den lokalen MCP-Server und den Agenten in der App.
+// Werkzeuge über Plenums Daten, für den lokalen MCP-Server und den Agenten in der App. Die Werkzeuge für
+// Aufgaben, Projekte und Personen gibt es nur, solange das Experiment an ist, deshalb eine Funktion.
 // Nutzungsdaten: nur welches Werkzeug, nie Argumente oder Ergebnisse, je Werkzeug höchstens alle 10 Minuten.
-function plenumTools(event: string, extra: (deps: { accounts: () => ReturnType<typeof mcpAccount>[] }) => ToolDef[] = () => []): ToolDef[] {
+function plenumTools(event: string, extra: (deps: { accounts: () => ReturnType<typeof mcpAccount>[] }) => ToolDef[] = () => []): () => ToolDef[] {
   const deps = { accounts: () => [...accounts.values()].map(mcpAccount), saveFile: (name: string, data: Uint8Array) => saveMcpFile(name, data) }
-  return [...createTools(deps), ...extra(deps)].map((t) => ({
-    ...t,
-    run: (args: Record<string, unknown>) => {
-      analytics.track(event, { tool: t.name }, { throttle: { key: `${event}-${t.name}`, ms: 10 * 60_000 } })
-      return t.run(args)
-    }
-  }))
+  const counted = (list: ToolDef[]): ToolDef[] =>
+    list.map((t) => ({
+      ...t,
+      run: (args, ctx) => {
+        analytics.track(event, { tool: t.name }, { throttle: { key: `${event}-${t.name}`, ms: 10 * 60_000 } })
+        return t.run(args, ctx)
+      }
+    }))
+  const base = counted([...createTools(deps), ...extra(deps)])
+  const work = counted(
+    createItemTools({
+      // Erst beim ersten Aufruf laden
+      get items() {
+        return workItems()
+      },
+      accounts: deps.accounts,
+      myEmails: () => [...accounts.values()].map((a) => a.info().upn).filter((x): x is string => !!x),
+      lastContact: (id) => contacts?.get(id)
+    })
+  )
+  return () => (settings.workLab ? [...base, ...work] : base)
 }
 
-function mcpProtocol(name: string, tools: ToolDef[]): McpProtocol {
-  return new McpProtocol({ name, title: appName, version: app.getVersion(), instructions: SERVER_INSTRUCTIONS }, tools, (tool, err) => {
+function serverInstructions(): string {
+  return settings.workLab ? `${SERVER_INSTRUCTIONS}\n${ITEM_INSTRUCTIONS}` : SERVER_INSTRUCTIONS
+}
+
+function mcpProtocol(name: string, tools: () => ToolDef[]): McpProtocol {
+  return new McpProtocol({ name, title: appName, version: app.getVersion(), instructions: serverInstructions }, tools, (tool, err) => {
     log.warn(`[mcp] ${tool} fehlgeschlagen`, err.message)
     // Meldungen aus Werkzeugen können Dateinamen oder Inhalte tragen. In die Fehlerberichte gehen
     // nur Werkzeug, Fehlerart, ein Code wie ENOENT und die Stackframes, nie die Meldung.
@@ -900,6 +945,28 @@ function mcpProtocol(name: string, tools: ToolDef[]): McpProtocol {
     safe.stack = [`${safe.name}: ${safe.message}`, ...frames].join('\n')
     analytics.captureError(safe, { source: 'mcp', handled: true, props: { tool } })
   })
+}
+
+// Aufgaben, Projekte, Personen und eigene Datenbanken im Datenordner (items/). Geladen erst, wenn
+// das Experiment an ist und jemand danach fragt.
+function workItems(): ItemService {
+  if (!settings.workLab) throw new Error('Aufgaben sind ausgeschaltet (Einstellungen › Experimente)')
+  itemService ??= new ItemService({
+    backend: new FileItemsStore(join(app.getPath('userData'), 'items'), (level, msg) => log[level](msg)),
+    emit: (u) => broadcast('items', u),
+    log: (level, msg) => log[level](msg)
+  })
+  return itemService
+}
+
+function personContacts(): PersonContacts {
+  contacts ??= new PersonContacts({
+    accounts: () => [...accounts.values()].map(mcpAccount),
+    file: join(app.getPath('userData'), 'items', 'contacts.json'),
+    emit: (changed) => broadcast('item-contacts', changed),
+    log: (msg) => log.info(msg)
+  })
+  return contacts
 }
 
 // Lokaler MCP-Server: Claude Code, Codex & Co. lesen darüber Chats, Dateien, Anrufe und Kalender aller Konten.
@@ -939,7 +1006,7 @@ function startAgent(): void {
     dir: agentDir,
     tools,
     server: () => inProcessServer(mcpProtocol(AGENT_SERVER, tools)),
-    settings: () => ({ claudePath: settings.agentClaudePath, model: settings.agentModel, permissionMode: settings.agentPermissionMode }),
+    settings: () => ({ claudePath: settings.agentClaudePath, model: settings.agentModel, permissionMode: settings.agentPermissionMode, workLab: settings.workLab }),
     emitStatus: (s) => broadcast('agent-status', s),
     emitChats: (list) => broadcast('agent-chats', list),
     emitItem: (chatId, item) => broadcast('agent-item', { chatId, item }),
@@ -967,6 +1034,7 @@ function applySettings(patch: Partial<AppSettings>): AppSettings {
   if ('agentPermissionMode' in patch) agent?.applyPermissionMode()
   // Experiment aus: laufende Chats und eine offene Anmeldung beenden
   if (patch.agentLab === false) agent?.shutdown()
+  if (patch.workLab === false) itemService?.flush()
   broadcast('settings', settings)
   pushPrefs()
   return settings
@@ -1197,6 +1265,8 @@ app.on('before-quit', () => {
   void mcp?.stop()
   agent?.shutdown()
   signatureModel.stop()
+  itemService?.flush()
+  contacts?.flush()
 })
 // Wartende Nutzungsdaten noch senden, höchstens zwei Sekunden lang. Ohne PostHog-Client
 // (kein Schlüssel) beendet sich die App in einem Durchgang.

@@ -16,7 +16,8 @@ The agent is an experiment for now. It stays hidden (no sidebar, no page, no spa
 - The mail, chat or channel that is open goes with the question, content included, so the agent does not have to search first. A chip above the input shows it. Click the chip to leave it out. Type `@` to attach more mails, chats, channels or people.
 - The agent has the same tools as the [MCP server](mcp.md) (chats, channels, files, mail, attachments, calendar, calls, activity, people) for all accounts. They run inside the app, so the MCP server does not have to be on.
 - `draft_mail` opens a reply, reply-all, forward or new mail in the editor of the right account, with recipients and quoted thread set as the Reply button sets them. `draft_chat_message` puts a draft into a chat's input. `open_in_plenum` shows a mail or chat. None of them sends anything. You review the draft and send it yourself.
-- Answers link their sources as `plenum://mail/<account>/<id>` or `plenum://chat/<account>/<id>`. A click opens the mail or chat in Plenum.
+- With the Labs switch for tasks on, the agent also reads and changes Plenum's own tasks, projects, people and databases ([tasks.md](tasks.md)). It can turn a mail into a task with the mail as source, or list what is waiting for a person. These changes stay in Plenum, carry "Agent in Plenum" as origin and can be undone.
+- Answers link their sources as `plenum://mail/<account>/<id>`, `plenum://chat/<account>/<id>` or `plenum://item/<id>`. A click opens the mail, chat or entry in Plenum.
 - Claude Code loads your user and project settings, MCP servers (for example a task or notes system) and skills. The chat lists servers that fail to connect.
 
 ## Permissions
@@ -27,7 +28,7 @@ The agent is meant to do things, not to ask for every step. Settings › Agent h
 - **Allow everything.** The agent never asks. It may do anything Claude Code may do on this computer and in your MCP servers.
 - **Always ask.** The agent asks before every step that changes something. Reading runs without asking, and so does whatever you allowed in Claude Code itself (allow rules in your Claude Code settings).
 
-Plenum's own tools that read or open a draft never ask, in any mode. A single chat can use another mode from the "…" menu in the agent header. The chat then shows the mode above the input until you switch back. The agent runs in its own working folder inside Plenum's app data, not in one of your projects.
+Plenum's own tools that read or open a draft never ask, in any mode. The tools that change tasks, projects or people go through the mode like any other change. A single chat can use another mode from the "…" menu in the agent header. The chat then shows the mode above the input until you switch back. The agent runs in its own working folder inside Plenum's app data, not in one of your projects.
 
 ## Sidebar and page
 

@@ -7,7 +7,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { McpInfo } from '@shared/mcp'
-import type { McpProtocol } from './protocol'
+import type { CallContext, McpProtocol } from './protocol'
 
 export interface McpConfig {
   enabled: boolean
@@ -16,6 +16,18 @@ export interface McpConfig {
 }
 
 const MAX_BODY = 4 * 1024 * 1024
+// So viele Sitzungen merkt sich der Server (Name des Clients je Mcp-Session-Id), die ältesten fallen weg
+const MAX_SESSIONS = 200
+
+// Name des Clients aus initialize (clientInfo.name), auch in einem Stapel von Anfragen
+export function clientName(body: unknown): string | undefined {
+  for (const req of Array.isArray(body) ? body : [body]) {
+    if (!req || typeof req !== 'object') continue
+    const r = req as { method?: unknown; params?: { clientInfo?: { name?: unknown } } }
+    if (r.method === 'initialize') return typeof r.params?.clientInfo?.name === 'string' ? r.params.clientInfo.name.slice(0, 80) : ''
+  }
+  return undefined
+}
 
 function newToken(): string {
   return randomBytes(24).toString('hex')
@@ -42,6 +54,8 @@ export class McpServer {
   private server?: Server
   private port?: number
   private error?: string
+  // Mcp-Session-Id → Name des Clients. Nur zum Zuordnen der Herkunft, kein Zugangsschutz.
+  private readonly sessions = new Map<string, string>()
 
   private readonly opts: McpServerOptions
 
@@ -218,9 +232,24 @@ export class McpServer {
       }
       // Schlüssel neu erzeugt oder Server abgeschaltet, während die Anfrage lief
       if (!authorized()) return send(404, 'Unbekannte Adresse')
-      const out = await this.opts.protocol.handle(body)
-      if (out === null) return send(202)
-      send(200, out)
+      // Neue Sitzung bei initialize, sonst den Client über die Sitzung wiedererkennen. Unbekannte Sitzungen
+      // (etwa nach einem Neustart von Plenum) gehen ohne Namen weiter.
+      const init = clientName(body)
+      const headers: Record<string, string> = {}
+      let ctx: CallContext
+      if (init !== undefined) {
+        const id = randomBytes(16).toString('hex')
+        this.sessions.set(id, init)
+        if (this.sessions.size > MAX_SESSIONS) this.sessions.delete(this.sessions.keys().next().value!)
+        headers['mcp-session-id'] = id
+        ctx = { client: init || undefined }
+      } else {
+        const sid = String(req.headers['mcp-session-id'] ?? '')
+        ctx = { client: this.sessions.get(sid) || undefined }
+      }
+      const out = await this.opts.protocol.handle(body, ctx)
+      if (out === null) return send(202, undefined, headers)
+      send(200, out, headers)
     } catch (e) {
       this.opts.log?.('warn', `[mcp] Anfrage fehlgeschlagen: ${(e as Error).message}`)
       send(500, { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Interner Fehler' } })

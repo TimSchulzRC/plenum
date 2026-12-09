@@ -11,7 +11,8 @@ import {
   Important16Filled,
   TextQuote20Regular,
   EmojiAdd20Regular,
-  ChatMultiple20Regular
+  ChatMultiple20Regular,
+  TaskListAdd20Regular
 } from '@fluentui/react-icons'
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { intlLocale, t, uses12Hours } from '@shared/i18n'
@@ -25,6 +26,7 @@ import { ReactionPicker } from './EmojiPicker'
 import { FileIcon } from './FileIcon'
 import { openAttachment, openLink } from './FileViewer'
 import { openImage } from './ImageViewer'
+import { chatContext, taskFromMessage, useWorkLab } from '../lib/items'
 
 interface Props {
   msg: Message
@@ -209,6 +211,7 @@ export const MessageItem = memo(function MessageItem({ msg, accountId, myMri, my
   const [hover, setHover] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const workLab = useWorkLab()
   if (msg.kind === 'system') {
     return msg.systemText ? <div className="msg-system">{msg.systemText}</div> : null
   }
@@ -358,6 +361,11 @@ export const MessageItem = memo(function MessageItem({ msg, accountId, myMri, my
                     <MenuItem icon={<Copy20Regular />} onClick={() => void navigator.clipboard.writeText(msg.text)}>
                       {t('Text kopieren')}
                     </MenuItem>
+                    {workLab && (
+                      <MenuItem icon={<TaskListAdd20Regular />} onClick={() => taskFromMessage(accountId, msg, chatContext(accountId, msg.conversationId))}>
+                        {t('Aufgabe erstellen')}
+                      </MenuItem>
+                    )}
                     {canEdit && (
                       <MenuItem icon={<Edit20Regular />} onClick={() => onEdit(msg)}>
                         {t('Bearbeiten')}

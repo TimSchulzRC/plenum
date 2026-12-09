@@ -50,6 +50,7 @@ Closing the window keeps Plenum running. The tray icon brings it back, or start 
 | **Calendar** | Week and work week, every calendar selectable, new events with attendees in the calendar you pick, join with one click, reminders |
 | **Files** | OneDrive, shared and recent files, team libraries and SharePoint sites, search, a channel's Files tab, preview of Office files, PDFs, images and videos, upload by drag and drop, new folders |
 | **Calls** | Meetings and 1:1 calls with camera, screen sharing, background images, reactions, raise hand, pop-out videos, incoming calls |
+| **Tasks** (Labs) | Today view with quick capture, projects, people and your own databases as list, board or table; tasks from a mail or chat message that link back to it; a page per person with recent mails, chats and meetings |
 | **iCloud** | Read mail, see calendars and add events next to your Microsoft accounts, with an [app-specific password](https://support.apple.com/102654) |
 
 The interface is in English and German.
