@@ -8,7 +8,7 @@ The feature is an experiment. Turn it on under Settings › Labs ("Tasks, projec
 
 - **Today** lists what is overdue, due today, waiting for someone else, in progress and due in the next 7 days, plus what you finished today. It shows tasks assigned to you and tasks without an assignee. "You" is the person whose email matches one of your accounts. If there is none yet, Today offers to create it.
 - **Quick capture** on top of Today and every list turns one line into a task: `Send quote #Website @Anna friday !` sets the project, the assignee, the due date and the priority (`!` high, `!!` urgent). The chips below the line show what it understood before you press Enter.
-- **All tasks, Projects, People** and each custom database have a page with three layouts: list, board and table. Each page has a search, a status filter, grouping and sorting, and remembers its layout. On the board you drag cards between columns. The columns come from the status, a select or a single relation such as the project.
+- **All tasks, Projects, People** and each custom database have a page with three layouts: list, board and table. Each page has a search, a status filter, grouping and sorting, and remembers its layout. On the board you drag cards between columns. The columns come from the status, a select or a single relation such as the project. A board by status shows every status, done ones included, so it has no status filter.
 - **The panel** on the right edits one entry: fields, a Markdown description and the history of who changed what. A project shows its tasks and the share that is done. A person shows the tasks waiting for them and their recent mails, chats and meetings across all accounts.
 
 ## From mail and chat
