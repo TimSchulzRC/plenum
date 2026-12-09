@@ -149,6 +149,8 @@ interface Call {
   renegotiating: Promise<void>
   mcpSourceSent?: number
   recordingNoticed: boolean
+  // Zuletzt geloggte Zahl der Personen im Wartebereich
+  lobbyLogged?: number
   connectionLost?: NodeJS.Timeout
   // Freiton läuft (ausgehend, bis jemand abnimmt)
   ringing: boolean
@@ -1029,6 +1031,11 @@ export class CallManager {
         this.broadcast('call-notice', t('Jemand hat dich stummgeschaltet.'))
       }
     }
+    const waiting = call.roster.lobby().length
+    if (waiting !== (call.lobbyLogged ?? 0)) {
+      call.lobbyLogged = waiting
+      log.info(`call: ${waiting} im Wartebereich, einlassen ${call.session?.hasLink('admit') ? 'möglich' : 'ohne Adresse'}`)
+    }
     const rec = call.roster.recording()
     if ((rec.recording || rec.transcribing || rec.compliance) && !call.recordingNoticed) {
       call.recordingNoticed = true
@@ -1439,7 +1446,10 @@ export class CallManager {
         admitSuccess: callbackUrl(surl, s.sessionId, CONVERSATION_PATHS.admitParticipantSuccess),
         admitFailure: callbackUrl(surl, s.sessionId, CONVERSATION_PATHS.admitParticipantFailure)
       }
-      await s.post('admit', admitBody(call.self, [{ id: p.id, displayName: p.displayName }], links)).catch((e) => log.warn('admit failed', (e as Error).message))
+      await s
+        .post('admit', admitBody(call.self, [{ id: p.id, displayName: p.displayName }], links))
+        .then((r) => log.info('call admit', r.status))
+        .catch((e) => log.warn('admit failed', (e as Error).message))
     }
   }
 

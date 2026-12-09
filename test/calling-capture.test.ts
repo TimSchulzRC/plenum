@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cameraConstraints, micConstraints } from '../src/shared/calling/capture.ts'
+import { cameraConstraints, micConstraints, shareDirection } from '../src/shared/calling/capture.ts'
 
 test('Mikrofon: gewähltes Gerät und Rauschunterdrückung mit exact, sonst nimmt Chromium die offene Quelle', () => {
   const [first, ...rest] = micConstraints('mic-2', false, false)
@@ -30,4 +30,11 @@ test('Kamera: gewähltes Gerät mit exact, Auflösung nur ideal', () => {
   assert.deepEqual(first.width, { ideal: 1280 })
   assert.equal(second.deviceId, undefined)
   assert.equal(cameraConstraints('cam-2', false).length, 1)
+})
+
+test('Freigabe sendet nur, auch in Besprechungen, wo die Zeile vorher empfängt (wie Teams)', () => {
+  assert.equal(shareDirection(true, true), 'sendonly', 'Besprechung: nicht sendrecv')
+  assert.equal(shareDirection(true, false), 'sendonly')
+  assert.equal(shareDirection(false, true), 'recvonly', 'nach dem Teilen wieder fremde Freigaben empfangen')
+  assert.equal(shareDirection(false, false), 'inactive')
 })

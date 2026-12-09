@@ -6,7 +6,7 @@
 // Die Videos gehen über die Medienbrücke an das Anruffenster und die Pop-outs: je Empfänger eine
 // lokale WebRTC-Verbindung, auf der dieses Fenster die gewünschten Tracks sendet.
 import { acceptsChannelId, MAIN_CHANNEL_LABEL, MAIN_CHANNEL_OPTIONS, MediaControl } from '@shared/calling/media-control'
-import { cameraConstraints, micConstraints, SHARE_CONSTRAINTS } from '@shared/calling/capture'
+import { cameraConstraints, micConstraints, SHARE_CONSTRAINTS, shareDirection } from '@shared/calling/capture'
 import { decodeBotData } from '@shared/calling/transcript'
 import { mungeLocal, videoCodecPreferences } from '@shared/calling/sdp-ngc'
 import {
@@ -104,6 +104,8 @@ class CallMedia {
   pc: RTCPeerConnection | null = null
   camera: MediaStreamTrack | null = null
   screen: MediaStreamTrack | null = null
+  // Empfing die Freigabe-m-Zeile vor dem eigenen Teilen (Besprechung)? Dann empfängt sie danach wieder.
+  private shareRecv = false
   mcp: MediaControl | null = null
   private slots: Slot[] = []
   private mic: MediaStreamTrack | null = null
@@ -445,8 +447,8 @@ class CallMedia {
     bridge.scan()
     if (!s) return { changed: false, on: !!this.screen }
     await s.transceiver.sender.replaceTrack(this.screen)
-    const recv = /recv/.test(s.transceiver.direction)
-    const want: RTCRtpTransceiverDirection = this.screen ? (recv ? 'sendrecv' : 'sendonly') : recv ? 'recvonly' : 'inactive'
+    if (this.screen && s.transceiver.direction !== 'sendonly') this.shareRecv = /recv/.test(s.transceiver.direction)
+    const want = shareDirection(!!this.screen, this.shareRecv)
     const changed = s.transceiver.direction !== want
     s.transceiver.direction = want
     if (this.screen) {

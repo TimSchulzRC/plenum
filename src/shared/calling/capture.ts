@@ -22,3 +22,12 @@ function withDevice(base: MediaTrackConstraints, deviceId: string | undefined, f
   const exact = { ...base, deviceId: { exact: deviceId } }
   return fallback ? [exact, base] : [exact]
 }
+
+// Richtung der Freigabe-m-Zeile. Teams sendet die eigene Freigabe immer nur (sendonly, ScreenSharer) und empfängt auf
+// der Zeile nur, solange es nicht teilt (createSender, getSignalingMediaTypes). In Besprechungen empfängt die Zeile
+// vorher fremde Freigaben; mit sendrecv leitet der Medienserver die eigene Freigabe nicht an die anderen weiter.
+// receivedBefore: Die Zeile empfing vor dem Teilen, danach empfängt sie wieder.
+export function shareDirection(sharing: boolean, receivedBefore: boolean): RTCRtpTransceiverDirection {
+  if (sharing) return 'sendonly'
+  return receivedBefore ? 'recvonly' : 'inactive'
+}

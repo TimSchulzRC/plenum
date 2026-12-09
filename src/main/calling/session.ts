@@ -596,7 +596,11 @@ export class CallSession {
     const seq = typeof c.sequenceNumber === 'number' ? c.sequenceNumber : -1
     if (!full && seq >= 0 && seq < this.conversationSeq) return
     if (seq >= 0) this.conversationSeq = seq
+    const before = Object.keys(this.convLinks).sort().join(', ')
     adoptLinks(this.convLinks, c.links)
+    const after = Object.keys(this.convLinks).sort().join(', ')
+    // Welche Aktionen der Dienst erlaubt (admit, mute …), nur die Namen
+    if (after !== before) this.deps.log(`Anruf: Adressen der Unterhaltung: ${after || '-'}`)
     if (typeof c.state?.isMultiParty === 'boolean') this.multiParty = c.state.isMultiParty
     this.deps.onEvent({ type: 'conversation', json })
     this.scheduleConversationKeepAlive()
