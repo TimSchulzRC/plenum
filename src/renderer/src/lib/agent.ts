@@ -67,7 +67,8 @@ export function setAgentOpen(open: boolean): void {
 }
 
 export function toggleAgent(): void {
-  if (!useStore.getState().settings?.agentLab) return
+  // Auf der eigenen Seite des Agenten bleibt die Leiste zu
+  if (!useStore.getState().settings?.agentLab || useStore.getState().view === 'agent') return
   setAgentOpen(!useAgent.getState().open)
 }
 
@@ -230,9 +231,15 @@ const agentDrafts = new Map<string, string>()
 const plainText = (html: string) =>
   (new DOMParser().parseFromString(html.replace(/<br\s*\/?>|<\/?(?:div|p|li|h[1-6]|blockquote|pre|tr)\b[^>]*>/gi, ' $&'), 'text/html').body.textContent ?? '').replace(/\s+/g, ' ').trim()
 
+// Führt der Agent von seiner eigenen Seite weg (Entwurf, Link), geht der Chat in der Leiste weiter
+function keepChatVisible(): void {
+  if (useStore.getState().view === 'agent' && !useAgent.getState().open) setAgentOpen(true)
+}
+
 export function runAgentAction(a: AgentAction): void {
   const s = useStore.getState()
   s.closeSettings()
+  keepChatVisible()
   if (a.kind === 'mail-draft') {
     useComposeRequest.setState({ request: { accountId: a.accountId, reply: a.reply, to: a.to, cc: a.cc, subject: a.subject, html: markdownHtml(a.markdown), text: a.markdown } })
     s.setView('mail')
@@ -284,6 +291,7 @@ export function openAgentLink(link: AgentLink): boolean {
   const accountId = linkAccount(link)
   if (!accountId) return false
   track('agent_link_opened', { kind: link.kind })
+  keepChatVisible()
   if (link.kind === 'mail') applyNavigate({ accountId, view: 'mail', mailId: link.id })
   else applyNavigate({ accountId, view: 'chat', conversationId: link.id })
   return true

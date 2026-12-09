@@ -54,16 +54,24 @@ import { useMailAccounts, useStore } from '../store'
 export function AgentPanel(): JSX.Element | null {
   const open = useAgent((s) => s.open)
   const width = useAgent((s) => s.width)
-  const status = useAgent((s) => s.status)
-  if (!open) return null
-  const ready = !!status?.cli.found && !!status.auth?.loggedIn
+  const ready = useAgent((s) => !!s.status?.cli.found && !!s.status.auth?.loggedIn)
+  // Die eigene Seite des Agenten zeigt denselben Chat, dort bleibt die Leiste zu
+  const onPage = useStore((s) => s.view === 'agent')
+  if (!open || onPage) return null
   return (
     <aside className="agent-panel" style={{ width }} aria-label={t('Agent')}>
       <WidthHandle />
       <Header ready={ready} />
-      {ready ? <Conversation /> : <Setup status={status} />}
+      <AgentPanelBody />
     </aside>
   )
+}
+
+// Verlauf mit Eingabe oder, solange Claude Code fehlt oder nicht angemeldet ist, die Einrichtung
+export function AgentPanelBody(): JSX.Element {
+  const status = useAgent((s) => s.status)
+  const ready = !!status?.cli.found && !!status.auth?.loggedIn
+  return ready ? <Conversation /> : <Setup status={status} />
 }
 
 function WidthHandle(): JSX.Element {
@@ -142,7 +150,7 @@ function Header({ ready }: { ready: boolean }): JSX.Element {
 }
 
 // Selten gebraucht, deshalb im Menü: Rechte nur für diesen Chat und Löschen
-function ChatMenu({ chatId }: { chatId: string }): JSX.Element {
+export function ChatMenu({ chatId }: { chatId: string }): JSX.Element {
   const own = useAgent((s) => s.chats.find((c) => c.id === chatId)?.permissionMode)
   const global = useGlobalPermissionMode()
   return (
