@@ -7,7 +7,7 @@ import { createTools, decodeCursor, encodeCursor, imageUrls, localIso as localIs
 import { McpProtocol } from '../src/main/mcp/protocol.ts'
 import { McpServer } from '../src/main/mcp/server.ts'
 import { mcpCommand, mcpJsonConfig, mcpTomlConfig } from '../src/shared/mcp.ts'
-import type { AccountInfo, CallLogEntry, ChatSummary, MailFolder, Message, OutOfOffice, Team } from '../src/shared/types.ts'
+import type { AccountInfo, CallLogEntry, ChatSummary, DriveEntry, MailFolder, Message, OutOfOffice, Team } from '../src/shared/types.ts'
 import type { MailQuery } from '../src/main/engine/mail.ts'
 
 process.env.TZ = 'Europe/Berlin'
@@ -49,6 +49,8 @@ interface FakeOpts {
   folders?: MailFolder[]
   parentId?: string
   ooo?: OutOfOffice
+  // OneDrive und SharePoint dieses Kontos (Bibliothek b!<id>)
+  drive?: boolean
 }
 
 function mail(id: string, hoursAgo: number, extra: Partial<McpMail> = {}): McpMail {
@@ -133,6 +135,36 @@ function fakeAccount(o: FakeOpts, log: string[] = [], queries: MailQuery[] = [])
       if (id !== 'm1' || attachmentId !== 'att1') throw Object.assign(new Error('nicht gefunden'), { status: 404 })
       return { name: 'Bestellung.csv', contentType: 'text/csv', data: new TextEncoder().encode('Pos;Menge\n1;5') }
     },
+    async driveSources() {
+      if (!o.drive) throw new Error('Dieses Konto hat kein OneDrive.')
+      return { teams: [{ kind: 'team', id: `g-${o.id}`, name: 'Vertrieb' }], sites: [{ kind: 'site', id: `s-${o.id}`, name: 'Intranet', webUrl: 'https://firma.sharepoint.com/sites/intranet' }] }
+    },
+    // Wie Graph: Ordner seitenweise, Folgeseite als Graph-Adresse
+    async listDrive(loc, next) {
+      log.push(`drive:${o.id}:${loc.kind}${next ? ':next' : ''}`)
+      if (!o.drive) throw new Error('Dieses Konto hat kein OneDrive.')
+      const lib = `b!${o.id}`
+      const file = (id: string, name: string, extra: Partial<DriveEntry> = {}): DriveEntry => ({ id, driveId: lib, name, folder: false, size: 10, modified: NOW - H, modifiedBy: 'Anna Berg', ...extra })
+      if (loc.kind === 'my' && !next)
+        return { items: [file('D1', 'Angebote', { folder: true, childCount: 1 }), file('F-txt', 'Notiz.txt')], next: 'https://graph.microsoft.com/v1.0/me/drive/root/children?$skiptoken=2', folder: { driveId: lib, itemId: 'ROOT', name: 'root' } }
+      if (loc.kind === 'my') return { items: [file('F-2', 'Zweite Seite.txt')] }
+      if (loc.kind === 'folder' && loc.driveId === lib) return { items: [file('F-doc', 'Angebot Nord.docx', { location: 'Angebote' })], folder: { driveId: lib, itemId: loc.itemId, name: 'Angebote' } }
+      if (loc.kind === 'channel' && loc.channelId === '19:allg@thread.tacv2') return { items: [file('F-ch', 'Protokoll.docx')], folder: { driveId: lib, itemId: 'CH', name: 'Allgemein' } }
+      if (loc.kind === 'group' && loc.groupId === `g-${o.id}`) return { items: [file('CH', 'Allgemein', { folder: true })] }
+      if (loc.kind === 'search') return { items: [file(`S-${o.id}`, `Treffer ${o.id}.docx`, { snippet: `Liefertermin ${loc.query}`, location: 'Vertrieb › Dokumente' })], next: 'search:50' }
+      throw new Error('Nicht gefunden. Vielleicht wurde es gelöscht oder verschoben.')
+    },
+    async driveFile(driveId, itemId, format) {
+      log.push(`file:${o.id}:${itemId}:${format}`)
+      const notFound = Object.assign(new Error('Nicht gefunden. Vielleicht wurde es gelöscht oder verschoben.'), { status: 404 })
+      // Wie ein Mandant, der Office-Dateien nur im Browser erlaubt
+      if (itemId === 'F-403' && o.id === 'a1') throw Object.assign(new Error('Die Datei ließ sich nicht laden (HTTP 403).'), { status: 403 })
+      if (!o.drive || driveId !== `b!${o.id}`) throw notFound
+      if (itemId === 'F-doc' && format !== 'original') return { name: 'Angebot Nord.pdf', contentType: 'application/pdf', data: new Uint8Array([37, 80, 68, 70]), convertedFrom: 'Angebot Nord.docx' }
+      if (itemId === 'F-doc') return { name: 'Angebot Nord.docx', contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', data: new Uint8Array([80, 75, 3, 4, 0xff, 0xfe]) }
+      if (itemId === 'F-txt') return { name: 'Notiz.txt', contentType: 'text/plain', data: new TextEncoder().encode('Liefertermin 3.12.') }
+      throw notFound
+    },
     async outOfOffice() {
       return o.ooo ?? { status: 'disabled', internalMessage: '', externalMessage: '', externalAudience: 'none' }
     },
@@ -150,9 +182,11 @@ function chat(id: string, title: string, hoursAgo: number, extra: Partial<ChatSu
 
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'mcp-test-'))
+  const log: string[] = []
   const work = fakeAccount({
     id: 'a1',
     upn: 'tim@firma.de',
+    drive: true,
     chats: [chat('19:projekt@thread.v2', 'Projekt Nord', 1, { unread: true }), chat('19:alt@thread.v2', 'Alter Chat', 24 * 60)],
     teams: [
       {
@@ -197,18 +231,20 @@ function setup() {
       { id: 'c1', time: NOW - 3 * H, direction: 'incoming', state: 'missed', peerMri: '8:orgid:anna' },
       { id: 'c2', time: NOW - 5 * H, direction: 'outgoing', state: 'accepted', durationSec: 120, peerMri: '8:orgid:bernd' }
     ]
-  })
+  }, log)
   const priv = fakeAccount({
     id: 'b2',
     upn: 'tim@verein.org',
+    drive: true,
     chats: [chat('19:verein@thread.v2', 'Vorstand', 4)],
     messages: { '19:verein@thread.v2': [msg(4, '8:orgid:anna', 'Angebot für die Halle liegt vor')] },
     calls: [{ id: 'c3', time: NOW - 4 * H, direction: 'incoming', state: 'missed', peerName: 'Kassenwart' }],
     folders: [{ id: 'f-inbox', name: 'Inbox', kind: 'inbox', unread: 0, total: 1 }],
     mails: [mail('v1', 3, { subject: 'Hallenmiete', text: 'Miete: 120 Euro' })]
-  })
+  }, log)
+  const guest = fakeAccount({ id: 'g3', upn: 'tim@firma.de', parentId: 'a1', drive: true, chats: [], messages: {} }, log)
   const offline = fakeAccount({ id: 'c3', upn: 'alt@firma.de', status: 'login-required', chats: [], messages: {} })
-  const accounts = [work, priv, offline]
+  const accounts = [work, priv, offline, guest]
   const tools = createTools({
     accounts: () => accounts,
     saveFile: async (name) => join(dir, name),
@@ -226,7 +262,7 @@ function setup() {
     assert.ok(!r.isError, r.content[0].text)
     return JSON.parse(r.content[0].text!)
   }
-  return { dir, protocol, call, json, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
+  return { dir, log, protocol, call, json, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
 }
 
 test('Werkzeuge: alle lesen nur, außer der Abwesenheit', async () => {
@@ -240,6 +276,9 @@ test('Werkzeuge: alle lesen nur, außer der Abwesenheit', async () => {
     'get_messages',
     'search_messages',
     'list_files',
+    'list_drive_locations',
+    'list_drive_folder',
+    'search_drive',
     'read_file',
     'get_call_history',
     'get_activity',
@@ -697,4 +736,128 @@ test('get_out_of_office: abgelaufener Zeitraum heißt expired', async () => {
   const r = await call('get_out_of_office', {})
   assert.equal(r.data.out_of_office[0].state, 'expired')
   assert.equal(r.data.out_of_office[0].message, 'Bin weg')
+})
+
+test('list_drive_locations: OneDrive, Teams und Websites je Hauptkonto, Gastmandanten nicht', async () => {
+  const { json, cleanup } = setup()
+  const r = await json('list_drive_locations')
+  assert.deepEqual(
+    r.locations.map((l: any) => l.account),
+    ['tim@firma.de', 'tim@verein.org']
+  )
+  assert.deepEqual(r.locations[0].places, ['onedrive', 'recent', 'shared'])
+  assert.deepEqual(r.locations[0].teams, [{ team_id: 'g-a1', name: 'Vertrieb' }])
+  assert.deepEqual(r.locations[0].sites, [{ site_id: 's-a1', name: 'Intranet', web_url: 'https://firma.sharepoint.com/sites/intranet' }])
+  assert.match(r.warnings[0], /alt@firma\.de: nicht verbunden/)
+  cleanup()
+})
+
+test('list_drive_folder: Ordner seitenweise, Folgeseite nur über den cursor', async () => {
+  const { json, call, log, cleanup } = setup()
+  // Mehrere Hauptkonten: beim eigenen OneDrive muss das Konto genannt sein
+  const ambiguous = await call('list_drive_folder')
+  assert.equal(ambiguous.isError, true)
+  assert.match(ambiguous.content[0].text!, /Gib account an/)
+
+  const first = await json('list_drive_folder', { account: 'tim@firma.de' })
+  assert.equal(first.account, 'tim@firma.de')
+  assert.deepEqual(first.items[0], { name: 'Angebote', type: 'folder', drive_id: 'b!a1', item_id: 'D1', size: 10, items: 1, modified: localIsoOf(NOW - H), modified_by: 'Anna Berg' })
+  assert.equal(first.items[1].type, 'file')
+  // Der cursor verrät die Graph-Adresse nicht
+  assert.ok(first.next_cursor && !first.next_cursor.includes('graph'))
+  const second = await json('list_drive_folder', { cursor: first.next_cursor })
+  assert.deepEqual(second.items.map((i: any) => i.name), ['Zweite Seite.txt'])
+  assert.equal(second.next_cursor, undefined)
+  const forged = await call('list_drive_folder', { cursor: 'https://graph.microsoft.com/v1.0/me/messages' })
+  assert.equal(forged.isError, true)
+
+  // Unterordner: ohne account wird jedes Hauptkonto probiert, bis eins den Ordner kennt
+  log.length = 0
+  const sub = await json('list_drive_folder', { drive_id: 'b!b2', folder_id: 'D1' })
+  assert.equal(sub.account, 'tim@verein.org')
+  assert.deepEqual(log, ['drive:a1:folder', 'drive:b2:folder'])
+  assert.equal(sub.items[0].location, 'Angebote')
+
+  // Kanal: das Konto kommt aus dem Kanal
+  const ch = await json('list_drive_folder', { channel_id: '19:allg@thread.tacv2' })
+  assert.equal(ch.account, 'tim@firma.de')
+  assert.deepEqual(ch.folder, { drive_id: 'b!a1', folder_id: 'CH', name: 'Allgemein' })
+  assert.equal((await json('list_drive_folder', { team_id: 'g-a1' })).items[0].name, 'Allgemein')
+
+  const both = await call('list_drive_folder', { place: 'recent', team_id: 'g-a1' })
+  assert.equal(both.isError, true)
+  const missing = await call('list_drive_folder', { drive_id: 'b!fremd' })
+  assert.equal(missing.isError, true)
+  assert.match(missing.content[0].text!, /Nicht gefunden/)
+  cleanup()
+})
+
+test('list_drive_folder: Kanal über das Hauptkonto, auch wenn ein Gast ihn kennt', async () => {
+  const log: string[] = []
+  const team: Team = { id: 't', displayName: 'Team', unread: false, channels: [{ id: '19:k@thread.tacv2', teamId: 't', displayName: 'K', isGeneral: true, unread: false }] }
+  const guest = fakeAccount({ id: 'g3', upn: 'tim@firma.de', parentId: 'a1', drive: true, chats: [], teams: [team], messages: {} }, log)
+  const main = fakeAccount({ id: 'a1', upn: 'tim@firma.de', drive: true, chats: [], teams: [team], messages: {} }, log)
+  const tools = createTools({ accounts: () => [guest, main], saveFile: async (n) => n, now: () => NOW })
+  const t = tools.find((x) => x.name === 'list_drive_folder')!
+  await assert.rejects(t.run({ channel_id: '19:k@thread.tacv2' }), /Nicht gefunden/)
+  assert.deepEqual(log, ['drive:a1:channel'])
+  await assert.rejects(t.run({ channel_id: '19:unbekannt@thread.tacv2' }), /in keinem Hauptkonto/)
+})
+
+test('search_drive: ohne Microsoft Search mit Hinweis', async () => {
+  const a = fakeAccount({ id: 'a1', upn: 'tim@firma.de', drive: true, chats: [], messages: {} })
+  a.listDrive = async () => ({ items: [], onlyMine: true })
+  const tools = createTools({ accounts: () => [a], saveFile: async (n) => n, now: () => NOW })
+  const r = (await tools.find((x) => x.name === 'search_drive')!.run({ query: 'x' })) as any
+  assert.match(r.warnings[0], /nur in den Dateinamen im eigenen OneDrive/)
+})
+
+test('search_drive: Treffer aller Hauptkonten mit Fundstelle', async () => {
+  const { json, log, cleanup } = setup()
+  const r = await json('search_drive', { query: 'Liefertermin' })
+  assert.deepEqual(
+    r.hits.map((h: any) => [h.account, h.name, h.snippet, h.location]),
+    [
+      ['tim@firma.de', 'Treffer a1.docx', 'Liefertermin Liefertermin', 'Vertrieb › Dokumente'],
+      ['tim@verein.org', 'Treffer b2.docx', 'Liefertermin Liefertermin', 'Vertrieb › Dokumente']
+    ]
+  )
+  assert.equal(r.more, true)
+  // Der Gastmandant sucht nicht mit
+  assert.ok(!log.some((l) => l.startsWith('drive:g3')))
+  const one = await json('search_drive', { query: 'x', account: 'tim@verein.org' })
+  assert.deepEqual(one.hits.map((h: any) => h.item_id), ['S-b2'])
+  cleanup()
+})
+
+test('read_file: Datei aus OneDrive per drive_id, Word als PDF', async () => {
+  const { call, log, dir, cleanup } = setup()
+  const doc = await call('read_file', { drive_id: 'b!a1', item_id: 'F-doc' })
+  const info = JSON.parse(doc.content[0].text!)
+  assert.equal(info.name, 'Angebot Nord.pdf')
+  assert.equal(info.converted_from, 'Angebot Nord.docx')
+  assert.equal(info.type, 'application/pdf')
+  assert.equal(info.saved_to, join(dir, 'Angebot Nord.pdf'))
+  assert.match(info.note, /Binärdatei/)
+  assert.ok(log.includes('file:a1:F-doc:auto'))
+
+  const txt = await call('read_file', { drive_id: 'b!b2', item_id: 'F-txt', format: 'original' })
+  assert.equal(JSON.parse(txt.content[0].text!).text, 'Liefertermin 3.12.')
+  assert.deepEqual(log.filter((l) => l.startsWith('file:') && l.includes('F-txt')), ['file:a1:F-txt:original', 'file:b2:F-txt:original'])
+
+  // Office im Original ist eine Binärdatei, kein Text (der MIME-Typ enthält „openxmlformats“)
+  const orig = JSON.parse((await call('read_file', { drive_id: 'b!a1', item_id: 'F-doc', format: 'original' })).content[0].text!)
+  assert.equal(orig.text, undefined)
+  assert.match(orig.note, /Binärdatei/)
+
+  // Der 403 des eigenen Mandanten zählt, nicht der 404 des anderen Kontos
+  const denied = await call('read_file', { drive_id: 'b!a1', item_id: 'F-403' })
+  assert.equal(denied.isError, true)
+  assert.match(denied.content[0].text!, /HTTP 403\)\. Vielleicht erlaubt der Mandant diese Datei nur im Browser/)
+
+  for (const args of [{ drive_id: 'b!a1' }, { drive_id: 'b!a1', item_id: 'F-doc', format: 'docx' }, {}]) {
+    const bad = await call('read_file', args)
+    assert.equal(bad.isError, true)
+  }
+  cleanup()
 })

@@ -477,6 +477,8 @@ export interface DriveEntry {
   mimeType?: string
   // Ordnerpfad oder Website, in Suche und „Zuletzt verwendet“
   location?: string
+  // Textauszug mit dem Suchbegriff, nur in der Suche
+  snippet?: string
 }
 
 // Ordner, den die Liste zeigt. Nur in einen Ordner lässt sich hochladen.
@@ -492,6 +494,8 @@ export interface DrivePage {
   // Nächste Seite: Graph-Adresse oder Versatz der Suche
   next?: string
   folder?: DriveFolder
+  // Suche ohne Microsoft Search: nur Dateinamen im eigenen OneDrive
+  onlyMine?: boolean
 }
 
 // Vorschau einer Datei in der App. Office-Dateien wandelt Graph in PDF um.

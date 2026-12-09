@@ -7,7 +7,7 @@ import { chromeUserAgent, Engine, engineSession } from './engine/engine'
 import { TeamsApi, ApiError, clientMessageId } from './engine/api'
 import { amsImageIds, replaceInlineImages } from './engine/ams'
 import { channelFilesTarget, chatFilesTarget, filesEntry, inviteMembers, inviteRecipients, uploadDriveFile, type UploadTarget } from './engine/chat-files'
-import { createFolder, downloadDriveItem, driveSources, listDrive, MAX_DOWNLOAD, PartialUpload, previewDriveItem, uploadToFolder, type LoadedPreview } from './engine/drive'
+import { createFolder, downloadDriveItem, driveSources, listDrive, MAX_DOWNLOAD, PartialUpload, previewDriveItem, readDriveItem, uploadToFolder, type LoadedPreview, type ReadFormat } from './engine/drive'
 import { inlineToLoad, Limiter, MailImageStore, type ImageEntry } from './engine/mail-images'
 import { contentId, isTeamsItem, mapAttachment, mapFolder, mapMessage, mapReactions, mapReply, REACTION_GAP_MS, reactionSettled, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
 import { mailSignatures, parseSignatureBodies, parseSignatureList, signatureBodiesUrl, signatureListUrl } from './engine/outlook-signatures'
@@ -2006,17 +2006,26 @@ export class AccountService extends EventEmitter<AccountEvents> {
   }
 
   // Graph-Fehler in einen Satz für die Oberfläche, ohne Datei- oder Ordnernamen
+  // Der Status bleibt am Fehler, damit der MCP-Server „nicht gefunden“ von anderen Fehlern unterscheidet
   private driveError(e: unknown, mine = false): Error {
     if (!(e instanceof ApiError) || e.status === 0) return e instanceof Error ? e : new Error(String(e))
-    if (e.status === 401 || e.status === 403) return new Error(mine ? t('Dieses Konto hat kein OneDrive.') : t('Dafür fehlt diesem Konto die Berechtigung.'))
-    if (e.status === 404) return new Error(mine ? t('Dieses Konto hat kein OneDrive.') : t('Nicht gefunden. Vielleicht wurde es gelöscht oder verschoben.'))
-    if (e.status === 409) return new Error(t('Das gibt es dort schon.'))
-    if (e.status === 429 || e.status === 503) return new Error(t('Microsoft bremst gerade die Anfragen. Versuch es gleich noch einmal.'))
-    return new Error(t('OneDrive antwortet mit Fehler {status}.', { status: e.status }))
+    const err = (text: string) => Object.assign(new Error(text), { status: e.status })
+    if (e.status === 401 || e.status === 403) return err(mine ? t('Dieses Konto hat kein OneDrive.') : t('Dafür fehlt diesem Konto die Berechtigung.'))
+    if (e.status === 404) return err(mine ? t('Dieses Konto hat kein OneDrive.') : t('Nicht gefunden. Vielleicht wurde es gelöscht oder verschoben.'))
+    if (e.status === 409) return err(t('Das gibt es dort schon.'))
+    if (e.status === 429 || e.status === 503) return err(t('Microsoft bremst gerade die Anfragen. Versuch es gleich noch einmal.'))
+    return err(t('OneDrive antwortet mit Fehler {status}.', { status: e.status }))
   }
 
   async listDrive(loc: DriveLocation, next?: string): Promise<DrivePage> {
     const graph = this.driveGraph()
+    // Teams heißen im Chat-Dienst (und in list_teams des MCP-Servers) 19:…, Graph braucht die Gruppen-ID
+    if (loc.kind === 'group' && loc.groupId.startsWith('19:')) {
+      const teamId = loc.groupId
+      const team = this.teams.find((x) => x.id === teamId)
+      const groupId = team?.channels.map((c) => this.channelGroups.get(c.id)).find(Boolean)
+      if (groupId) loc = { kind: 'group', groupId }
+    }
     try {
       return await listDrive(graph, loc, next, (channelId) => this.channelGroups.get(channelId))
     } catch (e) {
@@ -2031,7 +2040,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
   // Vorsignierte Adresse in SharePoint: globales fetch statt der Sitzung, ohne Token und Cookies
   private async presignedBytes(url: string): Promise<Uint8Array> {
     const res = await fetch(url)
-    if (!res.ok) throw new Error(t('Die Datei ließ sich nicht laden (HTTP {status}).', { status: res.status }))
+    if (!res.ok) throw Object.assign(new Error(t('Die Datei ließ sich nicht laden (HTTP {status}).', { status: res.status })), { status: res.status })
     if (Number(res.headers.get('content-length') ?? 0) > MAX_DOWNLOAD) throw new Error(t('Die Datei ist größer als {mb} MB. Öffne sie im Browser.', { mb: MAX_DOWNLOAD / 1024 / 1024 }))
     return new Uint8Array(await res.arrayBuffer())
   }
@@ -2045,23 +2054,30 @@ export class AccountService extends EventEmitter<AccountEvents> {
     }
   }
 
+  // Ziel der Weiterleitung einer umgewandelten Datei, ohne ihr mit dem Token zu folgen
+  private async graphRedirect(url: string): Promise<string> {
+    try {
+      return await this.engine.redirectTarget('graph', url)
+    } catch (e) {
+      const status = (e as { status?: number }).status
+      throw status ? new ApiError(status, `graph ${status}`) : e
+    }
+  }
+
   async previewDriveItem(driveId: string, itemId: string): Promise<LoadedPreview> {
     const graph = this.driveGraph()
     try {
-      return await previewDriveItem(
-        graph,
-        (url) => this.presignedBytes(url),
-        async (url) => {
-          try {
-            return await this.engine.redirectTarget('graph', url)
-          } catch (e) {
-            const status = (e as { status?: number }).status
-            throw status ? new ApiError(status, `graph ${status}`) : e
-          }
-        },
-        driveId,
-        itemId
-      )
+      return await previewDriveItem(graph, (url) => this.presignedBytes(url), (url) => this.graphRedirect(url), driveId, itemId)
+    } catch (e) {
+      throw this.driveError(e)
+    }
+  }
+
+  // Für den MCP-Server: Original oder PDF (siehe readDriveItem)
+  async readDriveFile(driveId: string, itemId: string, format: ReadFormat): Promise<{ name: string; contentType?: string; data: Uint8Array; convertedFrom?: string }> {
+    const graph = this.driveGraph()
+    try {
+      return await readDriveItem(graph, (url) => this.presignedBytes(url), (url) => this.graphRedirect(url), driveId, itemId, format)
     } catch (e) {
       throw this.driveError(e)
     }

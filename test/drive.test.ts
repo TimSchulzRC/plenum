@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createFolder, downloadDriveItem, driveSources, entryLocation, graphNext, listDrive, MAX_DOWNLOAD, PartialUpload, PREVIEW_MAX, previewDriveItem, previewKind, TEXT_PREVIEW_MAX, toEntry, uploadToFolder } from '../src/main/engine/drive.ts'
+import { createFolder, downloadDriveItem, driveSources, entryLocation, graphNext, listDrive, MAX_DOWNLOAD, PartialUpload, PREVIEW_MAX, previewDriveItem, previewKind, readDriveItem, snippetText, TEXT_PREVIEW_MAX, toEntry, uploadToFolder } from '../src/main/engine/drive.ts'
 import { GRAPH } from '../src/main/engine/chat-files.ts'
 import { ancestorKeys, cachedPage, childFolders, driveKey, expandable, onPageStored, sortEntries, sortedLocation, storePage } from '../src/renderer/src/lib/drive.ts'
 import { usageFor } from '../src/main/usage-events.ts'
@@ -168,6 +168,72 @@ test('Zuletzt verwendet und freigegeben: mit Ort', async () => {
   assert.equal((await listDrive(graph, { kind: 'shared' })).items[0].location, 'Angebote')
 })
 
+test('Suche: Fundstelle aus Microsoft Search als Klartext', async () => {
+  const summary = 'Lieferung bis <c0>Ende</c0> März<ddd/>Preis &amp; Menge &lt;fest&gt;'
+  const { graph } = fakeGraph([
+    [`${GRAPH}/search/query`, () => ({ value: [{ hitsContainers: [{ hits: [{ resource: FILE, summary }, { resource: FOLDER }] }] }] })]
+  ])
+  const p = await listDrive(graph, { kind: 'search', query: 'Ende' })
+  assert.equal(p.items[0].snippet, 'Lieferung bis Ende März … Preis & Menge <fest>')
+  assert.equal(p.items[1].snippet, undefined)
+  assert.equal(snippetText(''), undefined)
+  assert.equal(snippetText(42), undefined)
+})
+
+test('Suche: Ordner und Notizbücher, die Microsoft Search als Datei liefert, per $batch erkennen', async () => {
+  const at = (id: string, extra: object) => ({ id, parentReference: { driveId: 'b!x' }, file: {}, ...extra })
+  const { graph, calls } = fakeGraph([
+    [
+      `${GRAPH}/search/query`,
+      () => ({
+        value: [
+          {
+            hitsContainers: [
+              {
+                hits: [
+                  { resource: at('d', { name: 'Angebote 2026', size: 0 }) },
+                  { resource: at('f', { name: 'Angebot.docx', size: 0 }) },
+                  { resource: at('n', { name: 'Notizen' }) },
+                  { resource: at('g', { name: 'LIESMICH', size: 0 }) },
+                  { resource: at('h', { name: 'Makefile', size: 12 }) }
+                ]
+              }
+            ]
+          }
+        ]
+      })
+    ],
+    [
+      `${GRAPH}/$batch`,
+      () => ({
+        responses: [
+          { id: '0', status: 200, body: { id: 'd', folder: { childCount: 4 } } },
+          { id: '2', status: 200, body: { id: 'n', package: { type: 'oneNote' } } },
+          { id: '3', status: 200, body: { id: 'g' } }
+        ]
+      })
+    ]
+  ])
+  const p = await listDrive(graph, { kind: 'search', query: 'x' })
+  assert.deepEqual(
+    p.items.map((e) => [e.id, e.folder, e.package ?? false, e.childCount]),
+    [
+      ['d', true, false, 4],
+      ['f', false, false, undefined],
+      ['n', false, true, undefined],
+      ['g', false, false, undefined],
+      ['h', false, false, undefined]
+    ]
+  )
+  // Nur die unklaren Treffer, in einer Anfrage
+  const batch = calls.filter((c) => c.url === `${GRAPH}/$batch`)
+  assert.equal(batch.length, 1)
+  assert.deepEqual(
+    (batch[0].init?.body as any).requests.map((r: any) => r.url),
+    ['/drives/b!x/items/d?$select=id,folder,package', '/drives/b!x/items/n?$select=id,folder,package', '/drives/b!x/items/g?$select=id,folder,package']
+  )
+})
+
 test('Suche: Microsoft Search mit Versatz, sonst nur das eigene OneDrive', async () => {
   const { graph, calls } = fakeGraph([
     [`${GRAPH}/search/query`, () => ({ value: [{ hitsContainers: [{ hits: [{ resource: FILE }], moreResultsAvailable: true }] }] })]
@@ -186,6 +252,12 @@ test('Suche: Microsoft Search mit Versatz, sonst nur das eigene OneDrive', async
   ])
   const f = await listDrive(fallback.graph, { kind: 'search', query: "O'Brien" })
   assert.equal(f.items[0].id, 'D1')
+  assert.equal(f.onlyMine, true)
+  assert.equal(p.onlyMine, undefined)
+  // Drosselung ist kein Grund, auf die Namenssuche auszuweichen
+  const throttled = fakeGraph([[`${GRAPH}/search/query`, () => Promise.reject(Object.assign(new Error('graph 429'), { status: 429 }))]])
+  await assert.rejects(listDrive(throttled.graph, { kind: 'search', query: 'x' }), (e: any) => e.status === 429)
+  assert.equal(throttled.calls.length, 1)
   assert.match(fallback.calls[1].url, /search\(q='O''Brien'\)/)
   // Leere Suche fragt nichts
   const empty = fakeGraph([])
@@ -250,6 +322,35 @@ test('Teams und Websites: was fehlt, steht als Fehler daneben', async () => {
   )
   assert.equal(s.sites[0].webUrl, 'https://x.sharepoint.com/sites/intranet')
   assert.equal(s.error, undefined)
+  // Weitere Websites auf Folgeseiten, aber nur von Graph
+  const paged = fakeGraph([
+    [`${GRAPH}/me/joinedTeams`, () => ({ value: [] })],
+    [`${GRAPH}/sites?search=*&$skiptoken=2`, () => ({ value: [{ id: 's2', displayName: 'Zwei' }], '@odata.nextLink': 'https://evil.example/sites' })],
+    [`${GRAPH}/sites?search=*`, () => ({ value: [{ id: 's1', displayName: 'Eins' }], '@odata.nextLink': `${GRAPH}/sites?search=*&$skiptoken=2` })]
+  ])
+  assert.deepEqual(
+    (await driveSources(paged.graph)).sites.map((x) => x.id),
+    ['s1', 's2']
+  )
+  assert.equal(paged.calls.length, 3)
+  // Scheitert eine Folgeseite, bleiben die schon geladenen Websites
+  const broken = fakeGraph([
+    [`${GRAPH}/me/joinedTeams`, () => ({ value: [] })],
+    [`${GRAPH}/sites?search=*&$skiptoken=2`, () => Promise.reject(Object.assign(new Error('graph 503'), { status: 503 }))],
+    [`${GRAPH}/sites?search=*`, () => ({ value: [{ id: 's1', displayName: 'Eins' }], '@odata.nextLink': `${GRAPH}/sites?search=*&$skiptoken=2` })]
+  ])
+  const b = await driveSources(broken.graph)
+  assert.deepEqual(
+    b.sites.map((x) => x.id),
+    ['s1']
+  )
+  assert.equal(b.error, 'Nicht alle Websites konnten geladen werden')
+  // Teams gescheitert und Websites unvollständig: beides im Fehler
+  const both = fakeGraph([
+    [`${GRAPH}/sites?search=*&$skiptoken=2`, () => Promise.reject(Object.assign(new Error('graph 503'), { status: 503 }))],
+    [`${GRAPH}/sites?search=*`, () => ({ value: [{ id: 's1', displayName: 'Eins' }], '@odata.nextLink': `${GRAPH}/sites?search=*&$skiptoken=2` })]
+  ])
+  assert.equal((await driveSources(both.graph)).error, 'Teams und Websites konnten nicht geladen werden')
   const half = fakeGraph([[`${GRAPH}/me/joinedTeams`, () => ({ value: [] })]])
   const h = await driveSources(half.graph)
   assert.ok(h.error)
@@ -449,4 +550,48 @@ test('Nutzungsdaten: Art des Orts und Anzahlen, nie Namen, Suchbegriffe oder IDs
   assert.deepEqual(usageFor('previewDriveItem', ['acc-1', 'b!secret', 'F1'], ctx), { event: 'file_previewed' })
   assert.deepEqual(usageFor('createDriveFolder', ['acc-1', { driveId: 'b!secret', itemId: 'P' }, 'Geheim'], ctx), { event: 'files_folder_created' })
   assert.doesNotMatch(JSON.stringify([list, search, up]), /secret|item-9|Gehalt|Vertrag|acc-1/)
+})
+
+test('Lesen für den Agenten: Word und PowerPoint als PDF, Tabellen im Original, PDF auf Wunsch', async () => {
+  const fetched: string[] = []
+  const located: string[] = []
+  const fetchBytes = async (url: string) => (fetched.push(url), new Uint8Array([9]))
+  const link = 'https://contoso.sharepoint.com/_layouts/15/download.aspx?UniqueId=abc&tempauth=xyz'
+  const pdfLink = 'https://contoso.sharepoint.com/transform/pdf?tempauth=xyz'
+  const locate = async (url: string) => {
+    located.push(url)
+    if (url.includes('/items/broken/')) throw Object.assign(new Error('graph 406'), { status: 406 })
+    if (url.includes('/items/denied/')) throw Object.assign(new Error('graph 403'), { status: 403 })
+    return pdfLink
+  }
+  const { graph } = fakeGraph([
+    [`${GRAPH}/drives/d/items/doc`, () => ({ name: 'Angebot Nord.docx', size: 1, file: { mimeType: 'application/msword' }, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/xls`, () => ({ name: 'Zahlen.xlsx', size: 1, file: { mimeType: 'application/vnd.ms-excel' }, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/broken`, () => ({ name: 'Alt.doc', size: 1, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/denied`, () => ({ name: 'Geheim.pptx', size: 1, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/txt`, () => ({ name: 'notiz.txt', size: 1, file: { mimeType: 'text/plain' }, '@microsoft.graph.downloadUrl': link })],
+    [`${GRAPH}/drives/d/items/dir`, () => ({ name: 'Ordner.docx', folder: {} })]
+  ])
+
+  assert.deepEqual(await readDriveItem(graph, fetchBytes, locate, 'd', 'doc', 'auto'), {
+    name: 'Angebot Nord.pdf',
+    contentType: 'application/pdf',
+    data: new Uint8Array([9]),
+    convertedFrom: 'Angebot Nord.docx'
+  })
+  assert.deepEqual(located, [`${GRAPH}/drives/d/items/doc/content?format=pdf`])
+  assert.deepEqual(fetched, [pdfLink])
+
+  // Tabellen bleiben bei auto im Original, mit pdf umgewandelt
+  assert.equal((await readDriveItem(graph, fetchBytes, locate, 'd', 'xls', 'auto')).name, 'Zahlen.xlsx')
+  assert.equal((await readDriveItem(graph, fetchBytes, locate, 'd', 'xls', 'pdf')).name, 'Zahlen.pdf')
+  assert.equal((await readDriveItem(graph, fetchBytes, locate, 'd', 'doc', 'original')).name, 'Angebot Nord.docx')
+  // pdf für Dateien, die Graph nicht umwandelt: das Original
+  assert.equal((await readDriveItem(graph, fetchBytes, locate, 'd', 'txt', 'pdf')).contentType, 'text/plain')
+
+  // Scheitert die Umwandlung, liefert auto das Original, pdf den Fehler; fehlende Rechte immer als Fehler
+  assert.equal((await readDriveItem(graph, fetchBytes, locate, 'd', 'broken', 'auto')).name, 'Alt.doc')
+  await assert.rejects(readDriveItem(graph, fetchBytes, locate, 'd', 'broken', 'pdf'), (e: any) => e.status === 406)
+  await assert.rejects(readDriveItem(graph, fetchBytes, locate, 'd', 'denied', 'auto'), (e: any) => e.status === 403)
+  await assert.rejects(readDriveItem(graph, fetchBytes, locate, 'd', 'dir', 'auto'))
 })

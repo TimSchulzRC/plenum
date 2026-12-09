@@ -10,7 +10,7 @@ English · [Deutsch](README.de.md)
 Plenum is an open-source desktop client for Microsoft Teams with mail and calendar in the same window. It talks to Teams, Outlook and Microsoft Graph directly, without a Teams web app running inside. It runs on macOS and Linux. Windows is planned.
 
 - **All accounts at once.** Several Microsoft accounts and guest tenants in one window, with notifications from all of them and no tenant switching.
-- **Teams data for AI agents.** A local MCP server lets Claude Code and Codex read your chats, calendar and mail. It uses your normal Teams sign-in and generally works wherever Teams on the web works for you.
+- **Teams data for AI agents.** A local MCP server lets Claude Code and Codex read your chats, calendar, mail and files in OneDrive and SharePoint. It uses your normal Teams sign-in and generally works wherever Teams on the web works for you.
 - **One inbox, one calendar.** Mail and events from all accounts together, including iCloud.
 
 <picture>
@@ -66,7 +66,7 @@ The interface is in English and German.
 
 ## MCP server for AI agents
 
-The server runs on your machine. It reads chats, channels, files, call history, activity, calendar, mail and people. The only thing it can change is your out-of-office status, so you can ask an agent to set you out of office from 3 pm today.
+The server runs on your machine. It reads chats, channels, call history, activity, calendar, mail, people and files: those shared in chats and everything in OneDrive, SharePoint sites and team libraries the account can open. The only thing it can change is your out-of-office status, so you can ask an agent to set you out of office from 3 pm today.
 
 1. Turn it on under Settings → Claude Code and Codex.
 2. Copy the command shown there and run it in a terminal.
