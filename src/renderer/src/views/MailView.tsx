@@ -22,6 +22,7 @@ import {
   FlagOff20Regular,
   DocumentHeader20Regular,
   Signature20Regular,
+  Sparkle20Regular,
   Compose20Regular,
   Send20Regular,
   Warning20Regular,
@@ -57,6 +58,8 @@ import { mailDocument, type ChatFile, type ChatOptions } from '../lib/mail-html'
 import { modelRanges, modelRequest, type SigRange } from '../lib/mail-signature'
 import { setMailUnread } from '../lib/mail-unread'
 import { useMailOpenRequest, useMailSearchRequest } from '../lib/mail-open'
+import { askAgentAbout, setAgentFocus, useComposeRequest } from '../lib/agent'
+import type { AgentRef } from '@shared/agent'
 import { useMailSwipe, type SwipeAction, type SwipeSide } from '../lib/mail-swipe'
 import { keyBelongsElsewhere, mailKeyAction, type MailKeyAction } from '@shared/mail-keys'
 import { track } from '../analytics'
@@ -146,6 +149,20 @@ export function MailView(): JSX.Element {
   useEffect(() => {
     if (draftsChanged) refreshFolder(draftsChanged.accountId, 'drafts')
   }, [draftsChanged])
+  // Beim Antworten bleibt die beantwortete Mail der Bezug für den Agenten
+  const replyDraftOpen = useCompose((st) => (compose ? st.items[compose] : undefined))
+  const replyRef = useMemo<AgentRef | null>(
+    () =>
+      replyDraftOpen?.sourceId && replyDraftOpen.quote
+        ? { kind: 'mail', accountId: replyDraftOpen.accountId, id: replyDraftOpen.sourceId, title: replyDraftOpen.quote.subject || t('(Kein Betreff)'), subtitle: replyDraftOpen.quote.from ? addressLabel(replyDraftOpen.quote.from) : undefined }
+        : null,
+    [replyDraftOpen?.accountId, replyDraftOpen?.sourceId, replyDraftOpen?.quote]
+  )
+  useEffect(() => {
+    if (!replyRef) return
+    setAgentFocus(replyRef)
+    return () => setAgentFocus(null)
+  }, [replyRef])
   const [reload, setReload] = useState(0)
 
   // Ordner aller Konten, beim Öffnen (ein frischer gespeicherter Stand reicht) und alle zwei Minuten.
@@ -497,6 +514,32 @@ export function MailView(): JSX.Element {
     if (!known) setReload((n) => n + 1)
     // Nur auf neue Anfragen reagieren, Liste und Konten gelten so, wie sie gerade sind
   }, [mailRequest])
+
+  // Entwurf des Agenten: im Konto der Mail öffnen, Antworten mit der beantworteten Mail
+  const composeRequest = useComposeRequest((s) => s.request)
+  useEffect(() => {
+    if (!composeRequest) return
+    // Gastmandanten haben kein eigenes Postfach, ihr Entwurf gehört ins Konto darüber
+    const owner = byId(composeRequest.accountId) ? composeRequest.accountId : useStore.getState().accounts.find((a) => a.id === composeRequest.accountId)?.parentId
+    if (!owner || !byId(owner)) return
+    useComposeRequest.setState({ request: null })
+    const r = composeRequest
+    const prefill = { to: r.to, cc: r.cc, subject: r.subject, html: r.html, text: r.text }
+    // Ersetzt ein offenes Formular. Dessen Entwurf bleibt unter „Entwürfe“.
+    const show = (cid: string) => {
+      ++draftRequest.current
+      setDraftLoading(false)
+      setOpen(null)
+      setCompose(cid)
+    }
+    if (!r.reply) return show(startCompose({ kind: 'new', accountId: owner, prefill }))
+    const reply = r.reply
+    const me = byId(owner)?.upn
+    void api
+      .getMail(owner, reply.mailId)
+      .then((source) => show(startCompose({ kind: reply.kind, accountId: owner, source, me: me ? [me] : [], prefill })))
+      .catch(() => show(startCompose({ kind: 'new', accountId: owner, prefill })))
+  }, [composeRequest])
 
   // Suche aus der globalen Suche (⌘E): Ergebnisse zeigen, eine angeklickte Mail gleich öffnen
   const searchRequest = useMailSearchRequest((s) => s.request)
@@ -1152,6 +1195,15 @@ function MailReader({
   // Welche Inline-Anhänge eingebettet sind: nur für die Anhangsliste, das Dokument lädt die Bilder selbst
   const [images, setImages] = useState<MailImages | undefined>()
   const m = useMemo(() => (base ? withImages(base, images) : null), [base, images])
+  // Die offene Mail geht als Bezug an den Agenten
+  const agentRef = useMemo<AgentRef | null>(
+    () => (base ? { kind: 'mail', accountId: target.accountId, id: target.id, title: base.subject || t('(Kein Betreff)'), subtitle: base.from ? addressLabel(base.from) : undefined } : null),
+    [base?.subject, base?.from?.address, target.accountId, target.id]
+  )
+  useEffect(() => {
+    if (agentRef) setAgentFocus(agentRef)
+  }, [agentRef])
+  useEffect(() => () => setAgentFocus(null), [])
   const [error, setError] = useState<string>()
   const [remote, setRemote] = useState(false)
   // Ohne das Experiment gelten die gespeicherten Schalter nicht, die Mail steht unverändert da
@@ -1420,6 +1472,11 @@ function MailReader({
           </>
         )}
         <div style={{ flex: 1 }} />
+        {agentRef && (
+          <Tooltip content={t('Agent zu dieser Mail fragen')} relationship="label">
+            <Button size="small" appearance="subtle" icon={<Sparkle20Regular />} onClick={() => askAgentAbout(agentRef)} />
+          </Tooltip>
+        )}
         {lab && (
           <Tooltip content={chat ? t('Als Mail anzeigen') : t('Als Chat anzeigen')} relationship="label">
             <Button size="small" appearance="subtle" icon={chat ? <DocumentText20Regular /> : <Chat20Regular />} onClick={toggleChat} />

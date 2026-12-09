@@ -176,6 +176,16 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `mcp_token_reset` | neuer Schlüssel | |
 | `mcp_tool_called` | ein Agent ruft ein Werkzeug auf, je Werkzeug höchstens alle 10 Minuten | `tool` (nur der Name, nie Argumente oder Ergebnisse) |
 
+### Agent in der App
+
+| Ereignis | Wann | Eigenschaften |
+| --- | --- | --- |
+| `agent_opened`, `agent_closed` | Agent-Leiste auf- oder zugeklappt | |
+| `agent_ask_about` | „Agent fragen“ an einer Mail, einem Chat oder Kanal | `kind` (`mail`, `chat`) |
+| `agent_message_sent` | Frage an den Agenten geschickt | `refs` (Anzahl der Bezüge), `focus` (`mail`, `chat`, `none`), `new_chat`; nie der Text |
+| `agent_tool_called` | der Agent ruft ein Werkzeug von Plenum auf, je Werkzeug höchstens alle 10 Minuten | `tool` (nur der Name) |
+| `agent_link_opened` | Quellenlink in einer Antwort angeklickt | `kind` (`mail`, `chat`) |
+
 ### Mitteilungen und Updates
 
 | Ereignis | Wann | Eigenschaften |

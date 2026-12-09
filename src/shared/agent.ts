@@ -1,0 +1,343 @@
+// Agent in der App: Claude Code des Nutzers über das Agent SDK, mit Plenums Daten als Werkzeugen.
+// Typen für Hauptprozess und Oberfläche und reine Hilfen, ohne Electron, damit `pnpm test` sie prüft.
+import type { MailReplyKind } from './types'
+import { t } from './i18n'
+
+// Etwas aus der App, auf das sich eine Frage bezieht: eine Mail, ein Chat oder Kanal, ein Termin, eine Person.
+// Die geöffnete Ansicht liefert eines davon von selbst, weitere kommen per @ dazu.
+export type AgentRefKind = 'mail' | 'chat' | 'event' | 'person'
+
+export interface AgentRef {
+  kind: AgentRefKind
+  accountId: string
+  // Mail-ID, conversation_id, Termin-ID oder MRI
+  id: string
+  title: string
+  // Absender, Mitglieder, Uhrzeit oder Mailadresse
+  subtitle?: string
+}
+
+export interface AgentCli {
+  found: boolean
+  path?: string
+  version?: string
+  error?: string
+}
+
+export interface AgentAuth {
+  loggedIn: boolean
+  // claude.ai, console, …
+  method?: string
+  email?: string
+  org?: string
+  subscription?: string
+}
+
+export interface AgentSignIn {
+  // Anmeldeseite, die die CLI ausgegeben hat
+  url?: string
+  // Die CLI wartet auf einen Code (sie fragt danach, wenn der Browser nicht zurückmelden kann)
+  waiting: boolean
+  error?: string
+}
+
+export interface AgentStatus {
+  cli: AgentCli
+  auth?: AgentAuth
+  signIn?: AgentSignIn
+  // Status wird gerade geprüft
+  checking?: boolean
+}
+
+export interface AgentChatSummary {
+  id: string
+  title: string
+  updatedAt: number
+  running: boolean
+}
+
+export type AgentToolState = 'running' | 'done' | 'error'
+
+// Einträge im Verlauf eines Agent-Chats, wie die Oberfläche sie zeigt
+export type AgentItem =
+  | { kind: 'user'; id: string; text: string; refs: AgentRef[] }
+  | { kind: 'assistant'; id: string; text: string; streaming?: boolean }
+  | { kind: 'tool'; id: string; tool: string; label: string; detail?: string; state: AgentToolState }
+  | { kind: 'permission'; id: string; tool: string; label: string; detail?: string; state: 'pending' | 'allowed' | 'denied' }
+  | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error' }
+
+export interface AgentChat extends AgentChatSummary {
+  sessionId?: string
+  items: AgentItem[]
+}
+
+export type AgentPermissionAnswer = 'allow' | 'always' | 'deny'
+
+// Was der Agent in der App auslöst. Nichts davon sendet: Der Nutzer prüft den Entwurf und schickt ihn selbst.
+export type AgentAction =
+  | {
+      kind: 'mail-draft'
+      accountId: string
+      reply?: { mailId: string; kind: MailReplyKind }
+      to?: string[]
+      cc?: string[]
+      subject?: string
+      // Text als Markdown, die Oberfläche macht daraus die Formatierung des Editors
+      markdown: string
+    }
+  | { kind: 'chat-draft'; accountId: string; conversationId: string; markdown: string }
+  | { kind: 'open'; target: AgentLink }
+
+export interface AgentLinkMail {
+  kind: 'mail'
+  // Konto-ID, Mailadresse oder Name, wie die Werkzeuge es nennen
+  account: string
+  id: string
+}
+export interface AgentLinkChat {
+  kind: 'chat'
+  account: string
+  id: string
+}
+export type AgentLink = AgentLinkMail | AgentLinkChat
+
+// Name, unter dem Plenums Werkzeuge beim Agenten hängen (mcp__plenum__get_mail …)
+export const AGENT_SERVER = 'plenum'
+
+// ---------- Links ----------
+
+// plenum://mail/<konto>/<id> und plenum://chat/<konto>/<id>. Der Agent setzt sie als Quellen in seine
+// Antworten, ein Klick öffnet die Mail oder den Chat in der App.
+export function agentLink(link: AgentLink): string {
+  return `plenum://${link.kind}/${encodeURIComponent(link.account)}/${encodeURIComponent(link.id)}`
+}
+
+export function parseAgentLink(href: string): AgentLink | null {
+  const m = href.trim().match(/^plenum:\/\/(mail|chat)\/([^/?#]+)\/([^?#]+)$/i)
+  if (!m) return null
+  try {
+    const account = decodeURIComponent(m[2])
+    const id = decodeURIComponent(m[3])
+    if (!account || !id) return null
+    return { kind: m[1].toLowerCase() as 'mail' | 'chat', account, id }
+  } catch {
+    return null
+  }
+}
+
+// ---------- Kontext ----------
+
+export interface ResolvedRef {
+  ref: AgentRef
+  // Inhalt (meist das JSON des passenden Werkzeugs) oder ein Fehlertext
+  content?: string
+  error?: string
+}
+
+const escAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+
+// Was mit der Frage an den Agenten geht: die Bezüge mit Inhalt, damit er nicht erst suchen muss.
+// focus: das, was gerade in der App offen ist (gehört zu den Bezügen).
+export function contextBlock(resolved: ResolvedRef[], focus?: AgentRef): string {
+  if (!resolved.length) return ''
+  const lines = ['<plenum_context>']
+  for (const r of resolved) {
+    const { ref } = r
+    const isFocus = !!focus && focus.kind === ref.kind && focus.id === ref.id && focus.accountId === ref.accountId
+    const link = ref.kind === 'mail' || ref.kind === 'chat' ? agentLink({ kind: ref.kind, account: ref.accountId, id: ref.id }) : undefined
+    const attrs = [`kind="${ref.kind}"`, `account="${escAttr(ref.accountId)}"`, `id="${escAttr(ref.id)}"`, `title="${escAttr(ref.title)}"`]
+    if (ref.subtitle) attrs.push(`subtitle="${escAttr(ref.subtitle)}"`)
+    if (link) attrs.push(`link="${escAttr(link)}"`)
+    if (isFocus) attrs.push('open_in_app="true"')
+    lines.push(`<item ${attrs.join(' ')}>`)
+    if (r.content) lines.push(r.content)
+    else if (r.error) lines.push(`(not readable: ${r.error})`)
+    lines.push('</item>')
+  }
+  lines.push('</plenum_context>')
+  return lines.join('\n')
+}
+
+// Text, der als Nachricht an den Agenten geht: Kontext vor der Frage
+export function agentPrompt(text: string, resolved: ResolvedRef[], focus?: AgentRef): string {
+  const ctx = contextBlock(resolved, focus)
+  return ctx ? `${ctx}\n\n${text}` : text
+}
+
+// Titel eines neuen Chats aus der ersten Frage
+export function chatTitle(text: string, refs: AgentRef[]): string {
+  const line = text.replace(/\s+/g, ' ').trim()
+  const base = line || refs[0]?.title || ''
+  return base.length > 60 ? `${base.slice(0, 57).trimEnd()} …` : base
+}
+
+// ---------- Werkzeuge ----------
+
+// Eingebaute Werkzeuge von Claude Code, die nur lesen oder nur im Agenten wirken. Sie laufen ohne Rückfrage.
+const SAFE_BUILTIN = new Set([
+  'Read',
+  'Glob',
+  'Grep',
+  'LS',
+  'WebSearch',
+  'WebFetch',
+  'TodoWrite',
+  'Task',
+  'Agent',
+  'Skill',
+  'ToolSearch',
+  'ListMcpResourcesTool',
+  'ReadMcpResourceTool',
+  'NotebookRead'
+])
+
+// Plenums Werkzeuge, die etwas ändern. Alle anderen lesen nur oder öffnen einen Entwurf in der App.
+const PLENUM_WRITES = new Set(['set_out_of_office'])
+
+export interface ToolName {
+  // undefined: eingebautes Werkzeug von Claude Code
+  server?: string
+  name: string
+}
+
+export function splitToolName(tool: string): ToolName {
+  const m = tool.match(/^mcp__(.+?)__(.+)$/)
+  return m ? { server: m[1], name: m[2] } : { name: tool }
+}
+
+// Läuft das Werkzeug ohne Rückfrage? always: vom Nutzer dauerhaft erlaubte Werkzeuge.
+export function toolNeedsPermission(tool: string, always: readonly string[] = []): boolean {
+  if (always.includes(tool)) return false
+  const { server, name } = splitToolName(tool)
+  if (!server) return !SAFE_BUILTIN.has(name)
+  if (server === AGENT_SERVER) return PLENUM_WRITES.has(name)
+  return true
+}
+
+const PLENUM_LABELS: Record<string, () => string> = {
+  list_accounts: () => t('Konten abgefragt'),
+  search_people: () => t('Personen gesucht'),
+  list_conversations: () => t('Chats aufgelistet'),
+  list_teams: () => t('Teams aufgelistet'),
+  get_messages: () => t('Chat gelesen'),
+  search_messages: () => t('Chats durchsucht'),
+  list_files: () => t('Dateien aufgelistet'),
+  read_file: () => t('Datei gelesen'),
+  get_call_history: () => t('Anrufe abgefragt'),
+  get_activity: () => t('Aktivität abgefragt'),
+  get_calendar: () => t('Kalender gelesen'),
+  list_mail_folders: () => t('Mailordner abgefragt'),
+  list_mail: () => t('Mails aufgelistet'),
+  search_mail: () => t('Mails durchsucht'),
+  get_mail: () => t('Mail gelesen'),
+  read_mail_attachment: () => t('Anhang gelesen'),
+  get_out_of_office: () => t('Abwesenheit abgefragt'),
+  set_out_of_office: () => t('Abwesenheit ändern'),
+  draft_mail: () => t('Mail-Entwurf geöffnet'),
+  draft_chat_message: () => t('Chat-Entwurf geöffnet'),
+  open_in_plenum: () => t('In Plenum geöffnet')
+}
+
+const BUILTIN_LABELS: Record<string, () => string> = {
+  Read: () => t('Datei gelesen'),
+  Glob: () => t('Dateien gesucht'),
+  Grep: () => t('In Dateien gesucht'),
+  WebSearch: () => t('Im Web gesucht'),
+  WebFetch: () => t('Webseite gelesen'),
+  Bash: () => t('Befehl ausführen'),
+  Write: () => t('Datei schreiben'),
+  Edit: () => t('Datei bearbeiten'),
+  TodoWrite: () => t('Aufgaben notiert'),
+  Task: () => t('Teilaufgabe'),
+  Agent: () => t('Teilaufgabe'),
+  Skill: () => t('Skill geladen'),
+  ToolSearch: () => t('Werkzeuge gesucht')
+}
+
+const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+
+// Name eines MCP-Servers zum Anzeigen: claude_ai_Google_Drive → Google Drive, orbis → Orbis
+export function serverLabel(server: string): string {
+  const s = server.replace(/^claude_ai_/, '').replace(/[_-]+/g, ' ').trim()
+  return s ? s[0].toUpperCase() + s.slice(1) : server
+}
+
+// Zeile im Verlauf für einen Werkzeugaufruf: was passiert, dazu das Wichtigste aus der Eingabe
+export function toolLabel(tool: string, input: Record<string, unknown> = {}): { label: string; detail?: string } {
+  const { server, name } = splitToolName(tool)
+  const detail =
+    str(input.query) ??
+    str(input.subject) ??
+    str(input.title) ??
+    str(input.command) ??
+    str(input.url) ??
+    str(input.pattern) ??
+    (str(input.file_path) ? str(input.file_path)!.split(/[\\/]/).pop() : undefined) ??
+    str(input.description) ??
+    str(input.skill)
+  const d = detail ? clip(detail.replace(/\s+/g, ' '), 120) : undefined
+  if (server === AGENT_SERVER) return { label: PLENUM_LABELS[name]?.() ?? name, detail: d }
+  if (!server) return { label: BUILTIN_LABELS[name]?.() ?? name, detail: d }
+  return { label: `${serverLabel(server)}: ${name.replace(/[_-]+/g, ' ')}`, detail: d }
+}
+
+// ---------- Claude Code ----------
+
+// Ausgabe von `claude auth status --json`
+export function parseAuthStatus(stdout: string): AgentAuth | undefined {
+  try {
+    const j = JSON.parse(stdout.trim()) as Record<string, unknown>
+    if (typeof j.loggedIn !== 'boolean') return undefined
+    return {
+      loggedIn: j.loggedIn,
+      method: str(j.authMethod),
+      email: str(j.email),
+      org: str(j.orgName),
+      subscription: str(j.subscriptionType)
+    }
+  } catch {
+    return undefined
+  }
+}
+
+// Anmeldeseite aus der Ausgabe von `claude auth login`. Nur Adressen von Anthropic, alles andere zählt nicht.
+export function signInUrl(output: string): string | undefined {
+  for (const m of output.matchAll(/https:\/\/[^\s"'<>]+/g)) {
+    try {
+      const u = new URL(m[0])
+      if (/(^|\.)(claude\.ai|claude\.com|anthropic\.com)$/i.test(u.hostname)) return u.toString()
+    } catch {
+      /* weiter */
+    }
+  }
+  return undefined
+}
+
+// Versionsnummer aus `claude --version` (z. B. „2.1.340 (Claude Code)“)
+export function parseVersion(stdout: string): string | undefined {
+  return stdout.match(/\d+\.\d+\.\d+/)?.[0]
+}
+
+// Wo Claude Code üblicherweise liegt, wenn die App ohne den PATH der Shell startet (macOS-Dock)
+export function claudeCandidates(home: string, platform: string, pathEnv = ''): string[] {
+  const sep = platform === 'win32' ? ';' : ':'
+  const exe = platform === 'win32' ? ['claude.exe', 'claude.cmd'] : ['claude']
+  const dirs = [
+    ...pathEnv.split(sep).filter(Boolean),
+    `${home}/.local/bin`,
+    `${home}/.claude/local`,
+    `${home}/.claude/bin`,
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    `${home}/.npm-global/bin`,
+    `${home}/.bun/bin`,
+    '/usr/bin'
+  ]
+  const out: string[] = []
+  for (const d of dirs) for (const e of exe) {
+    const p = `${d.replace(/[\\/]+$/, '')}/${e}`
+    if (!out.includes(p)) out.push(p)
+  }
+  return out
+}

@@ -33,6 +33,11 @@ import { McpProtocol } from './mcp/protocol'
 import { createTools, SERVER_INSTRUCTIONS } from './mcp/tools'
 import { mcpAccount } from './mcp/source'
 import { saveMcpFile } from './mcp/files'
+import type { ToolDef } from './mcp/protocol'
+import { AgentService } from './agent/service'
+import { createAppTools } from './agent/app-tools'
+import { inProcessServer } from './agent/inprocess'
+import { AGENT_SERVER, type AgentAction } from '@shared/agent'
 import { openPermissionSettings, permissions, requestPermission } from './permissions'
 import { settingsChanges, settingsSnapshot, updateEvents } from '@shared/analytics'
 import type { ApiMethods } from '@shared/ipc'
@@ -121,6 +126,7 @@ let calls: CallManager
 let sounds: TeamsSounds
 let updater: Updater
 let mcp: McpServer
+let agent: AgentService
 let quitting = false
 let focusContext: { accountId?: string; conversationId?: string } = {}
 
@@ -857,49 +863,93 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       return info
     },
     resetMcpToken: () => mcp.resetToken(),
+    getAgentStatus: (refresh) => agent.getStatus(refresh),
+    agentSignIn: (method) => agent.startSignIn(method),
+    agentSignInCode: (code) => agent.signInCode(code),
+    agentSignInCancel: () => agent.cancelSignIn(),
+    listAgentChats: () => agent.list(),
+    getAgentChat: (id) => agent.get(id),
+    deleteAgentChat: (id) => agent.delete(id),
+    sendAgentMessage: async (chatId, text, refs, focus) => {
+      const id = await agent.send(chatId ?? undefined, text, refs, focus)
+      analytics.track('agent_message_sent', { refs: refs.length, focus: focus?.kind ?? 'none', new_chat: !chatId }, { active: true })
+      return id
+    },
+    stopAgent: (id) => agent.stop(id),
+    answerAgentPermission: (chatId, itemId, answer) => agent.answer(chatId, itemId, answer),
     getAnalyticsInfo: () => ({ available: analytics.available, installId: analytics.installId }),
     sendFeedback: (kind, message) => analytics.sendFeedback(kind, message)
   }
 }
 
-// Lokaler MCP-Server: Claude Code, Codex & Co. lesen darüber Chats, Dateien, Anrufe und Kalender aller Konten.
-// Stable und Nightly teilen sich Daten und Port, Dev hat beides getrennt und läuft daneben.
-function startMcp(): void {
-  // Nutzungsdaten: nur welches Werkzeug, nie Argumente oder Ergebnisse, je Werkzeug höchstens alle 10 Minuten
-  const tools = createTools({
-    accounts: () => [...accounts.values()].map(mcpAccount),
-    saveFile: (name, data) => saveMcpFile(name, data)
-  }).map((t) => ({
+// Werkzeuge über Plenums Daten, für den lokalen MCP-Server und den Agenten in der App.
+// Nutzungsdaten: nur welches Werkzeug, nie Argumente oder Ergebnisse, je Werkzeug höchstens alle 10 Minuten.
+function plenumTools(event: string, extra: (deps: { accounts: () => ReturnType<typeof mcpAccount>[] }) => ToolDef[] = () => []): ToolDef[] {
+  const deps = { accounts: () => [...accounts.values()].map(mcpAccount), saveFile: (name: string, data: Uint8Array) => saveMcpFile(name, data) }
+  return [...createTools(deps), ...extra(deps)].map((t) => ({
     ...t,
     run: (args: Record<string, unknown>) => {
-      analytics.track('mcp_tool_called', { tool: t.name }, { throttle: { key: `mcp-${t.name}`, ms: 10 * 60_000 } })
+      analytics.track(event, { tool: t.name }, { throttle: { key: `${event}-${t.name}`, ms: 10 * 60_000 } })
       return t.run(args)
     }
   }))
-  const protocol = new McpProtocol(
-    { name: variant === 'dev' ? 'plenum-dev' : 'plenum', title: appName, version: app.getVersion(), instructions: SERVER_INSTRUCTIONS },
-    tools,
-    (tool, err) => {
-      log.warn(`[mcp] ${tool} fehlgeschlagen`, err.message)
-      // Meldungen aus Werkzeugen können Dateinamen oder Inhalte tragen. In die Fehlerberichte gehen
-      // nur Werkzeug, Fehlerart, ein Code wie ENOENT und die Stackframes, nie die Meldung.
-      const code = (err as NodeJS.ErrnoException).code
-      const safe = new Error(`MCP-Werkzeug ${tool} fehlgeschlagen${typeof code === 'string' && /^[A-Z0-9_]{2,40}$/.test(code) ? ` (${code})` : ''}`)
-      safe.name = err.name
-      const frames = (err.stack ?? '').split('\n').filter((l) => /^\s+at /.test(l))
-      safe.stack = [`${safe.name}: ${safe.message}`, ...frames].join('\n')
-      analytics.captureError(safe, { source: 'mcp', handled: true, props: { tool } })
-    }
-  )
+}
+
+function mcpProtocol(name: string, tools: ToolDef[]): McpProtocol {
+  return new McpProtocol({ name, title: appName, version: app.getVersion(), instructions: SERVER_INSTRUCTIONS }, tools, (tool, err) => {
+    log.warn(`[mcp] ${tool} fehlgeschlagen`, err.message)
+    // Meldungen aus Werkzeugen können Dateinamen oder Inhalte tragen. In die Fehlerberichte gehen
+    // nur Werkzeug, Fehlerart, ein Code wie ENOENT und die Stackframes, nie die Meldung.
+    const code = (err as NodeJS.ErrnoException).code
+    const safe = new Error(`MCP-Werkzeug ${tool} fehlgeschlagen${typeof code === 'string' && /^[A-Z0-9_]{2,40}$/.test(code) ? ` (${code})` : ''}`)
+    safe.name = err.name
+    const frames = (err.stack ?? '').split('\n').filter((l) => /^\s+at /.test(l))
+    safe.stack = [`${safe.name}: ${safe.message}`, ...frames].join('\n')
+    analytics.captureError(safe, { source: 'mcp', handled: true, props: { tool } })
+  })
+}
+
+// Lokaler MCP-Server: Claude Code, Codex & Co. lesen darüber Chats, Dateien, Anrufe und Kalender aller Konten.
+// Stable und Nightly teilen sich Daten und Port, Dev hat beides getrennt und läuft daneben.
+function startMcp(): void {
+  const name = variant === 'dev' ? 'plenum-dev' : 'plenum'
   mcp = new McpServer({
     file: join(app.getPath('userData'), 'mcp.json'),
     defaultPort: variant === 'dev' ? 47312 : 47311,
-    name: variant === 'dev' ? 'plenum-dev' : 'plenum',
-    protocol,
+    name,
+    protocol: mcpProtocol(name, plenumTools('mcp_tool_called')),
     onChange: (info) => broadcast('mcp', info),
     log: (level, msg) => log[level](msg)
   })
   void mcp.start()
+}
+
+// Agent in der App: Claude Code des Nutzers mit Plenums Werkzeugen im Prozess, dazu Entwürfe und Öffnen in der App
+function startAgent(): void {
+  // Entwürfe öffnen nur in einem vorhandenen Hauptfenster. Ohne Fenster gibt der Agent den Text aus.
+  const act = (a: AgentAction): boolean => {
+    if (!mainWindow.win || mainWindow.win.isDestroyed()) return false
+    mainWindow.show()
+    broadcast('agent-action', a)
+    return true
+  }
+  const tools = plenumTools('agent_tool_called', (deps) => createAppTools({ accounts: deps.accounts, act }))
+  agent = new AgentService({
+    dir: join(app.getPath('userData'), 'agent'),
+    tools,
+    server: () => inProcessServer(mcpProtocol(AGENT_SERVER, tools)),
+    settings: () => ({ claudePath: settings.agentClaudePath, model: settings.agentModel, allowedTools: settings.agentAllowedTools }),
+    allowTool: (tool) => {
+      settings = { ...settings, agentAllowedTools: [...new Set([...(settings.agentAllowedTools ?? []), tool])] }
+      store.saveSettings(settings)
+      broadcast('settings', settings)
+    },
+    emitStatus: (s) => broadcast('agent-status', s),
+    emitChats: (list) => broadcast('agent-chats', list),
+    emitItem: (chatId, item) => broadcast('agent-item', { chatId, item }),
+    openExternal: (url) => void shell.openExternal(url),
+    log: (level, msg) => log[level](msg)
+  })
 }
 
 function pushPrefs(): void {
@@ -1125,6 +1175,7 @@ app.on('before-quit', () => {
   // will-quit wartet kurz darauf.
   shutdownWork = Promise.all([calls?.stopAll(), ...[...accounts.values()].map((a) => a.stop()), ...[...icloud.values()].map((a) => a.stop())]).then(() => undefined)
   void mcp?.stop()
+  agent?.shutdown()
   signatureModel.stop()
 })
 // Wartende Nutzungsdaten noch senden, höchstens zwei Sekunden lang. Ohne PostHog-Client
@@ -1210,6 +1261,7 @@ void app.whenReady().then(() => {
     acct.start()
   }
   startMcp()
+  startAgent()
   showMain()
   setInterval(fetchAllReminders, REMINDER_FETCH_INTERVAL)
   setInterval(remindEvents, REMINDER_TICK)

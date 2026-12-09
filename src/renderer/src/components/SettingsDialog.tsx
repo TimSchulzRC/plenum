@@ -12,6 +12,7 @@ import {
   PersonFeedback20Regular,
   PlugConnected20Regular,
   ShieldCheckmark20Regular,
+  Sparkle20Regular,
   Wrench20Regular
 } from '@fluentui/react-icons'
 import { Fragment, useEffect, useRef, useState, type ComponentType } from 'react'
@@ -21,6 +22,7 @@ import { api } from '../api'
 import { USAGE_DATA_DOC } from '../analytics'
 import { PersonAvatar } from './Avatars'
 import { McpSettings } from './McpSettings'
+import { AgentSettings } from './AgentSettings'
 import { PermissionSettings, permissionMissing, usePermissions } from './PermissionSettings'
 import { statusText } from './TitleBar'
 import { confirmInstall, resolveUpdateAction, updateLastChecked, updateStatusText } from '../update'
@@ -65,6 +67,12 @@ const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
     label: msg('App'),
     pages: [
       { id: 'updates', label: msg('Updates'), icon: ArrowSync20Regular },
+      {
+        id: 'agent',
+        label: msg('Agent'),
+        icon: Sparkle20Regular,
+        intro: msg('Der Agent nutzt Claude Code auf diesem Rechner mit deinem Claude-Abo. Er liest Mails, Chats und Termine aller Konten, dazu die MCP-Server aus Claude Code, etwa Orbis.')
+      },
       {
         id: 'mcp',
         label: msg('Claude Code und Codex'),
@@ -170,6 +178,7 @@ export function SettingsDialog(): JSX.Element | null {
           {current.id === 'devices' && <DevicesPage />}
           {current.id === 'permissions' && <PermissionSettings perms={perms} onChange={setPerms} />}
           {current.id === 'updates' && <UpdatesPage />}
+          {current.id === 'agent' && <AgentSettings />}
           {current.id === 'mcp' && <McpSettings />}
           {current.id === 'labs' && <LabsPage />}
           {current.id === 'privacy' && analyticsInfo && <PrivacyPage available={analyticsInfo.available} installId={analyticsInfo.installId} />}

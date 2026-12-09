@@ -819,6 +819,11 @@ export interface AppSettings {
   eventReminders?: Record<string, number | false>
   // Anonyme Nutzungsdaten und Fehlerberichte senden (docs/analytics.md). Fehlt: an.
   usageData?: boolean
+  // Agent (Claude Code): eigener Pfad zur CLI, sonst gesucht. Modell, sonst das von Claude Code.
+  agentClaudePath?: string
+  agentModel?: string
+  // Werkzeuge, die der Agent ohne Rückfrage nutzen darf („Immer erlauben“), z. B. mcp__orbis__update
+  agentAllowedTools?: string[]
 }
 
 // Wie in Outlook: eine Viertelstunde vor Beginn. 0 heißt bei Beginn.
@@ -850,7 +855,7 @@ export interface MailSignatures {
 }
 
 // Bereiche im Einstellungsfenster
-export type SettingsPage = 'accounts' | 'appearance' | 'mail' | 'notifications' | 'devices' | 'permissions' | 'updates' | 'mcp' | 'labs' | 'privacy' | 'feedback' | 'diagnostics'
+export type SettingsPage = 'accounts' | 'appearance' | 'mail' | 'notifications' | 'devices' | 'permissions' | 'updates' | 'agent' | 'mcp' | 'labs' | 'privacy' | 'feedback' | 'diagnostics'
 
 // Freigaben des Systems, die Anrufe brauchen (macOS: Datenschutz & Sicherheit)
 export type MediaPermission = 'microphone' | 'camera' | 'screen'

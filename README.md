@@ -64,6 +64,16 @@ The interface is in English and German.
   <img src="assets/screenshots/calendar-light.png" alt="The calendar with a work week of events from a Microsoft account and an iCloud account.">
 </picture>
 
+## Agent
+
+Press ⌘J (Ctrl+J on Windows and Linux) or click the sparkle in the title bar to open the agent next to your mail and chats. Ask it what is still unanswered, what was agreed in a chat, or let it draft a reply: the draft opens in Plenum's editor in the right account, and you send it yourself.
+
+- The agent is your own [Claude Code](https://code.claude.com/docs/en/setup) with your own Claude plan. Plenum does not ship a model and has no API key. If you are not signed in, Plenum starts the normal `claude auth login` for you.
+- The mail, chat or channel you have open goes along with the question. Type `@` to attach other mails, chats or people.
+- Your other MCP servers and skills from Claude Code, for example a task system, work in the agent too. Plenum asks before any tool that changes something outside Plenum.
+
+Details are in [docs/agent.md](docs/agent.md).
+
 ## MCP server for AI agents
 
 The server runs on your machine. It reads chats, channels, call history, activity, calendar, mail, people and files: those shared in chats and everything in OneDrive, SharePoint sites and team libraries the account can open. The only thing it can change is your out-of-office status, so you can ask an agent to set you out of office from 3 pm today.
@@ -78,6 +88,7 @@ Tools and details are in [docs/mcp.md](docs/mcp.md).
 
 - You sign in on Microsoft's own page. Plenum never sees your password, and the sign-in stays on your computer.
 - The app talks only to Microsoft and, for iCloud, to Apple. There is no Plenum server.
+- If you use the agent, your questions and the mails or chats it reads go to Anthropic through your Claude Code, under your Claude plan's terms.
 - Release builds send anonymous usage data and error reports to PostHog in the EU, never messages, names or addresses. Turn it off under Settings → Privacy. Details are in [docs/analytics.md](docs/analytics.md) (German).
 
 Security problems: [SECURITY.md](SECURITY.md).

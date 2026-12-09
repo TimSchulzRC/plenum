@@ -1,0 +1,296 @@
+// Eine laufende Unterhaltung mit Claude Code über das Agent SDK. Der Prozess bleibt zwischen den Fragen
+// offen (Eingaben über eine Warteschlange), nach einer Weile Ruhe geht er zu und setzt beim nächsten Mal
+// mit resume fort. Übersetzt die Nachrichten des SDK in Einträge für den Verlauf (AgentItem).
+import { query, type CanUseTool, type PermissionResult, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { randomUUID } from 'node:crypto'
+import { AGENT_SERVER, toolLabel, toolNeedsPermission, type AgentItem, type AgentPermissionAnswer } from '@shared/agent'
+import { t } from '@shared/i18n'
+import type { InProcessServer } from './inprocess'
+
+export interface SessionOptions {
+  cliPath: string
+  cwd: string
+  env: NodeJS.ProcessEnv
+  systemPrompt: string
+  server: InProcessServer
+  resume?: string
+  model?: string
+  alwaysAllowed(): string[]
+  allowAlways(tool: string): void
+  // Neuer oder geänderter Eintrag im Verlauf
+  onItem(item: AgentItem): void
+  onSessionId(id: string): void
+  // Eine Antwort ist fertig (oder abgebrochen)
+  onIdle(): void
+  // Der Prozess ist zu. error: warum, wenn unerwartet
+  onClose(error?: string): void
+  log(level: 'info' | 'warn', msg: string): void
+}
+
+// Schließt den Prozess nach so viel Ruhe. Der nächste Satz setzt die Sitzung fort.
+const IDLE_CLOSE_MS = 10 * 60_000
+
+type Block = { type: string; id?: string; name?: string; input?: unknown; text?: string; tool_use_id?: string; is_error?: boolean; content?: unknown }
+
+export class AgentSession {
+  private q?: Query
+  private abort = new AbortController()
+  private waiting: ((m: SDKUserMessage | null) => void) | null = null
+  private queue: (SDKUserMessage | null)[] = []
+  private closed = false
+  private busy = false
+  private idleTimer?: NodeJS.Timeout
+  // Text, der gerade gestreamt wird
+  private streaming?: Extract<AgentItem, { kind: 'assistant' }>
+  private tools = new Map<string, Extract<AgentItem, { kind: 'tool' }>>()
+  private permissions = new Map<string, { item: Extract<AgentItem, { kind: 'permission' }>; resolve: (r: PermissionResult) => void }>()
+  private reportedServers = false
+
+  private readonly o: SessionOptions
+
+  constructor(o: SessionOptions) {
+    this.o = o
+  }
+
+  get running(): boolean {
+    return this.busy
+  }
+
+  get alive(): boolean {
+    return !this.closed
+  }
+
+  start(): void {
+    const input = this.input()
+    this.q = query({
+      prompt: input,
+      options: {
+        pathToClaudeCodeExecutable: this.o.cliPath,
+        cwd: this.o.cwd,
+        env: this.o.env as Record<string, string>,
+        abortController: this.abort,
+        resume: this.o.resume,
+        model: this.o.model || undefined,
+        includePartialMessages: true,
+        // Einstellungen, MCP-Server, Skills und CLAUDE.md des Nutzers wie in Claude Code
+        settingSources: ['user', 'project', 'local'],
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: this.o.systemPrompt },
+        mcpServers: { [AGENT_SERVER]: { type: 'sdk', name: AGENT_SERVER, instance: this.o.server as never } },
+        permissionMode: 'default',
+        canUseTool: this.canUseTool,
+        // Rückfragen stellt der Agent als Text, Planungsmodus gibt es hier nicht
+        disallowedTools: ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode'],
+        stderr: (d) => {
+          const line = d.trim()
+          if (line) this.o.log('warn', `[agent] ${line.slice(0, 500)}`)
+        }
+      }
+    })
+    void this.loop()
+  }
+
+  // Frage an den Agenten. prompt: Text mit Kontext, wie er an das Modell geht.
+  send(prompt: string): void {
+    if (this.closed) throw new Error('Sitzung ist beendet')
+    clearTimeout(this.idleTimer)
+    this.busy = true
+    this.push({ type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null })
+  }
+
+  // Laufende Antwort abbrechen, die Sitzung bleibt
+  async interrupt(): Promise<void> {
+    for (const [id, p] of this.permissions) {
+      p.item.state = 'denied'
+      this.o.onItem({ ...p.item })
+      p.resolve({ behavior: 'deny', message: 'Vom Nutzer abgebrochen', interrupt: true })
+      this.permissions.delete(id)
+    }
+    try {
+      await this.q?.interrupt()
+    } catch (e) {
+      this.o.log('warn', `[agent] Abbrechen fehlgeschlagen: ${(e as Error).message}`)
+    }
+  }
+
+  answer(itemId: string, answer: AgentPermissionAnswer): void {
+    const p = this.permissions.get(itemId)
+    if (!p) return
+    this.permissions.delete(itemId)
+    p.item.state = answer === 'deny' ? 'denied' : 'allowed'
+    this.o.onItem({ ...p.item })
+    if (answer === 'always') this.o.allowAlways(p.item.tool)
+    p.resolve(answer === 'deny' ? { behavior: 'deny', message: 'Der Nutzer hat das nicht erlaubt.' } : { behavior: 'allow' })
+  }
+
+  close(): void {
+    if (this.closed) return
+    this.push(null)
+    setTimeout(() => this.abort.abort(), 5000).unref?.()
+  }
+
+  private push(m: SDKUserMessage | null): void {
+    if (this.waiting) {
+      const w = this.waiting
+      this.waiting = null
+      w(m)
+    } else this.queue.push(m)
+  }
+
+  private async *input(): AsyncGenerator<SDKUserMessage> {
+    for (;;) {
+      const next = this.queue.length ? this.queue.shift()! : await new Promise<SDKUserMessage | null>((r) => (this.waiting = r))
+      if (!next) return
+      yield next
+    }
+  }
+
+  private canUseTool: CanUseTool = (tool, input, { signal }) => {
+    if (!toolNeedsPermission(tool, this.o.alwaysAllowed())) return Promise.resolve({ behavior: 'allow', updatedInput: input })
+    const { label, detail } = toolLabel(tool, input)
+    const item: Extract<AgentItem, { kind: 'permission' }> = { kind: 'permission', id: `p-${randomUUID()}`, tool, label, detail: permissionDetail(input) ?? detail, state: 'pending' }
+    this.o.onItem({ ...item })
+    return new Promise<PermissionResult>((resolve) => {
+      this.permissions.set(item.id, { item, resolve: (r) => resolve(r.behavior === 'allow' ? { ...r, updatedInput: input } : r) })
+      signal.addEventListener('abort', () => {
+        if (!this.permissions.has(item.id)) return
+        this.permissions.delete(item.id)
+        item.state = 'denied'
+        this.o.onItem({ ...item })
+        resolve({ behavior: 'deny', message: 'Abgebrochen' })
+      })
+    })
+  }
+
+  private async loop(): Promise<void> {
+    let error: string | undefined
+    try {
+      for await (const m of this.q!) this.handle(m)
+    } catch (e) {
+      if (!this.abort.signal.aborted) error = (e as Error).message
+    }
+    this.closed = true
+    clearTimeout(this.idleTimer)
+    this.finishTurn()
+    for (const p of this.permissions.values()) p.resolve({ behavior: 'deny', message: 'Sitzung beendet' })
+    this.permissions.clear()
+    this.o.onClose(error)
+  }
+
+  private finishTurn(): void {
+    if (this.streaming) {
+      this.streaming.streaming = false
+      this.o.onItem({ ...this.streaming })
+      this.streaming = undefined
+    }
+    for (const tool of this.tools.values()) {
+      if (tool.state !== 'running') continue
+      tool.state = 'error'
+      this.o.onItem({ ...tool })
+    }
+    this.tools.clear()
+    const was = this.busy
+    this.busy = false
+    if (was) this.o.onIdle()
+    clearTimeout(this.idleTimer)
+    if (!this.closed) this.idleTimer = setTimeout(() => this.close(), IDLE_CLOSE_MS)
+  }
+
+  private notice(text: string, tone: 'info' | 'error' = 'error'): void {
+    this.o.onItem({ kind: 'notice', id: `n-${randomUUID()}`, text, tone })
+  }
+
+  private handle(m: SDKMessage): void {
+    switch (m.type) {
+      case 'system':
+        if (m.subtype === 'init') {
+          this.o.onSessionId(m.session_id)
+          if (!this.reportedServers) {
+            this.reportedServers = true
+            const failed = m.mcp_servers.filter((s) => s.status === 'failed' && s.name !== AGENT_SERVER).map((s) => s.name)
+            if (failed.length) this.notice(t('Nicht verbunden: {list}. Die Werkzeuge dieser MCP-Server fehlen.', { list: failed.join(', ') }), 'info')
+          }
+        }
+        return
+      case 'stream_event': {
+        if (m.parent_tool_use_id) return
+        const ev = m.event as { type: string; content_block?: { type: string }; delta?: { type: string; text?: string } }
+        if (ev.type === 'content_block_start' && ev.content_block?.type === 'text') {
+          this.streaming = { kind: 'assistant', id: `a-${randomUUID()}`, text: '', streaming: true }
+        } else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta' && this.streaming) {
+          this.streaming.text += ev.delta.text ?? ''
+          this.o.onItem({ ...this.streaming })
+        }
+        return
+      }
+      case 'assistant': {
+        if (m.parent_tool_use_id) return
+        if (m.error) this.notice(assistantError(m.error))
+        for (const b of m.message.content as Block[]) {
+          if (b.type === 'text' && b.text) {
+            const item = this.streaming ?? { kind: 'assistant' as const, id: `a-${randomUUID()}`, text: '' }
+            item.text = b.text
+            item.streaming = false
+            this.streaming = undefined
+            this.o.onItem({ ...item })
+          } else if (b.type === 'tool_use' && b.id && b.name) {
+            const { label, detail } = toolLabel(b.name, (b.input ?? {}) as Record<string, unknown>)
+            const item: Extract<AgentItem, { kind: 'tool' }> = { kind: 'tool', id: `t-${b.id}`, tool: b.name, label, detail, state: 'running' }
+            this.tools.set(b.id, item)
+            this.o.onItem({ ...item })
+          }
+        }
+        return
+      }
+      case 'user': {
+        if (m.parent_tool_use_id) return
+        const content = m.message.content
+        if (!Array.isArray(content)) return
+        for (const b of content as Block[]) {
+          if (b.type !== 'tool_result' || !b.tool_use_id) continue
+          const item = this.tools.get(b.tool_use_id)
+          if (!item) continue
+          item.state = b.is_error ? 'error' : 'done'
+          this.tools.delete(b.tool_use_id)
+          this.o.onItem({ ...item })
+        }
+        return
+      }
+      case 'result': {
+        if (m.subtype !== 'success') {
+          const errors = (m as { errors?: string[] }).errors ?? []
+          if (errors.length) this.notice(errors.join('\n').slice(0, 1000))
+        } else if (m.is_error && m.result) this.notice(m.result.slice(0, 1000))
+        this.finishTurn()
+        return
+      }
+      default:
+        return
+    }
+  }
+}
+
+function assistantError(code: string): string {
+  switch (code) {
+    case 'authentication_failed':
+      return t('Claude Code ist nicht angemeldet. Melde dich in den Einstellungen unter „Agent“ an.')
+    case 'billing_error':
+      return t('Claude meldet ein Problem mit dem Abo oder der Abrechnung.')
+    case 'rate_limit':
+      return t('Das Nutzungslimit von Claude ist gerade erreicht. Versuche es später noch einmal.')
+    default:
+      return t('Claude hat mit einem Fehler geantwortet ({code}).', { code })
+  }
+}
+
+// Was bei der Rückfrage zu sehen ist: der Befehl, die Datei oder die Felder, um die es geht
+function permissionDetail(input: Record<string, unknown>): string | undefined {
+  if (typeof input.command === 'string') return input.command.slice(0, 600)
+  if (typeof input.file_path === 'string') return input.file_path
+  const entries = Object.entries(input).filter(([, v]) => v != null && v !== '')
+  if (!entries.length) return undefined
+  const text = entries
+    .slice(0, 8)
+    .map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
+    .join('\n')
+  return text.slice(0, 600)
+}

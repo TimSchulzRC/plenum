@@ -24,8 +24,11 @@ import { MailView } from './views/MailView'
 import { ChatView } from './views/ChatView'
 import { TeamsView } from './views/TeamsView'
 import { mod } from './lib/platform'
+import { AgentPanel } from './components/AgentPanel'
+import { initAgent, toggleAgent } from './lib/agent'
 
 initStore()
+initAgent()
 
 const KEYS: Record<string, View> = { '1': 'activity', '2': 'chat', '3': 'mail', '4': 'calendar', '5': 'calls', '6': 'files' }
 
@@ -63,6 +66,10 @@ function MainContent(): JSX.Element {
         const primary = primaryAccountId(s.accounts, s.settings?.primaryAccountId)
         if (primary) s.open(primary, { newChat: true, chatId: undefined, channelId: undefined }, 'chat')
         track('keyboard_shortcut', { shortcut: 'cmd+n' })
+      } else if (e.key === 'j' && !e.shiftKey) {
+        e.preventDefault()
+        toggleAgent()
+        track('keyboard_shortcut', { shortcut: 'cmd+j' })
       } else if (e.key === '[') {
         useStore.getState().goBack()
         track('keyboard_shortcut', { shortcut: 'cmd+[' })
@@ -113,8 +120,11 @@ function MainContent(): JSX.Element {
           .map((a) => (
             <ICloudBanner key={a.id} account={a} />
           ))}
-        <div className="workspace" style={{ flex: 1 }}>
-          {content}
+        <div className="work-row">
+          <div className="workspace" style={{ flex: 1 }}>
+            {content}
+          </div>
+          <AgentPanel />
         </div>
       </div>
       <ImageViewer />

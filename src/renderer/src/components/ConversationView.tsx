@@ -1,10 +1,12 @@
 import { Button, Popover, PopoverSurface, PopoverTrigger, Spinner, Tooltip } from '@fluentui/react-components'
-import { Call20Regular, Video20Regular, People20Regular, Edit16Regular, Dismiss16Regular, Eye12Regular, CheckmarkCircle12Regular } from '@fluentui/react-icons'
+import { Call20Regular, Video20Regular, People20Regular, Sparkle20Regular, Edit16Regular, Dismiss16Regular, Eye12Regular, CheckmarkCircle12Regular } from '@fluentui/react-icons'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { ChatSummary, Message, Person } from '@shared/types'
 import { api, onEvent } from '../api'
 import { draftKey } from '../lib/drafts'
+import { askAgentAbout, setAgentFocus } from '../lib/agent'
+import type { AgentRef } from '@shared/agent'
 import { dayLabel, sameDay } from '../lib/format'
 import { editableMentions, matchMentions } from '../lib/mentions'
 import { cacheKey, fetchHorizons, fetchMessages, horizonCache, messageCache, receiptsEnabled as hasReceipts } from '../lib/prefetch'
@@ -130,6 +132,10 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
   const prevHeight = useRef(0)
   const composer = useRef<ComposerHandle>(null)
   const [, force] = useState(0)
+  // Der offene Chat geht als Bezug an den Agenten
+  const agentRef = useMemo<AgentRef>(() => ({ kind: 'chat', accountId, id: chat.id, title: chat.title || t('Chat') }), [accountId, chat.id, chat.title])
+  useEffect(() => setAgentFocus(agentRef), [agentRef])
+  useEffect(() => () => setAgentFocus(null), [])
 
   const names = useCallback((mri: string) => personName(snapshot, mri), [snapshot])
   // Erwähnen lassen sich die Mitglieder des Chats, gesucht wird in jedem Wort des Namens
@@ -373,6 +379,11 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
           </div>
           <AccountChip />
         </div>
+        <Tooltip content={t('Agent zu diesem Chat fragen')} relationship="label">
+          <button className="icon-btn" onClick={() => askAgentAbout(agentRef)}>
+            <Sparkle20Regular />
+          </button>
+        </Tooltip>
         {chat.kind === 'meeting' && chat.meeting?.joinUrl && (
           <Button appearance="primary" size="small" icon={<Video20Regular />} onClick={() => void api.joinMeeting(accountId, chat.meeting!.joinUrl!, { video: true, audio: true })}>
             {t('Teilnehmen')}
