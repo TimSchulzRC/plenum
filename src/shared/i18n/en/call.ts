@@ -39,6 +39,7 @@ export default {
   'Im Wartebereich ({n})': 'In the lobby ({n})',
   'Alle einlassen': 'Admit all',
   'Einlassen': 'Admit',
+  'Wartebereich anzeigen': 'View lobby',
   'In der Besprechung': 'In the meeting',
   'Alle stummschalten': 'Mute all',
   '{name} wartet im Wartebereich.': '{name} is waiting in the lobby.',

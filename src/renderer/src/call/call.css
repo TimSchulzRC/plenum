@@ -707,6 +707,21 @@ button.cw-person:disabled {
   text-overflow: ellipsis;
   font-weight: 600;
 }
+.cw-compact-lobby {
+  -webkit-app-region: no-drag;
+  position: absolute;
+  top: 40px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 6px 6px 10px;
+  border-radius: 8px;
+  background: rgba(47, 47, 74, 0.95);
+  font-size: 12px;
+}
 .cw-compact-controls {
   position: absolute;
   left: 0;
