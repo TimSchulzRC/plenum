@@ -74,7 +74,9 @@ function TextEditor({ field, value, onChange, readOnly, inputMode }: Props & { i
   // Escape: Das Verlassen danach speichert nicht (es sähe noch den alten Text)
   const discard = useRef(false)
   useEffect(() => {
-    if (!focused.current) setText(shown)
+    if (focused.current) return
+    setText(shown)
+    setInvalid(false)
   }, [shown])
   const commit = () => {
     focused.current = false
