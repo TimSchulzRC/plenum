@@ -227,7 +227,8 @@ export function markdownHtml(markdown: string): string {
 const agentDrafts = new Map<string, string>()
 
 // Klartext mit einfachen Leerzeichen wie die Vorschau des Eingabefelds. DOMParser lädt keine Bilder.
-const plainText = (html: string) => (new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '').replace(/\s+/g, ' ').trim()
+const plainText = (html: string) =>
+  (new DOMParser().parseFromString(html.replace(/<br\s*\/?>|<\/(?:div|p|li|h[1-6]|blockquote|pre|tr)>/gi, ' $&'), 'text/html').body.textContent ?? '').replace(/\s+/g, ' ').trim()
 
 export function runAgentAction(a: AgentAction): void {
   const s = useStore.getState()
@@ -246,8 +247,11 @@ export function runAgentAction(a: AgentAction): void {
     // früherer Entwurf des Agenten wird ersetzt. Verglichen wird der ganze Text, nicht die Vorschau.
     const prev = getDraft(key)
     const old = prev ? plainText(prev.html) || prev.text.trim() : ''
-    const keep = !!prev && !!old && old !== text && old !== agentDrafts.get(key)
-    setDraft(key, keep ? { html: `${html}<div><br></div>${prev.html}`, subject: prev.subject, text: `${text} ${old}`.slice(0, 200) } : { html, text: text.slice(0, 200) })
+    // Bilder sind kein Text: Mit einem Bild gilt der Entwurf immer als geändert
+    const image = !!prev && /<img[^>]*\ssrc=/i.test(prev.html)
+    const keep = !!prev && !!old && (image || (old !== text && old !== agentDrafts.get(key)))
+    const subject = prev?.subject
+    setDraft(key, keep ? { html: `${html}<div><br></div>${prev.html}`, subject, text: `${text} ${old}`.slice(0, 200) } : { html, subject, text: text.slice(0, 200) })
     // Mit Getipptem darunter gilt der Entwurf als eigener, ein weiterer Entwurf kommt wieder darüber
     if (keep) agentDrafts.delete(key)
     else agentDrafts.set(key, text)

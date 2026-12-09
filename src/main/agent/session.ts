@@ -129,14 +129,15 @@ export class AgentSession {
   setMode(mode: AgentPermissionMode): Promise<boolean> {
     if (this.closed) return Promise.resolve(false)
     // Läuft der Wechsel noch, wartet auch eine zweite Frage auf ihn
-    if (mode === this.mode) return this.modeChange
+    if (mode === this.mode) return this.settled()
     this.mode = mode
     this.modeChange = (async () => {
       try {
         const want = sdkPermissionMode(mode)
         const r = await this.q?.setPermissionMode(want)
-        // Claude Code nennt den Modus, der wirklich gilt. Lockerer als verlangt zählt als gescheitert.
-        if (r?.mode && looser(r.mode, want)) throw new Error(`Claude Code blieb bei ${r.mode}`)
+        // Claude Code nennt den Modus, der wirklich gilt. Fehlt er oder ist er lockerer als verlangt,
+        // zählt der Wechsel als gescheitert.
+        if (!r?.mode || looser(r.mode, want)) throw new Error(`Claude Code blieb bei ${r?.mode ?? 'unbekannt'}`)
         return true
       } catch (e) {
         this.o.log('warn', `[agent] Modus nicht gewechselt: ${(e as Error).message}`)
@@ -146,7 +147,16 @@ export class AgentSession {
         return false
       }
     })()
-    return this.modeChange
+    return this.settled()
+  }
+
+  // Erst fertig, wenn kein neuerer Wechsel mehr aussteht
+  private async settled(): Promise<boolean> {
+    for (;;) {
+      const p = this.modeChange
+      if (!(await p)) return false
+      if (p === this.modeChange) return true
+    }
   }
 
   answer(itemId: string, answer: AgentPermissionAnswer): void {
