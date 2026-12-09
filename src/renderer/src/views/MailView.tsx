@@ -58,7 +58,7 @@ import { mailDocument, type ChatFile, type ChatOptions } from '../lib/mail-html'
 import { modelRanges, modelRequest, type SigRange } from '../lib/mail-signature'
 import { setMailUnread } from '../lib/mail-unread'
 import { useMailOpenRequest, useMailSearchRequest } from '../lib/mail-open'
-import { askAgentAbout, setAgentFocus, useComposeRequest } from '../lib/agent'
+import { askAgentAbout, setAgentFocus, useAgentLab, useComposeRequest } from '../lib/agent'
 import type { AgentRef } from '@shared/agent'
 import { useMailSwipe, type SwipeAction, type SwipeSide } from '../lib/mail-swipe'
 import { keyBelongsElsewhere, mailKeyAction, type MailKeyAction } from '@shared/mail-keys'
@@ -1204,6 +1204,7 @@ function MailReader({
     if (agentRef) setAgentFocus(agentRef)
   }, [agentRef])
   useEffect(() => () => setAgentFocus(null), [])
+  const agentLab = useAgentLab()
   const [error, setError] = useState<string>()
   const [remote, setRemote] = useState(false)
   // Ohne das Experiment gelten die gespeicherten Schalter nicht, die Mail steht unverändert da
@@ -1472,7 +1473,7 @@ function MailReader({
           </>
         )}
         <div style={{ flex: 1 }} />
-        {agentRef && (
+        {agentLab && agentRef && (
           <Tooltip content={t('Agent zu dieser Mail fragen')} relationship="label">
             <Button size="small" appearance="subtle" icon={<Sparkle20Regular />} onClick={() => askAgentAbout(agentRef)} />
           </Tooltip>

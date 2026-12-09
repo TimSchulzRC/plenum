@@ -45,6 +45,7 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `setting_preferredCamera`, `setting_preferredMic`, `setting_preferredSpeaker` | `chosen`, `default` (nie der Gerätename) |
 | `setting_mailSwipeLeft`, `setting_mailSwipeRight` | `delete`, `archive`, `read`, `flag`, `none` |
 | `setting_mailChatLab` | Experiment Mail als Chat an (`true`, `false`) |
+| `setting_agentLab` | Experiment Agent an (`true`, `false`) |
 | `setting_mailSignatureModel` | `true`, `false` |
 | `setting_mailSignature` | `true`: bei mindestens einem Konto ist eine Outlook-Signatur als Standard gewählt (nie Name oder Inhalt) |
 | `setting_primaryAccount` | `chosen`, `default` (nie das Konto) |

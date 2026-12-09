@@ -5776,3 +5776,43 @@ button.tree-twisty:hover {
 .agent-link-btn:hover {
   text-decoration: underline;
 }
+.claude-install {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.claude-install p {
+  margin: 0;
+}
+.claude-install a {
+  color: var(--brand-fg);
+  align-self: flex-start;
+}
+.claude-install-alt {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.claude-install-cmd {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 10px;
+  border-radius: var(--radius);
+  background: var(--hover);
+}
+.claude-install-cmd code {
+  flex: 1;
+  min-width: 0;
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+  user-select: text;
+  color: var(--fg);
+}
+.agent-lab-setup .grow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

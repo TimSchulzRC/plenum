@@ -824,6 +824,8 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       if ('timeFormat' in patch) setTimeFormat(settings.timeFormat)
       if ('eventReminders' in patch) fetchAllReminders()
       if ('agentPermissionMode' in patch) agent?.applyPermissionMode()
+      // Experiment aus: laufende Chats und eine offene Anmeldung beenden
+      if (patch.agentLab === false) agent?.shutdown()
       broadcast('settings', settings)
       pushPrefs()
       return settings
@@ -872,6 +874,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     getAgentChat: (id) => agent.get(id),
     deleteAgentChat: (id) => agent.delete(id),
     sendAgentMessage: async (chatId, text, refs, focus) => {
+      if (!settings.agentLab) throw new Error('Der Agent ist ausgeschaltet (Einstellungen › Experimente)')
       const id = await agent.send(chatId ?? undefined, text, refs, focus)
       analytics.track('agent_message_sent', { refs: refs.length, focus: focus?.kind ?? 'none', new_chat: !chatId }, { active: true })
       return id

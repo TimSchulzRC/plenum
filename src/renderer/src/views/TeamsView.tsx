@@ -11,7 +11,7 @@ import { MessageItem } from '../components/MessageItem'
 import { PaneResizer } from '../components/PaneResizer'
 import { COLUMNS } from '../lib/pane-width'
 import { draftKey } from '../lib/drafts'
-import { askAgentAbout, setAgentFocus } from '../lib/agent'
+import { askAgentAbout, setAgentFocus, useAgentLab } from '../lib/agent'
 import type { AgentRef } from '@shared/agent'
 import { matchMentions } from '../lib/mentions'
 import { dayLabel, listTime, sameDay } from '../lib/format'
@@ -176,6 +176,7 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
   const agentRef = useMemo<AgentRef>(() => ({ kind: 'chat', accountId, id: channel.id, title: channel.displayName, subtitle: team.displayName }), [accountId, channel.id, channel.displayName, team.displayName])
   useEffect(() => setAgentFocus(agentRef), [agentRef])
   useEffect(() => () => setAgentFocus(null), [])
+  const agentLab = useAgentLab()
   const open = openId ? threads.find((t) => t.id === openId) : undefined
   const { scroller, stick, onScroll } = useStickToBottom(posts)
 
@@ -278,11 +279,13 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
             </div>
             <AccountChip />
           </div>
-          <Tooltip content={t('Agent zu diesem Kanal fragen')} relationship="label">
-            <button className="icon-btn" onClick={() => askAgentAbout(agentRef)}>
-              <Sparkle20Regular />
-            </button>
-          </Tooltip>
+          {agentLab && (
+            <Tooltip content={t('Agent zu diesem Kanal fragen')} relationship="label">
+              <button className="icon-btn" onClick={() => askAgentAbout(agentRef)}>
+                <Sparkle20Regular />
+              </button>
+            </Tooltip>
+          )}
         </div>
         {tab === 'files' &&
           (guest ? (

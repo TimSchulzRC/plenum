@@ -67,8 +67,7 @@ export default {
   'Schließen ({shortcut})': 'Close ({shortcut})',
   'Claude Code wird gesucht …': 'Looking for Claude Code …',
   'Claude Code fehlt': 'Claude Code is missing',
-  'Der Agent arbeitet mit Claude Code auf diesem Rechner und deinem eigenen Claude-Abo. Installiere es einmal im Terminal:':
-    'The agent works with Claude Code on this computer and your own Claude plan. Install it once in the terminal:',
+  'Der Agent arbeitet mit Claude Code auf diesem Rechner und deinem eigenen Claude-Abo.': 'The agent works with Claude Code on this computer and your own Claude plan.',
   'Erneut suchen': 'Search again',
   'Pfad festlegen': 'Set path',
   'Bei Claude anmelden': 'Sign in to Claude',
@@ -106,7 +105,7 @@ export default {
   // AgentSettings
   'Wie in Claude Code eingestellt': 'As set in Claude Code',
   'Wird gesucht …': 'Searching …',
-  'Nicht gefunden. Installiere Claude Code oder gib den Pfad an.': 'Not found. Install Claude Code or enter its path.',
+  'Nicht auf diesem Rechner gefunden.': 'Not found on this computer.',
   'Erneut prüfen': 'Check again',
   'Pfad zu claude': 'Path to claude',
   'Leer lassen, dann sucht Plenum in PATH und den üblichen Ordnern.': 'Leave empty to let Plenum search PATH and the usual folders.',
@@ -121,5 +120,22 @@ export default {
   // Ansichten
   'Agent zu dieser Mail fragen': 'Ask the agent about this mail',
   'Agent zu diesem Chat fragen': 'Ask the agent about this chat',
-  'Agent zu diesem Kanal fragen': 'Ask the agent about this channel'
+  'Agent zu diesem Kanal fragen': 'Ask the agent about this channel',
+  // Claude Code installieren
+  'Unter dem eingestellten Pfad liegt kein ausführbares claude.': 'There is no executable claude at the path you set.',
+  'claude antwortet nicht mit einer Versionsnummer.': 'claude does not answer with a version number.',
+  'Installiere es einmal in PowerShell:': 'Install it once in PowerShell:',
+  'Installiere es einmal im Terminal:': 'Install it once in Terminal:',
+  'Oder mit Homebrew:': 'Or with Homebrew:',
+  'Oder mit WinGet:': 'Or with WinGet:',
+  'Plenum merkt von selbst, wenn Claude Code da ist. Danach meldest du dich mit deinem Claude-Abo an.':
+    'Plenum notices on its own when Claude Code is there. Then you sign in with your Claude plan.',
+  'Anleitung von Anthropic': 'Anthropic’s setup guide',
+  // Experimente
+  'Beantwortet Fragen zu Mails, Chats und Terminen und schreibt Entwürfe in Plenums Editor. Braucht Claude Code auf diesem Rechner und ein Claude-Abo.':
+    'Answers questions about mail, chats and events and writes drafts in Plenum’s editor. Needs Claude Code on this computer and a Claude plan.',
+  'Claude Code fehlt auf diesem Rechner.': 'Claude Code is missing on this computer.',
+  'Bereit. Den Agenten öffnest du mit {shortcut} oder oben rechts.': 'Ready. Open the agent with {shortcut} or at the top right.',
+  'Claude Code {version} ist da. Angemeldet wird in der Agent-Leiste.': 'Claude Code {version} is installed. You sign in from the agent panel.',
+  'Agent öffnen': 'Open agent'
 } satisfies Record<string, string>

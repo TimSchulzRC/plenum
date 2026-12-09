@@ -5,6 +5,7 @@ import {
   agentPrompt,
   chatTitle,
   claudeCandidates,
+  claudeInstallOptions,
   contextBlock,
   parseAgentLink,
   parseAuthStatus,
@@ -109,6 +110,15 @@ test('auth status, version and sign-in URL from the CLI output', () => {
   // Fremde Adressen zählen nicht
   assert.equal(signInUrl('visit https://claude.ai.evil.example/login'), undefined)
   assert.equal(signInUrl('visit https://console.anthropic.com/oauth'), 'https://console.anthropic.com/oauth')
+})
+
+test('install hint offers the command for the system first', () => {
+  const ids = (p: string) => claudeInstallOptions(p).map((o) => o.id)
+  assert.deepEqual(ids('darwin'), ['script', 'brew'])
+  assert.deepEqual(ids('linux'), ['script'])
+  assert.deepEqual(ids('win32'), ['script', 'winget'])
+  assert.match(claudeInstallOptions('linux')[0].command, /^curl -fsSL https:\/\/claude\.ai\/install\.sh \| bash$/)
+  assert.match(claudeInstallOptions('win32')[0].command, /install\.ps1/)
 })
 
 test('claude is searched in PATH first, then the usual folders', () => {

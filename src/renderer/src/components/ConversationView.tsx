@@ -5,7 +5,7 @@ import { t } from '@shared/i18n'
 import type { ChatSummary, Message, Person } from '@shared/types'
 import { api, onEvent } from '../api'
 import { draftKey } from '../lib/drafts'
-import { askAgentAbout, setAgentFocus } from '../lib/agent'
+import { askAgentAbout, setAgentFocus, useAgentLab } from '../lib/agent'
 import type { AgentRef } from '@shared/agent'
 import { dayLabel, sameDay } from '../lib/format'
 import { editableMentions, matchMentions } from '../lib/mentions'
@@ -136,6 +136,7 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
   const agentRef = useMemo<AgentRef>(() => ({ kind: 'chat', accountId, id: chat.id, title: chat.title || t('Chat') }), [accountId, chat.id, chat.title])
   useEffect(() => setAgentFocus(agentRef), [agentRef])
   useEffect(() => () => setAgentFocus(null), [])
+  const agentLab = useAgentLab()
 
   const names = useCallback((mri: string) => personName(snapshot, mri), [snapshot])
   // Erwähnen lassen sich die Mitglieder des Chats, gesucht wird in jedem Wort des Namens
@@ -379,11 +380,13 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
           </div>
           <AccountChip />
         </div>
-        <Tooltip content={t('Agent zu diesem Chat fragen')} relationship="label">
-          <button className="icon-btn" onClick={() => askAgentAbout(agentRef)}>
-            <Sparkle20Regular />
-          </button>
-        </Tooltip>
+        {agentLab && (
+          <Tooltip content={t('Agent zu diesem Chat fragen')} relationship="label">
+            <button className="icon-btn" onClick={() => askAgentAbout(agentRef)}>
+              <Sparkle20Regular />
+            </button>
+          </Tooltip>
+        )}
         {chat.kind === 'meeting' && chat.meeting?.joinUrl && (
           <Button appearance="primary" size="small" icon={<Video20Regular />} onClick={() => void api.joinMeeting(accountId, chat.meeting!.joinUrl!, { video: true, audio: true })}>
             {t('Teilnehmen')}

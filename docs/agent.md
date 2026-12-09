@@ -4,9 +4,12 @@ The agent in Plenum is Claude Code running on your computer. Plenum starts it th
 
 ## Setup
 
-1. Install Claude Code: `curl -fsSL https://claude.ai/install.sh | bash` (or see the [setup guide](https://code.claude.com/docs/en/setup)).
-2. Open the agent with ⌘J. If Claude Code is not signed in, choose "Sign in with a Claude plan" or "Sign in with Anthropic Console". Plenum runs `claude auth login`, your browser opens the Claude sign-in page, and if the page shows a code you paste it into the sidebar.
-3. Plenum looks for `claude` in `PATH` (also the one of your login shell, since apps started from the Dock do not get it) and in the usual install folders. Under Settings › Agent you can enter another path and pick a model.
+The agent is an experiment for now. It stays hidden (no sidebar, no sparkle buttons, no ⌘J) until you turn it on under Settings › Labs.
+
+1. Turn on "Agent" under Settings › Labs. Below the switch Plenum shows whether Claude Code is installed and signed in.
+2. If Claude Code is missing, Plenum shows the install command for your system with a copy button: `curl -fsSL https://claude.ai/install.sh | bash` on macOS and Linux (or `brew install --cask claude-code` on macOS), `irm https://claude.ai/install.ps1 | iex` or `winget install Anthropic.ClaudeCode` on Windows. Plenum does not run it for you. While the hint is open, Plenum looks for `claude` every few seconds and when you switch back to the window, so after the install it moves on to the sign-in by itself. Anthropic's [setup guide](https://code.claude.com/docs/en/setup) has the other ways.
+3. Open the agent with ⌘J. If Claude Code is not signed in, choose "Sign in with a Claude plan" or "Sign in with Anthropic Console". Plenum runs `claude auth login`, your browser opens the Claude sign-in page, and if the page shows a code you paste it into the sidebar.
+4. Plenum looks for `claude` in `PATH` (also the one of your login shell, since apps started from the Dock do not get it) and in the usual install folders. Under Settings › Agent you can enter another path and pick a model.
 
 ## What the agent gets
 

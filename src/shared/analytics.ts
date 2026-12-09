@@ -178,7 +178,8 @@ const BOOLEAN_SETTINGS = [
   'groupActivityByAccount',
   'groupCallsByAccount',
   'mailChatLab',
-  'orbisDesign'
+  'orbisDesign',
+  'agentLab'
 ] as const
 const accentLabel = (v: string | undefined): string => v || 'amber'
 const DEVICE_SETTINGS = ['preferredCamera', 'preferredMic', 'preferredSpeaker'] as const
@@ -259,6 +260,7 @@ export function settingsSnapshot(s: AppSettings, ctx: SettingsContext): Record<s
     setting_mailChatLab: !!s.mailChatLab,
     setting_orbisDesign: !!s.orbisDesign,
     setting_orbisAccent: accentLabel(s.orbisAccent),
+    setting_agentLab: !!s.agentLab,
     setting_mailSignatureModel: s.mailSignatureModel !== false,
     // Eine Outlook-Signatur ist bei mindestens einem Konto als Standard gewählt
     setting_mailSignature: signatures.some((m) => !!m.newDefault || !!m.replyDefault),

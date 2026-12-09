@@ -119,6 +119,25 @@ export interface AgentLinkChat {
 export type AgentLink = AgentLinkMail | AgentLinkChat
 
 // Name, unter dem Plenums Werkzeuge beim Agenten hängen (mcp__plenum__get_mail …)
+// Claude Code installieren, wie es Anthropic für das Betriebssystem beschreibt. Das erste ist der Weg,
+// den Plenum vorschlägt: Das Skript braucht kein Node und hält Claude Code selbst aktuell.
+export const CLAUDE_SETUP_URL = 'https://code.claude.com/docs/en/setup'
+
+export interface ClaudeInstallOption {
+  id: 'script' | 'brew' | 'winget'
+  command: string
+}
+
+export function claudeInstallOptions(platform: string): ClaudeInstallOption[] {
+  if (platform === 'win32')
+    return [
+      { id: 'script', command: 'irm https://claude.ai/install.ps1 | iex' },
+      { id: 'winget', command: 'winget install Anthropic.ClaudeCode' }
+    ]
+  const script: ClaudeInstallOption = { id: 'script', command: 'curl -fsSL https://claude.ai/install.sh | bash' }
+  return platform === 'darwin' ? [script, { id: 'brew', command: 'brew install --cask claude-code' }] : [script]
+}
+
 export const AGENT_SERVER = 'plenum'
 
 // ---------- Links ----------

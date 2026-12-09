@@ -25,7 +25,7 @@ import { ChatView } from './views/ChatView'
 import { TeamsView } from './views/TeamsView'
 import { mod } from './lib/platform'
 import { AgentPanel } from './components/AgentPanel'
-import { initAgent, toggleAgent } from './lib/agent'
+import { initAgent, toggleAgent, useAgentLab } from './lib/agent'
 
 initStore()
 initAgent()
@@ -48,6 +48,7 @@ function MainContent(): JSX.Element {
   const icloud = useStore((s) => s.icloudAccounts)
   const view = useStore((s) => s.view)
   const settingsLoaded = useStore((s) => !!s.settings)
+  const agentLab = useAgentLab()
   const { snapshot } = useCurrent()
   const current = useStore((s) => s.currentAccountId)
 
@@ -66,7 +67,7 @@ function MainContent(): JSX.Element {
         const primary = primaryAccountId(s.accounts, s.settings?.primaryAccountId)
         if (primary) s.open(primary, { newChat: true, chatId: undefined, channelId: undefined }, 'chat')
         track('keyboard_shortcut', { shortcut: 'cmd+n' })
-      } else if (e.key === 'j' && !e.shiftKey) {
+      } else if (e.key === 'j' && !e.shiftKey && useStore.getState().settings?.agentLab) {
         e.preventDefault()
         toggleAgent()
         track('keyboard_shortcut', { shortcut: 'cmd+j' })
@@ -124,7 +125,7 @@ function MainContent(): JSX.Element {
           <div className="workspace" style={{ flex: 1 }}>
             {content}
           </div>
-          <AgentPanel />
+          {agentLab && <AgentPanel />}
         </div>
       </div>
       <ImageViewer />

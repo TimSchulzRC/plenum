@@ -806,6 +806,8 @@ export interface AppSettings {
   // Experiment: Mails als Chat zeigen, Signaturen und Kopfzeilen zitierter Nachrichten einklappen.
   // Fehlt: aus, Mails stehen da wie in Outlook.
   mailChatLab?: boolean
+  // Experiment: Agent in der Seitenleiste (⌘J) über Claude Code. Fehlt: aus, kein Knopf, keine Leiste.
+  agentLab?: boolean
   // Signaturen in Mails zusätzlich mit Apple Intelligence (auf dem Gerät) suchen, nur mit mailChatLab.
   // Fehlt: an.
   mailSignatureModel?: boolean

@@ -30,6 +30,7 @@ import { api } from '../api'
 import { listTime } from '../lib/format'
 import { addressLabel } from '../lib/mail'
 import { shortcut } from '../lib/platform'
+import { ClaudeInstall } from './ClaudeInstall'
 import {
   addAgentRef,
   deleteChat,
@@ -209,7 +210,10 @@ function ModeNote(): JSX.Element | null {
 function Setup({ status }: { status?: AgentStatus }): JSX.Element {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
-  if (!status || (status.checking && !status.cli.found))
+  // Die Anleitung sucht im Hintergrund weiter. Dabei bleibt sie stehen, statt kurz der Ladeanzeige zu weichen.
+  const missing = useRef(false)
+  if (status && !status.checking && !status.cli.found) missing.current = true
+  if (!status || (status.checking && !status.cli.found && !missing.current))
     return (
       <div className="agent-setup">
         <Spinner size="small" label={t('Claude Code wird gesucht …')} />
@@ -219,14 +223,13 @@ function Setup({ status }: { status?: AgentStatus }): JSX.Element {
     return (
       <div className="agent-setup">
         <h3>{t('Claude Code fehlt')}</h3>
-        <p>{t('Der Agent arbeitet mit Claude Code auf diesem Rechner und deinem eigenen Claude-Abo. Installiere es einmal im Terminal:')}</p>
-        <pre className="agent-code">curl -fsSL https://claude.ai/install.sh | bash</pre>
-        {status.cli.error && <p className="agent-muted">{status.cli.error}</p>}
+        <p>{t('Der Agent arbeitet mit Claude Code auf diesem Rechner und deinem eigenen Claude-Abo.')}</p>
+        <ClaudeInstall error={status.cli.error} />
         <div className="agent-row">
-          <Button appearance="primary" onClick={() => void refreshStatus(true)}>
-            {t('Erneut suchen')}
+          <Button onClick={() => void refreshStatus(true)}>{t('Erneut suchen')}</Button>
+          <Button appearance="subtle" onClick={() => useStore.getState().openSettings('agent')}>
+            {t('Pfad festlegen')}
           </Button>
-          <Button onClick={() => useStore.getState().openSettings('agent')}>{t('Pfad festlegen')}</Button>
         </div>
       </div>
     )

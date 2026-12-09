@@ -69,6 +69,7 @@ export function setAgentOpen(open: boolean): void {
 }
 
 export function toggleAgent(): void {
+  if (!useStore.getState().settings?.agentLab) return
   setAgentOpen(!useAgent.getState().open)
 }
 
@@ -137,6 +138,11 @@ export function permissionModeHint(mode: AgentPermissionMode): string {
 }
 
 // Modus aus den Einstellungen, für Chats ohne eigenen
+// Der Agent ist ein Experiment: ohne Schalter unter Einstellungen › Experimente kein Knopf, keine Leiste, kein ⌘J
+export function useAgentLab(): boolean {
+  return useStore((s) => !!s.settings?.agentLab)
+}
+
 export function useGlobalPermissionMode(): AgentPermissionMode {
   return useStore((s) => s.settings?.agentPermissionMode ?? DEFAULT_AGENT_PERMISSION_MODE)
 }

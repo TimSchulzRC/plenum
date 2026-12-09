@@ -5,6 +5,7 @@ import { t } from '@shared/i18n'
 import { api } from '../api'
 import { permissionModeHint, permissionModeLabel, refreshStatus, setAgentOpen, useAgent, useGlobalPermissionMode } from '../lib/agent'
 import { useStore } from '../store'
+import { ClaudeInstall, claudeErrorText } from './ClaudeInstall'
 
 const MODELS: { id: string; label: () => string }[] = [
   { id: '', label: () => t('Wie in Claude Code eingestellt') },
@@ -39,13 +40,20 @@ export function AgentSettings(): JSX.Element | null {
                 ? t('Wird gesucht …')
                 : status.cli.found
                   ? [status.cli.version, status.cli.path].filter(Boolean).join(' · ')
-                  : (status.cli.error ?? t('Nicht gefunden. Installiere Claude Code oder gib den Pfad an.'))}
+                  : status.cli.error
+                    ? claudeErrorText(status.cli.error)
+                    : t('Nicht auf diesem Rechner gefunden.')}
             </div>
           </div>
           <Button size="small" onClick={() => void refreshStatus(true)}>
             {t('Erneut prüfen')}
           </Button>
         </div>
+        {status && !status.cli.found && !status.cli.error && (
+          <div className="row">
+            <ClaudeInstall />
+          </div>
+        )}
         <div className="row">
           <div className="grow">
             {t('Pfad zu claude')}
