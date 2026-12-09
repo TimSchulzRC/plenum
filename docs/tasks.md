@@ -13,7 +13,7 @@ The feature is an experiment. Turn it on under Settings › Labs ("Tasks, projec
 
 ## From mail and chat
 
-- A mail has "Create task from this email" in its toolbar. A chat or channel message has "Create task" in its "…" menu. Both open a dialog with the title filled in (subject or first sentence) and the source attached. You can change the fields before saving.
+- A mail has "Create task from this mail" in its toolbar. A chat or channel message has "Create task" in its "…" menu. Both open a dialog with the title filled in (subject or first sentence) and the source attached. You can change the fields before saving.
 - The source is stored as a reference: account, mail or message ID, subject or chat title, sender and time. The content stays at Microsoft. A click on the source chip opens the mail, or the chat scrolled to that message. For a reply in a channel it opens the thread and highlights the reply.
 - The profile card of a person in chats and mail has "Save as person" or "Open person". Plenum fills in name, email, job title and the Microsoft account link.
 
