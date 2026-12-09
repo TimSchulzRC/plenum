@@ -114,11 +114,30 @@ export function saveCompose(s: Storage | undefined, items: Record<string, Compos
     s.setItem(STORAGE_KEY, JSON.stringify(list))
   } catch {
     // Zu groß (lange Zitate): ohne Zitat. Solche Antworten verwirft loadCompose, ihr Entwurf liegt auf dem Server.
+    // Nur bei Antworten, die ganz auf dem Server liegen: Was nur hier steht, bleibt samt Zitat.
+    const slim = list.map(({ template, ...d }) => (d.savedRev === d.rev ? d : { ...d, template }))
     try {
-      // Nur bei Antworten, die ganz auf dem Server liegen: Was nur hier steht, bleibt samt Zitat
-      s.setItem(STORAGE_KEY, JSON.stringify(list.map(({ template, ...d }) => (d.savedRev === d.rev ? d : { ...d, template }))))
+      s.setItem(STORAGE_KEY, JSON.stringify(slim))
     } catch {
-      /* Dann bleibt es bis zum Beenden im Speicher, auf dem Server liegt der Entwurf ohnehin */
+      // Immer noch zu groß: so viele wie passen, kleine zuerst. Der Rest bleibt bis zum Beenden im Speicher,
+      // was davon schon gespeichert war, liegt auf dem Server.
+      const fit: unknown[] = []
+      for (const d of [...slim].sort((a, b) => JSON.stringify(a).length - JSON.stringify(b).length)) {
+        try {
+          s.setItem(STORAGE_KEY, JSON.stringify([...fit, d]))
+          fit.push(d)
+        } catch {
+          /* passt nicht */
+        }
+      }
+      // Kein alter Stand, der beim Neustart Verworfenes zurückbrächte
+      if (!fit.length) {
+        try {
+          s.setItem(STORAGE_KEY, '[]')
+        } catch {
+          /* Speicher ganz voll */
+        }
+      }
     }
   }
 }
@@ -377,7 +396,8 @@ export async function changeComposeAccount(cid: string, accountId: string): Prom
   clearTimer(cid)
   await settled(cid)
   const cur = getCompose(cid)
-  if (!cur) return
+  // Senden kam während des Wartens dazu: Die Mail geht aus dem bisherigen Konto
+  if (!cur || cur.sending) return
   const keepOld = cur.files.some((f) => !f.data)
   const old = cur.draftId && !keepOld ? { accountId: cur.accountId, id: cur.draftId } : undefined
   const files = cur.files.filter((f) => f.data)

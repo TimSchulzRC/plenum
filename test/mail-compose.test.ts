@@ -77,6 +77,10 @@ test('Zu groß für den Speicher: ohne Zitat, alte und kaputte Einträge fallen 
   const kept = loadCompose(big, NOW)
   assert.deepEqual(Object.keys(kept), ['c1'])
   assert.equal(kept.c1.template?.length, 5000)
+  // Eine Antwort, deren Zitat allein nicht passt, nimmt den anderen nicht den Platz
+  const tight = memoryStorage(4000)
+  saveCompose(tight, { c1: draft({ draftId: 'AAMkEntwurf', template: 'x'.repeat(5000), savedRev: 2 }), c4: draft({ cid: 'c4', kind: 'new', sourceId: undefined }) })
+  assert.deepEqual(Object.keys(loadCompose(tight, NOW)), ['c4'])
   s.setItem('mail.compose', JSON.stringify([draft({ updated: NOW - 31 * 86_400_000 }), { cid: 1 }, null]))
   assert.deepEqual(loadCompose(s, NOW), {})
   s.setItem('mail.compose', '{kaputt')

@@ -351,7 +351,7 @@ function ComposeForm({
       </div>
       {!d.whole && (
         <fieldset className="compose-lock" disabled={busy}>
-          <ComposeSignature sigs={sigs} status={sigStatus} value={sig} onChange={(v) => set({ sig: v })} onRetry={retrySigs} />
+          <ComposeSignature sigs={sigs} status={sigStatus} value={sig} onChange={(v) => set({ sig: v })} onRetry={retrySigs} disabled={busy} />
         </fieldset>
       )}
       {error && <div className="mail-error">{error}</div>}
