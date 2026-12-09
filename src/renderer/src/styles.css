@@ -12,6 +12,11 @@
   --brand-fg: #5b5fc7;
   --brand-soft: #e8ebfa;
   --brand-ring: rgba(91, 95, 199, 0.32);
+  /* Schrift auf gefüllten Flächen in --brand */
+  --on-brand: #fff;
+  /* Symbole für Antworten und Besprechungen in der Aktivität, weiß auf Farbe */
+  --activity-brand: #5b5fc7;
+  --activity-brand-fg: #fff;
 
   --frame: transparent;
   --frame-solid: #ebebeb;
@@ -107,6 +112,168 @@
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.04);
   --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
   --scrim: rgba(0, 0, 0, 0.55);
+}
+
+/* Neues Design (Einstellung orbisDesign): Farben aus Orbis. Helle Flächen in warmem Grau, im Dunkeln
+   neutrale Grautöne in drei Tiefen: Seitenleiste unter der Seite, Karten und Menüs darüber. Alles, was
+   im Teams-Look lila ist (Knöpfe, Heute, Links, Fokus, Auswahl), trägt den Akzent: das Gelb von Orbis
+   oder eine der Farben aus Einstellungen › Darstellung (lib/accent.ts, je Modus abgestimmt).
+   theme.tsx setzt auf <html> --accent (Fläche), --on-accent (Schrift darauf), --accent-text (Schrift,
+   4.5:1) und --accent-mark (Symbole, 3:1). Die Werte hier sind das Gelb und gelten bis dahin.
+   Was zu Teams gehört, behält die Teams-Farben: eigene Chat-Blasen und Termine im Kalender. */
+[data-design='orbis'] {
+  --accent: #eba937;
+  --on-accent: #1f1f1f;
+  --accent-text: #875800;
+  --accent-mark: #a86f00;
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, var(--fg));
+
+  --brand: var(--accent);
+  --brand-hover: var(--accent-hover);
+  --brand-pressed: color-mix(in srgb, var(--accent) 76%, var(--fg));
+  --brand-fg: var(--accent-text);
+  --brand-soft: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  --brand-ring: color-mix(in srgb, var(--accent) 35%, transparent);
+  --on-brand: var(--on-accent);
+  --activity-brand: var(--accent);
+  --activity-brand-fg: var(--on-accent);
+
+  --frame-solid: #f0eee9;
+  --pane: #f0eee9;
+  --content: #f7f6f3;
+  --surface: #ffffff;
+  --surface-2: #ffffff;
+  --elevated: #ffffff;
+  --elevated-hover: #f7f6f3;
+  --elevated-pressed: #ebe8e1;
+
+  --hover: rgba(80, 60, 20, 0.07);
+  --hover-soft: rgba(80, 60, 20, 0.045);
+  --selected: rgba(80, 60, 20, 0.09);
+  --selected-strong: rgba(80, 60, 20, 0.14);
+  --item-selected: #ffffff;
+  --search-bg: #ffffff;
+
+  --border: #e3e0d8;
+  --border-strong: #d4d0c6;
+
+  --fg: #1f1f1f;
+  --fg-2: #3d3d3d;
+  --fg-3: #575757;
+  --fg-4: #646464;
+
+  --bubble-other: #ffffff;
+
+  --danger: #d1453b;
+  --danger-hover: #b8392f;
+  --danger-fg: #bc362d;
+  --badge: #d1453b;
+  --success: #23905f;
+  --unread-dot: var(--accent-mark);
+
+  --shadow-sm: 0 1px 2px rgba(15, 15, 15, 0.08);
+  --shadow: 0 1px 3px rgba(15, 15, 15, 0.08), 0 0 0 1px rgba(15, 15, 15, 0.05);
+  --shadow-lg: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2);
+  --scrim: rgba(15, 15, 15, 0.32);
+}
+
+[data-design='orbis'][data-theme='dark'] {
+  --accent: #f0b040;
+  --on-accent: #141414;
+  --accent-text: #f0b040;
+  --accent-mark: #f0b040;
+
+  --frame-solid: #0c0c0c;
+  --pane: #161616;
+  --content: #121212;
+  --surface: #1c1c1c;
+  --surface-2: #1c1c1c;
+  --elevated: #1c1c1c;
+  --elevated-hover: #242424;
+  --elevated-pressed: #282828;
+
+  --hover: rgba(255, 255, 255, 0.06);
+  --hover-soft: rgba(255, 255, 255, 0.04);
+  --selected: rgba(255, 255, 255, 0.08);
+  --selected-strong: rgba(255, 255, 255, 0.12);
+  --item-selected: #282828;
+  --search-bg: #1c1c1c;
+
+  --border: #2a2a2a;
+  --border-strong: #3a3a3a;
+
+  --fg: #ececec;
+  --fg-2: #d4d4d4;
+  --fg-3: #a8a8a8;
+  --fg-4: #979797;
+
+  --bubble-other: #1c1c1c;
+
+  /* Gefüllt mit weißer Schrift bleibt Rot dunkel, als Schrift ist es heller */
+  --danger: #d1453b;
+  --danger-hover: #b8392f;
+  --danger-fg: #f06b60;
+  --badge: #d1453b;
+  --success: #50c88c;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --shadow-lg: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 8px 16px rgba(0, 0, 0, 0.5), 0 24px 48px rgba(0, 0, 0, 0.5);
+  --scrim: rgba(0, 0, 0, 0.6);
+}
+
+/* Das Lila im Anrufbanner gehört zu Teams */
+[data-design='orbis'] .call-banner {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+/* Seitenleiste: gewählter Bereich im Akzent, darunter ein heller Hauch davon wie in Orbis */
+[data-design='orbis'] .rail-item.active {
+  color: var(--accent-mark);
+}
+[data-design='orbis'] .rail-item.active > svg {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+/* Akzentfarbe in Einstellungen › Darstellung: runde Farbfelder, das gewählte mit Ring */
+.accent-swatches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.accent-swatch {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+}
+.accent-swatch[aria-checked='true'] {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--fg-3);
+}
+.accent-swatch:focus-visible {
+  outline: 2px solid var(--brand-fg);
+  outline-offset: 3px;
+}
+
+/* Kleiner Monatskalender: die gezeigte Woche in einem Hauch des Akzents */
+[data-design='orbis'] .cal-mini-grid .day.shown:not(.today) {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+/* Termine gehören zu Teams und behalten Balken, Fläche und Rahmen in den Teams-Farben */
+[data-design='orbis'] .cal-event,
+[data-design='orbis'] .allday .ev {
+  --brand-fg: #5b5fc7;
+  --selected: rgba(91, 95, 199, 0.12);
+  --selected-strong: rgba(91, 95, 199, 0.2);
+}
+[data-design='orbis'][data-theme='dark'] .cal-event,
+[data-design='orbis'][data-theme='dark'] .allday .ev {
+  --brand-fg: #7f85f5;
+  --selected: rgba(127, 133, 245, 0.16);
+  --selected-strong: rgba(127, 133, 245, 0.26);
 }
 
 * {
@@ -1497,7 +1664,7 @@ button {
   border: 0;
   border-radius: 9px;
   background: var(--brand);
-  color: #fff;
+  color: var(--on-brand);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -1857,7 +2024,7 @@ button {
   padding: 0 6px;
   border-radius: 16px;
   background: var(--brand);
-  color: #fff;
+  color: var(--on-brand);
   font-weight: 700;
 }
 .cal-body {
@@ -2134,7 +2301,7 @@ button {
 }
 .cal-mini-grid .day.today {
   background: var(--brand);
-  color: #fff;
+  color: var(--on-brand);
   font-weight: 700;
   border-radius: 12px;
 }
@@ -3469,7 +3636,7 @@ button {
 }
 .pill-btn.primary {
   background: var(--brand);
-  color: white;
+  color: var(--on-brand);
 }
 .pill-btn.primary:hover {
   background: var(--brand-hover);
@@ -4308,7 +4475,7 @@ button {
 .pm-action.primary {
   border-color: var(--brand);
   background: var(--brand);
-  color: white;
+  color: var(--on-brand);
 }
 .pm-item {
   height: 34px;

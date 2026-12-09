@@ -766,6 +766,11 @@ export interface AppSettings {
   // Aktivität und Anrufe zeigen alle Konten in einer Liste, auf Wunsch je Konto eine
   groupActivityByAccount?: boolean
   groupCallsByAccount?: boolean
+  // Farben und Flächen wie in Orbis statt wie in Teams. Fehlt: aus.
+  orbisDesign?: boolean
+  // Akzentfarbe im neuen Design: Name aus ACCENTS in renderer/lib/accent.ts (amber, orange, rose, violet,
+  // blue, teal, green, graphite). Fehlt: amber, das Gelb von Orbis.
+  orbisAccent?: string
   // Experiment: Mails als Chat zeigen, Signaturen und Kopfzeilen zitierter Nachrichten einklappen.
   // Fehlt: aus, Mails stehen da wie in Outlook.
   mailChatLab?: boolean

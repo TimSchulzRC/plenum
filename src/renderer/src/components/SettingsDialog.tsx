@@ -31,6 +31,8 @@ import { SignaturePreview } from './SignaturePreview'
 import { UpdateChanges } from './UpdateChanges'
 import { openICloudDialog } from './ICloudDialog'
 import { isMac } from '../lib/platform'
+import { ACCENTS, accentChoice, type AccentName } from '../lib/accent'
+import { useDarkMode } from '../theme'
 import { accountTitle, primaryAccountId } from '@shared/accounts'
 import { LOCALES, getLocale, intlLocale, msg, t, tn, type LanguageSetting, type Locale, type Msg, type TimeFormat } from '@shared/i18n'
 
@@ -305,6 +307,14 @@ function AppearancePage(): JSX.Element | null {
         </RadioGroup>
       </div>
       <div className="row">
+        <div className="grow">
+          <div>{t('Neues Design')}</div>
+          <div className="hint">{t('Farben aus Orbis statt Teams-Lila. Termine und Chats aus Teams bleiben lila.')}</div>
+        </div>
+        <Switch checked={!!settings.orbisDesign} onChange={(_e, d) => set({ orbisDesign: d.checked })} />
+      </div>
+      {settings.orbisDesign && <AccentRow value={settings.orbisAccent} onChange={(orbisAccent) => set({ orbisAccent })} />}
+      <div className="row">
         <div className="grow">{t('Nachrichtenvorschau in der Chatliste')}</div>
         <Switch checked={!!settings.chatPreviews} onChange={(_e, d) => set({ chatPreviews: d.checked })} />
       </div>
@@ -323,6 +333,43 @@ function AppearancePage(): JSX.Element | null {
         <Switch checked={settings.emojiShortcuts !== false} onChange={(_e, d) => set({ emojiShortcuts: d.checked })} />
       </div>
     </section>
+  )
+}
+
+// Akzentfarbe des neuen Designs: wenige fest abgestimmte Farben wie die Themes in T3 Code, keine freie
+// Farbwahl, damit Kontraste und Zusammenspiel in hell und dunkel stimmen.
+function AccentRow({ value, onChange }: { value: string | undefined; onChange: (v: AccentName) => void }): JSX.Element {
+  const choice = accentChoice(value)
+  const dark = useDarkMode()
+  const names: Record<AccentName, string> = {
+    amber: t('Gelb'),
+    orange: t('Orange'),
+    rose: t('Rot'),
+    violet: t('Violett'),
+    blue: t('Blau'),
+    teal: t('Türkis'),
+    green: t('Grün'),
+    graphite: t('Graphit')
+  }
+  return (
+    <div className="row">
+      <div className="grow">{t('Akzentfarbe')}</div>
+      <div className="accent-swatches" role="radiogroup" aria-label={t('Akzentfarbe')}>
+        {(Object.keys(ACCENTS) as AccentName[]).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={choice === k}
+            aria-label={names[k]}
+            title={names[k]}
+            className="accent-swatch"
+            style={{ background: ACCENTS[k][dark ? 'dark' : 'light'].fill }}
+            onClick={() => onChange(k)}
+          />
+        ))}
+      </div>
+    </div>
   )
 }
 

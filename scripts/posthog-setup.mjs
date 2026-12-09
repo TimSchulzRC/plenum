@@ -68,7 +68,7 @@ function trends(series, o = {}) {
       interval: o.interval ?? 'day',
       dateRange: { date_from: o.from ?? '-30d' },
       filterTestAccounts: true,
-      ...(o.breakdown ? { breakdownFilter: { breakdown: o.breakdown, breakdown_type: 'event', breakdown_limit: o.limit ?? 15 } } : {}),
+      ...(o.breakdown ? { breakdownFilter: { breakdown: o.breakdown, breakdown_type: o.breakdownType ?? 'event', breakdown_limit: o.limit ?? 15 } } : {}),
       trendsFilter: {
         display: o.display ?? 'ActionsLineGraph',
         ...(o.formula ? { formula: o.formula } : {}),
@@ -112,7 +112,9 @@ const SETTINGS = [
   'mailSignature',
   'primaryAccount',
   'eventReminder',
-  'mcp'
+  'mcp',
+  'orbisDesign',
+  'orbisAccent'
 ]
 
 // Hintergrund, Fehler und Updates: keine Funktion, die jemand wählt
@@ -431,6 +433,20 @@ ORDER BY installationen DESC, ereignisse DESC
 LIMIT 500`,
           '-30d'
         )
+      },
+      {
+        name: 'Neues Design: aktive Installationen pro Woche',
+        description: 'Wie viele aktive Installationen das neue Design (Einstellungen › Darstellung › Neues Design) an (true) oder aus (false) haben, nach dem Stand der Einstellung (setting_orbisDesign).',
+        query: trends([ev(ACTIVE, { math: 'dau' })], { breakdown: 'setting_orbisDesign', breakdownType: 'person', interval: 'week', from: '-90d' })
+      },
+      {
+        name: 'Akzentfarben im neuen Design (30 Tage)',
+        description: 'Welche Akzentfarbe aktive Installationen mit neuem Design gewählt haben (setting_orbisAccent). amber ist das Gelb aus Orbis und der Standard.',
+        query: trends([ev(ACTIVE, { math: 'dau', properties: [{ key: 'setting_orbisDesign', value: ['true'], operator: 'exact', type: 'person' }] })], {
+          breakdown: 'setting_orbisAccent',
+          breakdownType: 'person',
+          display: 'ActionsPie'
+        })
       },
       {
         name: 'Genutzte Seiten der Einstellungen',

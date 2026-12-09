@@ -16,13 +16,13 @@ import { listTime } from '../lib/format'
 import { prefetchChannel, prefetchChat, useHoverPrefetch } from '../lib/prefetch'
 import { useStore } from '../store'
 
-const ICON: Record<string, { sym: string; color: string }> = {
+const ICON: Record<string, { sym: string; color: string; fg?: string }> = {
   mention: { sym: '@', color: '#c4314b' },
-  reply: { sym: '↩', color: '#5b5fc7' },
+  reply: { sym: '↩', color: 'var(--activity-brand)', fg: 'var(--activity-brand-fg)' },
   reaction: { sym: '♥', color: '#e3008c' },
-  like: { sym: '👍', color: '#5b5fc7' },
+  like: { sym: '👍', color: 'var(--activity-brand)', fg: 'var(--activity-brand-fg)' },
   call: { sym: '☎', color: '#c4314b' },
-  meeting: { sym: '▶', color: '#5b5fc7' },
+  meeting: { sym: '▶', color: 'var(--activity-brand)', fg: 'var(--activity-brand-fg)' },
   membership: { sym: '+', color: '#13a10e' },
   other: { sym: '•', color: '#616161' }
 }
@@ -208,7 +208,7 @@ function ActivityRow({ entry, selected, tag, onSelect }: { entry: Entry; selecte
   return (
     <div className={`activity-item ${selected ? 'selected' : ''} ${it.read ? '' : 'unread'}`} onClick={onSelect} {...hover}>
       <PersonAvatar mri={it.actor} name={it.actorName || '?'} size={40} showPresence={false} accountId={accountId} />
-      <span className="activity-icon" style={{ background: ic.color }}>
+      <span className="activity-icon" style={{ background: ic.color, color: ic.fg }}>
         {ic.sym}
       </span>
       <div className="a-body">
