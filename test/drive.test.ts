@@ -334,10 +334,24 @@ test('Vorschau: direkt geladen, umgewandelt über die Weiterleitung, sonst Grund
   assert.equal(fetched.length, 2)
 })
 
+test('Meine Dateien: Wurzel ohne parentReference bekommt die Bibliothek nachgefragt, Kinder mit remoteItem', async () => {
+  const { graph, calls } = fakeGraph([
+    [`${GRAPH}/me/drive/root/children`, () => ({ value: [] })],
+    [`${GRAPH}/me/drive/root?`, () => ({ id: 'R', name: 'root', webUrl: 'https://contoso-my.sharepoint.com/personal/x/Documents' })],
+    [`${GRAPH}/me/drive?`, () => ({ id: 'b!mine' })]
+  ])
+  const page = await listDrive(graph, { kind: 'my' })
+  assert.deepEqual(page.folder, { driveId: 'b!mine', itemId: 'R', name: 'root', webUrl: 'https://contoso-my.sharepoint.com/personal/x/Documents' })
+  assert.ok(calls.some((c) => c.url.includes('/children?') && /\$select=[^&]*remoteItem/.test(c.url)))
+})
+
 test('Hochladen in den gezeigten Ordner, neuer Ordner mit Nummer bei gleichem Namen', async () => {
   const { graph, calls } = fakeGraph([
     [/\/content\?/, () => ({ id: 'N1', parentReference: { driveId: 'b!d' } })],
-    [`${GRAPH}/drives/b!d/items/N1?`, () => ({ id: 'N1', name: 'a.txt', parentReference: { driveId: 'b!d' } })],
+    // Nachfragen nach dem Upload scheitert: Der Upload zählt trotzdem
+    [`${GRAPH}/drives/b!d/items/N1?`, () => {
+      throw Object.assign(new Error('graph 503'), { status: 503 })
+    }],
     [`${GRAPH}/drives/b!d/items/P/children`, (c) => ({ id: 'NF', name: (c.init?.body as any).name, folder: { childCount: 0 }, parentReference: { driveId: 'b!d' } })]
   ])
   assert.equal(await uploadToFolder(graph, async () => ({}), { driveId: 'b!d', itemId: 'P' }, [{ name: 'a.txt', data: new Uint8Array([1]) }]), 1)

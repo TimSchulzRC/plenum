@@ -114,6 +114,8 @@ export function FilesView(): JSX.Element {
             const more = await api.listDrive(accountId, loc, p.next)
             p = { ...p, items: [...p.items, ...more.items], next: more.next }
           }
+          // Den Baum direkt füllen: Ist die Ansicht inzwischen weg, hört niemand auf storePage
+          setNode(key, childFolders(p.items, collator))
           storePage(key, p)
         } catch (e) {
           setNode(key, { error: ipcErrorText(e) })
@@ -129,9 +131,15 @@ export function FilesView(): JSX.Element {
       onPageStored((key, page) => {
         const known = treeCache.get(key)
         if (!known) return
-        // Eine erste Seite mit Fortsetzung soll keinen längeren Stand ersetzen
-        if (page.next && Array.isArray(known) && known.length) return
-        setNode(key, childFolders(page.items, collator))
+        const fresh = childFolders(page.items, collator)
+        // Eine erste Seite mit Fortsetzung ersetzt keinen längeren Stand, neue Ordner kommen aber dazu
+        if (page.next && Array.isArray(known) && known.length) {
+          const have = new Set(known.map((c) => driveKey('', c.loc)))
+          const added = fresh.filter((c) => !have.has(driveKey('', c.loc)))
+          if (added.length) setNode(key, [...known, ...added].sort((a, b) => collator.compare(a.name, b.name)))
+          return
+        }
+        setNode(key, fresh)
       }),
     [collator, setNode]
   )
@@ -167,7 +175,8 @@ export function FilesView(): JSX.Element {
       api
         .getDriveSources(id)
         .then((s) => {
-          sourceCache.set(id, s)
+          // Fehlschläge (etwa Graph noch nicht bereit) nicht merken: Beim nächsten Öffnen erneut laden
+          if (!s.error) sourceCache.set(id, s)
           if (alive) setSources((cur) => ({ ...cur, [id]: s }))
         })
         .catch((e) => alive && setSources((cur) => ({ ...cur, [id]: { error: ipcErrorText(e) } })))

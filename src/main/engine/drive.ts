@@ -13,7 +13,7 @@ export const SEARCH_SIZE = 50
 // Größere Dateien lädt die App nicht in den Speicher, dafür gibt es „Im Browser öffnen“
 export const MAX_DOWNLOAD = 250 * 1024 * 1024
 
-const ITEM_SELECT = 'id,name,size,folder,file,package,webUrl,lastModifiedDateTime,lastModifiedBy,parentReference'
+const ITEM_SELECT = 'id,name,size,folder,file,package,webUrl,lastModifiedDateTime,lastModifiedBy,parentReference,remoteItem'
 const FOLDER_SELECT = 'id,name,webUrl,parentReference'
 const SEARCH_NEXT = 'search:'
 
@@ -122,7 +122,13 @@ function children(base: string): string {
 // Ordner samt erster Seite seines Inhalts, beides zugleich
 async function folderPage(graph: GraphRequest, base: string, meta?: any): Promise<DrivePage> {
   const [m, list] = await Promise.all([meta ?? graph(`${base}?$select=${FOLDER_SELECT}`), graph(children(base))])
-  return { items: entries(list?.value), next: graphNext(list?.['@odata.nextLink']), folder: toFolder(m) }
+  let folder = toFolder(m)
+  // Die Wurzel einer Bibliothek nennt ihre Bibliothek nicht immer, dann diese selbst fragen
+  if (!folder && typeof m?.id === 'string' && base.endsWith('/root')) {
+    const drive = await graph(`${base.slice(0, -'/root'.length)}?$select=id`)
+    if (typeof drive?.id === 'string') folder = { driveId: drive.id, itemId: m.id, name: m.name, webUrl: m.webUrl }
+  }
+  return { items: entries(list?.value), next: graphNext(list?.['@odata.nextLink']), folder }
 }
 
 // Batch-Anfragen fassen höchstens 20 Aufrufe
@@ -371,7 +377,7 @@ export async function uploadToFolder(
   let done = 0
   for (const f of files) {
     try {
-      await uploadDriveFile(graph, session, { driveId: folder.driveId, folderId: folder.itemId }, f.name, f.data)
+      await uploadDriveFile(graph, session, { driveId: folder.driveId, folderId: folder.itemId }, f.name, f.data, false)
     } catch (e) {
       throw done ? new PartialUpload(done, e) : e
     }

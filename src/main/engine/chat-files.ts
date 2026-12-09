@@ -104,7 +104,9 @@ export async function channelFilesTarget(graph: GraphRequest, groupId: string, c
 }
 
 // Lädt die Datei hoch. Bei gleichem Namen legt OneDrive eine Kopie mit Nummer an.
-export async function uploadDriveFile(graph: GraphRequest, session: SessionRequest, target: UploadTarget, name: string, data: Uint8Array): Promise<DriveItem> {
+// details: danach die vollständigen Angaben holen (Chat-Anhänge brauchen sie). Ohne gilt der Upload schon
+// mit der Antwort von OneDrive als erledigt, ein Fehler beim Nachfragen meldet ihn nicht als gescheitert.
+export async function uploadDriveFile(graph: GraphRequest, session: SessionRequest, target: UploadTarget, name: string, data: Uint8Array, details = true): Promise<DriveItem> {
   const url = itemAddress(target, driveFileName(name))
   let done: DriveItem
   if (data.byteLength <= SIMPLE_UPLOAD_MAX) {
@@ -135,6 +137,7 @@ export async function uploadDriveFile(graph: GraphRequest, session: SessionReque
   }
   const driveId = done?.parentReference?.driveId
   if (!done?.id || !driveId) throw new Error(t('OneDrive hat den Upload nicht bestätigt'))
+  if (!details) return done
   // Die Upload-Antwort kennt webDavUrl und sharepointIds nicht
   return (await graph(`${GRAPH}/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(done.id)}?${ITEM_FIELDS}`)) as DriveItem
 }

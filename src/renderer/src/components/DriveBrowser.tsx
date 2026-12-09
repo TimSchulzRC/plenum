@@ -204,6 +204,9 @@ export function DriveBrowser({
       const next = ev.key === 'ArrowDown' ? Math.min(items.length - 1, i + 1) : Math.max(0, i - 1)
       setSelected(rowKey(items[next]))
       document.getElementById(`drive-row-${next}`)?.scrollIntoView({ block: 'nearest' })
+    } else if (ev.target !== ev.currentTarget) {
+      // Enter und Rücktaste auf einem Knopf in der Liste gehören dem Knopf
+      return
     } else if (ev.key === 'Enter' && i >= 0) {
       ev.preventDefault()
       openEntry(items[i])
