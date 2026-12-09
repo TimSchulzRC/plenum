@@ -412,7 +412,8 @@ async function scan(deps: ToolDeps, o: ScanOpts): Promise<ScanResult> {
 const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|xml|html?|log|ya?ml|ini|cfg|conf|sql|js|ts|tsx|jsx|py|java|cs|go|rs|rb|php|sh|bat|ps1|css|svg|eml|vtt|srt)$/i
 
 function isText(type: string, name: string): boolean {
-  return /^text\/|json|xml|javascript|csv|yaml|x-sh/i.test(type) || TEXT_EXT.test(name)
+  // xml nur als eigener Typ (application/xml, image/svg+xml), nicht in Office-Typen wie …openxmlformats…
+  return /^text\/|json|(^|[/+])xml$|javascript|csv|yaml|x-sh/i.test(type) || TEXT_EXT.test(name)
 }
 
 function fileNameFrom(url: string): string {
@@ -483,6 +484,22 @@ function formatEntry(e: DriveEntry, a?: McpAccount): Record<string, unknown> {
 }
 
 const DRIVE_PLACES = ['onedrive', 'recent', 'shared'] as const
+
+// Probiert die Konten der Reihe nach (IDs gelten nur im Mandanten ihres Kontos). Scheitern alle, zählt der
+// erste Fehler außer „nicht gefunden“: ein 404 aus einem fremden Mandanten verdeckt sonst den echten Grund.
+async function firstAccount<T>(accounts: McpAccount[], fn: (a: McpAccount) => Promise<T>): Promise<{ a: McpAccount; value: T }> {
+  let err: unknown
+  for (const a of accounts) {
+    try {
+      return { a, value: await fn(a) }
+    } catch (e) {
+      if (!err || ((err as { status?: number }).status === 404 && (e as { status?: number }).status !== 404)) err = e
+    }
+  }
+  const status = (err as { status?: number })?.status
+  const hint = status === 403 ? ' Vielleicht erlaubt der Mandant diese Datei nur im Browser (web_url).' : ''
+  throw new ToolError(`${(err as Error)?.message ?? 'Nicht gefunden'}${hint}`)
+}
 
 // Folgeseiten bleiben im Prozess (Graph-Adressen mit Token-Zugriff), der Agent bekommt nur einen Schlüssel
 class DriveCursors {
@@ -960,7 +977,7 @@ export function createTools(deps: ToolDeps): ToolDef[] {
       name: 'list_drive_folder',
       title: 'Ordner in OneDrive und SharePoint',
       description:
-        'Listet den Inhalt eines Orts in OneDrive oder SharePoint: place (onedrive, recent, shared), team_id oder site_id aus list_drive_locations, channel_id (Dateien eines Kanals, conversation_id aus list_teams) oder einen Ordner mit drive_id und folder_id aus einer früheren Antwort. Ohne Angabe: das eigene OneDrive. Ordner haben type folder, ihren Inhalt liefert ein weiterer Aufruf mit drive_id und item_id als folder_id. Dateien liest read_file mit drive_id und item_id. Höchstens 200 Einträge je Aufruf, weitere mit next_cursor.',
+        'Listet den Inhalt eines Orts in OneDrive oder SharePoint: place (onedrive, recent, shared), team_id aus list_drive_locations oder list_teams, site_id aus list_drive_locations, channel_id (Dateien eines Kanals, conversation_id aus list_teams) oder einen Ordner mit drive_id und folder_id aus einer früheren Antwort. Ohne Angabe: das eigene OneDrive. Ordner haben type folder, ihren Inhalt liefert ein weiterer Aufruf mit drive_id und item_id als folder_id. Dateien liest read_file mit drive_id und item_id. Eine Seite von Graph je Aufruf (meist bis 200 Einträge), weitere mit next_cursor.',
       inputSchema: schema({
         account: { type: 'string', description: 'Konto als E-Mail-Adresse, Name oder id aus list_accounts. Nötig bei place und mehreren Hauptkonten.' },
         place: { type: 'string', enum: [...DRIVE_PLACES] },
@@ -1014,18 +1031,9 @@ export function createTools(deps: ToolDeps): ToolDef[] {
               throw new ToolError(`Mehrere Konten: ${candidates.map(label).join(', ')}. Gib account an.`)
             }
           }
-          // IDs gelten nur im Mandanten ihres Kontos. Ohne account der Reihe nach probieren.
-          let last: unknown
-          for (const c of candidates) {
-            try {
-              page = await c.listDrive(loc)
-              a = c
-              break
-            } catch (e) {
-              last = e
-            }
-          }
-          if (!a || !page) throw new ToolError((last as Error)?.message ?? 'Nicht gefunden')
+          const found = await firstAccount(candidates, (c) => c.listDrive(loc))
+          a = found.a
+          page = found.value
         }
         return {
           account: label(a),
@@ -1100,17 +1108,8 @@ export function createTools(deps: ToolDeps): ToolDef[] {
           if (!driveId || !itemId) throw new ToolError('drive_id und item_id zusammen angeben')
           const format = str(args.format) ?? 'auto'
           if (format !== 'auto' && format !== 'original' && format !== 'pdf') throw new ToolError('format: erlaubt sind auto, original, pdf')
-          const { ready } = driveAccounts(deps, args.account)
-          let last: unknown
-          for (const a of ready) {
-            try {
-              const f = await a.driveFile(driveId, itemId, format)
-              return fileResult(deps, f.name, f.contentType ?? 'application/octet-stream', f.data, f.convertedFrom ? { converted_from: f.convertedFrom } : {})
-            } catch (e) {
-              last = e
-            }
-          }
-          throw new ToolError((last as Error)?.message ?? 'Nicht gefunden')
+          const { value: f } = await firstAccount(driveAccounts(deps, args.account).ready, (a) => a.driveFile(driveId, itemId, format))
+          return fileResult(deps, f.name, f.contentType ?? 'application/octet-stream', f.data, f.convertedFrom ? { converted_from: f.convertedFrom } : {})
         }
         const url = str(args.url)
         if (!url || !/^https:\/\//i.test(url)) throw new ToolError('Gib drive_id und item_id oder eine https-url an')

@@ -138,7 +138,13 @@ const BATCH = 20
 // ein $batch das Element über Website, Liste und Listeneintrag. Treffer ohne diese Angaben fallen weg.
 // snippets: Textauszug je Treffer (hit.summary), gleiche Reihenfolge wie resources.
 export async function searchEntries(graph: GraphRequest, resources: any[], snippets: (string | undefined)[] = []): Promise<DriveEntry[]> {
-  const out = resources.map((r) => toEntry(r, true))
+  const out = resources.map((r) => {
+    const e = toEntry(r, true)
+    // Microsoft Search liefert Ordner ohne folder-Facet (live 2026-12): ohne file-Facet, Größe und Endung
+    // ist es ein Ordner
+    if (e && !e.folder && !r?.file && !r?.package && !Number(r?.size) && !/\.[a-z0-9]{1,5}$/i.test(e.name)) e.folder = true
+    return e
+  })
   const missing: { i: number; url: string }[] = []
   resources.forEach((r, i) => {
     if (out[i]) return

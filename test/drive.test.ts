@@ -180,6 +180,41 @@ test('Suche: Fundstelle aus Microsoft Search als Klartext', async () => {
   assert.equal(snippetText(42), undefined)
 })
 
+test('Suche: Ordner ohne folder-Facet erkennen', async () => {
+  const at = (id: string, extra: object) => ({ id, parentReference: { driveId: 'b!x' }, ...extra })
+  const { graph } = fakeGraph([
+    [
+      `${GRAPH}/search/query`,
+      () => ({
+        value: [
+          {
+            hitsContainers: [
+              {
+                hits: [
+                  { resource: at('d', { name: 'Angebote 2026', size: 0 }) },
+                  { resource: at('f', { name: 'Angebot.docx', size: 0 }) },
+                  { resource: at('g', { name: 'LIESMICH', size: 12 }) },
+                  { resource: at('h', { name: 'Makefile', file: { mimeType: 'text/plain' } }) }
+                ]
+              }
+            ]
+          }
+        ]
+      })
+    ]
+  ])
+  const p = await listDrive(graph, { kind: 'search', query: 'x' })
+  assert.deepEqual(
+    p.items.map((e) => [e.id, e.folder]),
+    [
+      ['d', true],
+      ['f', false],
+      ['g', false],
+      ['h', false]
+    ]
+  )
+})
+
 test('Suche: Microsoft Search mit Versatz, sonst nur das eigene OneDrive', async () => {
   const { graph, calls } = fakeGraph([
     [`${GRAPH}/search/query`, () => ({ value: [{ hitsContainers: [{ hits: [{ resource: FILE }], moreResultsAvailable: true }] }] })]

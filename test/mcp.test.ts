@@ -156,10 +156,14 @@ function fakeAccount(o: FakeOpts, log: string[] = [], queries: MailQuery[] = [])
     },
     async driveFile(driveId, itemId, format) {
       log.push(`file:${o.id}:${itemId}:${format}`)
-      if (!o.drive || driveId !== `b!${o.id}`) throw new Error('Nicht gefunden. Vielleicht wurde es gelöscht oder verschoben.')
+      const notFound = Object.assign(new Error('Nicht gefunden. Vielleicht wurde es gelöscht oder verschoben.'), { status: 404 })
+      // Wie ein Mandant, der Office-Dateien nur im Browser erlaubt
+      if (itemId === 'F-403' && o.id === 'a1') throw Object.assign(new Error('Die Datei ließ sich nicht laden (HTTP 403).'), { status: 403 })
+      if (!o.drive || driveId !== `b!${o.id}`) throw notFound
       if (itemId === 'F-doc' && format !== 'original') return { name: 'Angebot Nord.pdf', contentType: 'application/pdf', data: new Uint8Array([37, 80, 68, 70]), convertedFrom: 'Angebot Nord.docx' }
+      if (itemId === 'F-doc') return { name: 'Angebot Nord.docx', contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', data: new Uint8Array([80, 75, 3, 4, 0xff, 0xfe]) }
       if (itemId === 'F-txt') return { name: 'Notiz.txt', contentType: 'text/plain', data: new TextEncoder().encode('Liefertermin 3.12.') }
-      throw new Error('Nicht gefunden. Vielleicht wurde es gelöscht oder verschoben.')
+      throw notFound
     },
     async outOfOffice() {
       return o.ooo ?? { status: 'disabled', internalMessage: '', externalMessage: '', externalAudience: 'none' }
@@ -840,6 +844,16 @@ test('read_file: Datei aus OneDrive per drive_id, Word als PDF', async () => {
   const txt = await call('read_file', { drive_id: 'b!b2', item_id: 'F-txt', format: 'original' })
   assert.equal(JSON.parse(txt.content[0].text!).text, 'Liefertermin 3.12.')
   assert.deepEqual(log.filter((l) => l.startsWith('file:') && l.includes('F-txt')), ['file:a1:F-txt:original', 'file:b2:F-txt:original'])
+
+  // Office im Original ist eine Binärdatei, kein Text (der MIME-Typ enthält „openxmlformats“)
+  const orig = JSON.parse((await call('read_file', { drive_id: 'b!a1', item_id: 'F-doc', format: 'original' })).content[0].text!)
+  assert.equal(orig.text, undefined)
+  assert.match(orig.note, /Binärdatei/)
+
+  // Der 403 des eigenen Mandanten zählt, nicht der 404 des anderen Kontos
+  const denied = await call('read_file', { drive_id: 'b!a1', item_id: 'F-403' })
+  assert.equal(denied.isError, true)
+  assert.match(denied.content[0].text!, /HTTP 403\)\. Vielleicht erlaubt der Mandant diese Datei nur im Browser/)
 
   for (const args of [{ drive_id: 'b!a1' }, { drive_id: 'b!a1', item_id: 'F-doc', format: 'docx' }, {}]) {
     const bad = await call('read_file', args)
