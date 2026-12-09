@@ -198,6 +198,12 @@ test('Suche: Microsoft Search mit Versatz, sonst nur das eigene OneDrive', async
   ])
   const f = await listDrive(fallback.graph, { kind: 'search', query: "O'Brien" })
   assert.equal(f.items[0].id, 'D1')
+  assert.equal(f.onlyMine, true)
+  assert.equal(p.onlyMine, undefined)
+  // Drosselung ist kein Grund, auf die Namenssuche auszuweichen
+  const throttled = fakeGraph([[`${GRAPH}/search/query`, () => Promise.reject(Object.assign(new Error('graph 429'), { status: 429 }))]])
+  await assert.rejects(listDrive(throttled.graph, { kind: 'search', query: 'x' }), (e: any) => e.status === 429)
+  assert.equal(throttled.calls.length, 1)
   assert.match(fallback.calls[1].url, /search\(q='O''Brien'\)/)
   // Leere Suche fragt nichts
   const empty = fakeGraph([])
@@ -262,6 +268,35 @@ test('Teams und Websites: was fehlt, steht als Fehler daneben', async () => {
   )
   assert.equal(s.sites[0].webUrl, 'https://x.sharepoint.com/sites/intranet')
   assert.equal(s.error, undefined)
+  // Weitere Websites auf Folgeseiten, aber nur von Graph
+  const paged = fakeGraph([
+    [`${GRAPH}/me/joinedTeams`, () => ({ value: [] })],
+    [`${GRAPH}/sites?search=*&$skiptoken=2`, () => ({ value: [{ id: 's2', displayName: 'Zwei' }], '@odata.nextLink': 'https://evil.example/sites' })],
+    [`${GRAPH}/sites?search=*`, () => ({ value: [{ id: 's1', displayName: 'Eins' }], '@odata.nextLink': `${GRAPH}/sites?search=*&$skiptoken=2` })]
+  ])
+  assert.deepEqual(
+    (await driveSources(paged.graph)).sites.map((x) => x.id),
+    ['s1', 's2']
+  )
+  assert.equal(paged.calls.length, 3)
+  // Scheitert eine Folgeseite, bleiben die schon geladenen Websites
+  const broken = fakeGraph([
+    [`${GRAPH}/me/joinedTeams`, () => ({ value: [] })],
+    [`${GRAPH}/sites?search=*&$skiptoken=2`, () => Promise.reject(Object.assign(new Error('graph 503'), { status: 503 }))],
+    [`${GRAPH}/sites?search=*`, () => ({ value: [{ id: 's1', displayName: 'Eins' }], '@odata.nextLink': `${GRAPH}/sites?search=*&$skiptoken=2` })]
+  ])
+  const b = await driveSources(broken.graph)
+  assert.deepEqual(
+    b.sites.map((x) => x.id),
+    ['s1']
+  )
+  assert.equal(b.error, 'Nicht alle Websites konnten geladen werden')
+  // Teams gescheitert und Websites unvollständig: beides im Fehler
+  const both = fakeGraph([
+    [`${GRAPH}/sites?search=*&$skiptoken=2`, () => Promise.reject(Object.assign(new Error('graph 503'), { status: 503 }))],
+    [`${GRAPH}/sites?search=*`, () => ({ value: [{ id: 's1', displayName: 'Eins' }], '@odata.nextLink': `${GRAPH}/sites?search=*&$skiptoken=2` })]
+  ])
+  assert.equal((await driveSources(both.graph)).error, 'Teams und Websites konnten nicht geladen werden')
   const half = fakeGraph([[`${GRAPH}/me/joinedTeams`, () => ({ value: [] })]])
   const h = await driveSources(half.graph)
   assert.ok(h.error)

@@ -788,6 +788,26 @@ test('list_drive_folder: Ordner seitenweise, Folgeseite nur über den cursor', a
   cleanup()
 })
 
+test('list_drive_folder: Kanal über das Hauptkonto, auch wenn ein Gast ihn kennt', async () => {
+  const log: string[] = []
+  const team: Team = { id: 't', displayName: 'Team', unread: false, channels: [{ id: '19:k@thread.tacv2', teamId: 't', displayName: 'K', isGeneral: true, unread: false }] }
+  const guest = fakeAccount({ id: 'g3', upn: 'tim@firma.de', parentId: 'a1', drive: true, chats: [], teams: [team], messages: {} }, log)
+  const main = fakeAccount({ id: 'a1', upn: 'tim@firma.de', drive: true, chats: [], teams: [team], messages: {} }, log)
+  const tools = createTools({ accounts: () => [guest, main], saveFile: async (n) => n, now: () => NOW })
+  const t = tools.find((x) => x.name === 'list_drive_folder')!
+  await assert.rejects(t.run({ channel_id: '19:k@thread.tacv2' }), /Nicht gefunden/)
+  assert.deepEqual(log, ['drive:a1:channel'])
+  await assert.rejects(t.run({ channel_id: '19:unbekannt@thread.tacv2' }), /in keinem Hauptkonto/)
+})
+
+test('search_drive: ohne Microsoft Search mit Hinweis', async () => {
+  const a = fakeAccount({ id: 'a1', upn: 'tim@firma.de', drive: true, chats: [], messages: {} })
+  a.listDrive = async () => ({ items: [], onlyMine: true })
+  const tools = createTools({ accounts: () => [a], saveFile: async (n) => n, now: () => NOW })
+  const r = (await tools.find((x) => x.name === 'search_drive')!.run({ query: 'x' })) as any
+  assert.match(r.warnings[0], /nur in den Dateinamen im eigenen OneDrive/)
+})
+
 test('search_drive: Treffer aller Hauptkonten mit Fundstelle', async () => {
   const { json, log, cleanup } = setup()
   const r = await json('search_drive', { query: 'Liefertermin' })

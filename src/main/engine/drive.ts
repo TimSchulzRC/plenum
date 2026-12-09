@@ -195,11 +195,13 @@ async function search(graph: GraphRequest, query: string, from: number): Promise
     )
     return { items, next: box?.moreResultsAvailable ? `${SEARCH_NEXT}${from + SEARCH_SIZE}` : undefined }
   } catch (e) {
-    // Microsoft Search kann im Mandanten fehlen oder gesperrt sein: dann nur das eigene OneDrive
-    if (from > 0) throw e
+    // Microsoft Search kann im Mandanten fehlen oder gesperrt sein: dann nur das eigene OneDrive.
+    // Drosselung ist kein Grund dafür.
+    const status = (e as { status?: number })?.status
+    if (from > 0 || status === 429 || status === 503) throw e
     const q = query.replace(/'/g, "''")
     const list = await graph(`${GRAPH}/me/drive/root/search(q='${enc(q)}')?$select=${ITEM_SELECT}&$top=${SEARCH_SIZE}`)
-    return { items: entries(list?.value, true), next: graphNext(list?.['@odata.nextLink']) }
+    return { items: entries(list?.value, true), next: graphNext(list?.['@odata.nextLink']), onlyMine: true }
   }
 }
 
@@ -257,10 +259,30 @@ export async function listDrive(graph: GraphRequest, loc: DriveLocation, next?: 
   }
 }
 
+// Alle Seiten einer Liste. Scheitert eine Folgeseite, bleibt, was schon da ist, mit incomplete.
+async function allPages(graph: GraphRequest, url: string): Promise<{ value: unknown[]; incomplete?: boolean }> {
+  const value: unknown[] = []
+  const seen = new Set<string>()
+  let next: string | undefined = url
+  while (next && !seen.has(next)) {
+    seen.add(next)
+    let res: any
+    try {
+      res = await graph(next)
+    } catch (e) {
+      if (next === url) throw e
+      return { value, incomplete: true }
+    }
+    if (Array.isArray(res?.value)) value.push(...res.value)
+    next = graphNext(res?.['@odata.nextLink'])
+  }
+  return { value }
+}
+
 // Teams, in denen man Mitglied ist, und die SharePoint-Websites, die man öffnen darf. Gefolgte Websites
 // (/me/followedSites) lehnt Graph für den Client der Teams-Web-App ab (403 accessDenied, live 2026-12).
 export async function driveSources(graph: GraphRequest): Promise<DriveSources> {
-  const [teams, sites] = await Promise.allSettled([graph(`${GRAPH}/me/joinedTeams`), graph(`${GRAPH}/sites?search=*`)])
+  const [teams, sites] = await Promise.allSettled([graph(`${GRAPH}/me/joinedTeams`), allPages(graph, `${GRAPH}/sites?search=*`)])
   const byName = (a: DriveSource, b: DriveSource) => a.name.localeCompare(b.name)
   const list = (r: PromiseSettledResult<any>, kind: DriveSource['kind']): DriveSource[] =>
     r.status === 'fulfilled'
@@ -270,9 +292,10 @@ export async function driveSources(graph: GraphRequest): Promise<DriveSources> {
           .sort(byName)
       : []
   const out: DriveSources = { teams: list(teams, 'team'), sites: list(sites, 'site') }
-  if (teams.status === 'rejected' && sites.status === 'rejected') out.error = t('Teams und Websites konnten nicht geladen werden')
+  if (teams.status === 'rejected' && (sites.status === 'rejected' || sites.value.incomplete)) out.error = t('Teams und Websites konnten nicht geladen werden')
   else if (teams.status === 'rejected') out.error = t('Teams konnten nicht geladen werden')
   else if (sites.status === 'rejected') out.error = t('Websites konnten nicht geladen werden')
+  else if (sites.value.incomplete) out.error = t('Nicht alle Websites konnten geladen werden')
   return out
 }
 

@@ -7,6 +7,7 @@ export default {
   'Teams und Websites konnten nicht geladen werden': 'Couldn’t load teams and sites',
   'Teams konnten nicht geladen werden': 'Couldn’t load teams',
   'Websites konnten nicht geladen werden': 'Couldn’t load sites',
+  'Nicht alle Websites konnten geladen werden': 'Couldn’t load all sites',
   'Ordner lassen sich nicht herunterladen': 'Folders can’t be downloaded',
   'Notizbücher lassen sich nur im Browser öffnen': 'Notebooks only open in the browser',
   'Die Datei ist größer als {mb} MB. Öffne sie im Browser.': 'The file is larger than {mb} MB. Open it in the browser.',

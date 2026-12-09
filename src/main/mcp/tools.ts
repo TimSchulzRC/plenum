@@ -1005,10 +1005,11 @@ export function createTools(deps: ToolDeps): ToolDef[] {
                     : place === 'shared'
                       ? { kind: 'shared' }
                       : { kind: 'my' }
-          let candidates: McpAccount[]
-          if (channelId) candidates = [accountFor(deps, channelId, args.account)]
-          else {
-            candidates = driveAccounts(deps, args.account).ready
+          let candidates = driveAccounts(deps, args.account).ready
+          if (channelId) {
+            candidates = candidates.filter((x) => knows(x, channelId))
+            if (!candidates.length) throw new ToolError(`Der Kanal ${channelId} ist in keinem Hauptkonto bekannt. Kanäle aus Gastmandanten sind noch nicht abrufbar.`)
+          } else {
             if (candidates.length > 1 && (loc.kind === 'my' || loc.kind === 'recent' || loc.kind === 'shared')) {
               throw new ToolError(`Mehrere Konten: ${candidates.map(label).join(', ')}. Gib account an.`)
             }
@@ -1056,6 +1057,7 @@ export function createTools(deps: ToolDeps): ToolDef[] {
         const found = await pool(ready, 2, async (a) => {
           try {
             const p = await a.listDrive({ kind: 'search', query })
+            if (p.onlyMine) warnings.push(`${label(a)}: Microsoft Search ist nicht verfügbar, gesucht wurde nur in den Dateinamen im eigenen OneDrive.`)
             return { a, items: p.items, more: !!p.next }
           } catch (e) {
             errors.push(`${label(a)}: ${(e as Error).message}`)
@@ -1084,7 +1086,7 @@ export function createTools(deps: ToolDeps): ToolDef[] {
         format: {
           type: 'string',
           enum: ['auto', 'original', 'pdf'],
-          description: 'Nur mit drive_id: auto (Standard) wandelt Word, PowerPoint, RTF und OpenDocument-Text in PDF um, pdf auch Excel, original lädt die Datei unverändert'
+          description: 'Nur mit drive_id: auto (Standard) wandelt Word, PowerPoint, RTF und OpenDocument-Text in PDF um, pdf auch Excel, original lädt die Datei unverändert. Was Graph nicht umwandeln kann (PDF, Bilder, Text), kommt immer im Original.'
         },
         url: { type: 'string', description: 'url der Datei oder des Bildes aus einer Nachricht' },
         name: { type: 'string', description: 'Dateiname zum Speichern, z. B. aus list_files' },

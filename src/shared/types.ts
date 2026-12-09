@@ -494,6 +494,8 @@ export interface DrivePage {
   // Nächste Seite: Graph-Adresse oder Versatz der Suche
   next?: string
   folder?: DriveFolder
+  // Suche ohne Microsoft Search: nur Dateinamen im eigenen OneDrive
+  onlyMine?: boolean
 }
 
 // Vorschau einer Datei in der App. Office-Dateien wandelt Graph in PDF um.
