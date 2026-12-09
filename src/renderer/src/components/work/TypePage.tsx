@@ -75,17 +75,17 @@ export function TypePage({ typeId }: { typeId: string }): JSX.Element | null {
   const status = statusField(type)
   const groupable = useMemo(() => (type ? groupableFields(type) : []), [type])
   const boardField = groupable.find((f) => f.id === prefs.group) ?? groupable.find((f) => f.kind === 'status') ?? groupable.find((f) => f.kind === 'select')
+  // Das Brett nach Status zeigt alle Spalten, auch die erledigten. Der Statusfilter fällt dort weg.
+  const statusBoard = prefs.layout === 'board' && boardField?.kind === 'status'
   const items = useMemo(() => {
     if (!type) return []
-    const filter = { type: type.id, text: query, groups: status ? STATUS_GROUPS[prefs.status] : [] }
-    // Das Brett zeigt alle Spalten, auch die erledigten
-    if (prefs.layout === 'board' && boardField?.kind === 'status') filter.groups = prefs.status === 'done' ? ['done'] : []
+    const filter = { type: type.id, text: query, groups: status && !statusBoard ? STATUS_GROUPS[prefs.status] : [] }
     return sortItems(
       src,
       src.items().filter((x) => matches(src, x, filter)),
       prefs.sort
     )
-  }, [src, type, query, prefs.status, prefs.sort, prefs.layout, status, boardField])
+  }, [src, type, query, prefs.status, prefs.sort, status, statusBoard])
   if (!type) return null
   const labels = { none: t('Ohne'), due: { overdue: t('Überfällig'), today: t('Heute'), week: t('Diese Woche'), later: t('Später'), none: t('Ohne Datum') } }
   const groups = prefs.layout === 'list' && prefs.group ? groupItems(src, type, items, prefs.group, labels) : null
@@ -113,7 +113,7 @@ export function TypePage({ typeId }: { typeId: string }): JSX.Element | null {
       </div>
       <div className="work-toolbar">
         <Input size="small" className="work-search" contentBefore={<Search20Regular />} placeholder={t('In {type} suchen', { type: typeName(type) })} value={query} onChange={(_e, d) => setQuery(d.value)} />
-        {status && (
+        {status && !statusBoard && (
           <Dropdown size="small" className="work-filter" value={prefs.status === 'open' ? t('Offen') : prefs.status === 'done' ? t('Erledigt') : t('Alle')} selectedOptions={[prefs.status]} onOptionSelect={(_e, d) => update({ status: d.optionValue as StatusFilter })}>
             <Option value="open">{t('Offen')}</Option>
             <Option value="done">{t('Erledigt')}</Option>
