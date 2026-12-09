@@ -609,6 +609,16 @@ function NotificationsPage(): JSX.Element | null {
                 : t('Erinnerungen kommen erst, wenn Benachrichtigungen an sind.')}
             </div>
           </div>
+          {isMac && (
+            <div className="row">
+              <div className="grow hint">
+                {t('Damit Erinnerungen stehen bleiben, bis du teilnimmst oder sie schließt, stell Plenum in den Mitteilungen von macOS auf „Dauerhaft“ (in älteren Versionen „Hinweise“).')}
+              </div>
+              <Button size="small" onClick={() => void api.openNotificationSettings()}>
+                {t('Mitteilungsstil')}
+              </Button>
+            </div>
+          )}
           {dev && <TestReminderRow />}
         </section>
       )}

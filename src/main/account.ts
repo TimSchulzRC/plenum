@@ -126,6 +126,8 @@ export interface NotifyPayload {
   joinUrl?: string
   // Bei kind 'event': Klick öffnet diesen Chat statt des Kalenders (gestartete Besprechung)
   chatId?: string
+  // Bei kind 'event': Chat der Besprechung. Ist man drin, verschwindet die Erinnerung.
+  threadId?: string
 }
 
 export interface MeetingStarted {
