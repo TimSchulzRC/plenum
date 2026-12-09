@@ -60,3 +60,21 @@ test('Mitteilung einer Mail öffnet sie im Mail-Bereich ihres Kontos', () => {
   // Konto inzwischen entfernt: nur der Mail-Bereich
   assert.deepEqual(navigateAction({ accountId: 'weg', view: 'mail', mailId: 'AAMk1' }, [{ id: 'g' }], undefined), { kind: 'view', view: 'mail' })
 })
+
+test('Sprung zu einer Nachricht gilt nur einmal: das nächste Öffnen ohne Sprung nimmt ihn heraus', () => {
+  let s = apply(empty, openIn(empty, 'a', { teamId: 't', channelId: 'k', focusMessageId: 'm2', focusThreadId: 'm1' }, 'chat'))
+  assert.equal(s.selection.a.focusMessageId, 'm2')
+  assert.equal(s.selection.a.focusThreadId, 'm1')
+  s = apply(s, openIn(s, 'a', { chatId: 'c1', channelId: undefined }))
+  assert.equal('focusMessageId' in s.selection.a, false)
+  assert.equal('focusThreadId' in s.selection.a, false)
+  assert.equal(s.selection.a.teamId, 't')
+  const accounts = [{ id: 'a' }]
+  const teams = [{ id: 't', channels: [{ id: 'k' }] }] as never
+  assert.deepEqual(navigateAction({ accountId: 'a', view: 'teams', conversationId: 'k', messageId: 'm2', threadId: 'm1' }, accounts, teams), {
+    kind: 'open',
+    accountId: 'a',
+    sel: { chatId: undefined, newChat: false, teamId: 't', channelId: 'k', focusMessageId: 'm2', focusThreadId: 'm1' },
+    view: 'chat'
+  })
+})

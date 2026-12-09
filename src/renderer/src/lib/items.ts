@@ -70,20 +70,26 @@ export const useWorkLab = () => useStore((s) => !!s.settings?.workLab)
 const byId = <T extends { id: string }>(list: T[]) => Object.fromEntries(list.map((x) => [x.id, x]))
 
 let loading: Promise<void> | null = null
+// Zählt jedes Ausschalten: Eine Antwort, die erst danach kommt, füllt nichts mehr
+let generation = 0
+const labOn = () => !!useStore.getState().settings?.workLab
 
 export function loadItems(): Promise<void> {
   if (loading) return loading
-  loading = (async () => {
+  const gen = generation
+  const run: Promise<void> = (async () => {
     try {
       const s = await api.getItems()
+      if (gen !== generation || !labOn()) return
       useItems.setState({ loaded: true, error: undefined, readOnly: s.readOnly, types: byId(s.types), items: byId(s.items), contacts: s.contacts })
     } catch (e) {
-      useItems.setState({ error: ipcErrorText(e) })
-    } finally {
-      loading = null
+      if (gen === generation) useItems.setState({ error: ipcErrorText(e) })
     }
-  })()
-  return loading
+  })().finally(() => {
+    if (loading === run) loading = null
+  })
+  loading = run
+  return run
 }
 
 function apply(u: ItemsUpdate): void {
@@ -100,7 +106,9 @@ export function initItems(): void {
   onEvent('items', (u) => {
     if (useItems.getState().loaded) apply(u)
   })
-  onEvent('item-contacts', (c) => useItems.setState((s) => ({ contacts: { ...s.contacts, ...c } })))
+  onEvent('item-contacts', (c) => {
+    if (useItems.getState().loaded) useItems.setState((s) => ({ contacts: { ...s.contacts, ...c } }))
+  })
   // Beim Einschalten des Experiments laden, beim Ausschalten vergessen
   let on = !!useStore.getState().settings?.workLab
   if (on) void loadItems()
@@ -109,7 +117,11 @@ export function initItems(): void {
     if (next === on) return
     on = next
     if (on) void loadItems()
-    else useItems.setState({ loaded: false, types: {}, items: {}, selected: null, draft: null, database: null })
+    else {
+      generation++
+      loading = null
+      useItems.setState({ loaded: false, error: undefined, types: {}, items: {}, contacts: {}, selected: null, draft: null, database: null, notice: null })
+    }
   })
 }
 
@@ -248,7 +260,7 @@ export function openItem(id: string): boolean {
 export function openSource(src: SourceRef): void {
   track('item_source_opened', { kind: src.kind })
   if (src.kind === 'mail') return applyNavigate({ accountId: src.accountId, view: 'mail', mailId: src.id })
-  if (src.kind === 'chat') return applyNavigate({ accountId: src.accountId, view: src.channel ? 'teams' : 'chat', conversationId: src.conversationId, teamId: src.teamId, messageId: src.messageId })
+  if (src.kind === 'chat') return applyNavigate({ accountId: src.accountId, view: src.channel ? 'teams' : 'chat', conversationId: src.conversationId, teamId: src.teamId, messageId: src.messageId, threadId: src.threadId })
   if (src.at) useStore.getState().showInCalendar(src.at)
   else useStore.getState().setView('calendar')
 }
@@ -303,6 +315,11 @@ export function chatContext(accountId: string, conversationId: string): { title?
   return team && channel ? { title: `${team.displayName} › ${channel.displayName}`, channel: true, teamId: team.id, mailbox } : { mailbox }
 }
 
+// Antwort im Kanal: der Beitrag, zu dessen Thread sie gehört
+function threadOf(msg: Message, channel?: boolean): string | undefined {
+  return channel && msg.parentId && msg.parentId !== msg.id ? msg.parentId : undefined
+}
+
 export function taskFromMessage(accountId: string, msg: Message, chat?: { title?: string; channel?: boolean; teamId?: string; mailbox?: string }): void {
   const mailbox = chat?.mailbox
   openNewItem({
@@ -310,24 +327,24 @@ export function taskFromMessage(accountId: string, msg: Message, chat?: { title?
     title: firstLine(msg.text),
     values: {
       [F.source]: [
-        { kind: 'chat', accountId, mailbox, conversationId: msg.conversationId, messageId: msg.id, title: chat?.title, from: msg.fromName, text: msg.text.slice(0, 280), at: msg.time, channel: chat?.channel || undefined, teamId: chat?.teamId }
+        { kind: 'chat', accountId, mailbox, conversationId: msg.conversationId, messageId: msg.id, title: chat?.title, from: msg.fromName, text: msg.text.slice(0, 280), at: msg.time, channel: chat?.channel || undefined, teamId: chat?.teamId, threadId: threadOf(msg, chat?.channel) }
       ]
     },
     from: 'chat'
   })
 }
 
-// Person zu einer Mailadresse, sonst null
-export function personFor(email: string | undefined): Item | null {
-  if (!email) return null
+// Person zu einer Mailadresse oder Teams-ID (MRI), sonst null
+export function personFor(email: string | undefined, mri?: string): Item | null {
+  if (!email && !mri) return null
   const s = useItems.getState()
-  return findPerson(Object.values(s.items), PERSON, { email }) ?? null
+  return findPerson(Object.values(s.items), PERSON, { email, mri }) ?? null
 }
 
 // Person aus einem Absender oder Chat-Teilnehmer anlegen oder die vorhandene öffnen
 export async function savePerson(p: { name: string; email?: string; mri?: string; upn?: string; jobTitle?: string }): Promise<void> {
   if (!useItems.getState().loaded) await loadItems()
-  const known = personFor(p.email?.toLowerCase() ?? p.upn?.toLowerCase())
+  const known = personFor(p.email?.toLowerCase() ?? p.upn?.toLowerCase(), p.mri)
   if (known) {
     openItem(known.id)
     return

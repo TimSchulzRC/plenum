@@ -56,7 +56,7 @@ export function PersonCard({
   const status = presenceStatus(presence)
   const workLab = useWorkLab()
   // Schon unter Plenums Personen? Liest den Stand, damit der Knopf nach dem Anlegen umspringt.
-  const saved = useItems((s) => (workLab && s.loaded ? personFor(email?.toLowerCase()) : null))
+  const saved = useItems((s) => (workLab && s.loaded ? personFor(email?.toLowerCase(), person?.mri) : null))
   const save = () => {
     track('person_card_action', { action: saved ? 'open_person' : 'save_person', context })
     void savePerson({ name: shown, email: person?.email, mri: person?.mri, upn: person?.upn, jobTitle: person?.jobTitle }).catch(() => undefined)

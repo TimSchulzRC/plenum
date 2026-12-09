@@ -1,7 +1,8 @@
 // Speicher für Aufgaben, Projekte, Personen und eigene Datenbanken im Datenordner (items/).
 //
-// - changes.jsonl: jede Änderung als Zeile, mit Herkunft und dem ganzen Stand danach. Sie wird zuerst
-//   geschrieben (und mit fsync gesichert), damit nach einem Absturz nichts fehlt. Zugleich der Verlauf.
+// - changes.jsonl: je Aktion eine Zeile mit ihren Änderungen (Herkunft, ganzer Stand danach) und der
+//   Version, die sie schrieb. Sie wird zuerst geschrieben (und mit fsync gesichert), damit nach einem Absturz
+//   nichts fehlt. Eine abgerissene Zeile fällt ganz weg, also nie nur ein Teil einer Aktion. Zugleich der Verlauf.
 // - items.json: der ganze Stand mit der Nummer der letzten enthaltenen Änderung, verzögert geschrieben,
 //   atomar über eine temporäre Datei und rename. Die vorige Fassung bleibt als items.json.bak.
 // - Wird das Protokoll groß, wandert es nach dem nächsten Stand nach changes.1.jsonl (eine Generation).
@@ -9,7 +10,7 @@
 // Laden: Stand lesen, dann alle Änderungen mit höherer Nummer nachspielen. Hinter dieser Klasse kann
 // später ein Sync-Server oder ein CRDT-Kern stehen, die Schnittstelle zum Dienst bleibt.
 // Ohne Electron, damit `pnpm test` sie mit einem temporären Ordner prüft.
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, truncateSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { ITEMS_VERSION, type Change, type ItemsState } from '@shared/items/model'
 
@@ -54,25 +55,40 @@ function writeAtomic(path: string, text: string): void {
   renameSync(tmp, path)
 }
 
-function readLines(path: string): Change[] {
-  let text: string
+interface LogLine {
+  v: number
+  changes: Change[]
+}
+
+const isChange = (c: unknown): c is Change => !!c && typeof (c as Change).seq === 'number' && typeof (c as Change).op === 'string' && typeof (c as Change).id === 'string'
+
+function readText(path: string): string {
   try {
-    text = readFileSync(path, 'utf8')
+    return readFileSync(path, 'utf8')
   } catch {
-    return []
+    return ''
   }
-  const out: Change[] = []
+}
+
+// Änderungen und die höchste Version, die eine Zeile geschrieben hat
+function parseLog(text: string): { changes: Change[]; version: number } {
+  const changes: Change[] = []
+  let version = 0
   for (const line of text.split('\n')) {
     if (!line.trim()) continue
     try {
-      const c = JSON.parse(line) as Change
-      if (typeof c.seq === 'number' && typeof c.op === 'string' && typeof c.id === 'string') out.push(c)
+      const l = JSON.parse(line) as LogLine
+      if (!Array.isArray(l.changes) || !l.changes.every(isChange)) continue
+      version = Math.max(version, Number(l.v) || 1)
+      changes.push(...l.changes)
     } catch {
-      // Abgebrochene letzte Zeile nach einem Absturz: überspringen
+      // Abgerissene Zeile nach einem Absturz: die ganze Aktion fällt weg
     }
   }
-  return out
+  return { changes, version }
 }
+
+const readLines = (path: string): Change[] => parseLog(readText(path)).changes
 
 const light = (c: Change): Change => ({ seq: c.seq, at: c.at, by: c.by, op: c.op, id: c.id, ...(c.diff ? { diff: c.diff } : {}) })
 
@@ -102,8 +118,13 @@ export class FileItemsStore implements ItemsBackend {
       if (!existsSync(path)) continue
       try {
         const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<SnapshotFile>
-        if (raw.format !== FORMAT || !Array.isArray(raw.types) || !Array.isArray(raw.items)) throw new Error('kein Plenum-Datenstand')
-        return { version: Number(raw.version) || 1, seq: Number(raw.seq) || 0, types: raw.types, items: raw.items }
+        if (raw.format !== FORMAT) throw new Error('kein Plenum-Datenstand')
+        const version = Number(raw.version) || 1
+        const list = <T>(v: T[] | undefined): T[] => (Array.isArray(v) ? v : [])
+        // Von einer neueren Version: so nehmen, wie es ist (nur lesen), nie auf die Sicherung zurückfallen
+        if (version > ITEMS_VERSION) return { version, seq: Number(raw.seq) || 0, types: list(raw.types), items: list(raw.items) }
+        if (!Array.isArray(raw.types) || !Array.isArray(raw.items)) throw new Error('kein Plenum-Datenstand')
+        return { version, seq: Number(raw.seq) || 0, types: raw.types, items: raw.items }
       } catch (e) {
         this.log('warn', `[items] ${path} nicht lesbar: ${(e as Error).message}`)
       }
@@ -113,16 +134,24 @@ export class FileItemsStore implements ItemsBackend {
 
   load(): ItemsState {
     let state = this.readSnapshot() ?? empty()
-    if (state.version > ITEMS_VERSION) {
+    const old = parseLog(readText(this.oldLogPath))
+    const text = readText(this.logPath)
+    const current = parseLog(text)
+    const version = Math.max(state.version, old.version, current.version)
+    if (version > ITEMS_VERSION) {
       // Eine neuere Version hat geschrieben. Lesen ja, schreiben nicht, sonst gingen ihre Felder verloren.
       this.readOnly = true
-      this.log('warn', `[items] Daten in Version ${state.version}, diese App kennt ${ITEMS_VERSION}: nur lesen`)
+      this.log('warn', `[items] Daten in Version ${version}, diese App kennt ${ITEMS_VERSION}: nur lesen`)
+    } else if (text && !text.endsWith('\n')) {
+      // Abgerissene letzte Zeile abschneiden, sonst klebte die nächste Aktion an ihr und ginge mit verloren
+      truncateSync(this.logPath, Buffer.byteLength(text.slice(0, text.lastIndexOf('\n') + 1)))
+      this.log('warn', '[items] Abgerissene letzte Zeile im Protokoll entfernt')
     }
     const types = new Map(state.types.map((x) => [x.id, x]))
     const items = new Map(state.items.map((x) => [x.id, x]))
     let seq = state.seq
     let replayed = 0
-    for (const c of [...readLines(this.oldLogPath), ...readLines(this.logPath)]) {
+    for (const c of [...old.changes, ...current.changes]) {
       if (c.seq <= seq) continue
       if (c.item && c.op.startsWith('item.')) items.set(c.id, c.item)
       else if (c.type && c.op.startsWith('type.')) types.set(c.id, c.type)
@@ -143,7 +172,8 @@ export class FileItemsStore implements ItemsBackend {
     if (!changes.length) return
     const fd = openSync(this.logPath, 'a', 0o600)
     try {
-      writeSync(fd, changes.map((c) => JSON.stringify(c)).join('\n') + '\n')
+      const line: LogLine = { v: ITEMS_VERSION, changes }
+      writeSync(fd, JSON.stringify(line) + '\n')
       fsyncSync(fd)
     } finally {
       closeSync(fd)

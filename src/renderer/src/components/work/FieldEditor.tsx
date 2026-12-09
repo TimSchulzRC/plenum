@@ -7,7 +7,7 @@ import { t } from '@shared/i18n'
 import { asList, asMicrosoft, asRange, asSources, optionById, type FieldDef, type Item, type LastContact, type TypeDef, type Value } from '@shared/items/model'
 import { type ItemSource, progress } from '@shared/items/query'
 import { PERSON, optionName, typeSingular } from '@shared/items/system'
-import { formatNumber, isEmail, personEmails } from '@shared/items/values'
+import { formatNumber, isEmail, parseLocalNumber, personEmails } from '@shared/items/values'
 import { api } from '../../api'
 import { createItem } from '../../lib/items'
 import { contactText, ItemChip, optionTone, SourceChip, StatusIcon, ToneBadge } from './parts'
@@ -76,6 +76,8 @@ function TextEditor({ field, value, onChange, readOnly, inputMode }: Props & { i
     focused.current = false
     if (text.trim() === shown.trim()) return
     if (!text.trim()) return onChange(null)
+    // Zahlen in der Sprache der App lesen; was keine Zahl ist, lehnt der Hauptprozess mit Grund ab
+    if (field.kind === 'number') return onChange(parseLocalNumber(text) ?? text.trim())
     // Mehrere Werte durch Komma getrennt, der Hauptprozess prüft sie
     onChange(field.multiple ? text.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean) : text.trim())
   }

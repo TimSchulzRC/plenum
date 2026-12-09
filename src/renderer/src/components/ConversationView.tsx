@@ -9,6 +9,7 @@ import { askAgentAbout, setAgentFocus, useAgentLab } from '../lib/agent'
 import type { AgentRef } from '@shared/agent'
 import { dayLabel, sameDay } from '../lib/format'
 import { editableMentions, matchMentions } from '../lib/mentions'
+import { useFocusMessage } from '../lib/focus-message'
 import { cacheKey, fetchHorizons, fetchMessages, horizonCache, messageCache, receiptsEnabled as hasReceipts } from '../lib/prefetch'
 import { readReceipt } from '../lib/receipts'
 import { useStickToBottom } from '../lib/stick-to-bottom'
@@ -126,6 +127,7 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
   const typing = useStore((s) => s.typing[`${accountId}|${chat.id}`])
   const callState = useStore((s) => s.callState)
   const { msgs, setMsgs, loading, error, reload, loadOlder } = useMessages(accountId, chat.id)
+  const focusId = useStore((s) => s.selection[accountId]?.focusMessageId)
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   const [editing, setEditing] = useState<Message | null>(null)
   const { scroller, stick, onScroll } = useStickToBottom(msgs, loading ? undefined : loadOlder)
@@ -183,6 +185,9 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
     setTimeout(() => composer.current?.focus(), 50)
     return () => setConversationFocus({})
   }, [accountId, chat.id])
+
+  // Nach dem Kleben am Ende, damit der Sprung zur Nachricht gewinnt
+  useFocusMessage({ focusId, scroller, stick, content: msgs, ready: !loading, more: loadOlder, done: () => useStore.getState().clearFocus(accountId) })
 
   // Typing-Anzeige nach Ablauf ausblenden
   useEffect(() => {

@@ -123,11 +123,14 @@ function itemSummary(deps: ItemToolDeps, item: Item): Record<string, unknown> {
   const out: Record<string, unknown> = { id: item.id, database: typeName(type), title: item.title }
   const sf = statusField(type)
   if (sf) out.status = valueOut(deps, type, sf, item)
+  // Unter values, damit ein Feld namens „title“ oder „id“ nichts überdeckt
+  const values: Record<string, unknown> = {}
   for (const f of type.fields) {
     if (f.kind === 'status' || f.mirror || f.kind === 'source' || f.kind === 'microsoft' || f.kind === 'computed') continue
     const v = valueOut(deps, type, f, item)
-    if (v !== undefined) out[fieldName(type, f)] = v
+    if (v !== undefined) values[fieldName(type, f)] = v
   }
+  if (Object.keys(values).length) out.values = values
   out.link = itemLink(item.id)
   return out
 }
@@ -253,7 +256,7 @@ async function sourceArg(deps: ItemToolDeps, v: unknown): Promise<SourceRef | un
       try {
         const page = await a.messages(conv, 50)
         const m = page.items.find((x) => x.id === messageId)
-        if (m) Object.assign(ref, { from: m.fromName, text: m.text.slice(0, 280), at: m.time })
+        if (m) Object.assign(ref, { from: m.fromName, text: m.text.slice(0, 280), at: m.time }, channel && m.parentId && m.parentId !== m.id ? { threadId: m.parentId } : {})
       } catch {
         // Ohne Text geht es auch
       }
@@ -381,10 +384,14 @@ export function createItemTools(deps: ItemToolDeps): ToolDef[] {
               if (!field) throw new ToolError(`${typeName(type)} hat kein Feld „${key}“`)
               const values = (Array.isArray(raw) ? raw : [raw]).map((x) => (x == null || x === '' ? '' : x))
               filter.fields![field.id] = values.map((x) => {
-                if (x === '') return ''
+                // Ein leeres Häkchen ist ein nicht gesetztes
+                if (x === '') return field.kind === 'checkbox' ? 'false' : ''
                 if (field.kind === 'status') return findStatus(type, field, String(x))?.id ?? `?${String(x)}`
                 if (field.kind === 'select') return findOption(type, field, String(x))?.id ?? `?${String(x)}`
-                if (field.kind === 'relation') return asList(coerceValue({ types: deps.items.liveTypes(), items: deps.items.liveItems(), now: now() }, type, field, String(x)) ?? undefined)[0] ?? ''
+                const resolve = () => coerceValue({ types: deps.items.liveTypes(), items: deps.items.liveItems(), now: now() }, type, field, x)
+                if (field.kind === 'relation') return asList(resolve() ?? undefined)[0] ?? ''
+                // Zahlen, Häkchen und Daten so, wie sie gespeichert sind (matches vergleicht als Text)
+                if (field.kind === 'number' || field.kind === 'checkbox' || field.kind === 'date') return String(resolve() ?? '')
                 return String(x)
               })
             }
@@ -464,10 +471,13 @@ export function createItemTools(deps: ItemToolDeps): ToolDef[] {
         ['id']
       ),
       run: async (args, ctx) => {
+        itemArg(deps, args.id)
+        // Erst die Quelle nachschlagen (wartet auf Microsoft), dann den aktuellen Stand lesen und ohne Pause
+        // schreiben: Zwei gleichzeitige Ergänzungen überschreiben sich so nicht
+        const source = await sourceArg(deps, args.add_source)
         const item = itemArg(deps, args.id)
         const type = deps.items.type(item.type)!
         const values = valuesArg(type, args.values)
-        const source = await sourceArg(deps, args.add_source)
         if (source) {
           const sf = type.fields.find((f) => f.kind === 'source')
           if (!sf) throw new ToolError(`${typeName(type)} hat kein Feld für eine Quelle`)
@@ -561,11 +571,12 @@ export function createItemTools(deps: ItemToolDeps): ToolDef[] {
       run: async (args, ctx) => {
         const by = callOrigin(ctx)
         const type = typeArg(deps, args.database)
-        wrap(() => {
-          if (args.name !== undefined || args.singular !== undefined) deps.items.typeOp({ op: 'updateType', id: type.id, name: str(args.name), singular: str(args.singular) }, by)
-          for (const f of Array.isArray(args.add_fields) ? args.add_fields : []) deps.items.typeOp({ op: 'addField', type: type.id, field: fieldNewArg(f) }, by)
+        // Alles in einem Schritt: Scheitert ein Teil, ändert sich nichts
+        wrap(() => deps.items.typeBatch(by, (apply, view) => {
+          if (args.name !== undefined || args.singular !== undefined) apply({ op: 'updateType', id: type.id, name: str(args.name), singular: str(args.singular) })
+          for (const f of Array.isArray(args.add_fields) ? args.add_fields : []) apply({ op: 'addField', type: type.id, field: fieldNewArg(f) })
           for (const raw of Array.isArray(args.update_fields) ? (args.update_fields as Record<string, unknown>[]) : []) {
-            const current = deps.items.type(type.id)!
+            const current = view.type(type.id)!
             const field = findField(current, String(raw.field ?? ''))
             if (!field) throw new ToolError(`${typeName(current)} hat kein Feld „${String(raw.field)}“`)
             const rename = (raw.rename_options ?? {}) as Record<string, string>
@@ -582,15 +593,15 @@ export function createItemTools(deps: ItemToolDeps): ToolDef[] {
               options = (field.options ?? []).filter((o) => !remove.has(o.id)).map((o) => ({ id: o.id, name: renamed.get(o.id) ?? optionName(current, field, o), group: o.group }))
               for (const add of Array.isArray(raw.add_options) ? (raw.add_options as Record<string, unknown>[]) : []) options.push({ name: String(add.name ?? ''), group: add.group as StatusGroup | undefined })
             }
-            deps.items.typeOp({ op: 'updateField', type: type.id, field: field.id, patch: { name: str(raw.name), options } }, by)
+            apply({ op: 'updateField', type: type.id, field: field.id, patch: { name: str(raw.name), options } })
           }
           for (const name of Array.isArray(args.remove_fields) ? args.remove_fields : []) {
-            const current = deps.items.type(type.id)!
+            const current = view.type(type.id)!
             const field = findField(current, String(name))
             if (!field) throw new ToolError(`${typeName(current)} hat kein Feld „${String(name)}“`)
-            deps.items.typeOp({ op: 'removeField', type: type.id, field: field.id }, by)
+            apply({ op: 'removeField', type: type.id, field: field.id })
           }
-        })
+        }))
         const after = deps.items.type(type.id)!
         return {
           updated: {

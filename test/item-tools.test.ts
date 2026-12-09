@@ -129,8 +129,8 @@ test('create_item: Aufgabe aus einer Mail mit Quelle, Feldern per Name und neuer
   })
   assert.equal(r.created.title, 'Angebot schicken')
   assert.equal(r.created.status, 'Offen')
-  assert.equal(r.created['Fällig'], '2026-12-11')
-  assert.equal(r.created['Priorität'], 'Hoch')
+  assert.equal(r.created.values['Fällig'], '2026-12-11')
+  assert.equal(r.created.values['Priorität'], 'Hoch')
   assert.equal(r.created.link, `plenum://item/${r.created.id}`)
   const task = items.item(r.created.id)!
   assert.equal(task.createdBy, PLENUM_AGENT)
@@ -247,7 +247,7 @@ test('create_database und update_database: Relation mit Gegenseite, Optionen, Ke
   assert.deepEqual(db.created.fields, ['Branche', 'Ansprechpartner', 'Webseite'])
   const anna = (await call('create_item', { database: 'Personen', title: 'Anna Berg', values: { 'E-Mail': 'anna@example.com' } })).created
   const firm = (await call('create_item', { database: 'Firmen', title: 'Beispiel GmbH', values: { Branche: 'Handel', Ansprechpartner: ['anna@example.com'], Webseite: 'example.com' } })).created
-  assert.equal(firm['Webseite'], 'https://example.com')
+  assert.equal(firm.values['Webseite'], 'https://example.com')
   // Die Gegenseite zeigt die Firma bei der Person
   const p = await call('get_item', { id: anna.id })
   assert.deepEqual(p.values.Firmen, [{ id: firm.id, title: 'Beispiel GmbH' }])
@@ -270,6 +270,30 @@ test('create_database und update_database: Relation mit Gegenseite, Optionen, Ke
   assert.deepEqual(list.databases.map((d: { name: string }) => d.name), ['Aufgaben', 'Projekte', 'Personen', 'Firmen'])
   const personen = list.databases.find((d: { name: string }) => d.name === 'Personen')
   assert.equal(personen.fields.find((f: { name: string }) => f.name === 'Firmen').other_side_of, 'Ansprechpartner')
+  cleanup()
+})
+
+test('update_database ganz oder gar nicht, Feld „title“ überdeckt nichts, where auf Zahl und Häkchen', async () => {
+  const { call, cleanup } = setup()
+  // Der zweite Schritt scheitert: Auch das erste Feld kommt nicht an
+  await assert.rejects(call('update_database', { database: 'Aufgaben', add_fields: [{ name: 'Aufwand', kind: 'number' }, { name: 'aufwand', kind: 'text' }] }), /schon ein Feld/)
+  await assert.rejects(call('update_database', { database: 'Aufgaben', add_fields: [{ name: 'Aufwand', kind: 'number' }], update_fields: [{ field: 'Priorität', remove_options: ['Gibtsnicht'] }] }), /Gibtsnicht/)
+  const before = (await call('list_databases')).databases.find((d: { name: string }) => d.name === 'Aufgaben')
+  assert.equal(before.fields.some((f: { name: string }) => f.name === 'Aufwand'), false)
+
+  await call('update_database', { database: 'Aufgaben', add_fields: [{ name: 'Aufwand', kind: 'number' }, { name: 'Extern', kind: 'checkbox' }, { name: 'title', kind: 'text' }] })
+  const a = (await call('create_item', { database: 'Aufgaben', title: 'Angebot', values: { Aufwand: 3, Extern: true, title: 'Feldwert' } })).created
+  await call('create_item', { database: 'Aufgaben', title: 'Rechnung', values: { Aufwand: '12', Extern: false } })
+  assert.equal(a.title, 'Angebot')
+  assert.equal(a.values.title, 'Feldwert')
+  assert.equal(a.values.Aufwand, 3)
+  const byNumber = await call('search_items', { database: 'Aufgaben', where: { Aufwand: 3 } })
+  assert.deepEqual(byNumber.items.map((x: { id: string }) => x.id), [a.id])
+  assert.equal((await call('search_items', { database: 'Aufgaben', where: { Aufwand: '12' } })).items[0].title, 'Rechnung')
+  const byCheck = await call('search_items', { database: 'Aufgaben', where: { Extern: true } })
+  assert.deepEqual(byCheck.items.map((x: { id: string }) => x.id), [a.id])
+  assert.equal((await call('search_items', { database: 'Aufgaben', where: { Extern: 'nein' } })).items[0].title, 'Rechnung')
+  assert.equal((await call('search_items', { database: 'Aufgaben', where: { Extern: null } })).items[0].title, 'Rechnung')
   cleanup()
 })
 

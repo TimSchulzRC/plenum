@@ -10,7 +10,6 @@ import {
   createType,
   deleteType,
   liveType,
-  moveField,
   removeField,
   replaceOptions,
   updateField,
@@ -259,51 +258,56 @@ export class ItemService {
   }
 
   typeOp(op: TypeOp, by: string): TypeDef[] {
+    return this.typeBatch(by, (apply) => apply(op))
+  }
+
+  // Mehrere Änderungen an Typen als ein Schritt: Scheitert eine, gilt keine. view liest den Stand mit den
+  // vorigen Änderungen dieses Schritts.
+  typeBatch<T>(by: string, fn: (apply: (op: TypeOp) => TypeDef[], view: OpsContext) => T): T {
     return this.run(by, (ctx, batch) => {
       const created = new Set<string>()
-      const record = (types: TypeDef[]) => this.stageTypes(batch, types, (t) => (created.has(t.id) ? 'type.create' : 'type.update'))
-      switch (op.op) {
-        case 'createType': {
-          const res = createType(ctx, op.type)
-          created.add(res.types[0].id)
-          record(res.types)
-          return res.types
-        }
-        case 'updateType': {
-          const res = updateTypeMeta(ctx, liveType(ctx, op.id), op)
-          record(res.types)
-          return res.types
-        }
-        case 'deleteType': {
-          const res = deleteType(ctx, liveType(ctx, op.id))
-          this.stageTypes(batch, res.types, (t) => (t.id === op.id ? 'type.delete' : 'type.update'))
-          return res.types
-        }
-        case 'addField': {
-          const res = addField(ctx, liveType(ctx, op.type), op.field)
-          record(res.types)
-          return res.types
-        }
-        case 'updateField': {
-          const type = liveType(ctx, op.type)
-          const res = updateField(ctx, type, op.field, op.patch)
-          record(res.types)
-          const field = res.types[0].fields.find((f) => f.id === op.field)!
-          for (const r of replaceOptions(ctx, res.types[0], field, res.replaced, by)) this.stage(batch, 'item.update', r)
-          return res.types
-        }
-        case 'removeField': {
-          const res = removeField(ctx, liveType(ctx, op.type), op.field)
-          record(res.types)
-          return res.types
-        }
-        case 'moveField': {
-          const res = moveField(ctx, liveType(ctx, op.type), op.field, op.index)
-          record(res.types)
-          return res.types
-        }
-      }
+      return fn((op) => this.applyTypeOp(ctx, batch, op, by, created), ctx)
     })
+  }
+
+  private applyTypeOp(ctx: OpsContext, batch: Batch, op: TypeOp, by: string, created: Set<string>): TypeDef[] {
+    const record = (types: TypeDef[]) => this.stageTypes(batch, types, (t) => (created.has(t.id) ? 'type.create' : 'type.update'))
+    switch (op.op) {
+      case 'createType': {
+        const res = createType(ctx, op.type)
+        created.add(res.types[0].id)
+        record(res.types)
+        return res.types
+      }
+      case 'updateType': {
+        const res = updateTypeMeta(ctx, liveType(ctx, op.id), op)
+        record(res.types)
+        return res.types
+      }
+      case 'deleteType': {
+        const res = deleteType(ctx, liveType(ctx, op.id))
+        this.stageTypes(batch, res.types, (t) => (t.id === op.id ? 'type.delete' : 'type.update'))
+        return res.types
+      }
+      case 'addField': {
+        const res = addField(ctx, liveType(ctx, op.type), op.field)
+        record(res.types)
+        return res.types
+      }
+      case 'updateField': {
+        const type = liveType(ctx, op.type)
+        const res = updateField(ctx, type, op.field, op.patch)
+        record(res.types)
+        const field = res.types[0].fields.find((f) => f.id === op.field)!
+        for (const r of replaceOptions(ctx, res.types[0], field, res.replaced, by)) this.stage(batch, 'item.update', r)
+        return res.types
+      }
+      case 'removeField': {
+        const res = removeField(ctx, liveType(ctx, op.type), op.field)
+        record(res.types)
+        return res.types
+      }
+    }
   }
 
   // ---------- Sichern ----------

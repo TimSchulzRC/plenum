@@ -27,6 +27,8 @@ export interface ContactDeps {
   // Etwas hat sich geändert: Personen-ID → neuer Stand
   emit?(changed: Record<string, LastContact>): void
   log?(msg: string): void
+  // false, sobald das Experiment aus ist: Ein laufender Abgleich hört auf
+  active?(): boolean
 }
 
 interface Calendars {
@@ -195,6 +197,7 @@ export class PersonContacts {
     if (!due.length) return Promise.resolve()
     this.running = (async () => {
       for (const p of due) {
+        if (this.d.active?.() === false) break
         try {
           await this.activity(p)
         } catch (e) {

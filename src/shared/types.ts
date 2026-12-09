@@ -883,6 +883,8 @@ export interface NavigateRequest {
   conversationId?: string
   teamId?: string
   messageId?: string
+  // Antwort im Kanal: der Beitrag, dessen Thread aufgeht
+  threadId?: string
   // Mit view 'mail': diese Mail im Posteingang öffnen
   mailId?: string
 }

@@ -61,15 +61,18 @@ function cleanTitle(s: unknown): string {
 }
 
 // Prüft einen Wert im gespeicherten Format (aus der Oberfläche) oder liest ihn frei (Agent, raw).
-// Relationen behalten nur Einträge, die es gibt.
-function checkValue(ctx: OpsContext, type: TypeDef, field: FieldDef, v: unknown): Value | null {
+// Relationen behalten nur Einträge, die es gibt. Gelöschte, die schon verknüpft waren (prev), bleiben stehen,
+// damit sie beim Wiederherstellen wieder auftauchen. Neu mit Gelöschtem verknüpfen geht nicht.
+function checkValue(ctx: OpsContext, type: TypeDef, field: FieldDef, v: unknown, prev: string[] = []): Value | null {
   if (v == null) return null
   const value = coerceValue(resolveContext(ctx), type, field, v)
   if (value == null) return null
   if (field.kind === 'relation') {
     const ids = asList(value).filter((id) => {
       const x = ctx.item(id)
-      return !!x && x.type === field.target && visible(ctx, x)
+      if (!x || x.type !== field.target) return false
+      if (visible(ctx, x) || prev.includes(id)) return true
+      throw new ValueError(`„${x.title}“ ist gelöscht und lässt sich nicht verknüpfen`)
     })
     return ids
   }
@@ -89,12 +92,15 @@ function applyValues(ctx: OpsContext, type: TypeDef, base: Record<string, Value>
     const field = type.fields.find((f) => f.id === key)
     if (!field) throw new ValueError(`${typeName(type)} hat kein Feld ${key}`)
     if (field.kind === 'computed') throw new ValueError(`${fieldName(type, field)} wird berechnet und lässt sich nicht setzen`)
-    const v = checkValue(ctx, type, field, raw)
+    const v = checkValue(ctx, type, field, raw, field.mirror ? [] : asList(base[key]))
     if (field.mirror) {
       mirrors.push({ field, ids: asList(v ?? undefined) })
       continue
     }
-    if (v == null) delete values[key]
+    // Ein Status ist nie leer: Löschen setzt die erste offene Option
+    const fallback = v == null && field.kind === 'status' ? firstOption(type, 'todo')?.id : undefined
+    if (fallback) values[key] = fallback
+    else if (v == null) delete values[key]
     else values[key] = v
   }
   return { values, mirrors }
@@ -149,7 +155,9 @@ export function createItem(ctx: OpsContext, input: NewItem, by: string): ItemRes
   const diff: Record<string, [unknown, unknown]> = { title: [undefined, title] }
   if (item.body) diff.body = [undefined, item.body]
   for (const [k, v] of Object.entries(values)) diff[k] = [undefined, v]
-  return { item, diff, related: mirrors.flatMap((m) => writeMirror(ctx, item, m.field, m.ids, by)) }
+  const staged: Staged = new Map()
+  for (const m of mirrors) writeMirror(ctx, item, m.field, m.ids, by, staged)
+  return { item, diff, related: [...staged.values()] }
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -174,12 +182,13 @@ export function updateItem(ctx: OpsContext, current: Item, patch: ItemPatch, by:
     if (!same(current.values[key], values[key])) diff[key] = [current.values[key], values[key]]
   }
   next.values = values
-  const related = mirrors.flatMap((m) => {
+  const staged: Staged = new Map()
+  for (const m of mirrors) {
     const before = mirrorIds(ctx, current, m.field)
-    const out = writeMirror(ctx, next, m.field, m.ids, by)
+    writeMirror(ctx, next, m.field, m.ids, by, staged)
     if (!same(before, m.ids)) diff[m.field.id] = [before, m.ids]
-    return out
-  })
+  }
+  const related = [...staged.values()]
   if (Object.keys(diff).length) {
     next.updatedAt = ctx.now
     next.updatedBy = by
@@ -187,12 +196,14 @@ export function updateItem(ctx: OpsContext, current: Item, patch: ItemPatch, by:
   return { item: Object.keys(diff).length ? next : current, diff, related }
 }
 
+// Mitgeänderte Einträge einer Aktion. Zwei Gegenseiten können denselben Eintrag treffen, die zweite baut auf der ersten auf.
+type Staged = Map<string, ItemResult['related'][number]>
+
 // Gegenseite setzen: Die Einträge in ids zeigen danach auf item, alle anderen nicht mehr
-function writeMirror(ctx: OpsContext, item: Item, field: FieldDef, ids: string[], by: string): ItemResult['related'] {
+function writeMirror(ctx: OpsContext, item: Item, field: FieldDef, ids: string[], by: string, staged: Staged): void {
   const target = ctx.type(field.target!)
   const back = target?.fields.find((f) => f.id === field.mirror)
-  if (!target || !back) return []
-  const out: ItemResult['related'] = []
+  if (!target || !back) return
   const current = new Set(mirrorIds(ctx, item, field))
   const wanted = new Set(ids)
   for (const x of ctx.items()) {
@@ -200,14 +211,15 @@ function writeMirror(ctx: OpsContext, item: Item, field: FieldDef, ids: string[]
     const has = current.has(x.id)
     const want = wanted.has(x.id)
     if (has === want) continue
-    const list = asList(x.values[back.id])
+    const prev = staged.get(x.id)
+    const base = prev?.item ?? x
+    const list = asList(base.values[back.id])
     const nextList = want ? (back.multiple ? [...list, item.id] : [item.id]) : list.filter((id) => id !== item.id)
-    const values = { ...x.values }
+    const values = { ...base.values }
     if (nextList.length) values[back.id] = nextList
     else delete values[back.id]
-    out.push({ item: { ...x, values, updatedAt: ctx.now, updatedBy: by }, diff: { [back.id]: [x.values[back.id], values[back.id]] } })
+    staged.set(x.id, { item: { ...base, values, updatedAt: ctx.now, updatedBy: by }, diff: { ...prev?.diff, [back.id]: [x.values[back.id], values[back.id]] } })
   }
-  return out
 }
 
 // ---------- Typen ----------
@@ -372,7 +384,7 @@ export function updateField(ctx: OpsContext, type: TypeDef, fieldId: string, pat
     const options = buildOptions(ctx, field.kind, patch.options, field.options, (o) => optionName(type, field, o))!
     for (const old of field.options ?? []) {
       if (options.some((o) => o.id === old.id)) continue
-      replaced[old.id] = field.kind === 'status' ? (options.find((o) => o.group === old.group)?.id ?? null) : null
+      replaced[old.id] = field.kind === 'status' ? (options.find((o) => o.group === old.group)?.id ?? options.find((o) => o.group === 'todo')?.id ?? null) : null
     }
     next.options = options
   }
@@ -395,15 +407,6 @@ export function removeField(ctx: OpsContext, type: TypeDef, fieldId: string): Ty
     else out.push(cleaned)
   }
   return { types: out }
-}
-
-export function moveField(ctx: OpsContext, type: TypeDef, fieldId: string, index: number): TypeResult {
-  const from = type.fields.findIndex((f) => f.id === fieldId)
-  if (from < 0) throw new ValueError(`${typeName(type)} hat kein Feld ${fieldId}`)
-  const fields = [...type.fields]
-  const [f] = fields.splice(from, 1)
-  fields.splice(Math.max(0, Math.min(fields.length, index)), 0, f)
-  return { types: [{ ...type, fields, updatedAt: ctx.now }] }
 }
 
 export function updateTypeMeta(ctx: OpsContext, type: TypeDef, patch: { name?: string; singular?: string; icon?: string; tone?: Tone }): TypeResult {
@@ -461,4 +464,3 @@ export type TypeOp =
   | { op: 'addField'; type: string; field: NewField }
   | { op: 'updateField'; type: string; field: string; patch: FieldPatch }
   | { op: 'removeField'; type: string; field: string }
-  | { op: 'moveField'; type: string; field: string; index: number }

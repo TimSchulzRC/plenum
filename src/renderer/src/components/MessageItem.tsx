@@ -27,6 +27,7 @@ import { FileIcon } from './FileIcon'
 import { openAttachment, openLink } from './FileViewer'
 import { openImage } from './ImageViewer'
 import { chatContext, taskFromMessage, useWorkLab } from '../lib/items'
+import { flashMessage, messageRow } from '../lib/focus-message'
 
 interface Props {
   msg: Message
@@ -154,14 +155,8 @@ export function startsGroup(prev: Message | undefined, m: Message): boolean {
 
 // Zur zitierten Nachricht springen und sie kurz hervorheben
 function jumpToMessage(id: string): void {
-  if (!id) return
-  const row = document.querySelector<HTMLElement>(`.msg-row[data-mid="${CSS.escape(id)}"]`)
-  if (!row) return
-  row.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  row.classList.remove('flash')
-  void row.offsetWidth
-  row.classList.add('flash')
-  setTimeout(() => row.classList.remove('flash'), 1600)
+  const row = id ? messageRow(document, id) : null
+  if (row) flashMessage(row)
 }
 
 // Leiste über der Nachricht. Wird so verschoben, dass sie im sichtbaren Chatbereich bleibt:

@@ -21,6 +21,8 @@ export interface AppToolDeps {
   // Arbeitsordner des Agenten. Alles andere muss der Agent erst dorthin kopieren, dann prüft Claude Code
   // den Zugriff wie bei jedem anderen Befehl.
   fileRoots?(): string[]
+  // Experiment Aufgaben an: Nur dann gibt es Einträge zum Öffnen
+  workLab?(): boolean
 }
 
 const MAX_FILES = 10
@@ -212,6 +214,7 @@ export function createAppTools(deps: AppToolDeps): ToolDef[] {
         const id = str(args.id)
         if (!id) throw new ToolError('id fehlt')
         if (args.kind === 'item') {
+          if (!deps.workLab?.()) throw new ToolError('Aufgaben, Projekte und Personen sind ausgeschaltet (Einstellungen › Experimente)')
           act({ kind: 'open', target: { kind: 'item', id: decodeURIComponent(id.replace(/^plenum:\/\/item\//, '')) } })
           return { opened: true }
         }

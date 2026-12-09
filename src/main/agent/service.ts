@@ -73,6 +73,8 @@ export class AgentService {
   private signIn?: SignInProcess
   private chats = new Map<string, AgentChat>()
   private sessions = new Map<string, AgentSession>()
+  // Stand des Experiments Aufgaben beim Start einer Sitzung: Werkzeuge und Anweisungen hängen davon ab
+  private sessionLab = new Map<string, boolean>()
   private saveTimers = new Map<string, NodeJS.Timeout>()
   private checking?: Promise<AgentStatus>
 
@@ -239,6 +241,11 @@ export class AgentService {
     const resolved = await this.resolve(refs)
     const prompt = agentPrompt(text, resolved, focus)
     let session = this.sessions.get(chat.id)
+    // Experiment seitdem umgeschaltet: neue Sitzung mit den passenden Werkzeugen, sie setzt den Chat fort
+    if (session?.alive && !session.running && this.sessionLab.get(chat.id) !== !!this.d.settings().workLab) {
+      session.close()
+      session = undefined
+    }
     // Scheitert der Moduswechsel, endet die alte Sitzung und eine neue setzt den Chat fort
     if (session?.alive && !(await session.setMode(this.mode(chat)))) session = undefined
     if (!session?.alive) {
@@ -276,6 +283,7 @@ export class AgentService {
 
   private session(chat: AgentChat, cliPath: string, env: NodeJS.ProcessEnv): AgentSession {
     const s = this.d.settings()
+    this.sessionLab.set(chat.id, !!s.workLab)
     return new AgentSession({
       cliPath,
       cwd: this.cwd(),

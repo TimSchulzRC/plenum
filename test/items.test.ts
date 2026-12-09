@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { setLocale } from '../src/shared/i18n/index.ts'
 import { ITEMS_VERSION, asList, statusGroup, type Item } from '../src/shared/items/model.ts'
 import { F, PERSON, PROJECT, TASK, ensureSystemTypes, fieldName, optionName, typeName } from '../src/shared/items/system.ts'
-import { parseDay, ValueError } from '../src/shared/items/values.ts'
+import { parseDay, parseLocalNumber, ValueError } from '../src/shared/items/values.ts'
 import { mirrorIds } from '../src/shared/items/ops.ts'
 import { groupItems, itemSource, matches, progress, sortItems, todaySections } from '../src/shared/items/query.ts'
 import { parseQuick } from '../src/shared/items/quick.ts'
@@ -218,6 +218,67 @@ test('Eigene Datenbank mit Status: drei Optionen von selbst, neue Einträge offe
   })
 })
 
+test('Zwei Gegenseiten auf denselben Eintrag in einem Schritt: beide Schreibvorgänge bleiben', () => {
+  withService((s) => {
+    s.typeOp({ op: 'addField', type: TASK, field: { name: 'Prüfer', kind: 'relation', target: PERSON, inverseName: 'Prüft' } }, USER)
+    const reviewer = s.type(TASK)!.fields.find((f) => f.name === 'Prüfer')!
+    const reviews = s.type(PERSON)!.fields.find((f) => f.name === 'Prüft')!
+    const t = s.create({ type: TASK, title: 'Vertrag lesen' }, USER)
+    const p = s.create({ type: PERSON, title: 'Clara Weiß' }, USER)
+    s.update(p.id, { values: { [F.tasks]: [t.id], [reviews.id]: [t.id] } }, USER)
+    assert.deepEqual(s.item(t.id)!.values[F.assignee], [p.id])
+    assert.deepEqual(s.item(t.id)!.values[reviewer.id], [p.id])
+  })
+})
+
+test('Gelöschte Verknüpfung bleibt beim Speichern stehen, neu verknüpfen lässt sie sich nicht', () => {
+  withService((s) => {
+    const p = s.create({ type: PROJECT, title: 'Alt' }, USER)
+    const t = s.create({ type: TASK, title: 'Aufräumen', values: { project: [p.id] } }, USER)
+    const bernd = s.create({ type: PERSON, title: 'Bernd Klein' }, USER)
+    s.remove(p.id, USER)
+    s.remove(bernd.id, USER)
+    // Die Oberfläche schickt den alten Wert mit, wenn sich ein anderes Feld ändert
+    s.update(t.id, { values: { project: [p.id], priority: 'high' } }, USER)
+    assert.deepEqual(s.item(t.id)!.values.project, [p.id])
+    assert.equal(s.item(t.id)!.values.priority, 'high')
+    assert.throws(() => s.update(t.id, { values: { assignee: [bernd.id] } }, USER), /gelöscht/)
+    assert.throws(() => s.create({ type: TASK, title: 'Neu', values: { project: [p.id] } }, USER), /gelöscht/)
+  })
+})
+
+test('Status leeren gibt die erste offene Option, das Brett zeigt Einträge ohne Status als offen', () => {
+  withService((s) => {
+    const t = s.create({ type: TASK, title: 'Entwurf', values: { status: 'doing' } }, USER)
+    s.update(t.id, { values: { status: null } }, USER)
+    assert.equal(s.item(t.id)!.values.status, 'open')
+    // Einträge von vor dem Status-Feld haben keinen Wert
+    const [db] = s.typeOp({ op: 'createType', type: { name: 'Ideen' } }, USER)
+    const idea = s.create({ type: db.id, title: 'Idee' }, USER)
+    const [withStatus] = s.typeOp({ op: 'addField', type: db.id, field: { name: 'Stand', kind: 'status' } }, USER)
+    const sf = withStatus.fields.find((f) => f.kind === 'status')!
+    assert.equal(s.item(idea.id)!.values[sf.id], undefined)
+    const labels = { none: 'Ohne', due: { overdue: 'Überfällig', today: 'Heute', week: 'Woche', later: 'Später', none: 'Ohne Datum' } }
+    const columns = groupItems(src(s), s.type(db.id)!, [s.item(idea.id)!], sf.id, labels, NOW)
+    assert.deepEqual(columns.map((c) => [c.label, c.items.length]), [['Offen', 1], ['In Arbeit', 0], ['Erledigt', 0]])
+  })
+})
+
+test('Zahlen aus dem Eingabefeld in der Sprache der App', () => {
+  assert.equal(parseLocalNumber('1.234', 'de'), 1234)
+  assert.equal(parseLocalNumber('1.234.567', 'de'), 1234567)
+  assert.equal(parseLocalNumber('1,5', 'de'), 1.5)
+  assert.equal(parseLocalNumber('1.234,5', 'de'), 1234.5)
+  // Kein Tausenderblock: auf Deutsch trotzdem ein Komma
+  assert.equal(parseLocalNumber('1.5', 'de'), 1.5)
+  assert.equal(parseLocalNumber('1,234', 'en'), 1234)
+  assert.equal(parseLocalNumber('1,234.5', 'en'), 1234.5)
+  assert.equal(parseLocalNumber('1,5', 'en'), 1.5)
+  assert.equal(parseLocalNumber('-3', 'de'), -3)
+  assert.equal(parseLocalNumber('drei', 'de'), undefined)
+  assert.equal(parseLocalNumber('', 'de'), undefined)
+})
+
 test('Löschen und Wiederherstellen, gelöschte Datenbank versteckt ihre Einträge', () => {
   withService((s) => {
     const t = s.create({ type: TASK, title: 'Weg damit' }, USER)
@@ -249,10 +310,24 @@ test('Speicher: Protokoll vor dem Stand, nach Absturz nachgespielt, abgerissene 
     assert.deepEqual(titles, ['Eins', 'Zwei'])
     assert.equal(s.item(a.id)!.values.status, 'done')
     assert.equal(s.liveItems().find((x) => x.title === 'Zwei')!.createdBy, 'agent:claude-code')
-    // Nach dem nächsten Stand geht es mit der richtigen Nummer weiter
+    // Es geht mit der richtigen Nummer weiter, und die nächste Aktion klebt nicht an der abgerissenen Zeile
     const before = s.lastSeq
     s.create({ type: TASK, title: 'Drei' }, USER)
     assert.equal(s.lastSeq, before + 1)
+    s = new ItemService({ backend: new FileItemsStore(dir), now: () => NOW, snapshotDelay: 10_000 })
+    assert.deepEqual(s.liveItems().map((x) => x.title).sort(), ['Drei', 'Eins', 'Zwei'])
+    // Eine Aktion mit mehreren Änderungen (Aufgabe samt Projekt) fällt bei einem Abriss ganz weg
+    const p = s.create({ type: PROJECT, title: 'Website' }, USER)
+    const t = s.create({ type: TASK, title: 'Texte' }, USER)
+    const at = s.lastSeq
+    const half = JSON.stringify({ v: ITEMS_VERSION, changes: [
+      { seq: at + 1, at: NOW, by: USER, op: 'item.update', id: t.id, item: { ...t, values: { ...t.values, project: [p.id] } } },
+      { seq: at + 2, at: NOW, by: USER, op: 'item.update', id: p.id, item: p }
+    ] })
+    appendFileSync(join(dir, 'changes.jsonl'), half.slice(0, Math.floor(half.length * 0.7)))
+    s = new ItemService({ backend: new FileItemsStore(dir), now: () => NOW, snapshotDelay: 10_000 })
+    assert.deepEqual(s.item(t.id)!.values.project, undefined)
+    assert.equal(s.lastSeq, at)
     s.flush()
     const snap = JSON.parse(readFileSync(join(dir, 'items.json'), 'utf8'))
     assert.equal(snap.format, 'plenum-items')
@@ -280,6 +355,16 @@ test('Speicher: kaputter Stand fällt auf die Sicherung zurück, neuere Version 
     s = new ItemService({ backend: new FileItemsStore(dir), now: () => NOW })
     assert.equal(s.readOnly, true)
     assert.throws(() => s.create({ type: TASK, title: 'Neu' }, USER), /neueren Plenum-Version/)
+    // Auch wenn die neuere Version das Format geändert hat: nur lesen, nicht die ältere Sicherung nehmen
+    writeFileSync(join(dir, 'items.json'), JSON.stringify({ format: 'plenum-items', version: ITEMS_VERSION + 1, seq: 10_000, data: {} }))
+    s = new ItemService({ backend: new FileItemsStore(dir), now: () => NOW })
+    assert.equal(s.readOnly, true)
+    // Eine neuere Version hat nur ins Protokoll geschrieben (noch kein Stand)
+    rmSync(join(dir, 'items.json'))
+    rmSync(join(dir, 'items.json.bak'))
+    appendFileSync(join(dir, 'changes.jsonl'), JSON.stringify({ v: ITEMS_VERSION + 1, changes: [] }) + '\n')
+    s = new ItemService({ backend: new FileItemsStore(dir), now: () => NOW })
+    assert.equal(s.readOnly, true)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

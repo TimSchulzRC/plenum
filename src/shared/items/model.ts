@@ -102,9 +102,10 @@ export interface TypeDef {
 
 // Wo eine Aufgabe herkommt. Die Mail oder Nachricht bleibt bei Microsoft, der Eintrag merkt sich, wie man
 // sie wiederfindet, und was man zum Anzeigen braucht (Betreff, Absender, Zeit), auch wenn das Konto fehlt.
+// threadId: bei einer Antwort im Kanal der Beitrag, in dessen Thread sie steht.
 export type SourceRef =
   | { kind: 'mail'; accountId: string; mailbox?: string; id: string; conversationId?: string; subject?: string; from?: string; at?: number }
-  | { kind: 'chat'; accountId: string; mailbox?: string; conversationId: string; messageId?: string; title?: string; from?: string; text?: string; at?: number; channel?: boolean; teamId?: string }
+  | { kind: 'chat'; accountId: string; mailbox?: string; conversationId: string; messageId?: string; title?: string; from?: string; text?: string; at?: number; channel?: boolean; teamId?: string; threadId?: string }
   | { kind: 'event'; accountId: string; mailbox?: string; id: string; subject?: string; at?: number }
 
 // Verknüpfung einer Person mit ihrem Konto bei Microsoft

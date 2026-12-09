@@ -23,6 +23,7 @@ Plenum includes a local MCP server. Claude Code, Codex and other MCP clients on 
 
 ## Details
 
+- The task tools appear only while Settings › Labs › "Tasks, projects and people" is on. Plenum doesn't push tool list changes to connected clients, so a client sees the change after it reconnects (in Claude Code: `/mcp` › reconnect). The agent in Plenum picks it up with its next message.
 - `search_messages` and `list_files` read the most recently active conversations from a date on (default: 30 days) and search them locally. This is not a full-text search over the whole archive.
 - `search_drive` searches OneDrive, SharePoint and the files of Teams channels with Microsoft Search, including the text inside files. Each hit has a `snippet` with the matching passage. It understands KQL (`filetype:docx`, `author:"…"`, `LastModifiedTime>=2026-01-01`). If Microsoft Search is turned off in the tenant, it only searches file names in your own OneDrive.
 - `list_drive_locations` lists your OneDrive, recent and shared files, your teams and the SharePoint sites you can open. `list_drive_folder` lists one of them, a channel's files or a folder, 200 entries per call with `next_cursor` for more.

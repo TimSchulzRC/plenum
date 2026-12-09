@@ -14,7 +14,7 @@ The feature is an experiment. Turn it on under Settings › Labs ("Tasks, projec
 ## From mail and chat
 
 - A mail has "Create task from this email" in its toolbar. A chat or channel message has "Create task" in its "…" menu. Both open a dialog with the title filled in (subject or first sentence) and the source attached. You can change the fields before saving.
-- The source is stored as a reference: account, mail or message ID, subject or chat title, sender and time. The content stays at Microsoft. A click on the source chip opens the mail or the chat at that message.
+- The source is stored as a reference: account, mail or message ID, subject or chat title, sender and time. The content stays at Microsoft. A click on the source chip opens the mail, or the chat scrolled to that message. For a reply in a channel it opens the thread and highlights the reply.
 - The profile card of a person in chats and mail has "Save as person" or "Open person". Plenum fills in name, email, job title and the Microsoft account link.
 
 ## Model
@@ -55,7 +55,7 @@ The agent in Plenum and MCP clients such as Claude Code get these tools (see [mc
 | `search_items`, `get_item` | filter by text, status, due date, assignee ("mine") and any field; full entry with relations, sources and history |
 | `create_item`, `update_item` | values by field name; a source by mail or message ID, which the tool resolves and stores like the buttons do |
 | `delete_item`, `restore_item` | soft delete and undo |
-| `create_database`, `update_database` | new databases, fields, options and inverse relations |
+| `create_database`, `update_database` | new databases, fields, options and inverse relations; `update_database` applies all its changes or none |
 | `get_changes` | what changed since a cursor or a time, with origin, so an agent can see what you did by hand |
 
 - Every change carries its origin: you, the agent in Plenum, or the MCP client under the name it reports (`agent:claude-code`, for example). The history in the panel shows it.

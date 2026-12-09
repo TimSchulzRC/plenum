@@ -963,8 +963,9 @@ function personContacts(): PersonContacts {
   contacts ??= new PersonContacts({
     accounts: () => [...accounts.values()].map(mcpAccount),
     file: join(app.getPath('userData'), 'items', 'contacts.json'),
-    emit: (changed) => broadcast('item-contacts', changed),
-    log: (msg) => log.info(msg)
+    emit: (changed) => settings.workLab && broadcast('item-contacts', changed),
+    log: (msg) => log.info(msg),
+    active: () => !!settings.workLab
   })
   return contacts
 }
@@ -999,7 +1000,8 @@ function startAgent(): void {
       accounts: deps.accounts,
       act,
       primary: () => primaryAccountId([...accounts.values()].map((a) => a.record), settings.primaryAccountId),
-      fileRoots: () => [mcpFilesDir(), agentWorkspace(agentDir)]
+      fileRoots: () => [mcpFilesDir(), agentWorkspace(agentDir)],
+      workLab: () => !!settings.workLab
     })
   )
   agent = new AgentService({

@@ -94,7 +94,9 @@ export function matches(src: ItemSource, item: Item, f: ItemFilter): boolean {
     if (!allowed.length) continue
     const field = type?.fields.find((x) => x.id === fieldId)
     if (!field) return false
-    const v = asList(readValue(src, item, field))
+    const raw = readValue(src, item, field)
+    // Zahlen und Häkchen als Text, wie sie im Filter stehen. Ein nie gesetztes Häkchen ist „false“.
+    const v = field.kind === 'checkbox' ? [String(raw === true)] : typeof raw === 'number' ? [String(raw)] : asList(raw)
     if (!(v.length ? v.some((x) => allowed.includes(x)) : allowed.includes(''))) return false
   }
   if (f.dueBefore || f.dueAfter) {
@@ -206,9 +208,11 @@ export function groupItems(src: ItemSource, type: TypeDef, items: Item[], fieldI
   if (field.kind === 'status' || field.kind === 'select') {
     const groups: Group[] = (field.options ?? []).map((o) => ({ key: o.id, label: optionName(type, field, o), tone: o.tone ?? (o.group === 'done' ? 'green' : o.group === 'active' ? 'blue' : 'gray'), value: field.multiple ? [o.id] : o.id, items: [] }))
     const none: Group = { key: '', label: labels.none, value: null, items: [] }
+    // Ohne gültigen Status (Status neu angelegt, Option entfernt) zählt ein Eintrag als offen wie in statusGroup
+    const fallback = field.kind === 'status' ? groups.find((y) => field.options?.find((o) => o.id === y.key)?.group === 'todo') : undefined
     for (const x of items) {
       const ids = asList(x.values[field.id])
-      const g = groups.find((y) => ids.includes(y.key))
+      const g = groups.find((y) => ids.includes(y.key)) ?? fallback
       ;(g ?? none).items.push(x)
     }
     return field.kind === 'status' ? groups : [...groups, none]

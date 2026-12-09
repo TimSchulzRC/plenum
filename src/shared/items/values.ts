@@ -170,9 +170,10 @@ export function findPerson(items: Item[], personType: string, q: { email?: strin
 // Ein Eintrag aus ID, Titel oder (bei Personen) Mailadresse. Mehrdeutiges wird abgelehnt.
 export function resolveRef(ctx: ResolveContext, target: TypeDef, raw: string): Item {
   const s = raw.trim()
-  const pool = ctx.items.filter((x) => x.type === target.id && !x.deletedAt)
-  const byId = pool.find((x) => x.id === s)
+  // Per ID auch Gelöschte: Die Oberfläche schickt bei Relationen die ganze Liste, ops.ts entscheidet
+  const byId = ctx.items.find((x) => x.type === target.id && x.id === s)
   if (byId) return byId
+  const pool = ctx.items.filter((x) => x.type === target.id && !x.deletedAt)
   if (target.system === 'person') {
     const addr = parseAddress(s)
     if (addr) {
@@ -304,6 +305,25 @@ export function coerceValue(ctx: ResolveContext, type: TypeDef, field: FieldDef,
 // Datum und Zahl in der Sprache der Oberfläche
 export function formatNumber(n: number): string {
   return n.toLocaleString(intlLocale())
+}
+
+// Zahl aus einem Eingabefeld in der Sprache der App: „1.234,5“ auf Deutsch, „1,234.5“ auf Englisch.
+// Die freie Lesart in coerceValue (für den Agenten) rät bei „1.234“, hier entscheidet die Sprache.
+export function parseLocalNumber(text: string, locale = intlLocale()): number | undefined {
+  const parts = new Intl.NumberFormat(locale).formatToParts(12345.6)
+  const group = parts.find((p) => p.type === 'group')?.value ?? ','
+  const decimal = parts.find((p) => p.type === 'decimal')?.value ?? '.'
+  let t = text.trim().replace(/\s/g, '')
+  const esc = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  // Tausender nur in Dreiergruppen. „1.5“ auf Deutsch ist kein Tausenderpunkt, sondern das Komma
+  if (t.includes(group) && !new RegExp(`^-?\\d{1,3}(${esc(group)}\\d{3})+(${esc(decimal)}\\d+)?$`).test(t)) {
+    if (t.includes(decimal) || t.split(group).length > 2) return undefined
+    t = t.replace(group, decimal)
+  }
+  const s = t.split(group).join('').replace(decimal, '.')
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return undefined
+  const v = Number(s)
+  return Number.isFinite(v) ? v : undefined
 }
 
 export function formatDay(iso: string): string {

@@ -156,12 +156,21 @@ function account(id: string, upn: string, o: { parentId?: string; chats?: string
   } as unknown as McpAccount
 }
 
-function tools(accounts: McpAccount[], window = true, primary?: string, roots: string[] = []) {
+function tools(accounts: McpAccount[], window = true, primary?: string, roots: string[] = [], workLab = false) {
   const actions: AgentAction[] = []
-  const list = createAppTools({ accounts: () => accounts, act: (a) => (window ? (actions.push(a), true) : false), primary: () => primary, fileRoots: () => roots })
+  const list = createAppTools({ accounts: () => accounts, act: (a) => (window ? (actions.push(a), true) : false), primary: () => primary, fileRoots: () => roots, workLab: () => workLab })
   const run = (name: string, args: Record<string, unknown>) => list.find((t) => t.name === name)!.run(args)
   return { run, actions }
 }
+
+test('open_in_plenum opens items only with the tasks experiment on', async () => {
+  const off = tools([])
+  await assert.rejects(off.run('open_in_plenum', { kind: 'item', id: 'i_1' }), /ausgeschaltet/)
+  assert.deepEqual(off.actions, [])
+  const on = tools([], true, undefined, [], true)
+  await on.run('open_in_plenum', { kind: 'item', id: 'plenum://item/i_1' })
+  assert.deepEqual(on.actions, [{ kind: 'open', target: { kind: 'item', id: 'i_1' } }])
+})
 
 test('draft_mail replies in the account that has the mail', async () => {
   const { run, actions } = tools([account('a1', 'tim@firma.de', { mails: ['m1'] }), account('a2', 'tim@privat.de', { mails: ['m2'] })])
