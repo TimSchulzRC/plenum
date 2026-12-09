@@ -180,9 +180,9 @@ test('Suche: Fundstelle aus Microsoft Search als Klartext', async () => {
   assert.equal(snippetText(42), undefined)
 })
 
-test('Suche: Ordner ohne folder-Facet erkennen', async () => {
-  const at = (id: string, extra: object) => ({ id, parentReference: { driveId: 'b!x' }, ...extra })
-  const { graph } = fakeGraph([
+test('Suche: Ordner und Notizbücher, die Microsoft Search als Datei liefert, per $batch erkennen', async () => {
+  const at = (id: string, extra: object) => ({ id, parentReference: { driveId: 'b!x' }, file: {}, ...extra })
+  const { graph, calls } = fakeGraph([
     [
       `${GRAPH}/search/query`,
       () => ({
@@ -193,25 +193,44 @@ test('Suche: Ordner ohne folder-Facet erkennen', async () => {
                 hits: [
                   { resource: at('d', { name: 'Angebote 2026', size: 0 }) },
                   { resource: at('f', { name: 'Angebot.docx', size: 0 }) },
-                  { resource: at('g', { name: 'LIESMICH', size: 12 }) },
-                  { resource: at('h', { name: 'Makefile', file: { mimeType: 'text/plain' } }) }
+                  { resource: at('n', { name: 'Notizen' }) },
+                  { resource: at('g', { name: 'LIESMICH', size: 0 }) },
+                  { resource: at('h', { name: 'Makefile', size: 12 }) }
                 ]
               }
             ]
           }
         ]
       })
+    ],
+    [
+      `${GRAPH}/$batch`,
+      () => ({
+        responses: [
+          { id: '0', status: 200, body: { id: 'd', folder: { childCount: 4 } } },
+          { id: '2', status: 200, body: { id: 'n', package: { type: 'oneNote' } } },
+          { id: '3', status: 200, body: { id: 'g' } }
+        ]
+      })
     ]
   ])
   const p = await listDrive(graph, { kind: 'search', query: 'x' })
   assert.deepEqual(
-    p.items.map((e) => [e.id, e.folder]),
+    p.items.map((e) => [e.id, e.folder, e.package ?? false, e.childCount]),
     [
-      ['d', true],
-      ['f', false],
-      ['g', false],
-      ['h', false]
+      ['d', true, false, 4],
+      ['f', false, false, undefined],
+      ['n', false, true, undefined],
+      ['g', false, false, undefined],
+      ['h', false, false, undefined]
     ]
+  )
+  // Nur die unklaren Treffer, in einer Anfrage
+  const batch = calls.filter((c) => c.url === `${GRAPH}/$batch`)
+  assert.equal(batch.length, 1)
+  assert.deepEqual(
+    (batch[0].init?.body as any).requests.map((r: any) => r.url),
+    ['/drives/b!x/items/d?$select=id,folder,package', '/drives/b!x/items/n?$select=id,folder,package', '/drives/b!x/items/g?$select=id,folder,package']
   )
 })
 

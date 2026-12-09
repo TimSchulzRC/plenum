@@ -138,13 +138,7 @@ const BATCH = 20
 // ein $batch das Element über Website, Liste und Listeneintrag. Treffer ohne diese Angaben fallen weg.
 // snippets: Textauszug je Treffer (hit.summary), gleiche Reihenfolge wie resources.
 export async function searchEntries(graph: GraphRequest, resources: any[], snippets: (string | undefined)[] = []): Promise<DriveEntry[]> {
-  const out = resources.map((r) => {
-    const e = toEntry(r, true)
-    // Microsoft Search liefert Ordner ohne folder-Facet (live 2026-12): ohne file-Facet, Größe und Endung
-    // ist es ein Ordner
-    if (e && !e.folder && !r?.file && !r?.package && !Number(r?.size) && !/\.[a-z0-9]{1,5}$/i.test(e.name)) e.folder = true
-    return e
-  })
+  const out = resources.map((r) => toEntry(r, true))
   const missing: { i: number; url: string }[] = []
   resources.forEach((r, i) => {
     if (out[i]) return
@@ -162,6 +156,25 @@ export async function searchEntries(graph: GraphRequest, resources: any[], snipp
       if (r?.status !== 200 || !Number.isInteger(i) || out[i]) continue
       const e = toEntry(r.body)
       if (e) out[i] = { ...e, location: entryLocation(resources[i]) ?? entryLocation(r.body) }
+    }
+  }
+  // Microsoft Search liefert Ordner und Notizbücher als Dateien, ohne folder-Facet (live 2026-12). Treffer
+  // ohne Größe und ohne Endung fragt ein $batch nach ihrer echten Art.
+  const unsure = out.flatMap((e, i) => (e && !e.folder && !e.package && !e.size && !/\.[a-z0-9]{1,5}$/i.test(e.name) ? [i] : []))
+  for (let k = 0; k < unsure.length; k += BATCH) {
+    const chunk = unsure.slice(k, k + BATCH)
+    const res = await graph(`${GRAPH}/$batch`, {
+      method: 'POST',
+      body: { requests: chunk.map((i) => ({ id: String(i), method: 'GET', url: `/drives/${enc(out[i]!.driveId)}/items/${enc(out[i]!.id)}?$select=id,folder,package` })) }
+    }).catch(() => null)
+    for (const r of Array.isArray(res?.responses) ? res.responses : []) {
+      const e = out[Number(r?.id)]
+      if (r?.status !== 200 || !e || !chunk.includes(Number(r.id))) continue
+      if (r.body?.folder) {
+        e.folder = true
+        if (typeof r.body.folder.childCount === 'number') e.childCount = r.body.folder.childCount
+      }
+      if (r.body?.package) e.package = true
     }
   }
   out.forEach((e, i) => {
