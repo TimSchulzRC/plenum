@@ -627,10 +627,8 @@ function PeoplePanel({ state, onClose, onNotice }: { state: CallState; onClose: 
 }
 
 // Wie Teams: Solange jemand im Wartebereich wartet, bleibt ein Hinweis mit Einlassen stehen, auch beim Teilen.
-// Schließen blendet ihn aus, bis eine weitere Person dazukommt.
-function LobbyBanner({ lobby, onShow }: { lobby: { id: string; name: string }[]; onShow: () => void }): JSX.Element | null {
-  const [dismissed, setDismissed] = useState<Set<string>>(new Set())
-  if (lobby.every((p) => dismissed.has(p.id))) return null
+// Schließen blendet ihn aus, bis sich der Wartebereich ändert.
+function LobbyBanner({ lobby, onShow, onDismiss }: { lobby: { id: string; name: string }[]; onShow: () => void; onDismiss: () => void }): JSX.Element {
   const one = lobby.length === 1
   return (
     <div className="cw-share-banner cw-lobby-banner" role="alert">
@@ -642,7 +640,7 @@ function LobbyBanner({ lobby, onShow }: { lobby: { id: string; name: string }[];
       <Button size="small" appearance="primary" onClick={() => act('admit', one ? lobby[0].id : 'all')}>
         {one ? t('Einlassen') : t('Alle einlassen')}
       </Button>
-      <button className="cw-icon-btn" onClick={() => setDismissed(new Set(lobby.map((p) => p.id)))} aria-label={t('Schließen')}>
+      <button className="cw-icon-btn" onClick={onDismiss} aria-label={t('Schließen')}>
         <Dismiss20Regular />
       </button>
     </div>
@@ -730,6 +728,9 @@ export default function CallApp(): JSX.Element {
 
   const lobby = state?.lobby
   const canAdmit = !!state?.available.admit
+  // Geschlossener Hinweis auf den Wartebereich: wer gerade wartet. Ändert sich das, erscheint er wieder.
+  const lobbyKey = (lobby ?? []).map((p) => p.id).sort().join('|')
+  const [dismissedLobby, setDismissedLobby] = useState('')
 
   useEffect(() => {
     if (!notice) return
@@ -981,9 +982,10 @@ export default function CallApp(): JSX.Element {
           </Button>
         </div>
       )}
-      {canAdmit && inCall && !!lobby?.length && (
+      {canAdmit && inCall && !!lobby?.length && lobbyKey !== dismissedLobby && (
         <LobbyBanner
           lobby={lobby}
+          onDismiss={() => setDismissedLobby(lobbyKey)}
           onShow={() => {
             setShowTranscript(false)
             setShowPeople(true)

@@ -966,6 +966,8 @@ export class CallManager {
       case 'conversation':
         call.roster.setSelf({ participantId: call.self.participantId, endpointId: call.self.endpointId })
         if (call.roster.applyConversationUpdate(e.json)) this.rosterChanged(call)
+        // Neue Adressen (etwa admit) ändern, was das Anruffenster anbietet
+        else this.publish()
         if (call.session?.multiParty && !call.meeting) call.meeting = true
         return
       case 'roster':
