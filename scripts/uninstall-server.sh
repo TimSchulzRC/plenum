@@ -57,14 +57,15 @@ main() {
     esac
   done
 
-  # Not while install-server.sh installs or updates: it would put files back that this removes. The lock file
-  # goes last, after the question about the data: until then, a new install waits or stops.
+  # Not while install-server.sh installs or updates, or another uninstall runs. The marker and the lock file go
+  # last, after the question about the data: until then, a new install or uninstall stops, and after Ctrl+C the
+  # folder still counts as Plenum's.
   ours=0
   if [ -f "$APP_HOME/.plenum-server" ] && [ "$(head -n 1 "$APP_HOME/.plenum-server" 2>/dev/null)" = "$MARK_HOME" ]; then ours=1; fi
   if [ "$ours" = 1 ] && command -v flock >/dev/null 2>&1; then
     exec 9>"$APP_HOME/.install.lock"
     if ! flock -n 9; then
-      say "Plenum wird gerade installiert oder aktualisiert. Bitte danach noch einmal." "Plenum is being installed or updated. Please try again afterwards." >&2
+      say "Plenum wird gerade installiert, aktualisiert oder entfernt. Bitte danach noch einmal." "Plenum is being installed, updated or removed. Please try again afterwards." >&2
       exit 1
     fi
   fi
@@ -85,7 +86,7 @@ main() {
   # Only a folder install-server.sh created, and in it only what the script put there
   if [ -d "$APP_HOME" ]; then
     if [ "$ours" = 1 ]; then
-      rm -rf "$APP_HOME/app" "$APP_HOME/app.old" "$APP_HOME/.new" "$APP_HOME/uninstall.sh" "$APP_HOME/.lock" "$APP_HOME/.plenum-server"
+      rm -rf "$APP_HOME/app" "$APP_HOME/app.old" "$APP_HOME/.new" "$APP_HOME/uninstall.sh" "$APP_HOME/.lock"
       say "App entfernt ($APP_HOME)." "Removed the app ($APP_HOME)."
     else
       say "$APP_HOME bleibt: Der Ordner stammt nicht von install-server.sh." "$APP_HOME stays: install-server.sh did not create it."
@@ -111,7 +112,7 @@ main() {
   fi
 
   if [ "$ours" = 1 ]; then
-    rm -f "$APP_HOME/.install.lock"
+    rm -f "$APP_HOME/.plenum-server" "$APP_HOME/.install.lock"
     rmdir "$APP_HOME" 2>/dev/null || true
   fi
 

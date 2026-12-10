@@ -230,7 +230,17 @@ keep_running() {
 # script used a folder named .lock, so the name differs.)
 take_lock() {
   exec 9>"$APP_HOME/.install.lock"
-  flock -n 9 || die "Plenum wird gerade schon installiert oder aktualisiert." "Plenum is already being installed or updated."
+  flock -n 9 || die "Plenum wird gerade schon installiert, aktualisiert oder entfernt." "Plenum is already being installed, updated or removed."
+}
+
+# Is PLENUM_HOME empty? A lock file alone counts as empty: uninstall stopped between its last two steps.
+home_is_empty() {
+  for f in "$APP_HOME"/* "$APP_HOME"/.[!.]* "$APP_HOME"/..?*; do
+    [ -e "$f" ] || continue
+    [ "$f" = "$APP_HOME/.install.lock" ] && continue
+    return 1
+  done
+  return 0
 }
 
 # Is PLENUM_HOME a folder this script created?
@@ -392,7 +402,7 @@ main() {
     esac
   done
   # Uninstall deletes PLENUM_HOME, so it has to be a folder of its own
-  if [ -d "$APP_HOME" ] && ! home_is_ours && [ -n "$(ls -A "$APP_HOME")" ]; then
+  if [ -d "$APP_HOME" ] && ! home_is_ours && ! home_is_empty; then
     die "$APP_HOME gibt es schon, und es gehört nicht zu Plenum. Wähle mit PLENUM_HOME einen eigenen Ordner." \
       "$APP_HOME already exists and does not belong to Plenum. Choose a folder of its own with PLENUM_HOME."
   fi
