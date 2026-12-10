@@ -132,10 +132,20 @@ test('Entwurf anderswo gelöscht (404): bleibt mit Fehler im Postausgang, versch
   mock.timers.tick(10_000)
   await flush()
   sendError = undefined
-  assert.match(getCompose(cid)?.outbox?.error ?? '', /404/)
-  // Bearbeiten holt sie ins Formular zurück
+  assert.equal(getCompose(cid)?.outbox?.gone, true)
+  // Erneut senden ginge an denselben fehlenden Entwurf: geht nicht
+  sendNow(cid)
+  await flush()
+  assert.equal(sends().length, 1)
+  // Bearbeiten holt sie ins Formular zurück, ohne den alten Entwurf: Speichern legt einen neuen an
   assert.equal(undoSend(cid), true)
   assert.equal(getCompose(cid)?.outbox, undefined)
+  assert.equal(getCompose(cid)?.draftId, undefined)
+  assert.equal(getCompose(cid)?.text, 'Passt.')
+  await m.saveDraft(cid)
+  const save = calls.filter((c) => c.name === 'saveMailDraft').pop()!.args[1] as { id?: string; source?: string }
+  assert.equal(save.id, undefined)
+  assert.equal(save.source, 'AAMkQuelle')
 })
 
 test('Nach einem Neustart: Wartezeit läuft weiter, sobald das Konto verbunden ist, Fälliges geht gleich raus', async () => {

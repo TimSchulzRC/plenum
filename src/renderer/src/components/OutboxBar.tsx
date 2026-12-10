@@ -78,9 +78,11 @@ function OutboxItem({ d, now }: { d: ComposeDraft; now: number }): JSX.Element {
           <Button size="small" onClick={undo}>
             {t('Bearbeiten')}
           </Button>
-          <Button size="small" appearance="primary" onClick={() => sendNow(d.cid)}>
-            {t('Erneut senden')}
-          </Button>
+          {!box.gone && (
+            <Button size="small" appearance="primary" onClick={() => sendNow(d.cid)}>
+              {t('Erneut senden')}
+            </Button>
+          )}
         </>
       ) : (
         <>

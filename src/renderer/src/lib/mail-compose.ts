@@ -73,7 +73,8 @@ export interface ComposeDraft {
   sending?: boolean
   // Gesendet, aber noch in der Wartezeit (Einstellungen › Mail): geht um at raus, bis dahin rückgängig zu
   // machen. delay: die Wartezeit in ms. error: Verschicken gescheitert, der Entwurf liegt unter „Entwürfe“.
-  outbox?: { at: number; delay: number; error?: string }
+  // gone: Den Entwurf gibt es auf dem Server nicht mehr, nur Bearbeiten hilft (legt ihn neu an).
+  outbox?: { at: number; delay: number; error?: string; gone?: boolean }
 }
 
 interface Storage {
@@ -534,9 +535,10 @@ function deliver(cid: string): Promise<void> {
     try {
       await deliverNow(d)
     } catch (e) {
-      // Bleibt im Postausgang mit dem Fehler, auch wenn der Entwurf weg ist (anderswo gelöscht): Still
-      // verschwinden darf eine Mail, die man für gesendet hält, nie. Erneut versuchen oder zum Bearbeiten öffnen.
-      patch(cid, { sending: false, outbox: { ...d.outbox, error: ipcErrorText(e) } })
+      // Bleibt im Postausgang mit dem Fehler, auch wenn der Entwurf weg ist (anderswo gelöscht oder schon
+      // verschickt): Still verschwinden darf eine Mail, die man für gesendet hält, nie.
+      const gone = isGone(e)
+      patch(cid, { sending: false, outbox: { ...d.outbox, error: gone ? t('Den Entwurf gibt es nicht mehr') : ipcErrorText(e), ...(gone ? { gone } : {}) } })
       return
     }
     const cb = sentCallbacks.get(cid)
@@ -548,7 +550,7 @@ function deliver(cid: string): Promise<void> {
 // Sofort verschicken, ohne die Wartezeit abzuwarten, auch nach einem Fehler
 export function sendNow(cid: string): void {
   const d = getCompose(cid)
-  if (!d?.outbox || d.sending) return
+  if (!d?.outbox || d.sending || d.outbox.gone) return
   clearSendTimer(cid)
   if (d.outbox.error) patch(cid, { outbox: { ...d.outbox, error: undefined } })
   void deliver(cid)
@@ -560,7 +562,13 @@ export function undoSend(cid: string): boolean {
   if (!d?.outbox || d.sending) return false
   clearSendTimer(cid)
   sentCallbacks.delete(cid)
-  patch(cid, { outbox: undefined, updated: Date.now() })
+  // Entwurf auf dem Server weg: Das Formular hängt nicht mehr an ihm, Senden legt einen neuen an. Wie beim
+  // Kontowechsel kommen nur Dateien mit, deren Inhalt noch hier liegt. Ob die Mail doch schon raus ist
+  // (App beim Verschicken beendet), sieht man unter „Gesendete Elemente“, bevor man noch einmal sendet.
+  const detach = d.outbox.gone
+    ? { draftId: undefined, modified: undefined, uploaded: {}, files: d.files.filter((f) => f.data), savedBody: undefined, savedHead: undefined, savedRev: undefined }
+    : {}
+  patch(cid, { ...detach, outbox: undefined, updated: Date.now(), rev: d.rev + 1 })
   return true
 }
 
