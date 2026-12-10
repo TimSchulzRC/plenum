@@ -61,7 +61,7 @@ import { useMailOpenRequest, useMailSearchRequest } from '../lib/mail-open'
 import { askAgentAbout, setAgentFocus, useAgent, useAgentLab, useComposeRequest } from '../lib/agent'
 import type { AgentRef } from '@shared/agent'
 import { useMailSwipe, type SwipeAction, type SwipeSide } from '../lib/mail-swipe'
-import { keyBelongsElsewhere, mailKeyAction, type MailKeyAction } from '@shared/mail-keys'
+import { arrowBelongsElsewhere, keyBelongsElsewhere, mailKeyAction, mailStep, nextAfterRemove, stepIndex, type MailKeyAction } from '@shared/mail-keys'
 import { track } from '../analytics'
 import { useMailAccounts, usePrimaryAccount, useStore } from '../store'
 import { useDarkMode } from '../theme'
@@ -638,27 +638,63 @@ export function MailView(): JSX.Element {
   }
   // Entfernen legt die offene Mail in den Papierkorb, Backspace archiviert sie (@shared/mail-keys). Steht
   // sie nicht in der Liste (aus einer Mitteilung geöffnet), ist sie mit dem Öffnen schon gelesen.
+  // Danach ist gleich die nächste Mail offen, so lässt sich der Posteingang nacheinander abarbeiten.
   // Nicht, solange eine Antwort offen ist, auch unten im Lesebereich: Sie ginge mit der Mail verloren.
   const keyAction = (action: MailKeyAction) => {
     if (!open || compose || document.querySelector('.mail-compose')) return false
-    const row = items.find((x) => key(x) === openRow)
+    const i = items.findIndex((x) => key(x) === openRow)
+    const row = i >= 0 ? items[i] : undefined
     // Aus „Entwürfe“ geöffnet, der Entwurf ist weg (gesendet, verworfen): nicht die beantwortete Mail löschen
     if (open.row && !row) return false
     const m = row ?? { ...open, isRead: true }
     track('keyboard_shortcut', { shortcut: action === 'delete' ? 'delete' : 'backspace' })
+    const next = nextAfterRemove(items.length, i)
     removeMail(m, action)
+    if (next !== null) showRow(items[next])
+    return true
+  }
+  // Mail öffnen und ihre Zeile ins Bild holen
+  const showRow = (m: MailSummary) => {
+    openMail(m)
+    scrollRef.current?.querySelector(`[data-key="${CSS.escape(key(m))}"]`)?.scrollIntoView({ block: 'nearest' })
+  }
+  // Pfeil hoch und runter: Mail darüber oder darunter öffnen. Ohne offene Mail beginnt Pfeil runter oben.
+  const stepMail = (step: 1 | -1, repeat: boolean) => {
+    const n = stepIndex(items.length, openRow ? items.findIndex((x) => key(x) === openRow) : -1, step)
+    if (n === null) return false
+    if (!repeat) track('keyboard_shortcut', { shortcut: step > 0 ? 'arrow_down' : 'arrow_up' })
+    showRow(items[n])
     return true
   }
   const keyActionRef = useRef(keyAction)
   keyActionRef.current = keyAction
+  const stepMailRef = useRef(stepMail)
+  stepMailRef.current = stepMail
   useEffect(() => {
     const dialogOpen = () => !!document.querySelector('[role="dialog"], [role="alertdialog"]')
+    // Im Lesebereich scrollen die Pfeile wie gewohnt, auch nach einem Klick auf eine Stelle ohne Fokus
+    // (dann steht der Fokus auf body). Sonst wechseln sie die Mail. Der Mailtext selbst liegt in einem
+    // iframe, seine Tasten kommen hier gar nicht an.
+    let inReader = false
+    const onDown = (e: MouseEvent) => {
+      inReader = e.target instanceof Element && !!e.target.closest('.mail-reader')
+    }
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.repeat) return
+      if (e.defaultPrevented || e.isComposing) return
+      const target = e.target instanceof Element ? e.target : null
+      const step = mailStep({ key: e.key, meta: e.metaKey, control: e.ctrlKey, alt: e.altKey, shift: e.shiftKey })
+      if (step) {
+        const onBody = !target || target === document.body
+        if ((onBody ? inReader : !!target.closest('.mail-reader')) || arrowBelongsElsewhere(target) || dialogOpen()) return
+        if (stepMailRef.current(step, e.repeat)) e.preventDefault()
+        return
+      }
+      if (e.repeat) return
       const action = mailKeyAction({ key: e.key, meta: e.metaKey, control: e.ctrlKey, alt: e.altKey, shift: e.shiftKey })
-      if (!action || keyBelongsElsewhere(e.target instanceof Element ? e.target : null) || dialogOpen()) return
+      if (!action || keyBelongsElsewhere(target) || dialogOpen()) return
       if (keyActionRef.current(action)) e.preventDefault()
     }
+    window.addEventListener('mousedown', onDown, true)
     window.addEventListener('keydown', onKey)
     // Fokus im Mailtext: Der Hauptprozess reicht die Taste weiter
     const off = onEvent('mail-key', (k) => {
@@ -667,6 +703,7 @@ export function MailView(): JSX.Element {
       if (action && el instanceof HTMLIFrameElement && el.classList.contains('mail-body') && !dialogOpen()) keyActionRef.current(action)
     })
     return () => {
+      window.removeEventListener('mousedown', onDown, true)
       window.removeEventListener('keydown', onKey)
       off()
     }
