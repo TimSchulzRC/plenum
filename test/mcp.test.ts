@@ -417,7 +417,8 @@ test('get_call_history: alle Konten zusammen, neueste zuerst, nur verpasste', as
 
 test('get_call_history: Gespräch von bis und Zeitraum für die Zeiterfassung', async () => {
   const { json, cleanup } = setup()
-  const r = await json('get_call_history', { since: new Date(NOW - 6 * H).toISOString(), until: new Date(NOW - 4.5 * H).toISOString() })
+  const r = await json('get_call_history', { since: new Date(NOW - 6 * H).toISOString(), until: new Date(NOW - 4 * H).toISOString() })
+  // until schließt aus: der Anruf genau um NOW - 4 h fehlt
   assert.equal(r.calls.length, 1)
   const [c] = r.calls
   assert.equal(c.peer, 'Bernd Klein')

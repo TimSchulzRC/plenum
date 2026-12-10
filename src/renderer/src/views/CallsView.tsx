@@ -170,7 +170,7 @@ function CallRow({ entry, tag }: { entry: Entry; tag?: JSX.Element }): JSX.Eleme
       {/* Gespräch von der Annahme bis zum Auflegen, für die Zeiterfassung; ohne Gespräch nur der Beginn */}
       <div className="call-when">
         <div className="call-span">{h.connectedAt && h.endedAt ? `${clock(h.connectedAt)}–${clock(h.endedAt)}` : clock(h.time)}</div>
-        <div>{shortDay(h.time)}</div>
+        <div>{shortDay(h.connectedAt ?? h.time)}</div>
       </div>
       {h.peerMri && (
         <>
