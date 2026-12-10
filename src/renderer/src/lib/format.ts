@@ -117,11 +117,6 @@ export function callLength(sec: number): string {
   return min % 60 ? t('{h} Std. {m} Min.', { h, m: min % 60 }) : t('{h} Std.', { h })
 }
 
-// Kurzer Tag für Listen, die die Uhrzeit getrennt zeigen: „Heute“, „Gestern“, „Montag“, „3.12.“
-export function shortDay(ms: number): string {
-  return isToday(new Date(ms)) ? t('Heute') : listTime(ms)
-}
-
 export function initials(name: string): string {
   const parts = name.replace(/\(.*?\)/g, '').trim().split(/[\s,]+/).filter(Boolean)
   if (parts.length === 0) return '?'

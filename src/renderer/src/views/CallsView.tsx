@@ -3,14 +3,14 @@ import { Call20Regular, Video20Regular, CallInbound16Regular, CallOutbound16Regu
 import { useEffect, useMemo, useState } from 'react'
 import { mergeByTime, type FromAccount } from '@shared/accounts'
 import type { CallLogEntry, Person } from '@shared/types'
-import { t } from '@shared/i18n'
+import { t, uses12Hours } from '@shared/i18n'
 import { api } from '../api'
 import { AccountGroups, AccountTag, GroupToggle, NotLoaded, useAccounts, useGrouped } from '../components/AccountGroups'
 import { PersonAvatar } from '../components/Avatars'
 import { PaneResizer } from '../components/PaneResizer'
 import { COLUMNS } from '../lib/pane-width'
 import { ipcErrorText } from '../lib/calendar'
-import { callLength, clock, shortDay } from '../lib/format'
+import { callLength, clock, dayLabel, sameDay } from '../lib/format'
 
 type Loaded = { items?: CallLogEntry[]; error?: string }
 type Entry = FromAccount<CallLogEntry>
@@ -122,9 +122,7 @@ export function CallsView(): JSX.Element {
                 return (
                   <>
                     {l?.error && <div className="group-note">{t('Anrufverlauf nicht verfügbar: {error}', { error: l.error })}</div>}
-                    {items.map((e) => (
-                      <CallRow key={`${e.accountId}|${e.item.id}`} entry={e} />
-                    ))}
+                    <CallList entries={items} />
                     {!l?.error && !items.length && a.status === 'ready' && <div className="group-note">{l ? t('Noch keine Anrufe.') : t('Wird geladen …')}</div>}
                   </>
                 )
@@ -139,13 +137,25 @@ export function CallsView(): JSX.Element {
                 </div>
               )}
               {!loading && entries.length === 0 && missing.length < accounts.length && <div className="empty-state">{t('Noch keine Anrufe.')}</div>}
-              {entries.map((e) => (
-                <CallRow key={`${e.accountId}|${e.item.id}`} entry={e} tag={multi ? tagFor(e.accountId) : undefined} />
-              ))}
+              <CallList entries={entries} tag={multi ? tagFor : undefined} />
             </>
           )}
         </div>
       </div>
+    </>
+  )
+}
+
+// Anrufe nach Tagen wie in der Zeiterfassung: Kopf je Tag, darunter die Anrufe mit Uhrzeit von bis
+function CallList({ entries, tag }: { entries: Entry[]; tag?: (accountId: string) => JSX.Element }): JSX.Element {
+  return (
+    <>
+      {entries.map((e, i) => (
+        <div key={`${e.accountId}|${e.item.id}`}>
+          {(i === 0 || !sameDay(entries[i - 1].item.time, e.item.time)) && <div className="call-day">{dayLabel(e.item.time)}</div>}
+          <CallRow entry={e} tag={tag?.(e.accountId)} />
+        </div>
+      ))}
     </>
   )
 }
@@ -167,10 +177,16 @@ function CallRow({ entry, tag }: { entry: Entry; tag?: JSX.Element }): JSX.Eleme
         </div>
       </div>
       {tag && <span className="call-acct">{tag}</span>}
-      {/* Gespräch von der Annahme bis zum Auflegen, für die Zeiterfassung; ohne Gespräch nur der Beginn */}
-      <div className="call-when">
-        <div className="call-span">{h.connectedAt && h.endedAt ? `${clock(h.connectedAt)}–${clock(h.endedAt)}` : clock(h.time)}</div>
-        <div>{shortDay(h.connectedAt ?? h.time)}</div>
+      {/* Gespräch von der Annahme bis zum Auflegen; ohne Gespräch nur der Beginn. Feste Spalten, damit Beginn
+          und Ende über alle Zeilen untereinander stehen. */}
+      <div className={`call-when ${uses12Hours() ? 'h12' : ''}`}>
+        <span>{clock(h.connectedAt && h.endedAt ? h.connectedAt : h.time)}</span>
+        {h.connectedAt && h.endedAt ? (
+          <>
+            <span className="call-dash">–</span>
+            <span className="call-end">{clock(h.endedAt)}</span>
+          </>
+        ) : null}
       </div>
       {h.peerMri && (
         <>
