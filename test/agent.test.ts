@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -196,6 +197,7 @@ test('draft_mail attaches files from the allowed folders only', async () => {
     symlinkSync(join(other, 'geheim.txt'), join(work, 'link.txt'))
     writeFileSync(join(work, 'gross.bin'), Buffer.alloc(3_000_001))
     writeFileSync(join(work, 'leer.txt'), '')
+    execFileSync('mkfifo', [join(work, 'pipe')])
     // Eine Wurzel, die selbst ein Link ist, erlaubt nichts
     symlinkSync(other, join(base, 'linked'))
     const { run, actions } = tools([account('a1', 'tim@firma.de', { mails: ['m1'] })], true, undefined, [work])
@@ -212,6 +214,7 @@ test('draft_mail attaches files from the allowed folders only', async () => {
     await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(work, 'fehlt.pdf')] }), /nicht gefunden/)
     await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(work, 'ordner')] }), /keine Datei/)
     await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(work, 'leer.txt')] }), /leer/)
+    await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(work, 'pipe')] }), /keine Datei/)
     const viaLink = tools([account('a1', 'tim@firma.de', { mails: [] })], true, undefined, [join(base, 'linked')])
     await assert.rejects(viaLink.run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(other, 'geheim.txt')] }), /Anhänge nur aus/)
     assert.equal(actions.length, 1)

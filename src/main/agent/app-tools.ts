@@ -58,10 +58,11 @@ async function root(path: string): Promise<string | undefined> {
   return realpath(path).catch(() => undefined)
 }
 
-// Liest höchstens MAX_ATTACHMENT_BYTES aus der schon geprüften Datei, ohne Links zu folgen. Typ und Größe
+// Liest höchstens MAX_ATTACHMENT_BYTES aus der schon geprüften Datei, ohne Links zu folgen und ohne an einer
+// Pipe zu hängen. Typ und Größe
 // am offenen Handle, damit ein Tausch oder Wachsen nach der Prüfung nichts ändert.
 async function readChecked(file: string, p: string): Promise<Buffer> {
-  const h = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch(() => {
+  const h = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)).catch(() => {
     throw new ToolError(`${p}: nicht lesbar`)
   })
   try {
@@ -83,7 +84,7 @@ export async function readAttachments(v: unknown, roots: string[]): Promise<Agen
   if (v == null) return undefined
   const raw = Array.isArray(v) ? v : typeof v === 'string' ? [v] : null
   if (!raw || raw.some((x) => typeof x !== 'string')) throw new ToolError('attachments muss eine Liste von Dateipfaden sein')
-  const paths = (raw as string[]).map((x) => x.trim()).filter(Boolean)
+  const paths = (raw as string[]).filter((x) => x.trim())
   if (!paths.length) return undefined
   if (paths.length > MAX_FILES) throw new ToolError(`Höchstens ${MAX_FILES} Anhänge je Entwurf`)
   const allowed = (await Promise.all(roots.map(root))).filter((r): r is string => !!r)
