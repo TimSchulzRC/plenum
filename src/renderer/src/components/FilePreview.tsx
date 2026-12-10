@@ -20,14 +20,14 @@ export interface PreviewFile {
 // Vorschau einer Datei aus der Dateiliste oder einer Nachricht. PDF (auch umgewandelte Office-Dateien)
 // zeigt Chromium selbst unter tmimg://preview/…, Bilder, Videos und Ton die passenden Elemente als Blob,
 // Text als reiner Text. Ein Blob kommt nie in ein iframe: Er liefe mit dem Ursprung der App.
-// onNoAccess: Graph zeigt die Datei diesem Konto nicht (reason access). Ohne steht das in der Vorschau.
-export function FilePreview({ accountId, file, onClose, onNoAccess }: { accountId: string; file: PreviewFile; onClose: () => void; onNoAccess?: () => void }): JSX.Element {
+// onBrowserOnly: Die Datei öffnet nur der Browser (reason browser). Ohne steht das in der Vorschau.
+export function FilePreview({ accountId, file, onClose, onBrowserOnly }: { accountId: string; file: PreviewFile; onClose: () => void; onBrowserOnly?: () => void }): JSX.Element {
   const [shown, setShown] = useState<Shown | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<{ path: string } | { error: string } | null>(null)
   const [saving, setSaving] = useState(false)
-  const noAccess = useRef(onNoAccess)
-  noAccess.current = onNoAccess
+  const browserOnly = useRef(onBrowserOnly)
+  browserOnly.current = onBrowserOnly
 
   // Neu laden nur, wenn sich die Datei ändert, nicht bei jedem neuen Objekt mit derselben Datei
   const ref = file.ref
@@ -42,7 +42,7 @@ export function FilePreview({ accountId, file, onClose, onNoAccess }: { accountI
       .previewDriveItem(accountId, ref)
       .then((p) => {
         if (!alive) return
-        if (p.kind === 'none' && p.reason === 'access' && noAccess.current) return noAccess.current()
+        if (p.kind === 'none' && p.reason === 'browser' && browserOnly.current) return browserOnly.current()
         if (p.kind === 'none') return setShown({ preview: p })
         if (p.kind === 'pdf') return setShown({ preview: p, url: p.url })
         if (p.kind === 'text') return setShown({ preview: p, text: new TextDecoder('utf-8').decode(p.data) })
@@ -100,8 +100,8 @@ export function FilePreview({ accountId, file, onClose, onNoAccess }: { accountI
         ? t('Die Datei ist zu groß für die Vorschau.')
         : p.reason === 'convert'
           ? t('OneDrive konnte für diese Datei keine Vorschau erstellen.')
-          : p.reason === 'access'
-            ? t('Dafür fehlt diesem Konto die Berechtigung.')
+          : p.reason === 'browser'
+            ? t('Diese Datei lässt sich nur im Browser öffnen.')
             : t('Für diesen Dateityp gibt es keine Vorschau.')
     body = <Fallback text={text} openInBrowser={openInBrowser} download={download} />
   } else if (p.kind === 'pdf') body = <iframe className="file-preview-pdf" src={shown!.url} title={p.name} />

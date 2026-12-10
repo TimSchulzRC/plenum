@@ -51,7 +51,7 @@ export function openLink(accountId: string, href: string, text?: string): void {
   openFile(accountId, { ref: { url }, name, webUrl: href })
 }
 
-// Datei aus einem anderen Mandanten: wie bisher im Browser, dort hilft dessen Anmeldung
+// Datei aus einem anderen Mandanten, Ordner oder Notizbuch: wie bisher im Browser, dort hilft dessen Anmeldung
 function openInBrowser(file: PreviewFile): void {
   closeFile()
   if (file.webUrl) void api.openExternal(file.webUrl)
@@ -74,7 +74,7 @@ export function FileViewer(): JSX.Element | null {
       }}
     >
       <div className="file-viewer-panel">
-        <FilePreview accountId={open.accountId} file={open.file} onClose={closeFile} onNoAccess={() => openInBrowser(open.file)} />
+        <FilePreview accountId={open.accountId} file={open.file} onClose={closeFile} onBrowserOnly={() => openInBrowser(open.file)} />
       </div>
     </div>
   )

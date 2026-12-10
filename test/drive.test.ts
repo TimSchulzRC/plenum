@@ -481,10 +481,15 @@ test('Vorschau einer Datei aus einer Nachricht: Graph findet sie über /shares, 
     [`${GRAPH}/drives/`, denied]
   ])
   const other = 'https://fabrikam.sharepoint.de/sites/Partner/Freigegebene Dokumente/Allgemein/Specs 2.pdf'
-  assert.deepEqual(await previewDriveItem(foreign.graph, async () => new Uint8Array(), async () => '', { url: other }), { kind: 'none', name: 'Specs 2.pdf', reason: 'access' })
+  assert.deepEqual(await previewDriveItem(foreign.graph, async () => new Uint8Array(), async () => '', { url: other }), { kind: 'none', name: 'Specs 2.pdf', reason: 'browser' })
   assert.equal(foreign.calls[0].url, `${GRAPH}/shares/u!${Buffer.from(other).toString('base64url')}/driveItem`)
   // In der Ansicht „Dateien“ bleibt es ein Fehler
   await assert.rejects(previewDriveItem(foreign.graph, async () => new Uint8Array(), async () => '', { driveId: 'd', itemId: 'x' }), (e: any) => e.status === 403)
+
+  // Ein Link, der auf einen Ordner zeigt (Ordnername mit Punkt), geht ebenfalls an den Browser
+  const folder = fakeGraph([[`${GRAPH}/shares/`, () => ({ id: 'D', name: 'Release 1.0', folder: { childCount: 2 } })]])
+  const folderUrl = 'https://contoso.sharepoint.com/sites/Vertrieb/Shared%20Documents/Release%201.0'
+  assert.deepEqual(await previewDriveItem(folder.graph, async () => new Uint8Array(), async () => '', { url: folderUrl }), { kind: 'none', name: 'Release 1.0', reason: 'browser' })
 })
 
 test('Meine Dateien: Wurzel ohne parentReference bekommt die Bibliothek nachgefragt, Kinder mit remoteItem', async () => {

@@ -447,10 +447,12 @@ export async function previewDriveItem(
   } catch (e) {
     // Dateien aus anderen Mandanten (etwa von Partnern im Chat) zeigt Graph dem eigenen Konto nicht (403).
     // Die öffnet der Browser mit seiner Anmeldung.
-    if ('url' in file && (e as { status?: number })?.status === 403) return { kind: 'none', name: fileNameFromUrl(file.url) ?? t('Datei'), reason: 'access' }
+    if ('url' in file && (e as { status?: number })?.status === 403) return { kind: 'none', name: fileNameFromUrl(file.url) ?? t('Datei'), reason: 'browser' }
     throw e
   }
   const name = typeof item?.name === 'string' ? item.name : t('Datei')
+  // Ein Link, der doch auf einen Ordner oder ein Notizbuch zeigt, geht wie bisher an den Browser
+  if ('url' in file && (item?.folder || item?.package)) return { kind: 'none', name, reason: 'browser' }
   if (item?.folder) throw new Error(t('Ordner lassen sich nicht herunterladen'))
   const p = item?.package ? null : previewKind(name)
   if (!p) return { kind: 'none', name, reason: 'type' }

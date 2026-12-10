@@ -508,8 +508,8 @@ export type DriveRef = { driveId: string; itemId: string } | { url: string }
 // Vorschau einer Datei in der App. Office-Dateien wandelt Graph in PDF um.
 export type DrivePreviewKind = 'pdf' | 'image' | 'video' | 'audio' | 'text'
 
-// access: Datei aus einer Nachricht, die Graph diesem Konto nicht zeigt (anderer Mandant)
-export type DrivePreviewNone = { kind: 'none'; name: string; reason: 'type' | 'size' | 'convert' | 'access' }
+// browser: Adresse aus einer Nachricht, die nur der Browser öffnet (anderer Mandant, Ordner, Notizbuch)
+export type DrivePreviewNone = { kind: 'none'; name: string; reason: 'type' | 'size' | 'convert' | 'browser' }
 
 export type DrivePreview =
   // PDF unter tmimg://preview/…, angezeigt von Chromium

@@ -91,5 +91,6 @@ export default {
   'Schließen (Esc)': 'Close (Esc)',
 
   // main: drive.ts (Dateien aus Nachrichten)
-  'Nur Dateien aus SharePoint und OneDrive lassen sich in der App öffnen': 'Only files from SharePoint and OneDrive open in the app'
+  'Nur Dateien aus SharePoint und OneDrive lassen sich in der App öffnen': 'Only files from SharePoint and OneDrive open in the app',
+  'Diese Datei lässt sich nur im Browser öffnen.': 'This file only opens in the browser.'
 }

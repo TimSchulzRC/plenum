@@ -27,6 +27,15 @@ test('Links im Text: Dateien ja, Seiten, Ordner und Listen nicht', () => {
   assert.equal(driveFileLink('https://contoso-my.sharepoint.com/:w:/g/personal/x/EAbc'), 'https://contoso-my.sharepoint.com/:w:/g/personal/x/EAbc')
   assert.equal(driveFileLink('https://contoso.sharepoint.com/:f:/s/Vertrieb/EAbc'), null)
   assert.equal(driveFileLink('https://contoso.sharepoint.com/:o:/s/Vertrieb/EAbc'), null)
+  // Ordner und Loop auch dann nicht, wenn der letzte Teil wie eine Endung aussieht; Weiterleitungen auf Doc.aspx nicht
+  assert.equal(driveFileLink('https://contoso.sharepoint.com/:f:/r/sites/Vertrieb/Shared%20Documents/Release%201.0?csf=1&web=1&e=x'), null)
+  assert.equal(driveFileLink('https://contoso-my.sharepoint.com/:fl:/g/personal/x/EAbc.x?nav=1'), null)
+  assert.equal(driveFileLink('https://contoso.sharepoint.com/:w:/r/sites/Vertrieb/_layouts/15/Doc.aspx?sourcedoc=%7Babc%7D&file=a.docx'), null)
+  // Weiterleitung mit Dateipfad: wie der direkte Pfad
+  assert.equal(
+    driveFileLink('https://contoso.sharepoint.com/:w:/r/sites/Team/Shared%20Documents/Plan.docx?d=w123&csf=1&web=1'),
+    'https://contoso.sharepoint.com/sites/Team/Shared%20Documents/Plan.docx'
+  )
   // Direkter Pfad: ohne Abfrage (etwa ?web=1)
   assert.equal(
     driveFileLink('https://contoso.sharepoint.com/sites/Vertrieb/Shared%20Documents/General/Clip%201.mp4?web=1#x'),
