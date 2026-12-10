@@ -99,6 +99,8 @@ export class AgentService {
   // Laufendes Neubenennen je Chat, ein zweiter Klick wartet auf dasselbe Ergebnis
   private retitling = new Map<string, Promise<string>>()
   private saveTimers = new Map<string, NodeJS.Timeout>()
+  // Ende des letzten Prozesses je Chat. Ein neuer startet erst danach, Löschen wartet darauf.
+  private exits = new Map<string, Promise<void>>()
   private checking?: Promise<AgentStatus>
 
   private readonly d: AgentServiceDeps
@@ -117,6 +119,8 @@ export class AgentService {
         waiting: undefined,
         items: []
       })
+    // Löschen, das beim letzten Beenden noch auf Claude Code wartete
+    for (const p of this.readPendingDeletes()) void this.forgetFiles(p.id, p.sessionId)
   }
 
   // Modus eines Chats: eigener, sonst der aus den Einstellungen
@@ -251,7 +255,10 @@ export class AgentService {
     rmSync(this.chatFile(id), { force: true })
     this.writeIndex()
     this.d.emitChats(this.list())
-    void this.forgetFiles(id, chat, session)
+    // Bis die Dateien weg sind, steht der Chat in deleted.json. Beendet sich Plenum vorher, geht es beim
+    // nächsten Start weiter.
+    this.writePendingDeletes([...this.readPendingDeletes().filter((p) => p.id !== id), { id, sessionId: chat?.sessionId }])
+    void this.forgetFiles(id, () => chat?.sessionId)
   }
 
   // Ordner des Chats, angelegt, falls er noch fehlt. null: Den Chat gibt es nicht.
@@ -265,19 +272,41 @@ export class AgentService {
   // Ordner des Chats und seine Sitzung bei Claude Code (~/.claude/projects/<arbeitsordner>/<sessionId>.jsonl)
   // entfernen. Erst wenn der Prozess beendet ist, sonst legt er beides beim Beenden wieder an. Die sessionId
   // kann bis dahin noch nachkommen.
-  private async forgetFiles(id: string, chat: AgentChat | null, session?: AgentSession): Promise<void> {
-    if (session) await Promise.race([session.finished, new Promise((r) => setTimeout(r, SESSION_END_WAIT_MS).unref?.())])
-    if (safeId(id)) {
-      rmSync(this.folderPath(id), { recursive: true, force: true })
-      // Chats von vor den Chat-Ordnern hatten ihre Dateien in workspace/uploads/<id>
-      rmSync(join(this.cwd(), 'uploads', safeId(id)), { recursive: true, force: true })
-    }
-    if (!chat?.sessionId) return
+  private async forgetFiles(id: string, sessionId: (() => string | undefined) | string | undefined): Promise<void> {
+    if (this.exits.has(id)) await this.exited(id)
+    this.exits.delete(id)
     try {
-      await deleteSession(chat.sessionId, { dir: this.cwd() })
+      if (safeId(id)) {
+        rmSync(this.folderPath(id), { recursive: true, force: true })
+        // Chats von vor den Chat-Ordnern hatten ihre Dateien in workspace/uploads/<id>
+        rmSync(join(this.cwd(), 'uploads', safeId(id)), { recursive: true, force: true })
+      }
+      const sid = typeof sessionId === 'function' ? sessionId() : sessionId
+      if (sid) await deleteSession(sid, { dir: this.cwd() }).catch((e: Error) => this.d.log('info', `[agent] Sitzung ${sid} nicht gelöscht: ${e.message}`))
+      this.writePendingDeletes(this.readPendingDeletes().filter((p) => p.id !== id))
     } catch (e) {
-      this.d.log('info', `[agent] Sitzung ${chat.sessionId} nicht gelöscht: ${(e as Error).message}`)
+      this.d.log('warn', `[agent] Dateien des Chats ${id} nicht gelöscht: ${(e as Error).message}`)
     }
+  }
+
+  // Wartet, bis der letzte Prozess des Chats beendet ist
+  private exited(id: string): Promise<unknown> {
+    return Promise.race([this.exits.get(id), new Promise((r) => setTimeout(r, SESSION_END_WAIT_MS).unref?.())])
+  }
+
+  private readPendingDeletes(): { id: string; sessionId?: string }[] {
+    try {
+      const raw = JSON.parse(readFileSync(join(this.d.dir, 'deleted.json'), 'utf8')) as unknown
+      return Array.isArray(raw) ? raw.filter((p) => typeof p?.id === 'string' && (p.sessionId === undefined || typeof p.sessionId === 'string')) : []
+    } catch {
+      return []
+    }
+  }
+
+  private writePendingDeletes(list: { id: string; sessionId?: string }[]): void {
+    const file = join(this.d.dir, 'deleted.json')
+    if (list.length) writeFileSync(file, JSON.stringify(list))
+    else rmSync(file, { force: true })
   }
 
   // Frage stellen. Ohne chatId beginnt ein neuer Chat. Gibt die ID des Chats zurück.
@@ -305,11 +334,14 @@ export class AgentService {
     // Scheitert der Moduswechsel, endet die alte Sitzung und eine neue setzt den Chat fort
     if (session?.alive && !(await session.setMode(this.mode(chat)))) session = undefined
     if (!session?.alive) {
+      // Der vorige Prozess schreibt beim Beenden noch in die Sitzung, zwei auf einmal dürfen es nicht
+      if (this.exits.has(chat.id)) await this.exited(chat.id)
       const env = await agentEnv()
       if (epoch !== this.epoch) throw new Error('Der Agent wurde beendet')
       this.checkExists(chat)
       session = this.session(chat, st.cli.path, env)
       this.sessions.set(chat.id, session)
+      this.exits.set(chat.id, session.finished)
       session.start()
     } else if (epoch !== this.epoch) throw new Error('Der Agent wurde beendet')
     else this.checkExists(chat)

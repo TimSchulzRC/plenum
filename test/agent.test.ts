@@ -506,7 +506,22 @@ test('each chat has its own folder; delete removes it, old uploads and the Claud
     assert.equal(existsSync(join(project, `${s1}.jsonl`)), false)
     assert.equal(existsSync(join(project, s1)), false)
     assert.equal(existsSync(join(project, `${s2}.jsonl`)), true)
+    assert.equal(existsSync(join(dir, 'deleted.json')), false)
     svc.shutdown()
+
+    // Beendet sich Plenum, bevor das Löschen fertig ist, räumt der nächste Start auf
+    const s3 = '33333333-3333-4333-8333-333333333333'
+    const f3 = agentChatFolder(dir, 'c3')
+    mkdirSync(f3, { recursive: true })
+    writeFileSync(join(project, `${s3}.jsonl`), line(s3))
+    writeFileSync(join(dir, 'deleted.json'), JSON.stringify([{ id: 'c3', sessionId: s3 }]))
+    const next = new AgentService({ dir, tools: [], server: () => { throw new Error('kein Server im Test') }, settings: () => ({}), emitStatus: () => undefined, emitChats: () => undefined, emitItem: () => undefined, openExternal: () => undefined, log: () => undefined })
+    for (let i = 0; i < 50 && existsSync(join(project, `${s3}.jsonl`)); i++) await new Promise((r) => setTimeout(r, 20))
+    assert.equal(existsSync(f3), false)
+    assert.equal(existsSync(join(project, `${s3}.jsonl`)), false)
+    assert.equal(existsSync(f2), true)
+    assert.equal(existsSync(join(dir, 'deleted.json')), false)
+    next.shutdown()
   } finally {
     if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR
     else process.env.CLAUDE_CONFIG_DIR = before
