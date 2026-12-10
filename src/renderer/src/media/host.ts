@@ -745,8 +745,11 @@ class Bridge {
         if (!t.mid || tr.kind !== 'video' || tr.readyState !== 'live' || tr.muted) continue
         if (!/recv/.test(t.currentDirection ?? t.direction)) continue
         const id = remoteStreamId(t.mid)
+        // Nur m-Zeilen, denen der Hauptprozess eine Person zuordnet. In Besprechungen zeigt eine abbestellte
+        // m-Zeile sonst das letzte Bild weiter, als Kachel „Teilnehmer“ neben derselben Person auf ihrer neuen m-Zeile.
         const l = this.labels[id]
-        out.set(id, { id, track: tr, kind: l?.kind ?? (media.labelOf(t) === 'applicationsharing-video' ? 'screen' : 'camera') })
+        if (!l) continue
+        out.set(id, { id, track: tr, kind: l.kind })
       }
     }
     return out
