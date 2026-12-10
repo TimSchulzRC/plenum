@@ -3210,6 +3210,65 @@ button {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* Weitere Entwürfe zu dieser Mail über dem offenen, eine Zeile je Entwurf wie im Verlauf von Outlook */
+.reply-drafts {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 108px;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+}
+.reply-draft {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg-2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.reply-draft:last-child {
+  border-bottom: 0;
+}
+.reply-draft:hover {
+  background: var(--hover);
+}
+.reply-draft svg {
+  flex-shrink: 0;
+  color: var(--fg-3);
+}
+.reply-draft .draft {
+  flex-shrink: 0;
+  color: var(--danger-fg);
+}
+.reply-draft-kind {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg-1);
+}
+.reply-draft-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg-3);
+}
+.reply-draft-when {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--fg-3);
+}
 .mail-compose.docked {
   flex: 0 0 auto;
   max-height: 55%;

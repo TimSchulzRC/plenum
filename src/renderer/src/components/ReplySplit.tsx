@@ -33,7 +33,9 @@ export function ReplySplit({ onChange, onDrag }: { onChange: (share: number | nu
   const drag = useRef<{ y: number; h: number; room: number; total: number; share: number | null }>(undefined)
   // Maße beim Start: Antwort und Verlauf teilen sich den Platz, der Rest (Kopf der Mail) bleibt
   const measure = (handle: HTMLElement) => {
-    const thread = handle.previousElementSibling as HTMLElement | null
+    // Feste Streifen dazwischen (weitere Entwürfe, data-split-fixed) gehören zu keinem der beiden
+    let thread = handle.previousElementSibling as HTMLElement | null
+    while (thread?.hasAttribute('data-split-fixed')) thread = thread.previousElementSibling as HTMLElement | null
     const reply = handle.nextElementSibling as HTMLElement | null
     const total = handle.parentElement?.clientHeight ?? 0
     if (!thread || !reply || !total) return undefined

@@ -352,4 +352,10 @@ export default {
   'Entwurf nicht gespeichert': 'Draft not saved',
   'Entwurf gespeichert um {time}': 'Draft saved at {time}',
   'Den Entwurf gibt es nicht mehr': 'This draft no longer exists',
+  'Antwort': 'Reply',
+  'Antwort an alle': 'Reply all',
+  'Weiterleitung': 'Forward',
+  '{kind} an {names}': '{kind} to {names}',
+  'Entwurf öffnen': 'Open draft',
+  '(Kein Text)': '(No text)',
 } satisfies Record<string, string>

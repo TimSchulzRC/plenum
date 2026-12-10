@@ -478,21 +478,30 @@ async function serverState(d: ComposeDraft): Promise<{ state: 'same' | 'changed'
   }
 }
 
-// Antwort auf diese Mail, die noch offen ist. Hat jemand den Entwurf inzwischen anderswo gesendet,
-// gelöscht oder geändert, gilt der eigene Stand nicht mehr.
-export async function resumeReply(accountId: string, sourceId: string): Promise<string | undefined> {
-  const list = Object.values(useCompose.getState().items)
-    .filter((d) => d.accountId === accountId && d.sourceId === sourceId && d.touched && !d.discarded)
+// Angefangene Antworten und Weiterleitungen dieser Mail, die neueste zuerst. Wie in Outlook kann es
+// mehrere geben, jede ist ein eigener Entwurf.
+export function repliesTo(items: Record<string, ComposeDraft>, accountId: string, sourceId: string): ComposeDraft[] {
+  return Object.values(items)
+    .filter((d) => d.accountId === accountId && d.sourceId === sourceId && d.kind !== 'new' && !d.whole && d.touched && !d.discarded)
     .sort((a, b) => b.updated - a.updated)
-  const d = list[0]
-  if (!d) return undefined
-  await settled(d.cid)
-  const cur = getCompose(d.cid)
-  if (!cur || cur.discarded) return undefined
-  const { state } = await serverState(cur)
-  if (state === 'same' || state === 'offline') return cur.cid
-  drop(cur.cid)
-  return undefined
+}
+
+// Antworten auf diese Mail, die noch offen sind, die neueste zuerst. Hat jemand einen Entwurf inzwischen
+// anderswo gesendet, gelöscht oder geändert, gilt der eigene Stand nicht mehr und fällt weg.
+export async function resumeReplies(accountId: string, sourceId: string): Promise<string[]> {
+  const list = repliesTo(useCompose.getState().items, accountId, sourceId)
+  const kept = await Promise.all(
+    list.map(async (d) => {
+      await settled(d.cid)
+      const cur = getCompose(d.cid)
+      if (!cur || cur.discarded) return undefined
+      const { state } = await serverState(cur)
+      if (state === 'same' || state === 'offline') return cur.cid
+      drop(cur.cid)
+      return undefined
+    })
+  )
+  return kept.filter((cid): cid is string => !!cid)
 }
 
 // Eingefügter Text aus dem Feld eines Entwurfs, der nicht aus der App stammt: ohne Stile, die die ganze

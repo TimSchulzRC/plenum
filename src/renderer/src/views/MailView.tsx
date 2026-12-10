@@ -44,11 +44,11 @@ import {
 } from '@fluentui/react-icons'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { MAIL_FILE_LINK, MAIL_SWIPE_DEFAULTS, type AccountInfo, type CalendarEvent, type MailAddress, type MailAttachment, type MailFolder, type MailFolderKind, type MailImages, type MailMessage, type MailReplyKind, type MailSummary } from '@shared/types'
-import { t, tn } from '@shared/i18n'
+import { msg, t, tn, type Msg } from '@shared/i18n'
 import { api, onEvent } from '../api'
 import { fmt, listTime, mailGroup, messageTime } from '../lib/format'
 import { accountTitle } from '@shared/accounts'
-import { accountColor, ipcErrorText } from '../lib/calendar'
+import { accountColor, ipcErrorText, parseAttendees } from '../lib/calendar'
 import { addressLabel, fileSize, mergeMail, withImages } from '../lib/mail'
 import { cachedMail, cachedThread, loadImageIndex, loadMail, loadThread, prefetchMail, prefetchTop } from '../lib/mail-load'
 import { laterReplies, repliedLast, unsyncedSent } from '../lib/mail-replies'
@@ -66,7 +66,7 @@ import { track } from '../analytics'
 import { useMailAccounts, usePrimaryAccount, useStore } from '../store'
 import { useDarkMode } from '../theme'
 import { MailCompose, type SentMail } from '../components/MailCompose'
-import { forgetDraft, getCompose, openServerDraft, resumeReply, savePending, startCompose, useCompose } from '../lib/mail-compose'
+import { forgetDraft, getCompose, openServerDraft, repliesTo, resumeReplies, savePending, startCompose, useCompose, type ComposeDraft } from '../lib/mail-compose'
 import { loadReplyShare, ReplySplit } from '../components/ReplySplit'
 import { PaneResizer } from '../components/PaneResizer'
 import { COLUMNS } from '../lib/pane-width'
@@ -83,7 +83,9 @@ type Want = { accountId: string; folderId: string; search?: string }
 type Source = Want & { items: MailSummary[]; next?: string; error?: string; older?: MailSummary[] }
 // draft: Entwurf, immer frisch laden
 // conversationId aus der Liste: Die Anhänge des Verlaufs laden dann gleichzeitig mit der Mail
-type Open = { accountId: string; id: string; draft?: boolean; conversationId?: string }
+// reply: Antwort (lib/mail-compose), die unten unter der Mail steht, etwa ein Entwurf aus „Entwürfe“
+// row: Zeile der Liste, über die sie offen ist, wenn das nicht die Mail selbst ist (der Entwurf)
+type Open = { accountId: string; id: string; draft?: boolean; conversationId?: string; reply?: string; row?: string }
 
 const ICONS: Record<MailFolderKind, JSX.Element> = {
   inbox: <MailInbox20Regular />,
@@ -95,6 +97,8 @@ const ICONS: Record<MailFolderKind, JSX.Element> = {
 }
 
 const key = (m: { accountId: string; id: string }) => `${m.accountId}|${m.id}`
+// Zeile der Liste, die zur offenen Mail gehört
+const rowKey = (o: Open) => key({ accountId: o.accountId, id: o.row ?? o.id })
 // Offene Mail und Formular, damit sie nach einem Wechsel in eine andere Ansicht wieder dastehen
 const kept: { open?: Open | null; compose?: string | null } = {}
 // Den Posteingang über seinen festen Namen laden, wie „Alle Posteingänge“ und das Vorladen: eine Liste im Speicher
@@ -469,6 +473,23 @@ export function MailView(): JSX.Element {
     return settle
   }
 
+  // Antwort oder Weiterleitung unten unter der Mail, auf die sie sich bezieht, wie nach Klick auf Antworten.
+  // Sonst (neue Mail, Entwurf aus Outlook, Mail nicht mehr da) steht das Formular allein im Lesebereich.
+  // row: Zeile der Liste, die markiert bleibt. current: false, wenn inzwischen etwas anderes geöffnet wurde.
+  const showDraft = async (cid: string, row?: string, current: () => boolean = () => true): Promise<void> => {
+    const d = getCompose(cid)
+    const sourceId = d && d.kind !== 'new' && !d.whole ? d.sourceId : undefined
+    const source = d && sourceId ? await loadMail(d.accountId, sourceId).catch(() => undefined) : undefined
+    if (!current()) return
+    if (d && source) {
+      setCompose(null)
+      setOpen({ accountId: d.accountId, id: source.id, conversationId: source.conversationId, reply: cid, row })
+    } else {
+      setOpen(null)
+      setCompose(cid)
+    }
+  }
+
   const openMail = (m: Pick<MailSummary, 'accountId' | 'id' | 'isRead' | 'isDraft' | 'conversationId'>) => {
     setCompose(null)
     setOpen({ accountId: m.accountId, id: m.id, draft: m.isDraft || undefined, conversationId: m.conversationId })
@@ -478,7 +499,7 @@ export function MailView(): JSX.Element {
     if (m.isDraft && senders.some((a) => a.id === m.accountId)) {
       setDraftLoading(true)
       openServerDraft(m.accountId, m.id)
-        .then((cid) => request === draftRequest.current && setCompose(cid))
+        .then((cid) => showDraft(cid, m.id, () => request === draftRequest.current))
         .catch(() => undefined)
         .finally(() => request === draftRequest.current && setDraftLoading(false))
     }
@@ -525,12 +546,12 @@ export function MailView(): JSX.Element {
     useComposeRequest.setState({ request: null })
     const r = composeRequest
     const prefill = { to: r.to, cc: r.cc, subject: r.subject, html: r.html, text: r.text, files: r.files }
-    // Ersetzt ein offenes Formular. Dessen Entwurf bleibt unter „Entwürfe“.
+    // Ersetzt ein offenes Formular. Dessen Entwurf bleibt unter „Entwürfe“. Antworten stehen unten unter
+    // der beantworteten Mail, der Verlauf darüber.
     const show = (cid: string) => {
-      ++draftRequest.current
+      const request = ++draftRequest.current
       setDraftLoading(false)
-      setOpen(null)
-      setCompose(cid)
+      void showDraft(cid, undefined, () => request === draftRequest.current)
     }
     if (!r.reply) return show(startCompose({ kind: 'new', accountId: owner, prefill }))
     const reply = r.reply
@@ -557,7 +578,7 @@ export function MailView(): JSX.Element {
   const toggleRead = (m: MailSummary) => {
     const isRead = !m.isRead
     // Wie „Als ungelesen markieren“ im Lesebereich: Die Mail schließt, sonst wäre sie gleich wieder gelesen
-    if (!isRead && open && key(open) === key(m)) setOpen(null)
+    if (!isRead && open && rowKey(open) === key(m)) setOpen(null)
     const done = [patchItem(m, { isRead }, true), bumpUnread(m, isRead ? -1 : 1, true)]
     void api
       .setMailRead(m.accountId, m.id, isRead)
@@ -593,7 +614,7 @@ export function MailView(): JSX.Element {
         return n
       })
     show(true)
-    if (open && key(open) === k) setOpen(null)
+    if (open && rowKey(open) === k) setOpen(null)
     void (action === 'delete' ? api.deleteMail(m.accountId, m.id) : api.archiveMail(m.accountId, m.id))
       .then(() => {
         removeItem(m)
@@ -818,7 +839,7 @@ export function MailView(): JSX.Element {
             </div>
           )}
           {items.map((m, i) => {
-            const selected = !!open && open.accountId === m.accountId && open.id === m.id
+            const selected = !!open && rowKey(open) === key(m)
             const toRow = showTo(m)
             const who = toRow ? m.to.map(addressLabel).join(', ') || t('(Keine Empfänger)') : addressLabel(m.from) || t('(Unbekannt)')
             const folder = sel.kind === 'search' ? folderOf(m) : undefined
@@ -920,6 +941,10 @@ export function MailView(): JSX.Element {
               refreshFolder(m.accountId, 'deleteditems')
               setOpen(null)
             }}
+            onReply={(cid) =>
+              // Aus „Entwürfe“ geöffnet: Die Zeile des Entwurfs, der unten offen ist, bleibt markiert
+              setOpen((o) => (o && key(o) === key(open) && o.reply !== (cid ?? undefined) ? { ...o, reply: cid ?? undefined, row: o.row && cid ? (getCompose(cid)?.draftId ?? o.row) : o.row } : o))
+            }
           />
         ) : (
           <div className="empty-state">
@@ -1177,7 +1202,8 @@ function MailReader({
   color,
   onSent,
   onUnread,
-  onDelete
+  onDelete,
+  onReply
 }: {
   target: Open
   account?: AccountInfo
@@ -1190,6 +1216,8 @@ function MailReader({
   onSent: (at: number, forward: boolean) => void
   onUnread: (m: MailMessage) => Promise<void>
   onDelete: (m: MailMessage) => Promise<void>
+  // Welche Antwort unten offen ist, damit sie nach einem Wechsel der Ansicht wieder dasteht
+  onReply?: (cid: string | null) => void
 }): JSX.Element {
   // Erst der Text, dann die eingebetteten Bilder. Eine schon geladene Mail steht sofort.
   const [base, setBase] = useState<MailMessage | null>(() => (target.draft ? null : (cachedMail(target.accountId, target.id) ?? null)))
@@ -1216,8 +1244,23 @@ function MailReader({
   const hideSig = lab && hideSigPick
   const hideHead = lab && hideHeadPick
   const chat = lab && chatPick
-  // Antwort unten im Lesebereich (lib/mail-compose), der Verlauf bleibt darüber sichtbar
-  const [reply, setReply] = useState<string | null>(null)
+  // Antwort unten im Lesebereich (lib/mail-compose), der Verlauf bleibt darüber sichtbar. Ein Entwurf aus
+  // „Entwürfe“ oder vom Agenten kommt als target.reply.
+  const [reply, setReply] = useState<string | null>(() => (target.reply && getCompose(target.reply) ? target.reply : null))
+  useEffect(() => {
+    if (target.reply && getCompose(target.reply)) setReply(target.reply)
+  }, [target.reply])
+  const onReplyRef = useRef(onReply)
+  onReplyRef.current = onReply
+  useEffect(() => onReplyRef.current?.(reply), [reply])
+  // Weitere Entwürfe zu dieser Mail, wie in Outlook untereinander: als Liste der cids, damit Tippen im
+  // offenen Entwurf die Ansicht nicht neu zeichnet
+  const otherDrafts = useCompose((st) =>
+    repliesTo(st.items, target.accountId, target.id)
+      .filter((d) => d.cid !== reply)
+      .map((d) => d.cid)
+      .join(' ')
+  )
   // Selbst gezogene Höhe der Antwort, sonst null
   const [replyShare, setReplyShare] = useState(loadReplyShare)
   const [resizing, setResizing] = useState(false)
@@ -1408,11 +1451,12 @@ function MailReader({
     if (!m) return
     setReply(startCompose({ kind, accountId: m.accountId, source: m, me: account?.upn ? [account.upn] : [] }))
   }
-  // Angefangene Antwort auf diese Mail wieder unten zeigen, solange ihr Entwurf noch so auf dem Server liegt
+  // Angefangene Antwort auf diese Mail wieder unten zeigen, solange ihr Entwurf noch so auf dem Server liegt.
+  // Die übrigen stehen darüber in der Liste der Entwürfe.
   useEffect(() => {
     if (!canSend) return
     let alive = true
-    void resumeReply(target.accountId, target.id).then((cid) => alive && cid && setReply((cur) => cur ?? cid))
+    void resumeReplies(target.accountId, target.id).then((list) => alive && list[0] && setReply((cur) => cur ?? list[0]))
     return () => {
       alive = false
     }
@@ -1453,13 +1497,13 @@ function MailReader({
       <div className="mail-actions">
         {canSend && (
           <>
-            <Button size="small" icon={<ArrowReply20Regular />} disabled={busy || !!reply} onClick={() => startReply('reply')}>
+            <Button size="small" icon={<ArrowReply20Regular />} disabled={busy} onClick={() => startReply('reply')}>
               {t('Antworten')}
             </Button>
-            <Button size="small" icon={<ArrowReplyAll20Regular />} disabled={busy || !!reply} onClick={() => startReply('replyAll')}>
+            <Button size="small" icon={<ArrowReplyAll20Regular />} disabled={busy} onClick={() => startReply('replyAll')}>
               {t('Allen antworten')}
             </Button>
-            <Button size="small" icon={<ArrowForward20Regular />} disabled={busy || !!reply} onClick={() => startReply('forward')}>
+            <Button size="small" icon={<ArrowForward20Regular />} disabled={busy} onClick={() => startReply('forward')}>
               {t('Weiterleiten')}
             </Button>
             {!m.isDraft && (
@@ -1575,6 +1619,7 @@ function MailReader({
         sandbox="allow-popups allow-popups-to-escape-sandbox"
         srcDoc={doc.html}
       />
+      {canSend && otherDrafts && <ReplyDrafts cids={otherDrafts.split(' ')} onOpen={setReply} />}
       {canSend && reply && <ReplySplit onChange={setReplyShare} onDrag={setResizing} />}
       {!canSend ? null : reply ? (
         <MailCompose
@@ -1607,5 +1652,35 @@ function MailReader({
         </div>
       )}
     </div>
+  )
+}
+
+// Weitere Entwürfe zu dieser Mail über dem offenen, wie Outlook sie im Verlauf zeigt. Ein Klick öffnet
+// den Entwurf unten, der bisher offene bleibt gespeichert in der Liste.
+function ReplyDrafts({ cids, onOpen }: { cids: string[]; onOpen: (cid: string) => void }): JSX.Element {
+  return (
+    <div className="reply-drafts" data-split-fixed>
+      {cids.map((cid) => (
+        <ReplyDraftRow key={cid} cid={cid} onOpen={onOpen} />
+      ))}
+    </div>
+  )
+}
+
+const REPLY_KINDS: Record<ComposeDraft['kind'], Msg> = { new: msg('Neue E-Mail'), reply: msg('Antwort'), replyAll: msg('Antwort an alle'), forward: msg('Weiterleitung') }
+
+function ReplyDraftRow({ cid, onOpen }: { cid: string; onOpen: (cid: string) => void }): JSX.Element | null {
+  const d = useCompose((st) => st.items[cid])
+  if (!d) return null
+  const to = [...d.to.map((a) => a.name || a.address), ...parseAttendees(d.toText).valid]
+  const text = d.text.replace(/\s+/g, ' ').trim()
+  return (
+    <button type="button" className="reply-draft" onClick={() => onOpen(cid)} title={t('Entwurf öffnen')}>
+      <Drafts20Regular />
+      <span className="draft">{t('[Entwurf]')}</span>
+      <span className="reply-draft-kind">{to.length ? t('{kind} an {names}', { kind: t(REPLY_KINDS[d.kind]), names: to.join(', ') }) : t(REPLY_KINDS[d.kind])}</span>
+      <span className="reply-draft-text">{text || t('(Kein Text)')}</span>
+      <span className="reply-draft-when">{listTime(d.updated)}</span>
+    </button>
   )
 }
