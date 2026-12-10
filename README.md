@@ -90,7 +90,8 @@ On a Linux server, Plenum can also run without a window and serve the MCP server
 
 ## Privacy
 
-- You sign in on Microsoft's own page. Plenum never sees your password, and the sign-in stays on your computer. In [server mode](docs/server.md) the sign-in page runs on the server: what you type there goes from your browser to Plenum on the server, which types it into Microsoft's page.
+- On your computer you sign in on Microsoft's own page in a Plenum window. Plenum never sees your password, and the sign-in stays on your computer.
+- In [server mode](docs/server.md) you sign in from your browser instead. What you type there, including your password, goes through Plenum on the server, which types it into Microsoft's page. Plenum neither stores nor logs it.
 - The app talks only to Microsoft and, for iCloud, to Apple. There is no Plenum server.
 - If you use the agent, your questions and the mails or chats it reads go to Anthropic through your Claude Code, under your Claude plan's terms.
 - Release builds send anonymous usage data and error reports to PostHog in the EU, never messages, names or addresses. Turn it off under Settings → Privacy. Details are in [docs/analytics.md](docs/analytics.md) (German).
