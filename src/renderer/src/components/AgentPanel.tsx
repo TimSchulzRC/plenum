@@ -1,6 +1,7 @@
 import { Button, Menu, MenuDivider, MenuItem, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Popover, PopoverSurface, PopoverTrigger, Spinner, Tooltip } from '@fluentui/react-components'
 import {
   Add20Regular,
+  ArrowSync20Regular,
   ArrowUp20Filled,
   ChevronDown12Regular,
   ChevronRight12Regular,
@@ -40,6 +41,7 @@ import {
   openAgentHref,
   pendingRefs,
   permissionModeLabel,
+  retitleChat,
   setChatPermissionMode,
   useGlobalPermissionMode,
   refreshStatus,
@@ -120,6 +122,7 @@ function Header({ ready }: { ready: boolean }): JSX.Element {
       <div className="agent-title" title={title}>
         {title || t('Agent')}
       </div>
+      {chatId && <RetitleSpinner chatId={chatId} />}
       {ready && (
         <>
           <ChatsButton />
@@ -156,9 +159,16 @@ function ChatsButton(): JSX.Element {
   )
 }
 
-// Selten gebraucht, deshalb im Menü: Rechte nur für diesen Chat und Löschen
+// Neben dem Titel, solange das Titelmodell ihn neu erzeugt
+export function RetitleSpinner({ chatId }: { chatId: string }): JSX.Element | null {
+  const busy = useAgent((s) => s.retitling.includes(chatId))
+  return busy ? <Spinner size="extra-tiny" title={t('Titel wird neu erzeugt …')} /> : null
+}
+
+// Selten gebraucht, deshalb im Menü: Titel neu erzeugen, Rechte nur für diesen Chat und Löschen
 export function ChatMenu({ chatId }: { chatId: string }): JSX.Element {
   const own = useAgent((s) => s.chats.find((c) => c.id === chatId)?.permissionMode)
+  const retitling = useAgent((s) => s.retitling.includes(chatId))
   const global = useGlobalPermissionMode()
   return (
     <Menu positioning="below-end">
@@ -169,6 +179,9 @@ export function ChatMenu({ chatId }: { chatId: string }): JSX.Element {
       </MenuTrigger>
       <MenuPopover>
         <MenuList>
+          <MenuItem icon={<ArrowSync20Regular />} disabled={retitling} onClick={() => void retitleChat(chatId)}>
+            {t('Titel neu erzeugen')}
+          </MenuItem>
           <Menu>
             <MenuTrigger disableButtonEnhancement>
               <MenuItem icon={<ShieldKeyhole16Regular />}>{t('Rechte in diesem Chat')}</MenuItem>

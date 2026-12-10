@@ -262,6 +262,8 @@ export interface ApiMethods {
   deleteAgentChat(chatId: string): void
   // Als erledigt markieren oder wieder öffnen
   setAgentChatDone(chatId: string, done: boolean): void
+  // Titel neu aus dem ganzen Verlauf erzeugen, gibt ihn zurück
+  retitleAgentChat(chatId: string): string
   // Der Nutzer sieht den Chat
   markAgentChatSeen(chatId: string): void
   // Frage stellen. Ohne chatId ein neuer Chat. refs: Bezüge mit Inhalt, focus: was in der App offen ist.

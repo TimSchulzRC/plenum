@@ -19,6 +19,7 @@ import {
   parseAuthStatus,
   parseVersion,
   plenumAllowedTools,
+  retitlePrompt,
   sdkPermissionMode,
   signInUrl,
   toolLabel,
@@ -89,6 +90,39 @@ test('titlePrompt gibt die Frage und die Bezüge nur mit Titel mit', () => {
   assert.match(p, /<message>\nFass das zusammen\n<\/message>/)
   assert.match(p, /- mail: Angebot Q1 \(Anna\)/)
   assert.doesNotMatch(titlePrompt('Hallo', []), /referenced_items/)
+})
+
+test('retitlePrompt nimmt den Verlauf mit, die letzte Frage als <message>', () => {
+  const mail: AgentRef = { kind: 'mail', accountId: 'a', id: '1', title: 'Angebot Q1' }
+  const chat: AgentRef = { kind: 'chat', accountId: 'a', id: '2', title: 'Urlaubsplanung', subtitle: 'Ben' }
+  const items: AgentItem[] = [
+    { kind: 'user', id: 'u1', text: 'Fass das Angebot zusammen', refs: [mail] },
+    { kind: 'tool', id: 't1', tool: 'mcp__plenum__read_mail', label: 'Mail gelesen', state: 'done' },
+    { kind: 'assistant', id: 'a1', text: 'Das Angebot umfasst ' + 'x'.repeat(1000) },
+    { kind: 'user', id: 'u2', text: 'Ganz anderes Thema: Wann ist Ben im Urlaub?', refs: [chat, mail] },
+    { kind: 'assistant', id: 'a2', text: 'Ben ist ab Montag weg.' }
+  ]
+  const p = retitlePrompt(items)!
+  assert.match(p, /<conversation>\n<user>Fass das Angebot zusammen<\/user>\n<assistant>Das Angebot umfasst x+ …<\/assistant>\n<\/conversation>/)
+  assert.match(p, /<message>\nGanz anderes Thema: Wann ist Ben im Urlaub\?\n<\/message>/)
+  // Antworten gekürzt, keine Werkzeugzeilen, die Antwort auf die letzte Frage extra
+  assert.ok(!p.includes('x'.repeat(400)))
+  assert.doesNotMatch(p, /read_mail/)
+  assert.match(p, /<\/message>\n<reply>\nBen ist ab Montag weg\.\n<\/reply>/)
+  // Bezüge aller Fragen einmal, der zuletzt genannte zuletzt
+  assert.match(p, /<referenced_items>\n- chat: Urlaubsplanung \(Ben\)\n- mail: Angebot Q1\n<\/referenced_items>/)
+})
+
+test('retitlePrompt kürzt lange Verläufe vom Anfang her und braucht eine Frage mit Text', () => {
+  const items: AgentItem[] = []
+  for (let i = 0; i < 40; i++) items.push({ kind: 'user', id: `u${i}`, text: `Frage ${i} ` + 'y'.repeat(900), refs: [] })
+  const p = retitlePrompt(items)!
+  assert.doesNotMatch(p, /Frage 0 /)
+  assert.match(p, /Frage 38 /)
+  assert.match(p, /<message>\nFrage 39 /)
+  assert.ok(p.length < 14000)
+  assert.equal(retitlePrompt([{ kind: 'user', id: 'u', text: ' ', refs: [{ kind: 'mail', accountId: 'a', id: '1', title: 'X' }] }]), undefined)
+  assert.equal(retitlePrompt([]), undefined)
 })
 
 // ---------- Rückfragen ----------

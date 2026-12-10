@@ -3,7 +3,7 @@ import { Add20Regular, Sparkle20Regular } from '@fluentui/react-icons'
 import { useEffect } from 'react'
 import { t } from '@shared/i18n'
 import { AgentChatList } from '../components/AgentChatList'
-import { AgentPanelBody, ChatMenu } from '../components/AgentPanel'
+import { AgentPanelBody, ChatMenu, RetitleSpinner } from '../components/AgentPanel'
 import { PaneResizer } from '../components/PaneResizer'
 import { refreshStatus, selectChat, useAgent } from '../lib/agent'
 import { COLUMNS } from '../lib/pane-width'
@@ -42,6 +42,7 @@ export function AgentView(): JSX.Element {
           <div className="title agent-title" title={title}>
             {title || t('Neuer Chat')}
           </div>
+          {chatId && <RetitleSpinner chatId={chatId} />}
           {ready && chatId && <ChatMenu chatId={chatId} />}
         </div>
         <AgentPanelBody />

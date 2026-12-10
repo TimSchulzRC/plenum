@@ -1,4 +1,5 @@
-// Titel für einen neuen Agent-Chat aus seiner ersten Frage, wie in T3 Code über ein kleines Modell.
+// Titel für einen Agent-Chat aus seiner ersten Frage oder auf Wunsch aus dem ganzen Verlauf, wie in T3 Code
+// über ein kleines Modell.
 // Eine eigene, kurze Anfrage an Claude Code: ohne Werkzeuge, MCP-Server und Einstellungen des Nutzers,
 // ohne gespeicherte Sitzung.
 import { query } from '@anthropic-ai/claude-agent-sdk'
@@ -9,8 +10,10 @@ export interface TitleOptions {
   cwd: string
   env: NodeJS.ProcessEnv
   model: string
-  // titlePrompt(...)
+  // titlePrompt(...) oder retitlePrompt(...)
   prompt: string
+  // Standard TITLE_INSTRUCTIONS, zum Neubenennen RETITLE_INSTRUCTIONS
+  instructions?: string
   // Zum Abbrechen von außen, sonst bricht nach timeoutMs ab
   abort?: AbortController
   timeoutMs?: number
@@ -28,7 +31,7 @@ export async function generateTitle(o: TitleOptions): Promise<string | undefined
         env: o.env as Record<string, string>,
         abortController: abort,
         model: o.model,
-        systemPrompt: TITLE_INSTRUCTIONS,
+        systemPrompt: o.instructions ?? TITLE_INSTRUCTIONS,
         tools: [],
         settingSources: [],
         mcpServers: {},

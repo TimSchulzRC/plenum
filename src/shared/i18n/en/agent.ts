@@ -154,5 +154,9 @@ export default {
   'Claude Code {version} ist da. Angemeldet wird in der Agent-Leiste.': 'Claude Code {version} is installed. You sign in from the agent panel.',
   'Agent öffnen': 'Open agent',
   'Die beantwortete Mail ließ sich nicht laden, der Entwurf ist nicht offen. Frag den Agenten bitte noch einmal.':
-    'Could not load the mail to reply to, so the draft is not open. Please ask the agent again.'
+    'Could not load the mail to reply to, so the draft is not open. Please ask the agent again.',
+  // Titel neu erzeugen im Menü des Chats
+  'Titel neu erzeugen': 'Regenerate title',
+  'Titel wird neu erzeugt …': 'Regenerating title …',
+  'Der Titel ließ sich nicht neu erzeugen.': 'Could not regenerate the title.'
 } satisfies Record<string, string>
