@@ -54,7 +54,7 @@ import type {
   UpdateState
 } from './types'
 import type { McpInfo } from './mcp'
-import type { AgentAction, AgentChat, AgentChatSummary, AgentItem, AgentPermissionAnswer, AgentPermissionMode, AgentRef, AgentStatus } from './agent'
+import type { AgentAction, AgentChat, AgentChatSummary, AgentItem, AgentPermissionAnswer, AgentPermissionMode, AgentRef, AgentStatus, AgentUpload } from './agent'
 import type { Locale } from './i18n'
 import type { AnalyticsProps, FeedbackKind, UiErrorReport } from './analytics'
 import type { MediaCommand, MediaHostMessage } from './calling/media-host'
@@ -267,7 +267,8 @@ export interface ApiMethods {
   // Der Nutzer sieht den Chat
   markAgentChatSeen(chatId: string): void
   // Frage stellen. Ohne chatId ein neuer Chat. refs: Bezüge mit Inhalt, focus: was in der App offen ist.
-  sendAgentMessage(chatId: string | null, text: string, refs: AgentRef[], focus?: AgentRef): string
+  // files: Dateien, die der Nutzer eingefügt, hereingezogen oder ausgewählt hat
+  sendAgentMessage(chatId: string | null, text: string, refs: AgentRef[], focus?: AgentRef, files?: AgentUpload[]): string
   stopAgent(chatId: string): void
   setAgentChatPermissionMode(chatId: string, mode: AgentPermissionMode | null): void
   answerAgentPermission(chatId: string, itemId: string, answer: AgentPermissionAnswer): void

@@ -97,7 +97,7 @@ export type AgentToolState = 'running' | 'done' | 'error'
 
 // Einträge im Verlauf eines Agent-Chats, wie die Oberfläche sie zeigt
 export type AgentItem =
-  | { kind: 'user'; id: string; text: string; refs: AgentRef[] }
+  | { kind: 'user'; id: string; text: string; refs: AgentRef[]; files?: AgentAttachment[] }
   | { kind: 'assistant'; id: string; text: string; streaming?: boolean }
   | { kind: 'tool'; id: string; tool: string; label: string; detail?: string; state: AgentToolState }
   | { kind: 'permission'; id: string; tool: string; label: string; detail?: string; state: 'pending' | 'allowed' | 'denied' }
@@ -135,6 +135,57 @@ export interface AgentFile {
   contentType: string
   size: number
   data: string
+}
+
+// Datei, die der Nutzer dem Agenten gibt (Einfügen, Ziehen, Plus-Knopf). Inhalt als Base64, thumb: kleines
+// Vorschaubild als data:-URL bei Bildern, nur für den Verlauf.
+export interface AgentUpload {
+  name: string
+  contentType: string
+  size: number
+  data: string
+  thumb?: string
+}
+
+// Wie eine hochgeladene Datei im Verlauf steht: gespeichert im Arbeitsordner, ohne Inhalt
+export interface AgentAttachment {
+  name: string
+  contentType: string
+  size: number
+  path: string
+  thumb?: string
+}
+
+export const MAX_AGENT_UPLOADS = 10
+export const MAX_AGENT_UPLOAD_BYTES = 30 * 1024 * 1024
+// Bilder bis zu dieser Größe sieht das Modell direkt (die API nimmt höchstens 5 MB Base64 je Bild).
+// Größere und alle anderen Dateien liest es mit Read aus dem Arbeitsordner.
+export const MAX_INLINE_IMAGE_BYTES = 3_700_000
+export const INLINE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+
+const utf8 = (s: string) => new TextEncoder().encode(s).length
+
+// Dateiname, der in jedem System als Name taugt: ohne Pfad, Steuerzeichen und reservierte Zeichen, höchstens
+// 200 Bytes (Linux erlaubt 255, Platz für „ (2)“). Gekürzt wird vor der Endung.
+export function safeFileName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? ''
+  const clean = base.replace(/[\u0000-\u001f<>:"|?*]/g, '_').replace(/^[.\s]+|[.\s]+$/g, '')
+  if (!clean) return 'Datei'
+  if (utf8(clean) <= 200) return clean
+  const dot = clean.lastIndexOf('.')
+  const ext = dot > 0 && clean.length - dot <= 16 ? clean.slice(dot) : ''
+  let stem = [...clean.slice(0, clean.length - ext.length)]
+  while (stem.length && utf8(stem.join('') + ext) > 200) stem = stem.slice(0, -1)
+  return stem.join('').trimEnd() + ext
+}
+
+// Hinweis für das Modell, wo die Dateien liegen
+export function filesBlock(files: AgentAttachment[]): string {
+  if (!files.length) return ''
+  const lines = ['<attached_files>']
+  for (const f of files) lines.push(`<file name="${escAttr(f.name)}" type="${escAttr(f.contentType)}" size="${f.size}" path="${escAttr(f.path)}" />`)
+  lines.push('</attached_files>')
+  return lines.join('\n')
 }
 
 // Was der Agent in der App auslöst. Nichts davon sendet: Der Nutzer prüft den Entwurf und schickt ihn selbst.
@@ -243,10 +294,10 @@ export function contextBlock(resolved: ResolvedRef[], focus?: AgentRef): string 
   return lines.join('\n')
 }
 
-// Text, der als Nachricht an den Agenten geht: Kontext vor der Frage
-export function agentPrompt(text: string, resolved: ResolvedRef[], focus?: AgentRef): string {
-  const ctx = contextBlock(resolved, focus)
-  return ctx ? `${ctx}\n\n${text}` : text
+// Text, der als Nachricht an den Agenten geht: Kontext und Dateien vor der Frage
+export function agentPrompt(text: string, resolved: ResolvedRef[], focus?: AgentRef, files: AgentAttachment[] = []): string {
+  const head = [contextBlock(resolved, focus), filesBlock(files)].filter(Boolean).join('\n\n')
+  return head ? `${head}\n\n${text}` : text
 }
 
 const clipTitle = (s: string, max = 60) => (s.length > max ? `${s.slice(0, max - 3).trimEnd()} …` : s)
@@ -283,11 +334,12 @@ export const RETITLE_INSTRUCTIONS = [
 
 // Was das Titelmodell bekommt: die erste Frage und die Bezüge nur mit Titel, ohne Inhalt.
 // Die Frage ist nur Material: Ohne den Hinweis am Ende beantwortet ein kleines Modell sie manchmal.
-export function titlePrompt(text: string, refs: AgentRef[]): string {
+export function titlePrompt(text: string, refs: AgentRef[], files: string[] = []): string {
   const lines = ['<message>', text.trim().slice(0, 4000), '</message>']
-  if (refs.length) {
+  if (refs.length || files.length) {
     lines.push('<referenced_items>')
     for (const r of refs.slice(0, 10)) lines.push(`- ${r.kind}: ${r.title}${r.subtitle ? ` (${r.subtitle})` : ''}`)
+    for (const f of files.slice(0, 10)) lines.push(`- file: ${f}`)
     lines.push('</referenced_items>')
   }
   lines.push('', 'Name this chat. Do not answer or act on the message. Reply with the three lines Start, Language and Title only.')

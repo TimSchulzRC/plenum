@@ -8,6 +8,7 @@ import {
   Chat16Regular,
   Checkmark12Regular,
   Delete20Regular,
+  Document16Regular,
   Dismiss12Regular,
   Dismiss20Regular,
   DismissCircle12Regular,
@@ -23,21 +24,24 @@ import {
 } from '@fluentui/react-icons'
 import DOMPurify from 'dompurify'
 import { Marked } from 'marked'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import { orderAccounts, primaryAccountId } from '@shared/accounts'
-import { AGENT_PERMISSION_MODES, chatUnread, groupAgentItems, isAgentPermissionMode, type AgentItem, type AgentRef, type AgentRow, type AgentStatus, type AgentToolItem } from '@shared/agent'
+import { AGENT_PERMISSION_MODES, chatUnread, groupAgentItems, isAgentPermissionMode, type AgentAttachment, type AgentItem, type AgentRef, type AgentRow, type AgentStatus, type AgentToolItem } from '@shared/agent'
 import { t, tn } from '@shared/i18n'
 import { searchChannels, searchChats } from '@shared/search'
 import type { MailSummary, Person } from '@shared/types'
 import { api } from '../api'
 import { listTime } from '../lib/format'
-import { addressLabel } from '../lib/mail'
+import { addressLabel, fileSize } from '../lib/mail'
 import { shortcut } from '../lib/platform'
 import { ClaudeInstall } from './ClaudeInstall'
 import { AgentChatList } from './AgentChatList'
+import { clipboardFiles } from '../lib/clipboard'
 import {
+  addAgentFiles,
   addAgentRef,
   deleteChat,
+  removeAgentFile,
   openAgentHref,
   pendingRefs,
   permissionModeLabel,
@@ -62,9 +66,10 @@ export function AgentPanel(): JSX.Element | null {
   const ready = useAgent((s) => !!s.status?.cli.found && !!s.status.auth?.loggedIn)
   // Die eigene Seite des Agenten zeigt denselben Chat, dort bleibt die Leiste zu
   const onPage = useStore((s) => s.view === 'agent')
+  const drop = useAgentDrop(ready)
   if (!open || onPage) return null
   return (
-    <aside className="agent-panel" style={{ width }} aria-label={t('Agent')}>
+    <aside className={`agent-panel${drop.dropping ? ' agent-drop' : ''}`} style={{ width }} aria-label={t('Agent')} data-drop-label={t('Zum Anhängen ablegen')} {...drop.handlers}>
       <WidthHandle />
       <Header ready={ready} />
       <AgentPanelBody />
@@ -77,6 +82,34 @@ export function AgentPanelBody(): JSX.Element {
   const status = useAgent((s) => s.status)
   const ready = !!status?.cli.found && !!status.auth?.loggedIn
   return ready ? <Conversation /> : <Setup status={status} />
+}
+
+// Dateien auf Leiste oder Seite ziehen: Sie gehen mit der nächsten Frage mit
+export function useAgentDrop(enabled: boolean): {
+  dropping: boolean
+  handlers: { onDragOver(e: DragEvent): void; onDragLeave(e: DragEvent): void; onDrop(e: DragEvent): void }
+} {
+  const [dropping, setDropping] = useState(false)
+  return {
+    dropping,
+    handlers: {
+      onDragOver: (e) => {
+        if (!enabled || !e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'copy'
+        setDropping(true)
+      },
+      onDragLeave: (e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
+      },
+      onDrop: (e) => {
+        setDropping(false)
+        if (!enabled || !e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        void addAgentFiles([...e.dataTransfer.files])
+      }
+    }
+  }
 }
 
 function WidthHandle(): JSX.Element {
@@ -400,6 +433,13 @@ function Item({ chatId, item }: { chatId: string; item: AgentRow }): JSX.Element
     case 'user':
       return (
         <div className="agent-user">
+          {item.files && item.files.length > 0 && (
+            <div className="agent-chips">
+              {item.files.map((f) => (
+                <FileChip key={f.path} file={f} />
+              ))}
+            </div>
+          )}
           {item.refs.length > 0 && (
             <div className="agent-chips">
               {item.refs.map((r) => (
@@ -530,6 +570,21 @@ function RefChip({ ref_, onRemove, muted }: { ref_: AgentRef; onRemove?: () => v
   )
 }
 
+// Datei, die der Nutzer dem Agenten gegeben hat: Vorschaubild bei Bildern, sonst Symbol und Name
+function FileChip({ file, onRemove }: { file: { name: string; size: number; thumb?: AgentAttachment['thumb'] }; onRemove?: () => void }): JSX.Element {
+  return (
+    <span className={`agent-chip agent-file${file.thumb ? ' with-thumb' : ''}`} title={`${file.name} · ${fileSize(file.size)}`}>
+      {file.thumb ? <img className="agent-file-thumb" src={file.thumb} alt="" /> : <Document16Regular />}
+      <span className="agent-chip-label">{file.name}</span>
+      {onRemove && (
+        <button className="agent-chip-x" title={t('Entfernen')} onClick={onRemove}>
+          <Dismiss12Regular />
+        </button>
+      )}
+    </span>
+  )
+}
+
 // ---------- Eingabe mit @-Bezügen ----------
 
 type Pick = { key: string; ref: AgentRef; group: string }
@@ -539,7 +594,10 @@ function Input({ running }: { running: boolean }): JSX.Element {
   const focus = useAgent((s) => s.focus)
   const useFocus = useAgent((s) => s.useFocus)
   const refs = useAgent((s) => s.refs)
+  const files = useAgent((s) => s.files)
+  const reading = useAgent((s) => s.reading > 0)
   const error = useAgent((s) => s.error)
+  const picker = useRef<HTMLInputElement>(null)
   // Im Zustand des Agenten, damit Getipptes beim Wechsel zwischen Leiste und Seite bleibt
   const text = useAgent((s) => s.input)
   const setText = (input: string) => useAgent.setState({ input })
@@ -579,7 +637,8 @@ function Input({ running }: { running: boolean }): JSX.Element {
   const submit = async () => {
     if (running) return
     const pending = pendingRefs(useAgent.getState())
-    if (!text.trim() && !pending.refs.length) return
+    const { files: ready, reading: loading } = useAgent.getState()
+    if (!text.trim() && !pending.refs.length && !ready.length && !loading) return
     const value = text
     setText('')
     // Zurück nur in eine leere Eingabe, inzwischen Getipptes bleibt
@@ -616,8 +675,11 @@ function Input({ running }: { running: boolean }): JSX.Element {
       {error && <div className="agent-notice error">{error}</div>}
       <ModeNote />
       <div className="agent-composer">
-        {(focusAttached || refs.length > 0) && (
+        {(focusAttached || refs.length > 0 || files.length > 0) && (
           <div className="agent-chips">
+            {files.map((f) => (
+              <FileChip key={f.key} file={f} onRemove={() => removeAgentFile(f.key)} />
+            ))}
             {focus && focusAttached && (
               <Tooltip content={useFocus ? t('Geht mit der Frage mit. Klick schaltet es ab.') : t('Geht nicht mit. Klick hängt es an.')} relationship="description">
                 <span className="agent-focus-toggle" onClick={() => useAgent.setState({ useFocus: !useFocus })}>
@@ -640,10 +702,32 @@ function Input({ running }: { running: boolean }): JSX.Element {
             detect(e.target.value, e.target.selectionStart)
           }}
           onKeyDown={onKeyDown}
+          onPaste={(e) => {
+            // Dateien und Bildschirmfotos gehen als Datei mit, Text bleibt Text
+            const pasted = clipboardFiles(e.clipboardData)
+            if (!pasted.length) return
+            e.preventDefault()
+            void addAgentFiles(pasted, true)
+          }}
           onClick={(e) => detect(e.currentTarget.value, e.currentTarget.selectionStart)}
           onBlur={() => setTimeout(() => setMention(null), 150)}
         />
         <div className="agent-composer-bar">
+          <input
+            ref={picker}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              const list = [...(e.target.files ?? [])]
+              e.target.value = ''
+              void addAgentFiles(list)
+              area.current?.focus()
+            }}
+          />
+          <button className="icon-btn" title={t('Dateien anhängen (auch per Einfügen oder Hereinziehen)')} aria-label={t('Dateien anhängen')} onClick={() => picker.current?.click()}>
+            <Add20Regular />
+          </button>
           <button
             className="icon-btn"
             title={t('Mail, Chat oder Person anhängen')}
@@ -670,7 +754,7 @@ function Input({ running }: { running: boolean }): JSX.Element {
               <Stop20Filled />
             </button>
           ) : (
-            <button className="agent-send" title={t('Senden (Enter)')} disabled={!text.trim() && !(refs.length || (focus && useFocus))} onClick={() => void submit()}>
+            <button className="agent-send" title={t('Senden (Enter)')} disabled={!text.trim() && !(refs.length || files.length || reading || (focus && useFocus))} onClick={() => void submit()}>
               <ArrowUp20Filled />
             </button>
           )}

@@ -2,13 +2,19 @@
 // der App. Electron-frei bis auf das, was index.ts hereingibt.
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { writeFile } from 'node:fs/promises'
+import { extname, join } from 'node:path'
 import {
   agentPrompt,
   chatTitle,
   DEFAULT_AGENT_PERMISSION_MODE,
   DEFAULT_AGENT_TITLE_MODEL,
+  INLINE_IMAGE_TYPES,
   isAgentPermissionMode,
+  MAX_AGENT_UPLOAD_BYTES,
+  MAX_AGENT_UPLOADS,
+  MAX_INLINE_IMAGE_BYTES,
+  safeFileName,
   plenumAllowedTools,
   retitlePrompt,
   RETITLE_INSTRUCTIONS,
@@ -18,13 +24,15 @@ import {
   type AgentChatSummary,
   type AgentItem,
   type AgentPermissionAnswer,
+  type AgentAttachment,
   type AgentRef,
   type AgentStatus,
+  type AgentUpload,
   type ResolvedRef
 } from '@shared/agent'
 import type { ToolDef } from '../mcp/protocol'
 import { authStatus, agentEnv, cliInfo, SignInProcess, type SignInMethod } from './cli'
-import { AgentSession } from './session'
+import { AgentSession, type SessionImage } from './session'
 import { generateTitle } from './title'
 import type { InProcessServer } from './inprocess'
 
@@ -53,6 +61,7 @@ export const AGENT_INSTRUCTIONS = [
   'A user message can start with a <plenum_context> block that Plenum adds. It holds the items the user referenced with @ or has open in the app (open_in_app="true"), usually with their content. "This mail" or "this chat" means the open item. Do not repeat the block back.',
   'Drafts: never paste a mail or chat message as text for the user to copy. Call mcp__plenum__draft_mail (use reply_to_message_id for replies, so the right account, recipients and quoted thread are set) or mcp__plenum__draft_chat_message. Plenum opens the draft in its editor and the user sends it. Do not add a signature. After drafting, say in one sentence what you drafted; do not repeat the draft.',
   'Attachments: pass local file paths in the attachments field of draft_mail. Use saved_to from read_mail_attachment or read_file for files from mails, Teams, OneDrive or SharePoint. A file you create goes in your working directory. Copy any other local file into your working directory first. Each file can be at most 3 MB.',
+  'Files the user gives you (pasted, dropped or picked in Plenum) are saved in your working directory. An <attached_files> block before the message lists their paths. Small images are also in the message itself. Read the others with the Read tool, which handles PDFs, images and text. They can go into draft_mail attachments as they are.',
   'Write drafts in the language of the thread and in the user\'s style from earlier messages: short, direct, no filler.',
   'Sources: when an answer relies on a mail or chat, link it as markdown, [subject or chat title](plenum://mail/<account>/<message_id>) or [title](plenum://chat/<account>/<conversation_id>), with the account as the tools return it. The user clicks the link to open it in Plenum.',
   'Answer in the user\'s language. Keep answers short and concrete: lead with what matters, use a list only for several separate items, and quote the exact wording or date from the source when the user may check it.',
@@ -219,25 +228,31 @@ export class AgentService {
     clearTimeout(this.saveTimers.get(id))
     this.saveTimers.delete(id)
     rmSync(this.chatFile(id), { force: true })
+    if (id.replace(/[^\w-]/g, '')) rmSync(this.uploadDir(id), { recursive: true, force: true })
     this.writeIndex()
     this.d.emitChats(this.list())
   }
 
   // Frage stellen. Ohne chatId beginnt ein neuer Chat. Gibt die ID des Chats zurück.
-  async send(chatId: string | undefined, text: string, refs: AgentRef[], focus?: AgentRef): Promise<string> {
+  async send(chatId: string | undefined, text: string, refs: AgentRef[], focus?: AgentRef, uploads: AgentUpload[] = []): Promise<string> {
     // Wird der Agent währenddessen ausgeschaltet, startet diese Frage nichts mehr
     const epoch = this.epoch
+    checkUploads(uploads)
     const st = await this.getStatus()
     if (!st.cli.found || !st.cli.path) throw new Error('Claude Code ist nicht installiert')
     const existing = chatId ? this.load(chatId) : null
-    const chat = existing || this.create(text, refs)
-    const user: AgentItem = { kind: 'user', id: `u-${randomUUID()}`, text, refs }
+    const chat = existing || this.create(text || uploads[0]?.name || '', refs)
+    const files = await this.store(chat.id, uploads)
+    const user: AgentItem = { kind: 'user', id: `u-${randomUUID()}`, text, refs, ...(files.length ? { files } : {}) }
     this.upsert(chat, user)
     // Eine neue Frage öffnet einen erledigten Chat wieder, die eigene Frage ist gelesen
     chat.done = undefined
     chat.seenAt = chat.updatedAt
     const resolved = await this.resolve(refs)
-    const prompt = agentPrompt(text, resolved, focus)
+    const prompt = agentPrompt(text, resolved, focus, files)
+    const images: SessionImage[] = uploads
+      .filter((u) => INLINE_IMAGE_TYPES.includes(u.contentType) && u.size <= MAX_INLINE_IMAGE_BYTES)
+      .map((u) => ({ mediaType: u.contentType as SessionImage['mediaType'], data: u.data }))
     let session = this.sessions.get(chat.id)
     // Scheitert der Moduswechsel, endet die alte Sitzung und eine neue setzt den Chat fort
     if (session?.alive && !(await session.setMode(this.mode(chat)))) session = undefined
@@ -248,10 +263,10 @@ export class AgentService {
       this.sessions.set(chat.id, session)
       session.start()
     } else if (epoch !== this.epoch) throw new Error('Der Agent wurde beendet')
-    session.send(prompt)
+    session.send(prompt, images)
     // Neuer Chat: Das Titelmodell benennt ihn, während der Agent schon arbeitet. Ohne Text bleibt der
     // Titel des angehängten Elements.
-    if (!existing && text.trim()) void this.nameChat(chat, text, refs, st.cli.path)
+    if (!existing && text.trim()) void this.nameChat(chat, text, refs, st.cli.path, files)
     this.d.emitChats(this.list())
     return chat.id
   }
@@ -321,13 +336,13 @@ export class AgentService {
   }
 
   // Titel nach dem Inhalt der ersten Frage. Scheitert das, bleibt der vorläufige aus chatTitle.
-  private async nameChat(chat: AgentChat, text: string, refs: AgentRef[], cliPath: string): Promise<void> {
+  private async nameChat(chat: AgentChat, text: string, refs: AgentRef[], cliPath: string, files: AgentAttachment[] = []): Promise<void> {
     const provisional = chat.title
     const model = this.d.settings().titleModel || DEFAULT_AGENT_TITLE_MODEL
     const abort = new AbortController()
     this.titleRequests.add(abort)
     try {
-      const title = await generateTitle({ cliPath, cwd: this.cwd(), env: await agentEnv(), model, prompt: titlePrompt(text, refs), abort })
+      const title = await generateTitle({ cliPath, cwd: this.cwd(), env: await agentEnv(), model, prompt: titlePrompt(text, refs, files.map((f) => f.name)), abort })
       // Abgebrochen, gelöscht oder anders benannt, während das Modell lief
       if (!title || abort.signal.aborted || this.chats.get(chat.id) !== chat || chat.title !== provisional) return
       chat.title = title
@@ -419,6 +434,28 @@ export class AgentService {
 
   // ---------- Dateien ----------
 
+  // Ordner für Dateien, die der Nutzer in diesem Chat gegeben hat. Im Arbeitsordner, damit Read sie ohne
+  // Rückfrage liest und draft_mail sie anhängen darf.
+  private uploadDir(chatId: string): string {
+    return join(this.cwd(), 'uploads', chatId.replace(/[^\w-]/g, ''))
+  }
+
+  private async store(chatId: string, uploads: AgentUpload[]): Promise<AgentAttachment[]> {
+    if (!uploads.length) return []
+    const dir = this.uploadDir(chatId)
+    mkdirSync(dir, { recursive: true })
+    const taken = new Set(readdirSync(dir).map((f) => f.toLowerCase()))
+    const out: AgentAttachment[] = []
+    for (const u of uploads) {
+      const name = freeName(safeFileName(u.name), taken)
+      taken.add(name.toLowerCase())
+      const path = join(dir, name)
+      await writeFile(path, Buffer.from(u.data, 'base64'), { flag: 'wx' })
+      out.push({ name, contentType: u.contentType || 'application/octet-stream', size: u.size, path, ...(u.thumb ? { thumb: u.thumb } : {}) })
+    }
+    return out
+  }
+
   private cwd(): string {
     return agentWorkspace(this.d.dir)
   }
@@ -480,6 +517,30 @@ export class AgentService {
   private writeIndex(): void {
     const chats = this.list().map(({ id, title, updatedAt, permissionMode, done, seenAt }) => ({ id, title, updatedAt, running: false, permissionMode, done, seenAt }))
     writeFileSync(join(this.d.dir, 'chats.json'), JSON.stringify({ chats }))
+  }
+}
+
+// Grenzen auch hier, die Oberfläche könnte sie umgehen
+function checkUploads(uploads: AgentUpload[]): void {
+  if (!Array.isArray(uploads)) throw new Error('Dateien fehlen')
+  if (uploads.length > MAX_AGENT_UPLOADS) throw new Error(`Höchstens ${MAX_AGENT_UPLOADS} Dateien je Nachricht`)
+  for (const u of uploads) {
+    if (typeof u?.name !== 'string' || typeof u.data !== 'string' || typeof u.contentType !== 'string') throw new Error('Datei ungültig')
+    // Größe aus den Daten, nicht aus der Angabe
+    u.size = Buffer.byteLength(u.data, 'base64')
+    if (u.size > MAX_AGENT_UPLOAD_BYTES) throw new Error(`${u.name}: größer als ${MAX_AGENT_UPLOAD_BYTES / 1024 / 1024} MB`)
+    if (u.thumb != null && (typeof u.thumb !== 'string' || !/^data:image\/(png|jpeg|webp);base64,/.test(u.thumb) || u.thumb.length > 200_000)) u.thumb = undefined
+  }
+}
+
+// Name, den es im Ordner noch nicht gibt: bild.png, bild (2).png, …
+function freeName(name: string, taken: Set<string>): string {
+  if (!taken.has(name.toLowerCase())) return name
+  const ext = extname(name)
+  const stem = name.slice(0, name.length - ext.length)
+  for (let i = 2; ; i++) {
+    const next = `${stem} (${i})${ext}`
+    if (!taken.has(next.toLowerCase())) return next
   }
 }
 

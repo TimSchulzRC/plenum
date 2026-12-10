@@ -184,7 +184,8 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | --- | --- | --- |
 | `agent_opened`, `agent_closed` | Agent-Leiste auf- oder zugeklappt | |
 | `agent_ask_about` | „Agent fragen“ an einer Mail, einem Chat oder Kanal | `kind` (`mail`, `chat`) |
-| `agent_message_sent` | Frage an den Agenten geschickt | `refs` (Anzahl der Bezüge), `focus` (`mail`, `chat`, `none`), `new_chat`; nie der Text |
+| `agent_files_added` | Dateien für die nächste Frage eingefügt, hereingezogen oder ausgewählt | `count`; nie Namen oder Inhalt |
+| `agent_message_sent` | Frage an den Agenten geschickt | `refs` (Anzahl der Bezüge), `files` (Anzahl der Dateien), `focus` (`mail`, `chat`, `none`), `new_chat`; nie der Text, nie Dateinamen oder Inhalt |
 | `agent_tool_called` | der Agent ruft ein Werkzeug von Plenum auf, je Werkzeug höchstens alle 10 Minuten | `tool` (nur der Name) |
 | `agent_link_opened` | Quellenlink in einer Antwort angeklickt | `kind` (`mail`, `chat`) |
 | `agent_chat_done` | Chat als erledigt markiert oder wieder geöffnet | `done` |

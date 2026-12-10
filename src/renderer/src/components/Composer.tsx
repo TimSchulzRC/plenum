@@ -25,6 +25,7 @@ import { gifHtml } from '../lib/gif'
 import { EMOJI_SHORTCUTS } from '../lib/html'
 import { fileSize } from '../lib/mail'
 import { releaseGuards, useStore } from '../store'
+import { clipboardFiles, isImage } from '../lib/clipboard'
 import { PersonAvatar } from './Avatars'
 import { UnicodeEmojiPicker } from './EmojiPicker'
 import { GifPicker } from './GifPicker'
@@ -69,7 +70,6 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
-const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'])
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024
 
 // Teams selbst lässt viel größere Dateien zu. Die Bytes gehen hier aber einmal komplett durch den
@@ -77,8 +77,6 @@ const MAX_IMAGE_BYTES = 25 * 1024 * 1024
 const MAX_FILE_BYTES = 250 * 1024 * 1024
 
 type PendingFile = ChatFile & { key: number; size: number }
-
-const isImage = (f: File) => IMAGE_TYPES.has(f.type)
 
 // Angehängte Dateien eines Entwurfs. Nur für die Sitzung: Die Bytes passen nicht in den localStorage.
 const draftFiles = new Map<string, PendingFile[]>()
@@ -118,19 +116,6 @@ function storeDraft(key: string | undefined, el: HTMLElement | null, subject: st
   if (!content && !sub && files.length === 0) return setDraft(key, null)
   const text = el.innerText.replace(/\s+/g, ' ').trim().slice(0, 200) || (el.querySelector('img') ? t('Bild') : '') || sub || files.map((f) => f.name).join(', ')
   setDraft(key, { html: content ? el.innerHTML : '', subject: sub || undefined, text })
-}
-
-// Dateien aus der Zwischenablage. Bilder nur, wenn sie das Kopierte selbst sind: Word und Excel legen
-// neben dem Text ein Bild der Auswahl ab, dann soll der Text ankommen. Andere Dateien (aus dem
-// Finder kopiert) kommen immer als Anhang.
-function clipboardFiles(data: DataTransfer): File[] {
-  const files = [...data.files]
-  const others = files.filter((f) => !isImage(f))
-  const images = files.filter(isImage)
-  if (images.length === 0 || data.types.includes('text/rtf')) return others
-  const html = data.getData('text/html')
-  if (html && !/<img\b/i.test(html)) return others
-  return files
 }
 
 function readDataUrl(file: File): Promise<string> {
