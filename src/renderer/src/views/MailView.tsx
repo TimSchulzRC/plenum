@@ -996,7 +996,7 @@ export function MailView(): JSX.Element {
                     mails={conversationChildren(m, thread!, convMails[ck!]).filter((c) => !gone.has(key(c)))}
                     loading={!convMails[ck!] && !convFailed.has(ck!)}
                     failed={convFailed.has(ck!)}
-                    isOpen={(c) => !!open && open.accountId === c.accountId && open.id === c.id}
+                    isOpen={(c) => openRow === key(c)}
                     folderLabel={(c) => {
                       // Ordner nur, wenn die Mail woanders liegt als die Liste
                       const f = folderOf(c)

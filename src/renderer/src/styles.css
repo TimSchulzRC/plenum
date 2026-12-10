@@ -2994,8 +2994,15 @@ button {
   border-bottom: 1px solid var(--border);
 }
 .mail-item.conv-mail {
-  padding: 6px 14px 7px 70px;
+  padding: 0 14px 0 70px;
   border-bottom: none;
+}
+.mail-item.conv-mail .mail-main {
+  padding: 6px 0 7px;
+}
+/* Trennlinie zwischen den Mails, nur über der Textspalte */
+.mail-item.conv-mail + .mail-item.conv-mail .mail-main {
+  border-top: 1px solid var(--border);
 }
 .mail-item.conv-mail::after {
   content: '';
