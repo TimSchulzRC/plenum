@@ -7,8 +7,10 @@ import {
   agentPrompt,
   chatTitle,
   DEFAULT_AGENT_PERMISSION_MODE,
+  DEFAULT_AGENT_TITLE_MODEL,
   isAgentPermissionMode,
   plenumAllowedTools,
+  titlePrompt,
   type AgentPermissionMode,
   type AgentChat,
   type AgentChatSummary,
@@ -21,6 +23,7 @@ import {
 import type { ToolDef } from '../mcp/protocol'
 import { authStatus, agentEnv, cliInfo, SignInProcess, type SignInMethod } from './cli'
 import { AgentSession } from './session'
+import { generateTitle } from './title'
 import type { InProcessServer } from './inprocess'
 
 export interface AgentServiceDeps {
@@ -28,7 +31,7 @@ export interface AgentServiceDeps {
   // Plenums Werkzeuge, für den Kontext der Bezüge
   tools: ToolDef[]
   server: () => InProcessServer
-  settings(): { claudePath?: string; model?: string; permissionMode?: AgentPermissionMode }
+  settings(): { claudePath?: string; model?: string; titleModel?: string; permissionMode?: AgentPermissionMode }
   emitStatus(s: AgentStatus): void
   emitChats(list: AgentChatSummary[]): void
   emitItem(chatId: string, item: AgentItem): void
@@ -63,6 +66,8 @@ export class AgentService {
   private signIn?: SignInProcess
   private chats = new Map<string, AgentChat>()
   private sessions = new Map<string, AgentSession>()
+  // Laufende Anfragen an das Titelmodell, shutdown() bricht sie ab
+  private titleRequests = new Set<AbortController>()
   private saveTimers = new Map<string, NodeJS.Timeout>()
   private checking?: Promise<AgentStatus>
 
@@ -220,7 +225,8 @@ export class AgentService {
     const epoch = this.epoch
     const st = await this.getStatus()
     if (!st.cli.found || !st.cli.path) throw new Error('Claude Code ist nicht installiert')
-    const chat = (chatId && this.load(chatId)) || this.create(text, refs)
+    const existing = chatId ? this.load(chatId) : null
+    const chat = existing || this.create(text, refs)
     const user: AgentItem = { kind: 'user', id: `u-${randomUUID()}`, text, refs }
     this.upsert(chat, user)
     // Eine neue Frage öffnet einen erledigten Chat wieder, die eigene Frage ist gelesen
@@ -239,6 +245,9 @@ export class AgentService {
       session.start()
     } else if (epoch !== this.epoch) throw new Error('Der Agent wurde beendet')
     session.send(prompt)
+    // Neuer Chat: Das Titelmodell benennt ihn, während der Agent schon arbeitet. Ohne Text bleibt der
+    // Titel des angehängten Elements.
+    if (!existing && text.trim()) void this.nameChat(chat, text, refs, st.cli.path)
     this.d.emitChats(this.list())
     return chat.id
   }
@@ -258,6 +267,8 @@ export class AgentService {
     this.epoch++
     this.signIn?.cancel()
     for (const s of this.sessions.values()) s.close()
+    for (const a of this.titleRequests) a.abort()
+    this.titleRequests.clear()
     for (const [id, timer] of this.saveTimers) {
       clearTimeout(timer)
       this.save(id)
@@ -303,6 +314,26 @@ export class AgentService {
     for (const c of old) this.delete(c.id)
     this.writeIndex()
     return chat
+  }
+
+  // Titel nach dem Inhalt der ersten Frage. Scheitert das, bleibt der vorläufige aus chatTitle.
+  private async nameChat(chat: AgentChat, text: string, refs: AgentRef[], cliPath: string): Promise<void> {
+    const provisional = chat.title
+    const model = this.d.settings().titleModel || DEFAULT_AGENT_TITLE_MODEL
+    const abort = new AbortController()
+    this.titleRequests.add(abort)
+    try {
+      const title = await generateTitle({ cliPath, cwd: this.cwd(), env: await agentEnv(), model, prompt: titlePrompt(text, refs), abort })
+      // Abgebrochen, gelöscht oder anders benannt, während das Modell lief
+      if (!title || abort.signal.aborted || this.chats.get(chat.id) !== chat || chat.title !== provisional) return
+      chat.title = title
+      this.scheduleSave(chat.id)
+      this.d.emitChats(this.list())
+    } catch (e) {
+      if (!abort.signal.aborted) this.d.log('warn', `[agent] Kein Titel (${model}): ${(e as Error).message}`)
+    } finally {
+      this.titleRequests.delete(abort)
+    }
   }
 
   private upsert(chat: AgentChat, item: AgentItem): void {

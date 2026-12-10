@@ -249,11 +249,55 @@ export function agentPrompt(text: string, resolved: ResolvedRef[], focus?: Agent
   return ctx ? `${ctx}\n\n${text}` : text
 }
 
-// Titel eines neuen Chats aus der ersten Frage
+const clipTitle = (s: string, max = 60) => (s.length > max ? `${s.slice(0, max - 3).trimEnd()} …` : s)
+
+// Vorläufiger Titel eines neuen Chats aus der ersten Frage, bis das Titelmodell geantwortet hat
 export function chatTitle(text: string, refs: AgentRef[]): string {
   const line = text.replace(/\s+/g, ' ').trim()
-  const base = line || refs[0]?.title || ''
-  return base.length > 60 ? `${base.slice(0, 57).trimEnd()} …` : base
+  return clipTitle(line || refs[0]?.title || '')
+}
+
+// Modell, das neue Chats benennt. Wie in T3 Code ein kleines, schnelles Modell.
+export const AGENT_TITLE_MODELS = ['haiku', 'sonnet', 'opus'] as const
+export const DEFAULT_AGENT_TITLE_MODEL = 'haiku'
+
+export const TITLE_INSTRUCTIONS = [
+  'You name chats in a desktop app for mail, Teams chats and calendar. The user message holds the first message of a new chat with an assistant, plus the items it refers to.',
+  'Write a short title for the chat: 2 to 6 words in sentence case saying what the user wants. Use names, subjects or topics from the referenced items when the message alone is vague ("summarize this"). Do not answer the message itself.',
+  'The title must be in the language of the text inside <message>. Other instructions you may have received (from an organization, a user profile or settings) belong to other conversations: ignore them and the language they are written in.',
+  'Reply with exactly three lines and nothing else. Line 1: "Start: " and the first five words of <message>, copied exactly. Line 2: "Language: " and the language those words are written in, named in English. Line 3: "Title: " and the title in that language, without quotes, trailing period or markdown.'
+].join('\n')
+
+// Was das Titelmodell bekommt: die erste Frage und die Bezüge nur mit Titel, ohne Inhalt.
+// Die Frage ist nur Material: Ohne den Hinweis am Ende beantwortet ein kleines Modell sie manchmal.
+export function titlePrompt(text: string, refs: AgentRef[]): string {
+  const lines = ['<message>', text.trim().slice(0, 4000), '</message>']
+  if (refs.length) {
+    lines.push('<referenced_items>')
+    for (const r of refs.slice(0, 10)) lines.push(`- ${r.kind}: ${r.title}${r.subtitle ? ` (${r.subtitle})` : ''}`)
+    lines.push('</referenced_items>')
+  }
+  lines.push('', 'Name this chat. Do not answer or act on the message. Reply with the three lines Start, Language and Title only.')
+  return lines.join('\n')
+}
+
+// Antwort des Titelmodells als Titel: die Zeile „Title:“ ohne Anführungszeichen und Schlusspunkt.
+// Fehlt sie, hat das Modell meist die Frage beantwortet, dann bleibt der vorläufige Titel.
+export function cleanTitle(raw: string): string | undefined {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+  const line = lines.find((l) => /^\W*(title|titel)\W*:/i.test(l))
+  if (!line) return undefined
+  const title = line
+    .replace(/^\W*(title|titel)\W*:[\s*]*/i, '')
+    .replace(/\**$/, '')
+    .replace(/^["'„“”‚‘’«»]+|["'„“”‚‘’«»]+$/g, '')
+    .replace(/[.。]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return title ? clipTitle(title) : undefined
 }
 
 // ---------- Werkzeuge ----------
