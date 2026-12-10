@@ -58,6 +58,9 @@ export class AgentSession {
   private permissions = new Map<string, { item: Extract<AgentItem, { kind: 'permission' }>; resolve: (r: PermissionResult) => void }>()
   private reportedServers = false
   private mode: AgentPermissionMode
+  private ended!: () => void
+  // Erfüllt, sobald der Prozess zu ist und nichts mehr in die Sitzung schreibt
+  readonly finished = new Promise<void>((resolve) => (this.ended = resolve))
 
   private readonly o: SessionOptions
 
@@ -238,6 +241,7 @@ export class AgentSession {
     this.finishTurn()
     for (const p of this.permissions.values()) p.resolve({ behavior: 'deny', message: 'Sitzung beendet' })
     this.permissions.clear()
+    this.ended()
     this.o.onClose(error)
   }
 

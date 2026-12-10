@@ -35,7 +35,7 @@ import { McpServer } from './mcp/server'
 import { McpProtocol } from './mcp/protocol'
 import { createTools, SERVER_INSTRUCTIONS } from './mcp/tools'
 import { mcpAccount } from './mcp/source'
-import { mcpFilesDir, saveMcpFile } from './mcp/files'
+import { mcpFilesDir, pruneMcpFiles, saveMcpFile } from './mcp/files'
 import type { ToolDef } from './mcp/protocol'
 import { agentWorkspace, AgentService } from './agent/service'
 import { createAppTools, draftMailTool } from './agent/app-tools'
@@ -868,6 +868,12 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       analytics.track('agent_chat_done', { done })
     },
     retitleAgentChat: (id) => agent.retitle(id),
+    openAgentChatFolder: async (id) => {
+      const dir = agent.folder(id)
+      if (!dir) throw new Error('Den Chat gibt es nicht mehr')
+      const err = await shell.openPath(dir)
+      if (err) throw new Error(err)
+    },
     markAgentChatSeen: (id) => agent.markSeen(id),
     sendAgentMessage: async (chatId, text, refs, focus, files) => {
       if (!settings.agentLab) throw new Error('Der Agent ist ausgeschaltet (Einstellungen › Experimente)')
@@ -940,6 +946,9 @@ function startMcp(): void {
     log: (level, msg) => log[level](msg)
   })
   void mcp.start()
+  void pruneMcpFiles().then((gone) => {
+    if (gone.length) log.info(`[mcp] ${gone.length} alte Abrufe aus ${mcpFilesDir()} gelöscht`)
+  })
 }
 
 // Entwürfe und Öffnen in der App, für den Agenten und den MCP-Server. Ist die Oberfläche freigegeben, baut

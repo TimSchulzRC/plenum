@@ -279,6 +279,16 @@ export async function retitleChat(chatId: string): Promise<void> {
   }
 }
 
+// Ordner des Chats im Finder: Dateien, die der Nutzer gegeben hat, und was der Agent angelegt hat
+export async function openChatFolder(chatId: string): Promise<void> {
+  try {
+    await api.openAgentChatFolder(chatId)
+    track('agent_chat_folder_opened')
+  } catch {
+    if (useAgent.getState().chatId === chatId) useAgent.setState({ error: t('Der Ordner ließ sich nicht öffnen.') })
+  }
+}
+
 export async function deleteChat(chatId: string): Promise<void> {
   await api.deleteAgentChat(chatId)
   useAgent.setState((s) => {

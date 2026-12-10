@@ -425,7 +425,7 @@ test('send speichert Dateien im Arbeitsordner, prüft Grenzen und löscht sie mi
     const store = (svc as unknown as { store(id: string, u: unknown[]): Promise<{ name: string; path: string; size: number }[]> }).store.bind(svc)
     const a = await store('c1', [up('notiz.txt', 'eins'), up('../notiz.txt', 'zwei'), up('NOTIZ.txt', 'drei')])
     assert.deepEqual(a.map((f) => f.name), ['notiz.txt', 'notiz (2).txt', 'NOTIZ (3).txt'])
-    for (const f of a) assert.ok(f.path.startsWith(join(agentWorkspace(dir), 'uploads', 'c1') + '/'))
+    for (const f of a) assert.ok(f.path.startsWith(join(agentWorkspace(dir), 'chats', 'c1', 'uploads') + '/'))
     assert.equal(readFileSync(a[1].path, 'utf8'), 'zwei')
     // Zweite Nachricht im selben Chat überschreibt nichts
     const b = await store('c1', [up('notiz.txt', 'vier')])
@@ -435,8 +435,107 @@ test('send speichert Dateien im Arbeitsordner, prüft Grenzen und löscht sie mi
     await assert.rejects(svc.send(undefined, 'x', [], undefined, Array.from({ length: 11 }, (_, i) => up(`${i}.txt`, 'x'))), /Höchstens 10/)
     await assert.rejects(svc.send(undefined, 'x', [], undefined, [{ name: 'gross.bin', contentType: 'application/octet-stream', size: 1, data: Buffer.alloc(30 * 1024 * 1024 + 1).toString('base64') }]), /größer als 30 MB/)
     svc.delete('c1')
-    assert.equal(existsSync(join(agentWorkspace(dir), 'uploads', 'c1')), false)
+    assert.equal(existsSync(join(agentWorkspace(dir), 'chats', 'c1')), false)
     svc.shutdown()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// ---------- Ordner je Chat ----------
+
+// Zwei gespeicherte Chats mit Sitzung, wie nach einem Neustart
+function seedChats(dir: string, chats: { id: string; sessionId: string }[]): void {
+  mkdirSync(join(dir, 'chats'), { recursive: true })
+  writeFileSync(join(dir, 'chats.json'), JSON.stringify({ chats: chats.map((c, i) => ({ id: c.id, title: c.id, updatedAt: i + 1, running: false })) }))
+  for (const c of chats) writeFileSync(join(dir, 'chats', `${c.id}.json`), JSON.stringify({ id: c.id, title: c.id, updatedAt: 1, sessionId: c.sessionId, items: [] }))
+}
+
+test('each chat has its own folder; delete removes it, old uploads and the Claude Code session', async () => {
+  const { AgentService, agentWorkspace, agentChatFolder } = await import('../src/main/agent/service.ts')
+  const { existsSync, readFileSync } = await import('node:fs')
+  const dir = mkdtempSync(join(tmpdir(), 'plenum-agent-'))
+  const config = mkdtempSync(join(tmpdir(), 'plenum-claude-'))
+  const before = process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR = config
+  try {
+    const s1 = '11111111-1111-4111-8111-111111111111'
+    const s2 = '22222222-2222-4222-8222-222222222222'
+    seedChats(dir, [
+      { id: 'c1', sessionId: s1 },
+      { id: 'c2', sessionId: s2 }
+    ])
+    const svc = new AgentService({
+      dir,
+      tools: [],
+      server: () => {
+        throw new Error('kein Server im Test')
+      },
+      settings: () => ({}),
+      emitStatus: () => undefined,
+      emitChats: () => undefined,
+      emitItem: () => undefined,
+      openExternal: () => undefined,
+      log: () => undefined
+    })
+    // Sitzungen, wie Claude Code sie für den Arbeitsordner ablegt
+    const project = join(config, 'projects', agentWorkspace(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+    mkdirSync(join(project, s1, 'subagents'), { recursive: true })
+    const line = (sid: string) => JSON.stringify({ type: 'user', sessionId: sid, cwd: agentWorkspace(dir), message: { role: 'user', content: 'hi' } }) + '\n'
+    writeFileSync(join(project, `${s1}.jsonl`), line(s1))
+    writeFileSync(join(project, `${s2}.jsonl`), line(s2))
+
+    // Gleicher Dateiname in zwei Chats landet in zwei Ordnern
+    const f1 = svc.folder('c1')!
+    const f2 = svc.folder('c2')!
+    assert.equal(f1, agentChatFolder(dir, 'c1'))
+    assert.notEqual(f1, f2)
+    assert.equal(svc.folder('gibt-es-nicht'), null)
+    writeFileSync(join(f1, 'Angebot.txt'), 'eins')
+    writeFileSync(join(f2, 'Angebot.txt'), 'zwei')
+    // Datei aus der Zeit vor den Chat-Ordnern
+    mkdirSync(join(agentWorkspace(dir), 'uploads', 'c1'), { recursive: true })
+    writeFileSync(join(agentWorkspace(dir), 'uploads', 'c1', 'alt.txt'), 'alt')
+
+    svc.delete('c1')
+    assert.equal(existsSync(f1), false)
+    assert.equal(existsSync(join(agentWorkspace(dir), 'uploads', 'c1')), false)
+    assert.equal(readFileSync(join(f2, 'Angebot.txt'), 'utf8'), 'zwei')
+    // Die Sitzung verschwindet asynchron, die des anderen Chats bleibt
+    for (let i = 0; i < 50 && existsSync(join(project, `${s1}.jsonl`)); i++) await new Promise((r) => setTimeout(r, 20))
+    assert.equal(existsSync(join(project, `${s1}.jsonl`)), false)
+    assert.equal(existsSync(join(project, s1)), false)
+    assert.equal(existsSync(join(project, `${s2}.jsonl`)), true)
+    svc.shutdown()
+  } finally {
+    if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR = before
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(config, { recursive: true, force: true })
+  }
+})
+
+test('the system prompt names the chat folder', async () => {
+  const { chatFolderInstruction, AGENT_INSTRUCTIONS } = await import('../src/main/agent/service.ts')
+  assert.match(chatFolderInstruction('/w/chats/c1'), /This chat's folder is \/w\/chats\/c1\./)
+  assert.match(AGENT_INSTRUCTIONS, /goes in this chat's folder/)
+  assert.doesNotMatch(AGENT_INSTRUCTIONS, /goes in your working directory/)
+})
+
+test('pruneOld removes only what was not created or changed within the limit', async () => {
+  const { pruneOld } = await import('../src/main/mcp/prune.ts')
+  const { existsSync } = await import('node:fs')
+  const dir = mkdtempSync(join(tmpdir(), 'plenum-prune-'))
+  try {
+    mkdirSync(join(dir, 'datei-abc'))
+    writeFileSync(join(dir, 'datei-abc', 'Preisliste.pdf'), 'x')
+    writeFileSync(join(dir, 'kopie.txt'), 'y')
+    const week = 7 * 24 * 60 * 60_000
+    assert.deepEqual(await pruneOld(dir, week), [])
+    assert.equal(existsSync(join(dir, 'datei-abc', 'Preisliste.pdf')), true)
+    assert.deepEqual((await pruneOld(dir, week, Date.now() + week + 1000)).sort(), ['datei-abc', 'kopie.txt'])
+    assert.equal(existsSync(join(dir, 'datei-abc')), false)
+    assert.deepEqual(await pruneOld(join(dir, 'fehlt'), week), [])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

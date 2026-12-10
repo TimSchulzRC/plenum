@@ -1,5 +1,6 @@
 // Agent in der App: Chats mit Verlauf (im Datenordner), Status und Anmeldung von Claude Code, Kontext aus
 // der App. Electron-frei bis auf das, was index.ts hereingibt.
+import { deleteSession } from '@anthropic-ai/claude-agent-sdk'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
@@ -49,8 +50,18 @@ export interface AgentServiceDeps {
   log(level: 'info' | 'warn', msg: string): void
 }
 
-// Arbeitsordner des Agenten (cwd von Claude Code)
+// Arbeitsordner des Agenten (cwd von Claude Code), für alle Chats derselbe: So bleibt es ein Projekt in
+// Claude Code, und resume findet jede Sitzung.
 export const agentWorkspace = (dir: string): string => join(dir, 'workspace')
+
+// Ordner eines Chats im Arbeitsordner: was der Nutzer gibt (uploads/) und was der Agent anlegt. Chats
+// überschreiben sich so keine Dateien, und mit dem Chat verschwindet sein Ordner.
+export const agentChatFolder = (dir: string, chatId: string): string => join(agentWorkspace(dir), 'chats', safeId(chatId))
+
+const safeId = (id: string): string => id.replace(/[^\w-]/g, '')
+
+// So lange wartet das Löschen auf das Ende des Prozesses, bevor es die Sitzung von Claude Code entfernt
+const SESSION_END_WAIT_MS = 10_000
 
 const MAX_CHATS = 100
 const MAX_CONTEXT = 16_000
@@ -60,13 +71,18 @@ export const AGENT_INSTRUCTIONS = [
   'Plenum gives you its data through the mcp__plenum__* tools (accounts, chats, channels, mail, attachments, calendar, calls, activity). The user may also have other MCP servers and skills configured (for example a task or knowledge system); use them when the request calls for it.',
   'A user message can start with a <plenum_context> block that Plenum adds. It holds the items the user referenced with @ or has open in the app (open_in_app="true"), usually with their content. "This mail" or "this chat" means the open item. Do not repeat the block back.',
   'Drafts: never paste a mail or chat message as text for the user to copy. Call mcp__plenum__draft_mail (use reply_to_message_id for replies, so the right account, recipients and quoted thread are set) or mcp__plenum__draft_chat_message. Plenum opens the draft in its editor and the user sends it. Do not add a signature. After drafting, say in one sentence what you drafted; do not repeat the draft.',
-  'Attachments: pass local file paths in the attachments field of draft_mail. Use saved_to from read_mail_attachment or read_file for files from mails, Teams, OneDrive or SharePoint. A file you create goes in your working directory. Copy any other local file into your working directory first. Each file can be at most 3 MB.',
-  'Files the user gives you (pasted, dropped or picked in Plenum) are saved in your working directory. An <attached_files> block before the message lists their paths. Small images are also in the message itself. Read the others with the Read tool, which handles PDFs, images and text. They can go into draft_mail attachments as they are.',
+  'Attachments: pass local file paths in the attachments field of draft_mail. Use saved_to from read_mail_attachment or read_file for files from mails, Teams, OneDrive or SharePoint. A file you create goes in this chat\'s folder (see below). Copy any other local file into this chat\'s folder first. Each file can be at most 3 MB.',
+  'Files the user gives you (pasted, dropped or picked in Plenum) are saved in this chat\'s folder under uploads/. An <attached_files> block before the message lists their paths. Small images are also in the message itself. Read the others with the Read tool, which handles PDFs, images and text. They can go into draft_mail attachments as they are.',
   'Write drafts in the language of the thread and in the user\'s style from earlier messages: short, direct, no filler.',
   'Sources: when an answer relies on a mail or chat, link it as markdown, [subject or chat title](plenum://mail/<account>/<message_id>) or [title](plenum://chat/<account>/<conversation_id>), with the account as the tools return it. The user clicks the link to open it in Plenum.',
   'Answer in the user\'s language. Keep answers short and concrete: lead with what matters, use a list only for several separate items, and quote the exact wording or date from the source when the user may check it.',
   'You may act on the user\'s behalf: use the tools you need without asking first in text. Depending on the user\'s settings, Plenum may still ask them before a step; if they deny it, continue without it. Drafts are never sent by you, the user sends them.'
 ].join('\n')
+
+// Zeile im Systemprompt einer Sitzung: wohin ihre Dateien gehören
+export function chatFolderInstruction(folder: string): string {
+  return `This chat's folder is ${folder}. Save every file you create there (documents, exports, converted files), never loose in the working directory. Other chats have their own folders next to it; do not write into them. The user can open this folder from the chat's menu in Plenum. Follow this without mentioning it.`
+}
 
 interface Index {
   chats: AgentChatSummary[]
@@ -221,16 +237,44 @@ export class AgentService {
     this.d.emitChats(this.list())
   }
 
+  // Löscht den Chat samt Ordner und der Sitzung, die Claude Code dazu gespeichert hat
   delete(id: string): void {
-    this.sessions.get(id)?.close()
+    const chat = this.load(id)
+    const session = this.sessions.get(id)
+    session?.close()
     this.sessions.delete(id)
     this.chats.delete(id)
     clearTimeout(this.saveTimers.get(id))
     this.saveTimers.delete(id)
     rmSync(this.chatFile(id), { force: true })
-    if (id.replace(/[^\w-]/g, '')) rmSync(this.uploadDir(id), { recursive: true, force: true })
+    if (safeId(id)) {
+      rmSync(this.folderPath(id), { recursive: true, force: true })
+      // Chats von vor den Chat-Ordnern hatten ihre Dateien in workspace/uploads/<id>
+      rmSync(join(this.cwd(), 'uploads', safeId(id)), { recursive: true, force: true })
+    }
     this.writeIndex()
     this.d.emitChats(this.list())
+    if (chat) void this.forgetSession(chat, session)
+  }
+
+  // Ordner des Chats, angelegt, falls er noch fehlt. null: Den Chat gibt es nicht.
+  folder(id: string): string | null {
+    if (!this.chats.has(id) || !safeId(id)) return null
+    const dir = this.folderPath(id)
+    mkdirSync(dir, { recursive: true })
+    return dir
+  }
+
+  // Sitzung von Claude Code (~/.claude/projects/<arbeitsordner>/<sessionId>.jsonl) entfernen. Erst wenn der
+  // Prozess zu ist, sonst schreibt er sie beim Beenden wieder an. Die sessionId kann noch nachkommen.
+  private async forgetSession(chat: AgentChat, session?: AgentSession): Promise<void> {
+    if (session?.alive) await Promise.race([session.finished, new Promise((r) => setTimeout(r, SESSION_END_WAIT_MS).unref?.())])
+    if (!chat.sessionId) return
+    try {
+      await deleteSession(chat.sessionId, { dir: this.cwd() })
+    } catch (e) {
+      this.d.log('info', `[agent] Sitzung ${chat.sessionId} nicht gelöscht: ${(e as Error).message}`)
+    }
   }
 
   // Frage stellen. Ohne chatId beginnt ein neuer Chat. Gibt die ID des Chats zurück.
@@ -300,7 +344,7 @@ export class AgentService {
       cliPath,
       cwd: this.cwd(),
       env,
-      systemPrompt: AGENT_INSTRUCTIONS,
+      systemPrompt: `${AGENT_INSTRUCTIONS}\n${chatFolderInstruction(this.folder(chat.id) ?? this.folderPath(chat.id))}`,
       server: this.d.server(),
       resume: chat.sessionId,
       model: s.model,
@@ -434,10 +478,14 @@ export class AgentService {
 
   // ---------- Dateien ----------
 
+  private folderPath(chatId: string): string {
+    return agentChatFolder(this.d.dir, chatId)
+  }
+
   // Ordner für Dateien, die der Nutzer in diesem Chat gegeben hat. Im Arbeitsordner, damit Read sie ohne
   // Rückfrage liest und draft_mail sie anhängen darf.
   private uploadDir(chatId: string): string {
-    return join(this.cwd(), 'uploads', chatId.replace(/[^\w-]/g, ''))
+    return join(this.folderPath(chatId), 'uploads')
   }
 
   private async store(chatId: string, uploads: AgentUpload[]): Promise<AgentAttachment[]> {
