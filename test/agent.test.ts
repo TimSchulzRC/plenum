@@ -560,6 +560,18 @@ test('a chat deleted while send loads its references starts no session', async (
   }
 })
 
+test('a session whose start fails counts as ended', async () => {
+  const { AgentSession } = await import('../src/main/agent/session.ts')
+  const s = new AgentSession({ cliPath: '/bin/false', cwd: tmpdir(), env: {}, systemPrompt: '', server: {} as never, permissionMode: 'auto', allowedTools: [], onItem: () => undefined, onSessionId: () => undefined, onIdle: () => undefined, onClose: () => undefined, log: () => undefined })
+  // Wie ein synchroner Fehler beim Start (spawn E2BIG)
+  ;(s as unknown as { begin(): void }).begin = () => {
+    throw new Error('spawn E2BIG')
+  }
+  assert.throws(() => s.start(), /E2BIG/)
+  assert.equal(s.alive, false)
+  assert.equal(await Promise.race([s.finished.then(() => 'ended'), new Promise((r) => setTimeout(() => r('pending'), 200))]), 'ended')
+})
+
 test('the system prompt names the chat folder', async () => {
   const { chatFolderInstruction, AGENT_INSTRUCTIONS } = await import('../src/main/agent/service.ts')
   assert.match(chatFolderInstruction('/w/chats/c1'), /This chat's folder is \/w\/chats\/c1\./)

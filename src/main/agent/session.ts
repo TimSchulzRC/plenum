@@ -88,6 +88,17 @@ export class AgentSession {
   }
 
   start(): void {
+    try {
+      this.begin()
+    } catch (e) {
+      // Scheitert schon der Start, gibt es keinen Prozess und keine Schleife, die das Ende meldet
+      this.closed = true
+      if (!this.child) this.exited()
+      throw e
+    }
+  }
+
+  private begin(): void {
     const input = this.input()
     this.q = query({
       prompt: input,
