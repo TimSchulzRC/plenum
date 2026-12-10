@@ -60,8 +60,9 @@ export const agentChatFolder = (dir: string, chatId: string): string => join(age
 
 const safeId = (id: string): string => id.replace(/[^\w-]/g, '')
 
-// So lange wartet das Löschen auf das Ende des Prozesses, bevor es die Sitzung von Claude Code entfernt
-const SESSION_END_WAIT_MS = 10_000
+// So lange wartet das Löschen höchstens auf das Ende des Prozesses. Abgebrochen ist er nach wenigen Sekunden
+// beendet, die Frist greift nur, wenn er nie gestartet ist.
+const SESSION_END_WAIT_MS = 30_000
 
 const MAX_CHATS = 100
 const MAX_CONTEXT = 16_000
@@ -237,24 +238,20 @@ export class AgentService {
     this.d.emitChats(this.list())
   }
 
-  // Löscht den Chat samt Ordner und der Sitzung, die Claude Code dazu gespeichert hat
+  // Löscht den Chat. Ordner und die Sitzung, die Claude Code dazu gespeichert hat, folgen, sobald der Prozess
+  // beendet ist (forgetFiles).
   delete(id: string): void {
     const chat = this.load(id)
     const session = this.sessions.get(id)
-    session?.close()
+    session?.close(true)
     this.sessions.delete(id)
     this.chats.delete(id)
     clearTimeout(this.saveTimers.get(id))
     this.saveTimers.delete(id)
     rmSync(this.chatFile(id), { force: true })
-    if (safeId(id)) {
-      rmSync(this.folderPath(id), { recursive: true, force: true })
-      // Chats von vor den Chat-Ordnern hatten ihre Dateien in workspace/uploads/<id>
-      rmSync(join(this.cwd(), 'uploads', safeId(id)), { recursive: true, force: true })
-    }
     this.writeIndex()
     this.d.emitChats(this.list())
-    if (chat) void this.forgetSession(chat, session)
+    void this.forgetFiles(id, chat, session)
   }
 
   // Ordner des Chats, angelegt, falls er noch fehlt. null: Den Chat gibt es nicht.
@@ -265,11 +262,17 @@ export class AgentService {
     return dir
   }
 
-  // Sitzung von Claude Code (~/.claude/projects/<arbeitsordner>/<sessionId>.jsonl) entfernen. Erst wenn der
-  // Prozess zu ist, sonst schreibt er sie beim Beenden wieder an. Die sessionId kann noch nachkommen.
-  private async forgetSession(chat: AgentChat, session?: AgentSession): Promise<void> {
-    if (session?.alive) await Promise.race([session.finished, new Promise((r) => setTimeout(r, SESSION_END_WAIT_MS).unref?.())])
-    if (!chat.sessionId) return
+  // Ordner des Chats und seine Sitzung bei Claude Code (~/.claude/projects/<arbeitsordner>/<sessionId>.jsonl)
+  // entfernen. Erst wenn der Prozess beendet ist, sonst legt er beides beim Beenden wieder an. Die sessionId
+  // kann bis dahin noch nachkommen.
+  private async forgetFiles(id: string, chat: AgentChat | null, session?: AgentSession): Promise<void> {
+    if (session) await Promise.race([session.finished, new Promise((r) => setTimeout(r, SESSION_END_WAIT_MS).unref?.())])
+    if (safeId(id)) {
+      rmSync(this.folderPath(id), { recursive: true, force: true })
+      // Chats von vor den Chat-Ordnern hatten ihre Dateien in workspace/uploads/<id>
+      rmSync(join(this.cwd(), 'uploads', safeId(id)), { recursive: true, force: true })
+    }
+    if (!chat?.sessionId) return
     try {
       await deleteSession(chat.sessionId, { dir: this.cwd() })
     } catch (e) {
@@ -293,6 +296,7 @@ export class AgentService {
     chat.done = undefined
     chat.seenAt = chat.updatedAt
     const resolved = await this.resolve(refs)
+    this.checkExists(chat)
     const prompt = agentPrompt(text, resolved, focus, files)
     const images: SessionImage[] = uploads
       .filter((u) => INLINE_IMAGE_TYPES.includes(u.contentType) && u.size <= MAX_INLINE_IMAGE_BYTES)
@@ -303,16 +307,23 @@ export class AgentService {
     if (!session?.alive) {
       const env = await agentEnv()
       if (epoch !== this.epoch) throw new Error('Der Agent wurde beendet')
+      this.checkExists(chat)
       session = this.session(chat, st.cli.path, env)
       this.sessions.set(chat.id, session)
       session.start()
     } else if (epoch !== this.epoch) throw new Error('Der Agent wurde beendet')
+    else this.checkExists(chat)
     session.send(prompt, images)
     // Neuer Chat: Das Titelmodell benennt ihn, während der Agent schon arbeitet. Ohne Text bleibt der
     // Titel des angehängten Elements.
     if (!existing && text.trim()) void this.nameChat(chat, text, refs, st.cli.path, files)
     this.d.emitChats(this.list())
     return chat.id
+  }
+
+  // Gelöscht, während send noch lud: keine Sitzung mehr starten
+  private checkExists(chat: AgentChat): void {
+    if (this.chats.get(chat.id) !== chat) throw new Error('Den Chat gibt es nicht mehr')
   }
 
   async stop(chatId: string): Promise<void> {

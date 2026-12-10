@@ -2,6 +2,7 @@
 // offen (Eingaben über eine Warteschlange), nach einer Weile Ruhe geht er zu und setzt beim nächsten Mal
 // mit resume fort. Übersetzt die Nachrichten des SDK in Einträge für den Verlauf (AgentItem).
 import { query, type CanUseTool, type PermissionResult, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { AGENT_SERVER, sdkPermissionMode, toolLabel, toolNeedsPermission, type AgentItem, type AgentPermissionAnswer, type AgentPermissionMode } from '@shared/agent'
 import { t } from '@shared/i18n'
@@ -58,9 +59,10 @@ export class AgentSession {
   private permissions = new Map<string, { item: Extract<AgentItem, { kind: 'permission' }>; resolve: (r: PermissionResult) => void }>()
   private reportedServers = false
   private mode: AgentPermissionMode
-  private ended!: () => void
-  // Erfüllt, sobald der Prozess zu ist und nichts mehr in die Sitzung schreibt
-  readonly finished = new Promise<void>((resolve) => (this.ended = resolve))
+  private exited!: () => void
+  // Erfüllt, sobald der Prozess von Claude Code beendet ist und nichts mehr schreibt. Das SDK meldet das Ende
+  // der Nachrichten schon vorher, nach einem Abbruch läuft der Prozess noch kurz weiter.
+  readonly finished = new Promise<void>((resolve) => (this.exited = resolve))
 
   private readonly o: SessionOptions
 
@@ -105,9 +107,19 @@ export class AgentSession {
         canUseTool: this.canUseTool,
         // Rückfragen stellt der Agent als Text, Planungsmodus gibt es hier nicht
         disallowedTools: ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode'],
-        stderr: (d) => {
-          const line = d.trim()
-          if (line) this.o.log('warn', `[agent] ${line.slice(0, 500)}`)
+        // Selbst gestartet, um das echte Ende des Prozesses zu sehen (finished)
+        spawnClaudeCodeProcess: (o) => {
+          const child = spawn(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+          child.stderr.on('data', (d: Buffer) => {
+            const line = d.toString().trim()
+            if (line) this.o.log('warn', `[agent] ${line.slice(0, 500)}`)
+          })
+          child.on('exit', () => this.exited())
+          // Startet er gar nicht, kommt kein exit
+          child.on('error', () => {
+            if (child.exitCode === null && child.pid === undefined) this.exited()
+          })
+          return child
         }
       }
     })
@@ -187,10 +199,12 @@ export class AgentSession {
     p.resolve(answer === 'deny' ? { behavior: 'deny', message: 'Der Nutzer hat das nicht erlaubt.' } : { behavior: 'allow' })
   }
 
-  close(): void {
+  // now: nicht erst die laufende Antwort zu Ende bringen (der Chat wird gelöscht)
+  close(now = false): void {
     if (this.closed) return
     this.push(null)
-    setTimeout(() => this.abort.abort(), 5000).unref?.()
+    if (now) this.abort.abort()
+    else setTimeout(() => this.abort.abort(), 5000).unref?.()
   }
 
   private push(m: SDKUserMessage | null): void {
@@ -241,7 +255,6 @@ export class AgentSession {
     this.finishTurn()
     for (const p of this.permissions.values()) p.resolve({ behavior: 'deny', message: 'Sitzung beendet' })
     this.permissions.clear()
-    this.ended()
     this.o.onClose(error)
   }
 

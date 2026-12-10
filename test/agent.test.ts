@@ -515,6 +515,36 @@ test('each chat has its own folder; delete removes it, old uploads and the Claud
   }
 })
 
+test('a chat deleted while send loads its references starts no session', async () => {
+  const { AgentService } = await import('../src/main/agent/service.ts')
+  const dir = mkdtempSync(join(tmpdir(), 'plenum-agent-'))
+  try {
+    let started = 0
+    const svc = new AgentService({
+      dir,
+      // Der Nutzer löscht den Chat, während get_mail lädt
+      tools: [{ name: 'get_mail', description: '', inputSchema: { type: 'object' }, run: async () => { for (const c of svc.list()) svc.delete(c.id); return { content: [{ type: 'text', text: 'mail' }] } } }] as never,
+      server: () => {
+        started++
+        throw new Error('kein Server im Test')
+      },
+      settings: () => ({}),
+      emitStatus: () => undefined,
+      emitChats: () => undefined,
+      emitItem: () => undefined,
+      openExternal: () => undefined,
+      log: () => undefined
+    })
+    ;(svc as unknown as { getStatus(): Promise<unknown> }).getStatus = async () => ({ cli: { found: true, path: '/bin/false' } })
+    await assert.rejects(svc.send(undefined, 'Antworte', [{ kind: 'mail', id: 'm1', accountId: 'a1', title: 'Mail' }]), /gibt es nicht mehr/)
+    assert.equal(started, 0)
+    assert.deepEqual(svc.list(), [])
+    svc.shutdown()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('the system prompt names the chat folder', async () => {
   const { chatFolderInstruction, AGENT_INSTRUCTIONS } = await import('../src/main/agent/service.ts')
   assert.match(chatFolderInstruction('/w/chats/c1'), /This chat's folder is \/w\/chats\/c1\./)
