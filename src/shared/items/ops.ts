@@ -20,8 +20,9 @@ import {
   type Value
 } from './model'
 import { t } from '../i18n'
-import { fieldName, optionName, typeName } from './system'
-import { ValueError, coerceValue, type ResolveContext } from './values'
+import { F, fieldName, optionName, typeName } from './system'
+import { ValueError, coerceValue, personEmails, type ResolveContext } from './values'
+import { companyForEmails } from './companies'
 
 export interface OpsContext {
   now: number
@@ -133,8 +134,13 @@ export interface ItemResult {
 export function createItem(ctx: OpsContext, input: NewItem, by: string): ItemResult {
   const type = liveType(ctx, input.type)
   const title = cleanTitle(input.title)
-  if (!title) throw new ValueError(type.system === 'person' ? 'Der Name fehlt' : 'Der Titel fehlt')
+  if (!title) throw new ValueError(type.system === 'person' || type.system === 'company' ? 'Der Name fehlt' : 'Der Titel fehlt')
   const { values, mirrors } = applyValues(ctx, type, {}, input.values ?? undefined)
+  // Eine neue Person bekommt die Firma, zu deren Domain ihre Mailadresse passt, solange niemand eine angibt
+  if (type.system === 'person' && !(F.company in (input.values ?? {})) && type.fields.some((f) => f.id === F.company && f.kind === 'relation')) {
+    const company = companyForEmails(ctx, personEmails({ values } as Item))
+    if (company) values[F.company] = [company.id]
+  }
   // Neue Einträge beginnen offen
   const sf = statusField(type)
   if (sf && values[sf.id] == null) {
@@ -168,7 +174,7 @@ export function updateItem(ctx: OpsContext, current: Item, patch: ItemPatch, by:
   const next: Item = { ...current, values: { ...current.values } }
   if (patch.title !== undefined) {
     const title = cleanTitle(patch.title)
-    if (!title) throw new ValueError(type.system === 'person' ? 'Der Name darf nicht leer sein' : 'Der Titel darf nicht leer sein')
+    if (!title) throw new ValueError(type.system === 'person' || type.system === 'company' ? 'Der Name darf nicht leer sein' : 'Der Titel darf nicht leer sein')
     if (title !== current.title) diff.title = [current.title, title]
     next.title = title
   }

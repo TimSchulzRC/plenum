@@ -193,7 +193,7 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 
 ### Aufgaben, Projekte und Personen
 
-Nur mit dem Experiment. Typ ist `task`, `project`, `person` oder `custom` für eigene Datenbanken, nie deren Name. Titel, Werte, Feldnamen und Namen von Personen gehen nie raus. Ungültige Eingaben (etwa ein unbekannter Status) zählen als `api_call_failed`, ohne Fehlerbericht, denn ihre Meldung nennt oft Titel oder Werte.
+Nur mit dem Experiment. Typ ist `task`, `project`, `person`, `company` oder `custom` für eigene Datenbanken, nie deren Name. Titel, Werte, Feldnamen und Namen von Personen gehen nie raus. Ungültige Eingaben (etwa ein unbekannter Status) zählen als `api_call_failed`, ohne Fehlerbericht, denn ihre Meldung nennt oft Titel oder Werte.
 
 | Ereignis | Wann | Eigenschaften |
 | --- | --- | --- |

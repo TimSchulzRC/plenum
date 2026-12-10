@@ -8,7 +8,7 @@ import type { Item, ItemPatch, ItemsUpdate, LastContact, NewItem, SourceRef, Typ
 import type { MailAddress, Message } from '@shared/types'
 import type { TypeOp } from '@shared/items/ops'
 import { itemSource, myPersonIds, type ItemSource } from '@shared/items/query'
-import { F, PERSON, PROJECT, TASK } from '@shared/items/system'
+import { COMPANY, F, PERSON, PROJECT, TASK } from '@shared/items/system'
 import { findPerson } from '@shared/items/values'
 import { api, onEvent } from '../api'
 import { track } from '../analytics'
@@ -146,7 +146,7 @@ export function useMe(src: ItemSource): string[] {
 
 // Rolle für Nutzungsdaten: eingebaut oder eigene Datenbank, nie ihr Name
 export function typeKind(typeId: string | undefined): string {
-  return typeId === TASK || typeId === PROJECT || typeId === PERSON ? typeId : 'custom'
+  return typeId === TASK || typeId === PROJECT || typeId === PERSON || typeId === COMPANY ? typeId : 'custom'
 }
 
 // ---------- Hinweise ----------

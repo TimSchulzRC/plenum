@@ -4,9 +4,9 @@ import { Button, Dropdown, Input, Option, Tooltip } from '@fluentui/react-compon
 import { Add16Regular, Add20Regular, ArrowDown12Regular, ArrowUp12Regular, Board20Regular, Search20Regular, Settings20Regular, Table20Regular, TextBulletListLtr20Regular } from '@fluentui/react-icons'
 import { useEffect, useMemo, useState, type DragEvent } from 'react'
 import { t } from '@shared/i18n'
-import { statusField, type FieldDef, type Item, type LastContact, type StatusGroup, type TypeDef } from '@shared/items/model'
+import { asList, statusField, type FieldDef, type Item, type LastContact, type StatusGroup, type TypeDef } from '@shared/items/model'
 import { groupableFields, groupItems, matches, sortItems, type Group, type ItemSource, type Sort } from '@shared/items/query'
-import { F, PERSON, TASK, fieldName, titleName, typeName, typeSingular } from '@shared/items/system'
+import { COMPANY, F, PERSON, TASK, fieldName, titleName, typeName, typeSingular } from '@shared/items/system'
 import { track } from '../../analytics'
 import { openDatabase, openNewItem, selectItem, updateItem, useItems, useItemSource } from '../../lib/items'
 import { listTime } from '../../lib/format'
@@ -29,7 +29,7 @@ const STATUS_GROUPS: Record<StatusFilter, StatusGroup[]> = { open: ['todo', 'act
 function defaults(type: TypeDef): ViewPrefs {
   const status = statusField(type)
   if (type.id === TASK) return { layout: 'list', status: 'open', group: '', sort: { key: F.due } }
-  if (type.id === PERSON) return { layout: 'list', status: 'all', group: '', sort: { key: 'title' } }
+  if (type.id === PERSON || type.id === COMPANY) return { layout: 'list', status: 'all', group: '', sort: { key: 'title' } }
   return { layout: 'list', status: status ? 'open' : 'all', group: '', sort: { key: 'updated', desc: true } }
 }
 
@@ -219,7 +219,13 @@ function Board({ src, type, field, items, selected, readOnly }: { src: ItemSourc
     const id = e.dataTransfer.getData('application/x-plenum-item')
     const item = id ? src.item(id) : undefined
     if (!item || g.value === undefined) return
-    void updateItem(item.id, { values: { [field.id]: g.value } }).catch(() => undefined)
+    // Mehrfachauswahl: Die Option der Spalte, aus der die Karte kommt, weicht der neuen, die anderen bleiben
+    let value = g.value
+    if (field.kind === 'select' && field.multiple && g.value != null) {
+      const from = e.dataTransfer.getData('application/x-plenum-from')
+      value = [...new Set([...asList(item.values[field.id]).filter((o) => o !== from), ...asList(g.value)])]
+    }
+    void updateItem(item.id, { values: { [field.id]: value } }).catch(() => undefined)
     track('item_moved_on_board', { kind: field.kind })
   }
   return (
@@ -259,6 +265,7 @@ function Board({ src, type, field, items, selected, readOnly }: { src: ItemSourc
                 draggable={!readOnly}
                 onDragStart={(e) => {
                   e.dataTransfer.setData('application/x-plenum-item', x.id)
+                  e.dataTransfer.setData('application/x-plenum-from', g.key)
                   e.dataTransfer.effectAllowed = 'move'
                 }}
               >

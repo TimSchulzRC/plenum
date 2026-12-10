@@ -1,5 +1,5 @@
-// Letzte Mails, Chats und Termine mit einer Person aus allen Konten, für die Personenseite und das
-// berechnete Feld „Letzter Kontakt“. Liest nur. Ohne Electron, damit `pnpm test` es mit Testkonten prüft.
+// Letzte Mails, Chats und Termine mit einer Person aus allen Konten, für die Personen- und Firmenseite und
+// das berechnete Feld „Letzter Kontakt“. Liest nur. Ohne Electron, damit `pnpm test` es mit Testkonten prüft.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { asMicrosoft, type Item, type LastContact, type PersonActivity } from '@shared/items/model'
@@ -18,6 +18,8 @@ const MAX_ATTENDEES = 12
 const FRESH = 6 * 60 * 60_000
 // Höchstens so viele Personen je Durchlauf nachsehen
 const PER_RUN = 25
+// Auf der Firmenseite so viele ihrer Personen fragen, die mit dem jüngsten Kontakt zuerst
+const PER_COMPANY = 6
 
 export interface ContactDeps {
   accounts(): McpAccount[]
@@ -154,6 +156,29 @@ export class PersonContacts {
     out.events = out.events.slice(0, 12)
     if (errors.length) out.errors = errors
     if (!off()) this.remember(person.id, out.lastContact ?? { at: 0, kind: 'mail', checkedAt: now })
+    return out
+  }
+
+  // Mails, Chats und Termine mit den Personen einer Firma, zusammengeführt
+  async companyActivity(people: Item[]): Promise<PersonActivity> {
+    const ask = people
+      .filter((p) => personEmails(p).length || asMicrosoft(p.values[F.microsoft])?.mri)
+      .sort((x, y) => (this.cache.get(y.id)?.at ?? 0) - (this.cache.get(x.id)?.at ?? 0))
+      .slice(0, PER_COMPANY)
+    const all = await Promise.all(ask.map((p) => this.activity(p)))
+    const out: PersonActivity = { mails: [], chats: [], events: [] }
+    const errors = new Set<string>()
+    for (const a of all) {
+      for (const m of a.mails) if (!out.mails.some((x) => x.id === m.id)) out.mails.push(m)
+      for (const c of a.chats) if (!out.chats.some((x) => x.conversationId === c.conversationId)) out.chats.push(c)
+      for (const e of a.events) if (!out.events.some((x) => x.id === e.id)) out.events.push(e)
+      if (a.lastContact?.at && (!out.lastContact || a.lastContact.at > out.lastContact.at)) out.lastContact = a.lastContact
+      for (const e of a.errors ?? []) errors.add(e)
+    }
+    out.mails = out.mails.sort((x, y) => y.at - x.at).slice(0, 10)
+    out.chats = out.chats.sort((x, y) => y.at - x.at).slice(0, 8)
+    out.events = out.events.sort((x, y) => y.start - x.start).slice(0, 12)
+    if (errors.size) out.errors = [...errors]
     return out
   }
 

@@ -1,13 +1,16 @@
-// Ein Eintrag rechts neben der Liste: Titel, Felder, Beschreibung als Markdown, bei Personen die letzten
-// Mails, Chats und Termine, unten der Verlauf mit Herkunft jeder Änderung.
+// Ein Eintrag rechts neben der Liste: Titel, Felder, Beschreibung als Markdown, bei Personen und Firmen die
+// letzten Mails, Chats und Termine, bei Projekten die Beteiligten nach Firma, unten der Verlauf mit Herkunft
+// jeder Änderung.
 import { Button, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner, Tooltip } from '@fluentui/react-components'
 import { Add16Regular, ArrowUndo16Regular, Calendar16Regular, Chat16Regular, Delete20Regular, Dismiss20Regular, Mail16Regular, MoreHorizontal20Regular } from '@fluentui/react-icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { asList, optionById, type Change, type FieldDef, type Item, type PersonActivity, type TypeDef, type Value } from '@shared/items/model'
 import { readValue } from '@shared/items/ops'
-import { personTasks, type ItemSource } from '@shared/items/query'
-import { F, PERSON, TASK, fieldName, optionName, titleName, typeSingular } from '@shared/items/system'
+import { companyTasks, personTasks, projectParties, type ItemSource } from '@shared/items/query'
+import { companyDomains, companyPeople, unassignedPeople } from '@shared/items/companies'
+import { COMPANY, F, PERSON, PROJECT, TASK, fieldName, optionName, titleName, typeSingular } from '@shared/items/system'
+import { personEmails } from '@shared/items/values'
 import { originLabel, isAgentOrigin } from '@shared/items/origin'
 import { api } from '../../api'
 import { applyNavigate, useStore } from '../../store'
@@ -17,7 +20,7 @@ import { listTime, messageTime } from '../../lib/format'
 import { agentMarkdownHtml } from '../AgentPanel'
 import { openAgentHref } from '../../lib/agent'
 import { FieldEditor } from './FieldEditor'
-import { ItemRow, typeIcon } from './parts'
+import { Initials, ItemRow, ToneBadge, optionTone, typeIcon } from './parts'
 
 export function ItemPanel({ id }: { id: string }): JSX.Element | null {
   const src = useItemSource()
@@ -87,6 +90,8 @@ export function ItemPanel({ id }: { id: string }): JSX.Element | null {
         </div>
         <BodyEditor key={`body-${item.id}`} item={item} readOnly={readOnly} />
         {type.id === PERSON && <PersonSections src={src} person={item} />}
+        {type.id === COMPANY && <CompanySections src={src} company={item} readOnly={readOnly} />}
+        {type.id === PROJECT && <ProjectParties src={src} project={item} />}
         <History item={item} type={type} />
       </div>
     </aside>
@@ -204,27 +209,7 @@ function BodyEditor({ item, readOnly }: { item: Item; readOnly: boolean }): JSX.
 
 function PersonSections({ src, person }: { src: ItemSource; person: Item }): JSX.Element {
   const { waiting } = useMemo(() => personTasks(src, person.id), [src, person.id])
-  const [activity, setActivity] = useState<PersonActivity | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
   const emails = asList(person.values[F.emails]).join(',')
-  useEffect(() => {
-    let alive = true
-    setLoading(true)
-    setError(null)
-    api
-      .personActivity(person.id)
-      .then((a) => alive && setActivity(a))
-      .catch((e) => alive && setError(ipcErrorText(e)))
-      .finally(() => alive && setLoading(false))
-    return () => {
-      alive = false
-    }
-  }, [person.id, emails])
-  const accounts = useStore((s) => s.accounts)
-  const now = Date.now()
-  const upcoming = activity?.events.filter((e) => e.start > now).reverse() ?? []
-  const past = activity?.events.filter((e) => e.start <= now) ?? []
   return (
     <>
       {waiting.length > 0 && (
@@ -235,50 +220,170 @@ function PersonSections({ src, person }: { src: ItemSource; person: Item }): JSX
           ))}
         </div>
       )}
-      <div className="work-person-section">
-        <div className="work-section-title">
-          {t('Mails, Chats und Termine')}
-          {loading && <Spinner size="extra-tiny" />}
-        </div>
-        {!emails && !loading && <div className="work-plain muted">{t('Mit einer Mailadresse zeigt Plenum hier die letzten Mails, Chats und Termine mit dieser Person.')}</div>}
-        {error && <div className="work-plain muted">{error}</div>}
-        {activity && (
-          <div className="work-activity">
-            {upcoming.slice(0, 3).map((e) => (
-              <button key={`e-${e.id}`} className="work-activity-row" onClick={() => useStore.getState().showInCalendar(e.start)}>
-                <Calendar16Regular />
-                <span className="name">{e.subject}</span>
-                <span className="when upcoming">{messageTime(e.start)}</span>
-              </button>
-            ))}
-            {activity.mails.slice(0, 5).map((m) => (
-              <button key={`m-${m.id}`} className="work-activity-row" onClick={() => applyNavigate({ accountId: m.accountId, view: 'mail', mailId: m.id })}>
-                <Mail16Regular />
-                <span className="name">{m.subject || t('(Kein Betreff)')}</span>
-                <span className="when">{listTime(m.at)}</span>
-              </button>
-            ))}
-            {activity.chats.slice(0, 4).map((c) => (
-              <button key={`c-${c.conversationId}`} className="work-activity-row" title={c.last} onClick={() => applyNavigate({ accountId: c.accountId, view: 'chat', conversationId: c.conversationId })}>
-                <Chat16Regular />
-                <span className="name">{c.title}</span>
-                <span className="when">{listTime(c.at)}</span>
-              </button>
-            ))}
-            {past.slice(0, 3).map((e) => (
-              <button key={`p-${e.id}`} className="work-activity-row" onClick={() => useStore.getState().showInCalendar(e.start)}>
-                <Calendar16Regular />
-                <span className="name">{e.subject}</span>
-                <span className="when">{listTime(e.start)}</span>
-              </button>
-            ))}
-            {!activity.mails.length && !activity.chats.length && !activity.events.length && !!emails && <div className="work-plain muted">{t('Nichts gefunden.')}</div>}
-            {activity.errors?.length ? <div className="work-plain muted">{t('Nicht alle Konten waren erreichbar.')}</div> : null}
-            {accounts.length > 1 && <div className="work-plain muted small">{t('Aus allen Konten')}</div>}
-          </div>
-        )}
-      </div>
+      <Activity id={person.id} deps={emails} empty={!emails ? t('Mit einer Mailadresse zeigt Plenum hier die letzten Mails, Chats und Termine mit dieser Person.') : undefined} />
     </>
+  )
+}
+
+// ---------- Firmen ----------
+
+function CompanySections({ src, company, readOnly }: { src: ItemSource; company: Item; readOnly: boolean }): JSX.Element {
+  const tasks = useMemo(() => companyTasks(src, company.id), [src, company.id])
+  const people = useMemo(() => companyPeople(src, company.id), [src, company.id])
+  const suggest = useMemo(() => (readOnly ? [] : unassignedPeople(src, company)), [src, company, readOnly])
+  const domains = useMemo(() => companyDomains(src, company), [src, company])
+  // Neu laden, wenn Personen dazukommen oder ihre Adressen sich ändern
+  const deps = people.map((p) => `${p.id}:${personEmails(p).join(',')}`).join('|')
+  const assign = () => {
+    for (const p of suggest) void updateItem(p.id, { values: { [F.company]: [company.id] } }).catch(() => undefined)
+  }
+  return (
+    <>
+      {suggest.length > 0 && (
+        <div className="work-person-section">
+          <div className="work-section-title">{t('Ohne Firma, aber mit passender Mailadresse')}</div>
+          <div className="work-suggest-people">
+            <span>{suggest.map((p) => p.title).join(', ')}</span>
+            <Button size="small" onClick={assign}>
+              {suggest.length === 1 ? t('Zuordnen') : t('Alle {count} zuordnen', { count: suggest.length })}
+            </Button>
+          </div>
+        </div>
+      )}
+      {tasks.length > 0 && (
+        <div className="work-person-section">
+          <div className="work-section-title">{t('Offene Aufgaben')}</div>
+          {tasks.slice(0, 12).map((x) => (
+            <ItemRow key={x.id} src={src} item={x} />
+          ))}
+        </div>
+      )}
+      <Activity
+        id={company.id}
+        deps={deps}
+        empty={!people.length ? (domains.length ? t('Personen mit einer Adresse bei {domain} kommen beim Speichern automatisch zu dieser Firma.', { domain: domains[0] }) : t('Personen dieser Firma zeigen hier ihre letzten Mails, Chats und Termine. Mit einer Webseite ordnet Plenum neue Personen über ihre Mailadresse zu.')) : undefined}
+      />
+    </>
+  )
+}
+
+// ---------- Projekte ----------
+
+// Wer am Projekt beteiligt ist, nach Firma: Kunde, Partner, Dienstleister, jeweils mit ihren Personen
+function ProjectParties({ src, project }: { src: ItemSource; project: Item }): JSX.Element | null {
+  const parties = useMemo(() => projectParties(src, project), [src, project])
+  const companyType = src.type(COMPANY)
+  const rel = companyType?.fields.find((f) => f.id === F.relationship && f.kind === 'select')
+  if (!parties.length) return null
+  return (
+    <div className="work-person-section">
+      <div className="work-section-title">{t('Beteiligte nach Firma')}</div>
+      <div className="work-parties">
+        {parties.map((p) => (
+          <div key={p.company?.id ?? 'none'} className="work-party">
+            <div className="work-party-head">
+              {p.company ? (
+                <button className="work-party-name" onClick={() => selectItem(p.company!.id)}>
+                  {typeIcon(companyType)}
+                  <span>{p.company.title}</span>
+                </button>
+              ) : (
+                <span className="work-party-name muted">{t('Ohne Firma')}</span>
+              )}
+              {p.customer && <ToneBadge tone="green">{t('Kunde des Projekts')}</ToneBadge>}
+              {p.company && rel && !p.customer
+                ? (rel.options ?? [])
+                    .filter((o) => asList(p.company!.values[rel.id]).includes(o.id))
+                    .map((o) => (
+                      <ToneBadge key={o.id} tone={optionTone(o)}>
+                        {optionName(companyType, rel, o)}
+                      </ToneBadge>
+                    ))
+                : null}
+            </div>
+            {p.people.map((x) => (
+              <button key={x.id} className="work-party-person" onClick={() => selectItem(x.id)}>
+                <Initials name={x.title} size={20} />
+                <span className="name">{x.title}</span>
+                {typeof x.values[F.position] === 'string' && <span className="muted">{x.values[F.position] as string}</span>}
+              </button>
+            ))}
+            {p.company && !p.people.length && <div className="work-plain muted small">{t('Noch niemand aus dieser Firma unter „Beteiligte“')}</div>}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ---------- Mails, Chats und Termine ----------
+
+// Letzte Mails, Chats und Termine einer Person oder der Personen einer Firma. deps: lädt neu, wenn sich das ändert.
+function Activity({ id, deps, empty }: { id: string; deps: string; empty?: string }): JSX.Element {
+  const [activity, setActivity] = useState<PersonActivity | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  useEffect(() => {
+    let alive = true
+    setLoading(true)
+    setError(null)
+    api
+      .itemActivity(id)
+      .then((a) => alive && setActivity(a))
+      .catch((e) => alive && setError(ipcErrorText(e)))
+      .finally(() => alive && setLoading(false))
+    return () => {
+      alive = false
+    }
+  }, [id, deps])
+  const accounts = useStore((s) => s.accounts)
+  const now = Date.now()
+  const upcoming = activity?.events.filter((e) => e.start > now).reverse() ?? []
+  const past = activity?.events.filter((e) => e.start <= now) ?? []
+  return (
+    <div className="work-person-section">
+      <div className="work-section-title">
+        {t('Mails, Chats und Termine')}
+        {loading && <Spinner size="extra-tiny" />}
+      </div>
+      {empty && !loading && <div className="work-plain muted">{empty}</div>}
+      {error && <div className="work-plain muted">{error}</div>}
+      {activity && (
+        <div className="work-activity">
+          {upcoming.slice(0, 3).map((e) => (
+            <button key={`e-${e.id}`} className="work-activity-row" onClick={() => useStore.getState().showInCalendar(e.start)}>
+              <Calendar16Regular />
+              <span className="name">{e.subject}</span>
+              <span className="when upcoming">{messageTime(e.start)}</span>
+            </button>
+          ))}
+          {activity.mails.slice(0, 5).map((m) => (
+            <button key={`m-${m.id}`} className="work-activity-row" onClick={() => applyNavigate({ accountId: m.accountId, view: 'mail', mailId: m.id })}>
+              <Mail16Regular />
+              <span className="name">{m.subject || t('(Kein Betreff)')}</span>
+              <span className="when">{listTime(m.at)}</span>
+            </button>
+          ))}
+          {activity.chats.slice(0, 4).map((c) => (
+            <button key={`c-${c.conversationId}`} className="work-activity-row" title={c.last} onClick={() => applyNavigate({ accountId: c.accountId, view: 'chat', conversationId: c.conversationId })}>
+              <Chat16Regular />
+              <span className="name">{c.title}</span>
+              <span className="when">{listTime(c.at)}</span>
+            </button>
+          ))}
+          {past.slice(0, 3).map((e) => (
+            <button key={`p-${e.id}`} className="work-activity-row" onClick={() => useStore.getState().showInCalendar(e.start)}>
+              <Calendar16Regular />
+              <span className="name">{e.subject}</span>
+              <span className="when">{listTime(e.start)}</span>
+            </button>
+          ))}
+          {!activity.mails.length && !activity.chats.length && !activity.events.length && !empty && <div className="work-plain muted">{t('Nichts gefunden.')}</div>}
+          {activity.errors?.length ? <div className="work-plain muted">{t('Nicht alle Konten waren erreichbar.')}</div> : null}
+          {accounts.length > 1 && <div className="work-plain muted small">{t('Aus allen Konten')}</div>}
+        </div>
+      )}
+    </div>
   )
 }
 

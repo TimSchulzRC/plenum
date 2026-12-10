@@ -1,8 +1,9 @@
-// Kleine Bausteine für Aufgaben, Projekte und Personen: Status zum Abhaken, Zeile einer Liste,
+// Kleine Bausteine für Aufgaben, Projekte, Personen und Firmen: Status zum Abhaken, Zeile einer Liste,
 // Chips für verknüpfte Einträge und Quellen, Texte für Werte.
 import { Tooltip } from '@fluentui/react-components'
 import {
   Briefcase16Regular,
+  Building16Regular,
   Calendar16Regular,
   Chat16Regular,
   CheckmarkCircle20Filled,
@@ -36,8 +37,8 @@ import {
   type Value
 } from '@shared/items/model'
 import { readValue } from '@shared/items/ops'
-import { dueOf, progress, type ItemSource } from '@shared/items/query'
-import { F, PERSON, PROJECT, TASK, optionName } from '@shared/items/system'
+import { dueOf, itemLastContact, progress, type ItemSource } from '@shared/items/query'
+import { COMPANY, F, PERSON, PROJECT, TASK, optionName } from '@shared/items/system'
 import { dayLabel, formatDay, formatNumber, todayIso } from '@shared/items/values'
 import { openSource, selectItem, updateItem, useItems } from '../../lib/items'
 import { track } from '../../analytics'
@@ -75,7 +76,7 @@ export function valueText(src: ItemSource, type: TypeDef, field: FieldDef, item:
       const p = progress(src, type, item, field)
       return p.total ? `${p.done}/${p.total}` : ''
     }
-    if (field.computed?.fn === 'lastContact') return contactText(contacts[item.id])
+    if (field.computed?.fn === 'lastContact') return contactText(itemLastContact(src, item, (id) => contacts[id]))
     return ''
   }
   const v = readValue(src, item, field)
@@ -159,6 +160,7 @@ export function typeIcon(type: TypeDef | undefined): JSX.Element {
   if (type?.id === TASK) return <TaskListSquareLtr16Regular />
   if (type?.id === PROJECT) return <Briefcase16Regular />
   if (type?.id === PERSON) return <Person16Regular />
+  if (type?.id === COMPANY) return <Building16Regular />
   return <Database16Regular />
 }
 
@@ -254,9 +256,23 @@ export function ItemRow({ src, item, selected, hide = [], readOnly }: { src: Ite
       </span>
     )
   if (type.id === PERSON) {
-    const org = [item.values[F.position], item.values[F.organization]].filter((x) => typeof x === 'string' && x).join(' · ')
+    const company = hide.includes(F.company) ? undefined : src.item(asList(item.values[F.company])[0] ?? '')
+    const org = [item.values[F.position], company && !company.deletedAt ? company.title : undefined].filter((x) => typeof x === 'string' && x).join(' · ')
     if (org) extra.push(<span key="org">{org}</span>)
     const c = contactText(contacts[item.id])
+    if (c) extra.push(<span key="contact">{t('Letzter Kontakt: {when}', { when: c })}</span>)
+  }
+  if (type.id === COMPANY) {
+    const rel = type.fields.find((f) => f.id === F.relationship && f.kind === 'select')
+    const ids = asList(item.values[F.relationship])
+    // In der Reihenfolge der Optionen, nicht der Eingabe
+    for (const o of rel?.options?.filter((x) => ids.includes(x.id)) ?? [])
+      extra.push(
+        <ToneBadge key={`rel-${o.id}`} tone={optionTone(o)}>
+          {optionName(type, rel!, o)}
+        </ToneBadge>
+      )
+    const c = contactText(itemLastContact(src, item, (id) => contacts[id]))
     if (c) extra.push(<span key="contact">{t('Letzter Kontakt: {when}', { when: c })}</span>)
   }
   if (type.id === PROJECT) {

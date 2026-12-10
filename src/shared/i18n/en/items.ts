@@ -1,4 +1,4 @@
-// Aufgaben, Projekte, Personen und eigene Datenbanken
+// Aufgaben, Projekte, Personen, Firmen und eigene Datenbanken
 export default {
   // shared/items/system.ts: Typen, Kernfelder, Optionen
   Aufgaben: 'Tasks',
@@ -22,6 +22,21 @@ export default {
   Telefon: 'Phone',
   'Microsoft-Konto': 'Microsoft account',
   'Letzter Kontakt': 'Last contact',
+  Firmen: 'Companies',
+  Firma: 'Company',
+  Kunde: 'Customer',
+  'Beteiligte Firmen': 'Companies involved',
+  Beteiligte: 'People involved',
+  'Verantwortlich für': 'Owner of',
+  'Beteiligt an': 'Involved in',
+  Beziehung: 'Relationship',
+  Webseite: 'Website',
+  'Projekte als Kunde': 'Projects as customer',
+  Interessent: 'Prospect',
+  Partner: 'Partner',
+  Dienstleister: 'Service provider',
+  Lieferant: 'Supplier',
+  Ehemalig: 'Former',
   Offen: 'Open',
   'In Arbeit': 'In progress',
   Erledigt: 'Done',
@@ -143,12 +158,12 @@ export default {
   Anlegen: 'Create',
   '{type}: Felder': '{type}: fields',
   Fertig: 'Done',
-  'Eigene Datenbanken halten alles, was nicht Aufgabe, Projekt oder Person ist, etwa Firmen, Angebote oder Bücher. Felder legst du gleich danach an, auch Verknüpfungen zu Aufgaben, Projekten und Personen.':
-    'Custom databases hold anything that is not a task, project or person, such as companies, quotes or books. You add fields right after, including links to tasks, projects and people.',
+  'Eigene Datenbanken halten alles, was nicht Aufgabe, Projekt, Person oder Firma ist, etwa Angebote, Verträge oder Bücher. Felder legst du gleich danach an, auch Verknüpfungen zu Aufgaben, Projekten, Personen und Firmen.':
+    'Custom databases hold anything that is not a task, project, person or company, such as quotes, contracts or books. You add fields right after, including links to tasks, projects, people and companies.',
   'Name (Mehrzahl)': 'Name (plural)',
   'Ein Eintrag heißt': 'One entry is called',
-  'z. B. Firmen': 'e.g. Companies',
-  'z. B. Firma': 'e.g. Company',
+  'z. B. Angebote': 'e.g. Quotes',
+  'z. B. Angebot': 'e.g. Quote',
   'Die Kernfelder gehören zu Plenum und bleiben. Eigene Felder und Optionen kannst du ergänzen, umbenennen und löschen.': 'Core fields belong to Plenum and stay. You can add, rename and delete your own fields and options.',
   'Datenbank löschen': 'Delete database',
   'Datenbank „{name}“ mit allen Einträgen löschen? Verknüpfungen aus anderen Datenbanken fallen weg.': 'Delete the database "{name}" with all its entries? Links from other databases are removed.',
@@ -186,5 +201,18 @@ export default {
   'Eigene Aufgaben mit Heute-Ansicht, Projekte, Personen und eigene Datenbanken, auch aus Mails und Chats. Alles bleibt auf diesem Rechner. Agent und MCP können sie lesen und ändern.':
     'Your own tasks with a Today view, projects, people and custom databases, also from mail and chats. Everything stays on this computer. The agent and MCP can read and change them.',
   'Mit Status: Einträge lassen sich erledigen und auf dem Board verschieben': 'With status: entries can be completed and moved on the board',
-  '„{value}“ ist keine Zahl': '"{value}" is not a number'
+  '„{value}“ ist keine Zahl': '"{value}" is not a number',
+  // Firmen und Beteiligte (ItemPanel, FieldEditor)
+  'Noch keine Personen': 'No people yet',
+  'Ohne Firma, aber mit passender Mailadresse': 'No company yet, but a matching email address',
+  Zuordnen: 'Assign',
+  'Alle {count} zuordnen': 'Assign all {count}',
+  'Offene Aufgaben': 'Open tasks',
+  'Personen mit einer Adresse bei {domain} kommen beim Speichern automatisch zu dieser Firma.': 'People with an address at {domain} join this company automatically when you save them.',
+  'Personen dieser Firma zeigen hier ihre letzten Mails, Chats und Termine. Mit einer Webseite ordnet Plenum neue Personen über ihre Mailadresse zu.':
+    "This company's people show their recent mails, chats and meetings here. With a website, Plenum assigns new people by their email address.",
+  'Beteiligte nach Firma': 'People involved by company',
+  'Ohne Firma': 'No company',
+  'Kunde des Projekts': 'Project customer',
+  'Noch niemand aus dieser Firma unter „Beteiligte“': 'Nobody from this company under "People involved" yet'
 }

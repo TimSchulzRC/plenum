@@ -5,7 +5,8 @@ import { Add16Regular, Dismiss12Regular } from '@fluentui/react-icons'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { t } from '@shared/i18n'
 import { asList, asMicrosoft, asRange, asSources, optionById, type FieldDef, type Item, type LastContact, type TypeDef, type Value } from '@shared/items/model'
-import { type ItemSource, progress } from '@shared/items/query'
+import { readValue } from '@shared/items/ops'
+import { type ItemSource, itemLastContact, progress } from '@shared/items/query'
 import { PERSON, optionName, typeSingular } from '@shared/items/system'
 import { formatNumber, isEmail, parseLocalNumber, personEmails } from '@shared/items/values'
 import { api } from '../../api'
@@ -364,7 +365,10 @@ function ComputedValue({ src, type, field, item, contacts }: Props): JSX.Element
     )
   }
   if (field.computed?.fn === 'lastContact') {
-    const c = contacts?.[item.id]
+    const c = itemLastContact(src, item, (id) => contacts?.[id])
+    // Firma: rechnet über ihre Personen
+    const via = field.computed.field ? type.fields.find((f) => f.id === field.computed!.field) : undefined
+    if (via && !asList(readValue(src, item, via)).length) return <span className="work-plain muted">{t('Noch keine Personen')}</span>
     if (!c) return <span className="work-plain muted">{t('Noch nicht nachgesehen')}</span>
     if (!c.at) return <span className="work-plain muted">{t('Kein Kontakt gefunden')}</span>
     return (

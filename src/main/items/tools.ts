@@ -1,4 +1,4 @@
-// Werkzeuge für Aufgaben, Projekte, Personen und eigene Datenbanken, für den Agenten in der App und den
+// Werkzeuge für Aufgaben, Projekte, Personen, Firmen und eigene Datenbanken, für den Agenten in der App und den
 // lokalen MCP-Server. Lesen, anlegen, ändern, löschen (Papierkorb) und wiederherstellen. Jede Änderung
 // trägt die Herkunft des Aufrufers. Nach außen wird nichts gesendet.
 // Ohne Electron-Abhängigkeiten, damit `pnpm test` die Werkzeuge mit Testkonten prüft.
@@ -22,7 +22,7 @@ import {
   type Value
 } from '@shared/items/model'
 import { readValue, type NewField } from '@shared/items/ops'
-import { itemSource, matches, myPersonIds, progress, sortItems, type ItemFilter } from '@shared/items/query'
+import { itemLastContact, itemSource, matches, myPersonIds, progress, sortItems, type ItemFilter } from '@shared/items/query'
 import { F, TASK, fieldName, findField, findType, groupName, optionName, titleName, typeName, typeSingular } from '@shared/items/system'
 import { t } from '@shared/i18n'
 import { coerceValue, findOption, findStatus, parseDay, ValueError } from '@shared/items/values'
@@ -81,8 +81,9 @@ function valueOut(deps: ItemToolDeps, type: TypeDef, field: FieldDef, item: Item
       return p.total ? `${p.done}/${p.total} (${Math.round((p.done / p.total) * 100)} %)` : undefined
     }
     if (field.computed?.fn === 'lastContact') {
-      const c = deps.lastContact?.(item.id)
-      return c ? { at: localIso(c.at), via: c.kind, title: c.title } : undefined
+      // Bei Firmen der neueste Kontakt ihrer Personen. at 0: nachgesehen, nichts gefunden.
+      const c = itemLastContact(src, item, (id) => deps.lastContact?.(id))
+      return c?.at ? { at: localIso(c.at), via: c.kind, title: c.title } : undefined
     }
     return undefined
   }
@@ -205,7 +206,7 @@ function changeOut(deps: ItemToolDeps, c: Change): Record<string, unknown> {
 
 function typeArg(deps: ItemToolDeps, v: unknown): TypeDef {
   const key = str(v)
-  if (!key) throw new ToolError('database fehlt (z. B. Aufgaben, Projekte, Personen oder eine eigene Datenbank aus list_databases)')
+  if (!key) throw new ToolError('database fehlt (z. B. Aufgaben, Projekte, Personen, Firmen oder eine eigene Datenbank aus list_databases)')
   const type = findType(deps.items.liveTypes(), key)
   if (!type) throw new ToolError(`Datenbank „${key}“ gibt es nicht. Vorhanden: ${deps.items.liveTypes().map((x) => typeName(x)).join(', ')}`)
   return type
@@ -328,7 +329,7 @@ export function createItemTools(deps: ItemToolDeps): ToolDef[] {
       name: 'list_databases',
       title: 'Datenbanken',
       description:
-        'Listet Plenums eigene Datenbanken: Aufgaben, Projekte, Personen (fest eingebaut) und die vom Nutzer angelegten, mit Feldern, Feldarten, Optionen und Zahl der Einträge. Zuerst aufrufen, um Feldnamen und Status-Optionen zu kennen.',
+        'Listet Plenums eigene Datenbanken: Aufgaben, Projekte, Personen, Firmen (fest eingebaut) und die vom Nutzer angelegten, mit Feldern, Feldarten, Optionen und Zahl der Einträge. Zuerst aufrufen, um Feldnamen und Status-Optionen zu kennen. Ein Projekt hat einen Kunden (Firma), beteiligte Firmen (Partner, Dienstleister des Kunden) und beteiligte Personen; eine Person gehört zu einer Firma, ihre Position steht bei der Person.',
       inputSchema: schema({}),
       run: async () => ({
         databases: deps.items.liveTypes().map((type) => ({
@@ -360,7 +361,7 @@ export function createItemTools(deps: ItemToolDeps): ToolDef[] {
       name: 'search_items',
       title: 'Einträge suchen',
       description:
-        'Sucht Einträge in Plenums eigenen Datenbanken (Aufgaben, Projekte, Personen, eigene). Ohne database über alle. status: open (Standard, offen und in Arbeit), todo, active, done, all. where filtert nach Feldern ({ "Projekt": "Website", "Zuständig": "Anna" }). mine: nur Aufgaben ohne Zuständige oder dem Nutzer zugewiesen.',
+        'Sucht Einträge in Plenums eigenen Datenbanken (Aufgaben, Projekte, Personen, Firmen, eigene). Ohne database über alle. status: open (Standard, offen und in Arbeit), todo, active, done, all. where filtert nach Feldern ({ "Projekt": "Website", "Zuständig": "Anna" }). mine: nur Aufgaben ohne Zuständige oder dem Nutzer zugewiesen.',
       inputSchema: schema({
         database: { type: 'string', description: 'Name oder id aus list_databases' },
         query: { type: 'string', description: 'Wörter in Titel, Text und Werten' },
@@ -427,10 +428,10 @@ export function createItemTools(deps: ItemToolDeps): ToolDef[] {
       writes: true,
       local: true,
       description:
-        'Legt einen Eintrag in Plenum an, etwa eine Aufgabe, ein Projekt, eine Person oder einen Eintrag einer eigenen Datenbank. Bleibt lokal in Plenum. source verknüpft die Mail, Chat-Nachricht oder den Termin, aus dem die Aufgabe kommt (der Nutzer springt von der Aufgabe dorthin). Personen in Feldern als Name oder Mailadresse; unbekannte Mailadressen werden als Person angelegt.',
+        'Legt einen Eintrag in Plenum an, etwa eine Aufgabe, ein Projekt, eine Person, eine Firma oder einen Eintrag einer eigenen Datenbank. Bleibt lokal in Plenum. Eine neue Person ohne Firma bekommt die Firma, zu deren Webseite oder Personen ihre Maildomain passt. source verknüpft die Mail, Chat-Nachricht oder den Termin, aus dem die Aufgabe kommt (der Nutzer springt von der Aufgabe dorthin). Personen in Feldern als Name oder Mailadresse; unbekannte Mailadressen werden als Person angelegt.',
       inputSchema: schema(
         {
-          database: { type: 'string', description: 'Aufgaben, Projekte, Personen oder eine eigene Datenbank' },
+          database: { type: 'string', description: 'Aufgaben, Projekte, Personen, Firmen oder eine eigene Datenbank' },
           title: { type: 'string', description: 'Titel (bei Personen der Name)' },
           body: { type: 'string', description: 'Beschreibung als Markdown' },
           values: { type: 'object', description: 'Feldname → Wert, z. B. { "Fällig": "Freitag", "Priorität": "Hoch", "Projekt": "Website", "Zuständig": "anna@example.com" }', additionalProperties: true },
@@ -525,11 +526,11 @@ export function createItemTools(deps: ItemToolDeps): ToolDef[] {
       writes: true,
       local: true,
       description:
-        'Legt eine eigene Datenbank in Plenum an, etwa Firmen, Angebote oder Bücher, mit Feldern. Relationen können auf Aufgaben, Projekte, Personen oder andere Datenbanken zeigen, mit inverse_name auch mit Gegenseite. Status-Felder gibt es nur bei den eingebauten Datenbanken.',
+        'Legt eine eigene Datenbank in Plenum an, etwa Angebote, Verträge oder Bücher, mit Feldern. Firmen gibt es schon eingebaut. Relationen können auf Aufgaben, Projekte, Personen, Firmen oder andere Datenbanken zeigen, mit inverse_name auch mit Gegenseite. Ein Status-Feld (höchstens eins) macht Einträge erledigbar.',
       inputSchema: schema(
         {
-          name: { type: 'string', description: 'Mehrzahl, Name der Datenbank (Firmen)' },
-          singular: { type: 'string', description: 'Ein Eintrag (Firma)' },
+          name: { type: 'string', description: 'Mehrzahl, Name der Datenbank (Angebote)' },
+          singular: { type: 'string', description: 'Ein Eintrag (Angebot)' },
           fields: { type: 'array', items: FIELD_SCHEMA }
         },
         ['name']
@@ -546,7 +547,7 @@ export function createItemTools(deps: ItemToolDeps): ToolDef[] {
       writes: true,
       local: true,
       description:
-        'Ändert eine Datenbank, auch Aufgaben, Projekte und Personen: umbenennen (nur eigene), Felder anlegen, umbenennen oder löschen (Kernfelder bleiben), Optionen ergänzen, umbenennen oder entfernen. Status-Optionen brauchen eine Gruppe (todo, active, done).',
+        'Ändert eine Datenbank, auch Aufgaben, Projekte, Personen und Firmen: umbenennen (nur eigene), Felder anlegen, umbenennen oder löschen (Kernfelder bleiben), Optionen ergänzen, umbenennen oder entfernen. Status-Optionen brauchen eine Gruppe (todo, active, done).',
       inputSchema: schema(
         {
           database: { type: 'string' },
@@ -656,6 +657,6 @@ export function createItemTools(deps: ItemToolDeps): ToolDef[] {
 
 // Zusatz zu den Anweisungen des Servers, solange die Werkzeuge an sind
 export const ITEM_INSTRUCTIONS = [
-  'Dazu Plenums eigene Daten: Aufgaben, Projekte, Personen und eigene Datenbanken (list_databases, search_items, get_item, get_changes). Anlegen und ändern geht mit create_item, update_item, delete_item, restore_item, create_database und update_database; das bleibt lokal in Plenum und trägt den Agenten als Herkunft.',
+  'Dazu Plenums eigene Daten: Aufgaben, Projekte, Personen, Firmen und eigene Datenbanken (list_databases, search_items, get_item, get_changes). Anlegen und ändern geht mit create_item, update_item, delete_item, restore_item, create_database und update_database; das bleibt lokal in Plenum und trägt den Agenten als Herkunft.',
   'Eine Aufgabe aus einer Mail oder Nachricht bekommt source mit mail_id oder conversation_id und message_id, damit der Nutzer zurückspringen kann. Links auf Einträge: plenum://item/<id>.'
 ].join(' ')

@@ -280,8 +280,8 @@ export interface ApiMethods {
   restoreItem(id: string): Item
   itemHistory(id: string): Change[]
   itemTypeOp(op: TypeOp): TypeDef[]
-  // Letzte Mails, Chats und Termine mit einer Person aus allen Konten (liest nur)
-  personActivity(personId: string): PersonActivity
+  // Letzte Mails, Chats und Termine mit einer Person oder den Personen einer Firma aus allen Konten (liest nur)
+  itemActivity(id: string): PersonActivity
   // Letzten Kontakt bei Personen nachsehen, deren Stand älter ist. Neue Stände kommen als 'item-contacts'.
   refreshLastContacts(): void
 

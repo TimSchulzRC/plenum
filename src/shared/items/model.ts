@@ -1,8 +1,8 @@
-// Eigene Daten in Plenum: Aufgaben, Projekte, Personen und Datenbanken, die man selbst anlegt.
+// Eigene Daten in Plenum: Aufgaben, Projekte, Personen, Firmen und Datenbanken, die man selbst anlegt.
 //
-// Typen sind Daten (TypeDef). Drei davon bringt Plenum mit fester Rolle mit (system: task, project, person).
-// Deren Kernfelder (core) bleiben, wie sie sind, darauf bauen die Funktionen der App auf: Heute, Aufgabe
-// aus einer Mail, Personenseite. Eigene Felder, Status-Optionen und ganze Datenbanken legt der Nutzer
+// Typen sind Daten (TypeDef). Vier davon bringt Plenum mit fester Rolle mit (system: task, project, person,
+// company). Deren Kernfelder (core) bleiben, wie sie sind, darauf bauen die Funktionen der App auf: Heute,
+// Aufgabe aus einer Mail, Personen- und Firmenseite. Eigene Felder, Status-Optionen und ganze Datenbanken legt der Nutzer
 // selbst an. Jeder Eintrag (Item) hat Titel und Text (Markdown), dazu Werte je Feld.
 //
 // Ohne Electron und ohne Node, damit Hauptprozess, Oberfläche und `pnpm test` dieselben Regeln nutzen.
@@ -55,7 +55,8 @@ export const TONES: readonly Tone[] = ['gray', 'blue', 'green', 'amber', 'red', 
 
 export interface ComputedDef {
   // progress: Anteil erledigter Einträge über eine Relation, count: ihre Zahl,
-  // lastContact: letzter Kontakt mit einer Person aus Mail, Chat und Kalender (nur Personen)
+  // lastContact: letzter Kontakt mit einer Person aus Mail, Chat und Kalender; bei Firmen der neueste ihrer
+  // Personen (field: die Relation zu den Personen)
   fn: 'progress' | 'count' | 'lastContact'
   // Relation (auch eine Gegenseite), über die gerechnet wird
   field?: string
@@ -82,7 +83,7 @@ export interface FieldDef {
 }
 
 // Rolle eines mitgelieferten Typs. Die App weiß damit, wohin eine Aufgabe aus einer Mail gehört.
-export type SystemRole = 'task' | 'project' | 'person'
+export type SystemRole = 'task' | 'project' | 'person' | 'company'
 
 export interface TypeDef {
   id: string

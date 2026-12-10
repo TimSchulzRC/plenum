@@ -12,12 +12,14 @@ import {
   statusGroup,
   type FieldDef,
   type Item,
+  type LastContact,
   type StatusGroup,
   type TypeDef,
   type Value
 } from './model'
 import { mirrorIds, readValue, visible } from './ops'
-import { F, PERSON, TASK, fieldName, groupName, optionName } from './system'
+import { COMPANY, F, PERSON, PROJECT, TASK, fieldName, groupName, optionName } from './system'
+import { companyPeople } from './companies'
 import { addDays, personEmails, todayIso } from './values'
 
 export interface ItemSource {
@@ -201,7 +203,8 @@ export function dueBucket(due: string | undefined, now = Date.now()): DueBucket 
 }
 
 // Gruppen eines Feldes in fester Reihenfolge: Optionen wie definiert, Relationen nach Titel, leer zuletzt.
-// Leere Gruppen bleiben bei Status und Auswahl stehen (Spalten im Brett).
+// Leere Gruppen bleiben bei Status und Auswahl stehen (Spalten im Brett). Bei Mehrfachauswahl steht ein
+// Eintrag in jeder seiner Gruppen (eine Firma, die Partner und Kunde ist, in beiden Spalten).
 export function groupItems(src: ItemSource, type: TypeDef, items: Item[], fieldId: string, labels: { none: string; due: Record<DueBucket, string> }, now = Date.now()): Group[] {
   const field = type.fields.find((f) => f.id === fieldId)
   if (!field) return [{ key: '', label: '', items }]
@@ -212,8 +215,10 @@ export function groupItems(src: ItemSource, type: TypeDef, items: Item[], fieldI
     const fallback = field.kind === 'status' ? groups.find((y) => field.options?.find((o) => o.id === y.key)?.group === 'todo') : undefined
     for (const x of items) {
       const ids = asList(x.values[field.id])
-      const g = groups.find((y) => ids.includes(y.key)) ?? fallback
-      ;(g ?? none).items.push(x)
+      const first = groups.find((y) => ids.includes(y.key))
+      const hits = field.multiple ? groups.filter((y) => ids.includes(y.key)) : first ? [first] : []
+      if (hits.length) for (const g of hits) g.items.push(x)
+      else (fallback ?? none).items.push(x)
     }
     return field.kind === 'status' ? groups : [...groups, none]
   }
@@ -343,6 +348,95 @@ export function personTasks(src: ItemSource, personId: string): { assigned: Item
   const open = (x: Item) => (isDone(type, x) ? 1 : 0)
   assigned.sort((a, b) => open(a) - open(b) || (dueOf(type, a) ?? '9').localeCompare(dueOf(type, b) ?? '9'))
   return { assigned, waiting }
+}
+
+// ---------- Letzter Kontakt ----------
+
+// Letzter Kontakt eines Eintrags: bei Personen der gespeicherte, bei Firmen der neueste ihrer Personen
+export function itemLastContact(src: ItemSource, item: Item, get: (personId: string) => LastContact | undefined): LastContact | undefined {
+  const type = src.type(item.type)
+  const field = type?.fields.find((f) => f.computed?.fn === 'lastContact')
+  const via = field?.computed?.field ? type!.fields.find((f) => f.id === field.computed!.field) : undefined
+  if (!via) return get(item.id)
+  let best: LastContact | undefined
+  let checked = false
+  for (const id of asList(readValue(src, item, via))) {
+    const c = get(id)
+    if (!c) continue
+    checked = true
+    if (c.at && (!best || c.at > best.at)) best = c
+  }
+  // Nachgesehen, aber nichts gefunden: wie bei einer Person at 0, damit „Kein Kontakt gefunden“ erscheint
+  return best ?? (checked ? { at: 0, kind: 'mail', checkedAt: 0 } : undefined)
+}
+
+// ---------- Firmen und Beteiligte ----------
+
+export interface Party {
+  // Firma oder undefined für Personen ohne Firma
+  company?: Item
+  // Kunde des Projekts
+  customer: boolean
+  // Steht unter „Beteiligte Firmen“ (sonst nur über eine ihrer Personen dabei)
+  listed: boolean
+  people: Item[]
+}
+
+// Wer an einem Projekt beteiligt ist, nach Firma: zuerst der Kunde, dann die beteiligten Firmen, dann Firmen,
+// die nur über ihre Personen dabei sind, zuletzt Personen ohne Firma
+export function projectParties(src: ItemSource, project: Item): Party[] {
+  const alive = (id: string) => {
+    const x = src.item(id)
+    return x && visible(src, x) ? x : undefined
+  }
+  const people = asList(project.values[F.people]).map(alive).filter((x): x is Item => !!x && x.type === PERSON)
+  const customer = asList(project.values[F.customer]).map(alive).find((x) => x?.type === COMPANY)
+  const listed = asList(project.values[F.companies]).map(alive).filter((x): x is Item => !!x && x.type === COMPANY)
+  const out: Party[] = []
+  const add = (company: Item | undefined, flags: Partial<Party>) => {
+    const have = out.find((p) => p.company?.id === company?.id)
+    if (have) return Object.assign(have, { customer: have.customer || !!flags.customer, listed: have.listed || !!flags.listed })
+    out.push({ company, customer: !!flags.customer, listed: !!flags.listed, people: [] })
+  }
+  if (customer) add(customer, { customer: true, listed: true })
+  for (const c of listed) add(c, { listed: true })
+  const extra: Item[] = []
+  for (const p of people) {
+    const c = alive(asList(p.values[F.company])[0] ?? '')
+    if (c && c.type === COMPANY && !out.some((x) => x.company?.id === c.id) && !extra.includes(c)) extra.push(c)
+  }
+  for (const c of extra.sort((a, b) => compareText(a.title, b.title))) add(c, {})
+  for (const p of people) {
+    const c = alive(asList(p.values[F.company])[0] ?? '')
+    const party = out.find((x) => x.company && x.company.id === c?.id)
+    if (party) party.people.push(p)
+    else {
+      let none = out.find((x) => !x.company)
+      if (!none) out.push((none = { customer: false, listed: false, people: [] }))
+      none.people.push(p)
+    }
+  }
+  // Personen ohne Firma stehen immer am Ende
+  return [...out.filter((x) => x.company), ...out.filter((x) => !x.company)]
+}
+
+// Offene Aufgaben rund um eine Firma: aus Projekten, an denen sie beteiligt oder Kunde ist, und solche, die
+// einer ihrer Personen gehören oder auf sie warten
+export function companyTasks(src: ItemSource, companyId: string): Item[] {
+  const type = src.type(TASK)
+  const people = new Set(companyPeople(src, companyId).map((x) => x.id))
+  const projects = new Set(
+    src
+      .items()
+      .filter((x) => x.type === PROJECT && visible(src, x) && (asList(x.values[F.customer]).includes(companyId) || asList(x.values[F.companies]).includes(companyId)))
+      .map((x) => x.id)
+  )
+  const out = src.items().filter((x) => {
+    if (x.type !== TASK || !visible(src, x) || isDone(type, x)) return false
+    if (asList(x.values[F.project]).some((id) => projects.has(id))) return true
+    return [...asList(x.values[F.assignee]), ...asList(x.values[F.waitingFor])].some((id) => people.has(id))
+  })
+  return out.sort((a, b) => (dueOf(type, a) ?? '9').localeCompare(dueOf(type, b) ?? '9') || priorityRank(type, a) - priorityRank(type, b) || a.createdAt - b.createdAt)
 }
 
 export { groupName, mirrorIds }

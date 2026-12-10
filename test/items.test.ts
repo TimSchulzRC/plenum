@@ -156,11 +156,11 @@ test('Person per Mailadresse: gefunden oder (wenn erlaubt) angelegt, im selben S
 
 test('Eigene Datenbank mit Relation und Gegenseite, Feld löschen nimmt die Gegenseite mit', () => {
   withService((s) => {
-    const [firms] = s.typeOp({ op: 'createType', type: { name: 'Firmen', singular: 'Firma', fields: [{ name: 'Branche', kind: 'select', options: [{ name: 'Handel' }, { name: 'Industrie' }] }] } }, USER)
-    assert.equal(typeName(firms), 'Firmen')
-    const changed = s.typeOp({ op: 'addField', type: PERSON, field: { name: 'Firma', kind: 'relation', target: 'Firmen', inverseName: 'Ansprechpartner' } }, USER)
+    const [firms] = s.typeOp({ op: 'createType', type: { name: 'Verträge', singular: 'Vertrag', fields: [{ name: 'Art', kind: 'select', options: [{ name: 'Handel' }, { name: 'Industrie' }] }] } }, USER)
+    assert.equal(typeName(firms), 'Verträge')
+    const changed = s.typeOp({ op: 'addField', type: PERSON, field: { name: 'Vertrag', kind: 'relation', target: 'Verträge', inverseName: 'Ansprechpartner' } }, USER)
     assert.equal(changed.length, 2)
-    const firmaField = s.type(PERSON)!.fields.find((f) => f.name === 'Firma')!
+    const firmaField = s.type(PERSON)!.fields.find((f) => f.name === 'Vertrag')!
     const mirror = s.type(firms.id)!.fields.find((f) => f.name === 'Ansprechpartner')!
     assert.equal(mirror.mirror, firmaField.id)
     const acme = s.create({ type: firms.id, title: 'Muster GmbH', values: { [firms.fields[0].id]: 'Handel' } }, USER)
@@ -169,7 +169,9 @@ test('Eigene Datenbank mit Relation und Gegenseite, Feld löschen nimmt die Gege
     assert.throws(() => s.typeOp({ op: 'removeField', type: TASK, field: F.due }, USER), /Kernfeld/)
     s.typeOp({ op: 'removeField', type: PERSON, field: firmaField.id }, USER)
     assert.equal(s.type(firms.id)!.fields.some((f) => f.id === mirror.id), false)
-    assert.throws(() => s.typeOp({ op: 'createType', type: { name: 'firmen' } }, USER), /gibt es schon/)
+    assert.throws(() => s.typeOp({ op: 'createType', type: { name: 'verträge' } }, USER), /gibt es schon/)
+    // Auch die eingebauten Namen sind vergeben
+    assert.throws(() => s.typeOp({ op: 'createType', type: { name: 'Firmen' } }, USER), /gibt es schon/)
   })
 })
 

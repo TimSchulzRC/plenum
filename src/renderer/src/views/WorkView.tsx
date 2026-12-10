@@ -1,11 +1,11 @@
-// „Aufgaben“ (⌘8, Experiment workLab): links Heute, Aufgaben, Projekte, Personen und eigene Datenbanken,
+// „Aufgaben“ (⌘8, Experiment workLab): links Heute, Aufgaben, Projekte, Personen, Firmen und eigene Datenbanken,
 // in der Mitte die Seite, rechts der offene Eintrag. Die Daten liegen im Hauptprozess (src/main/items).
 import { Button, Spinner, Tooltip } from '@fluentui/react-components'
-import { Add20Regular, Briefcase20Regular, Database20Regular, People20Regular, TaskListLtr20Regular, WeatherSunny20Regular } from '@fluentui/react-icons'
+import { Add20Regular, Briefcase20Regular, Building20Regular, Database20Regular, People20Regular, TaskListLtr20Regular, WeatherSunny20Regular } from '@fluentui/react-icons'
 import { useEffect, useMemo } from 'react'
 import { t } from '@shared/i18n'
 import { todaySections } from '@shared/items/query'
-import { PERSON, PROJECT, TASK, typeName } from '@shared/items/system'
+import { COMPANY, PERSON, PROJECT, TASK, typeName } from '@shared/items/system'
 import { statusGroup } from '@shared/items/model'
 import { PaneResizer } from '../components/PaneResizer'
 import { COLUMNS } from '../lib/pane-width'
@@ -29,9 +29,9 @@ export function WorkView(): JSX.Element {
     if (!loaded) void loadItems()
   }, [loaded])
 
-  // Personen-Seite: Letzten Kontakt nachsehen, wo er älter ist (der Hauptprozess drosselt)
+  // Personen- und Firmenseite: Letzten Kontakt nachsehen, wo er älter ist (der Hauptprozess drosselt)
   useEffect(() => {
-    if (loaded && page.kind === 'type' && page.id === PERSON) void api.refreshLastContacts().catch(() => undefined)
+    if (loaded && page.kind === 'type' && (page.id === PERSON || page.id === COMPANY)) void api.refreshLastContacts().catch(() => undefined)
   }, [loaded, page])
 
   // Eine gelöschte Datenbank oder ein unbekannter Typ fällt auf Heute zurück
@@ -112,6 +112,7 @@ function Sidebar({ page, readOnly }: { page: WorkPage; readOnly: boolean }): JSX
         {types[TASK] && row({ kind: 'type', id: TASK }, t('Alle Aufgaben'), <TaskListLtr20Regular />, counts.open[TASK])}
         {types[PROJECT] && row({ kind: 'type', id: PROJECT }, typeName(types[PROJECT]), <Briefcase20Regular />, counts.open[PROJECT])}
         {types[PERSON] && row({ kind: 'type', id: PERSON }, typeName(types[PERSON]), <People20Regular />)}
+        {types[COMPANY] && row({ kind: 'type', id: COMPANY }, typeName(types[COMPANY]), <Building20Regular />)}
         <div className="section-title static">{t('Datenbanken')}</div>
         {custom.map((x) => row({ kind: 'type', id: x.id }, typeName(x), <Database20Regular />, counts.open[x.id]))}
         {!readOnly && (

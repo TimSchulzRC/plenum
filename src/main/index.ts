@@ -43,7 +43,8 @@ import { FileItemsStore } from './items/store'
 import { PersonContacts } from './items/contacts'
 import { createItemTools, ITEM_INSTRUCTIONS } from './items/tools'
 import { USER } from '@shared/items/origin'
-import { PERSON } from '@shared/items/system'
+import { COMPANY, PERSON } from '@shared/items/system'
+import { companyPeople } from '@shared/items/companies'
 import { openPermissionSettings, permissions, requestPermission } from './permissions'
 import { settingsChanges, settingsSnapshot, updateEvents } from '@shared/analytics'
 import type { ApiMethods } from '@shared/ipc'
@@ -888,10 +889,11 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     restoreItem: (id) => workItems().restore(id, USER),
     itemHistory: (id) => workItems().history(id),
     itemTypeOp: (op) => workItems().typeOp(op, USER),
-    personActivity: (id) => {
-      const person = workItems().item(id)
-      if (!person || person.type !== PERSON) throw new Error('Diese Person gibt es nicht')
-      return personContacts().activity(person)
+    itemActivity: (id) => {
+      const item = workItems().item(id)
+      if (item?.type === PERSON) return personContacts().activity(item)
+      if (item?.type === COMPANY) return personContacts().companyActivity(companyPeople(workItems().view(), item.id))
+      throw new Error('Diesen Eintrag gibt es nicht')
     },
     refreshLastContacts: () => {
       void personContacts().refresh(workItems().liveItems().filter((x) => x.type === PERSON))

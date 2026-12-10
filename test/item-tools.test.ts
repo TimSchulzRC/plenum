@@ -246,24 +246,24 @@ test('delete_item, restore_item und get_changes mit Herkunft und Cursor', async 
 test('create_database und update_database: Relation mit Gegenseite, Optionen, Kernfelder bleiben', async () => {
   const { call, cleanup } = setup()
   const db = await call('create_database', {
-    name: 'Firmen',
-    singular: 'Firma',
+    name: 'Verträge',
+    singular: 'Vertrag',
     fields: [
       { name: 'Branche', kind: 'select', options: ['Handel', 'Industrie'] },
-      { name: 'Ansprechpartner', kind: 'relation', target: 'Personen', multiple: true, inverse_name: 'Firmen' },
+      { name: 'Ansprechpartner', kind: 'relation', target: 'Personen', multiple: true, inverse_name: 'Verträge' },
       { name: 'Webseite', kind: 'url' }
     ]
   })
   assert.deepEqual(db.created.fields, ['Branche', 'Ansprechpartner', 'Webseite'])
   const anna = (await call('create_item', { database: 'Personen', title: 'Anna Berg', values: { 'E-Mail': 'anna@example.com' } })).created
-  const firm = (await call('create_item', { database: 'Firmen', title: 'Beispiel GmbH', values: { Branche: 'Handel', Ansprechpartner: ['anna@example.com'], Webseite: 'example.com' } })).created
+  const firm = (await call('create_item', { database: 'Verträge', title: 'Beispiel GmbH', values: { Branche: 'Handel', Ansprechpartner: ['anna@example.com'], Webseite: 'example.com' } })).created
   assert.equal(firm.values['Webseite'], 'https://example.com')
   // Die Gegenseite zeigt die Firma bei der Person
   const p = await call('get_item', { id: anna.id })
-  assert.deepEqual(p.values.Firmen, [{ id: firm.id, title: 'Beispiel GmbH' }])
+  assert.deepEqual(p.values.Verträge, [{ id: firm.id, title: 'Beispiel GmbH' }])
 
   const up = await call('update_database', {
-    database: 'Firmen',
+    database: 'Verträge',
     update_fields: [{ field: 'Branche', add_options: [{ name: 'Dienstleistung' }], rename_options: { Handel: 'Einzelhandel' }, remove_options: ['Industrie'] }],
     remove_fields: ['Webseite']
   })
@@ -275,11 +275,11 @@ test('create_database und update_database: Relation mit Gegenseite, Optionen, Ke
   const t = (await call('create_item', { database: 'Aufgaben', title: 'Entwurf', values: { Status: 'Im Review' } })).created
   assert.equal(t.status, 'Im Review')
   await assert.rejects(call('update_database', { database: 'Aufgaben', remove_fields: ['Fällig'] }), /Kernfeld|nicht/)
-  await assert.rejects(call('update_database', { database: 'Firmen', update_fields: [{ field: 'Branche', remove_options: ['Gibtsnicht'] }] }), /Gibtsnicht/)
+  await assert.rejects(call('update_database', { database: 'Verträge', update_fields: [{ field: 'Branche', remove_options: ['Gibtsnicht'] }] }), /Gibtsnicht/)
   const list = await call('list_databases')
-  assert.deepEqual(list.databases.map((d: { name: string }) => d.name), ['Aufgaben', 'Projekte', 'Personen', 'Firmen'])
+  assert.deepEqual(list.databases.map((d: { name: string }) => d.name), ['Aufgaben', 'Projekte', 'Personen', 'Firmen', 'Verträge'])
   const personen = list.databases.find((d: { name: string }) => d.name === 'Personen')
-  assert.equal(personen.fields.find((f: { name: string }) => f.name === 'Firmen').other_side_of, 'Ansprechpartner')
+  assert.equal(personen.fields.find((f: { name: string }) => f.name === 'Verträge').other_side_of, 'Ansprechpartner')
   cleanup()
 })
 
@@ -392,4 +392,37 @@ test('Einträge bleiben in der Reihenfolge des Protokolls nach einem Neustart', 
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('Firmen über die Werkzeuge: Beziehung, Zuordnung per Maildomain, Kunde und Beteiligte am Projekt', async () => {
+  const { call, items, contacts, cleanup } = setup()
+  const list = await call('list_databases')
+  const firmen = list.databases.find((d: { name: string }) => d.name === 'Firmen')
+  assert.ok(firmen.fields.some((f: { name: string; options?: string[] }) => f.name === 'Beziehung' && f.options?.includes('Dienstleister')))
+  const firm = (await call('create_item', { database: 'Firmen', title: 'Beispiel GmbH', values: { Beziehung: ['Kunde', 'Partner'], Webseite: 'example.com' } })).created
+  assert.deepEqual(firm.values.Beziehung, ['Kunde', 'Partner'])
+  // Anna bekommt die Firma über ihre Adresse, ohne dass der Agent sie nennt
+  const anna = (await call('create_item', { database: 'Personen', title: 'Anna Berg', values: { 'E-Mail': 'anna@example.com', Position: 'IT-Leitung' } })).created
+  assert.deepEqual(anna.values.Firma, { id: firm.id, title: 'Beispiel GmbH' })
+  const provider = (await call('create_item', { database: 'Companies', title: 'Muster Service', values: { Relationship: 'Service provider' } })).created
+  const project = (
+    await call('create_item', { database: 'Projekte', title: 'Portal', values: { Kunde: 'Beispiel GmbH', 'Beteiligte Firmen': ['Muster Service'], Beteiligte: ['anna@example.com', 'ben@muster.example'] } })
+  ).created
+  assert.deepEqual(project.values.Kunde, { id: firm.id, title: 'Beispiel GmbH' })
+  assert.deepEqual(project.values['Beteiligte Firmen'], [{ id: provider.id, title: 'Muster Service' }])
+  assert.equal(project.values.Beteiligte.length, 2)
+  // Die Firma zeigt ihre Personen und Projekte
+  const f = await call('get_item', { id: firm.id })
+  assert.deepEqual(f.values.Personen, [{ id: anna.id, title: 'Anna Berg' }])
+  assert.deepEqual(f.values['Projekte als Kunde'], [{ id: project.id, title: 'Portal' }])
+  // Suchen nach Beziehung
+  const customers = await call('search_items', { database: 'Firmen', where: { Beziehung: 'Kunde' } })
+  assert.deepEqual(customers.items.map((x: { id: string }) => x.id), [firm.id])
+  // Mails mit den Personen einer Firma, zusammengeführt
+  const activity = await contacts!.companyActivity([items.item(anna.id)!, items.item(anna.id)!])
+  assert.deepEqual(activity.mails.map((m) => m.id), [MAIL.id])
+  assert.equal(activity.lastContact?.kind, 'mail')
+  // Der Letzte Kontakt der Firma kommt von Anna
+  assert.equal((await call('get_item', { id: firm.id })).values['Letzter Kontakt'].via, 'mail')
+  cleanup()
 })

@@ -77,12 +77,12 @@ function NewType({ onCreated }: { onCreated: (id: string) => void }): JSX.Elemen
         void submit()
       }}
     >
-      <div className="work-plain muted">{t('Eigene Datenbanken halten alles, was nicht Aufgabe, Projekt oder Person ist, etwa Firmen, Angebote oder Bücher. Felder legst du gleich danach an, auch Verknüpfungen zu Aufgaben, Projekten und Personen.')}</div>
+      <div className="work-plain muted">{t('Eigene Datenbanken halten alles, was nicht Aufgabe, Projekt, Person oder Firma ist, etwa Angebote, Verträge oder Bücher. Felder legst du gleich danach an, auch Verknüpfungen zu Aufgaben, Projekten, Personen und Firmen.')}</div>
       <Field label={t('Name (Mehrzahl)')} required>
-        <input className="work-input boxed" autoFocus value={name} placeholder={t('z. B. Firmen')} onChange={(e) => setName(e.target.value)} />
+        <input className="work-input boxed" autoFocus value={name} placeholder={t('z. B. Angebote')} onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field label={t('Ein Eintrag heißt')}>
-        <input className="work-input boxed" value={singular} placeholder={t('z. B. Firma')} onChange={(e) => setSingular(e.target.value)} />
+        <input className="work-input boxed" value={singular} placeholder={t('z. B. Angebot')} onChange={(e) => setSingular(e.target.value)} />
       </Field>
       <Checkbox checked={withStatus} label={t('Mit Status: Einträge lassen sich erledigen und auf dem Board verschieben')} onChange={(_e, d) => setWithStatus(d.checked === true)} />
       <div>
