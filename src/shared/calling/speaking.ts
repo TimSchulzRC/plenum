@@ -1,7 +1,7 @@
 // Wer gerade spricht. Wie in Teams leuchtet die Anzeige nur, solange jemand spricht, und bleibt über die
 // kurzen Pausen zwischen Wörtern stehen.
 
-// Ab diesem Pegel spricht jemand (audioLevel aus den WebRTC-Statistiken, 0–1, auf 0,05 gerundet).
+// Ab diesem Pegel spricht jemand (Spitzenpegel 0–1 wie audioLevel in WebRTC, auf 0,05 gerundet).
 // Rauschen nach der Rauschunterdrückung liegt bei etwa 0,01, leise Sprache bei 0,05 bis 0,1.
 export const SPEAKING_LEVEL = 0.05
 
