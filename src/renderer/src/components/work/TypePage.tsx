@@ -4,8 +4,8 @@ import { Button, Dropdown, Input, Option, Tooltip } from '@fluentui/react-compon
 import { Add16Regular, Add20Regular, ArrowDown12Regular, ArrowUp12Regular, Board20Regular, Search20Regular, Settings20Regular, Table20Regular, TextBulletListLtr20Regular } from '@fluentui/react-icons'
 import { useEffect, useMemo, useState, type DragEvent } from 'react'
 import { t } from '@shared/i18n'
-import { asList, statusField, type FieldDef, type Item, type LastContact, type StatusGroup, type TypeDef } from '@shared/items/model'
-import { groupableFields, groupItems, matches, sortItems, type Group, type ItemSource, type Sort } from '@shared/items/query'
+import { statusField, type FieldDef, type Item, type LastContact, type StatusGroup, type TypeDef } from '@shared/items/model'
+import { dropValue, groupableFields, groupItems, matches, sortItems, type Group, type ItemSource, type Sort } from '@shared/items/query'
 import { COMPANY, F, PERSON, TASK, fieldName, titleName, typeName, typeSingular } from '@shared/items/system'
 import { track } from '../../analytics'
 import { openDatabase, openNewItem, selectItem, updateItem, useItems, useItemSource } from '../../lib/items'
@@ -219,12 +219,7 @@ function Board({ src, type, field, items, selected, readOnly }: { src: ItemSourc
     const id = e.dataTransfer.getData('application/x-plenum-item')
     const item = id ? src.item(id) : undefined
     if (!item || g.value === undefined) return
-    // Mehrfachauswahl: Die Option der Spalte, aus der die Karte kommt, weicht der neuen, die anderen bleiben
-    let value = g.value
-    if (field.kind === 'select' && field.multiple && g.value != null) {
-      const from = e.dataTransfer.getData('application/x-plenum-from')
-      value = [...new Set([...asList(item.values[field.id]).filter((o) => o !== from), ...asList(g.value)])]
-    }
+    const value = dropValue(field, item.values[field.id], e.dataTransfer.getData('application/x-plenum-from'), g.value)
     void updateItem(item.id, { values: { [field.id]: value } }).catch(() => undefined)
     track('item_moved_on_board', { kind: field.kind })
   }

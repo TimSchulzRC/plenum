@@ -10,53 +10,39 @@ interface Source {
   items(): Item[]
 }
 
-const FREEMAIL = new Set([
-  'gmail.com',
-  'googlemail.com',
-  'outlook.com',
-  'outlook.de',
-  'hotmail.com',
-  'hotmail.de',
-  'live.com',
-  'live.de',
-  'msn.com',
-  'yahoo.com',
-  'yahoo.de',
-  'icloud.com',
-  'me.com',
-  'mac.com',
-  'aol.com',
-  'aol.de',
-  'gmx.de',
-  'gmx.net',
-  'gmx.at',
-  'gmx.ch',
-  'web.de',
-  't-online.de',
-  'freenet.de',
-  'arcor.de',
-  'online.de',
-  'posteo.de',
-  'mailbox.org',
-  'proton.me',
-  'protonmail.com',
-  'pm.me'
-])
+// Große Anbieter mit allen Domains, unter denen jeder ein Postfach bekommt
+const FREEMAIL = new Set(
+  [
+    'gmail.com googlemail.com',
+    'outlook.com outlook.de outlook.at hotmail.com hotmail.de hotmail.co.uk hotmail.fr live.com live.de live.at msn.com',
+    'yahoo.com yahoo.de yahoo.co.uk yahoo.fr ymail.com rocketmail.com aol.com aol.de',
+    'icloud.com me.com mac.com',
+    'gmx.de gmx.net gmx.at gmx.ch gmx.com gmx.eu web.de mail.com email.de',
+    't-online.de freenet.de arcor.de online.de vodafone.de mail.de',
+    'posteo.de mailbox.org proton.me protonmail.com pm.me tutanota.com tutanota.de tuta.io',
+    'zoho.com yandex.com yandex.ru mail.ru'
+  ].flatMap((x) => x.split(' '))
+)
 
-export function emailDomain(email: string): string | undefined {
-  const at = email.lastIndexOf('@')
-  const d = at < 0 ? '' : email.slice(at + 1).trim().toLowerCase()
-  return d && d.includes('.') && !FREEMAIL.has(d) ? d : undefined
-}
-
-function websiteDomain(v: unknown): string | undefined {
-  if (typeof v !== 'string' || !v.trim()) return undefined
+// Hostname in der Form, die URL liefert (kleingeschrieben, Umlaute als xn--), damit Mail und Webseite
+// gleich aussehen
+function hostOf(raw: string): string | undefined {
   try {
-    const host = new URL(/^[a-z][a-z0-9+.-]*:/i.test(v) ? v : `https://${v}`).hostname.toLowerCase().replace(/^www\./, '')
+    const host = new URL(/^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`).hostname.replace(/^www\./, '')
     return host.includes('.') && !FREEMAIL.has(host) ? host : undefined
   } catch {
     return undefined
   }
+}
+
+export function emailDomain(email: string): string | undefined {
+  const at = email.lastIndexOf('@')
+  const d = at < 0 ? '' : email.slice(at + 1).trim()
+  return d && !/[/:?#\s]/.test(d) ? hostOf(d) : undefined
+}
+
+function websiteDomain(v: unknown): string | undefined {
+  return typeof v === 'string' && v.trim() ? hostOf(v.trim()) : undefined
 }
 
 const live = (src: Source, x: Item) => !x.deletedAt && !!src.type(x.type) && !src.type(x.type)!.deletedAt

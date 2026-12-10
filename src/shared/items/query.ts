@@ -266,6 +266,14 @@ export function groupItems(src: ItemSource, type: TypeDef, items: Item[], fieldI
   return [...map.values()].sort((a, b) => (a.key === '' ? 1 : b.key === '' ? -1 : compareText(a.label, b.label)))
 }
 
+// Neuer Wert, wenn eine Karte aus der Gruppe from in eine Gruppe mit dem Wert to gezogen wird. Bei
+// Mehrfachauswahl weicht nur die Option der Herkunft (in „Ohne“ keiner neuen), die anderen bleiben.
+export function dropValue(field: FieldDef, current: Value | undefined, from: string, to: Value | null): Value | null {
+  if (field.kind !== 'select' || !field.multiple) return to
+  const next = [...new Set([...asList(current).filter((o) => o !== from), ...asList(to ?? undefined)])]
+  return next.length ? next : null
+}
+
 // Felder, nach denen sich gruppieren lässt
 export function groupableFields(type: TypeDef): FieldDef[] {
   return type.fields.filter((f) => ['status', 'select', 'date', 'checkbox', 'relation'].includes(f.kind) && !(f.kind === 'relation' && f.multiple && f.mirror))
@@ -377,8 +385,6 @@ export interface Party {
   company?: Item
   // Kunde des Projekts
   customer: boolean
-  // Steht unter „Beteiligte Firmen“ (sonst nur über eine ihrer Personen dabei)
-  listed: boolean
   people: Item[]
 }
 
@@ -393,26 +399,24 @@ export function projectParties(src: ItemSource, project: Item): Party[] {
   const customer = asList(project.values[F.customer]).map(alive).find((x) => x?.type === COMPANY)
   const listed = asList(project.values[F.companies]).map(alive).filter((x): x is Item => !!x && x.type === COMPANY)
   const out: Party[] = []
-  const add = (company: Item | undefined, flags: Partial<Party>) => {
-    const have = out.find((p) => p.company?.id === company?.id)
-    if (have) return Object.assign(have, { customer: have.customer || !!flags.customer, listed: have.listed || !!flags.listed })
-    out.push({ company, customer: !!flags.customer, listed: !!flags.listed, people: [] })
+  const add = (company: Item, customer = false) => {
+    if (!out.some((p) => p.company?.id === company.id)) out.push({ company, customer, people: [] })
   }
-  if (customer) add(customer, { customer: true, listed: true })
-  for (const c of listed) add(c, { listed: true })
+  if (customer) add(customer, true)
+  for (const c of listed) add(c)
   const extra: Item[] = []
   for (const p of people) {
     const c = alive(asList(p.values[F.company])[0] ?? '')
     if (c && c.type === COMPANY && !out.some((x) => x.company?.id === c.id) && !extra.includes(c)) extra.push(c)
   }
-  for (const c of extra.sort((a, b) => compareText(a.title, b.title))) add(c, {})
+  for (const c of extra.sort((a, b) => compareText(a.title, b.title))) add(c)
   for (const p of people) {
     const c = alive(asList(p.values[F.company])[0] ?? '')
     const party = out.find((x) => x.company && x.company.id === c?.id)
     if (party) party.people.push(p)
     else {
       let none = out.find((x) => !x.company)
-      if (!none) out.push((none = { customer: false, listed: false, people: [] }))
+      if (!none) out.push((none = { customer: false, people: [] }))
       none.people.push(p)
     }
   }

@@ -18,8 +18,9 @@ const MAX_ATTENDEES = 12
 const FRESH = 6 * 60 * 60_000
 // Höchstens so viele Personen je Durchlauf nachsehen
 const PER_RUN = 25
-// Auf der Firmenseite so viele ihrer Personen fragen, die mit dem jüngsten Kontakt zuerst
-const PER_COMPANY = 6
+// Auf der Firmenseite so viele ihrer Personen fragen, die mit dem jüngsten Kontakt zuerst, je 4 gleichzeitig
+const PER_COMPANY = 25
+const PARALLEL = 4
 
 export interface ContactDeps {
   accounts(): McpAccount[]
@@ -153,7 +154,7 @@ export class PersonContacts {
     out.mails = out.mails.slice(0, 10)
     out.chats = out.chats.slice(0, 8)
     out.lastContact = lastContactOf(out, now, small)
-    out.events = out.events.slice(0, 12)
+    out.events = trimEvents(out.events, now)
     if (errors.length) out.errors = errors
     if (!off()) this.remember(person.id, out.lastContact ?? { at: 0, kind: 'mail', checkedAt: now })
     return out
@@ -165,7 +166,8 @@ export class PersonContacts {
       .filter((p) => personEmails(p).length || asMicrosoft(p.values[F.microsoft])?.mri)
       .sort((x, y) => (this.cache.get(y.id)?.at ?? 0) - (this.cache.get(x.id)?.at ?? 0))
       .slice(0, PER_COMPANY)
-    const all = await Promise.all(ask.map((p) => this.activity(p)))
+    const all: PersonActivity[] = []
+    for (let i = 0; i < ask.length; i += PARALLEL) all.push(...(await Promise.all(ask.slice(i, i + PARALLEL).map((p) => this.activity(p)))))
     const out: PersonActivity = { mails: [], chats: [], events: [] }
     const errors = new Set<string>()
     for (const a of all) {
@@ -177,7 +179,7 @@ export class PersonContacts {
     }
     out.mails = out.mails.sort((x, y) => y.at - x.at).slice(0, 10)
     out.chats = out.chats.sort((x, y) => y.at - x.at).slice(0, 8)
-    out.events = out.events.sort((x, y) => y.start - x.start).slice(0, 12)
+    out.events = trimEvents(out.events, this.now())
     if (errors.size) out.errors = [...errors]
     return out
   }
@@ -238,6 +240,14 @@ export class PersonContacts {
     })
     return this.running
   }
+}
+
+// Die nächsten und die letzten Termine getrennt kürzen, sonst verdrängen viele künftige die vergangenen.
+// Neueste zuerst wie die übrigen Listen.
+function trimEvents(events: PersonActivity['events'], now: number): PersonActivity['events'] {
+  const upcoming = events.filter((e) => e.start > now).sort((x, y) => x.start - y.start).slice(0, 6)
+  const past = events.filter((e) => e.start <= now).sort((x, y) => y.start - x.start).slice(0, 6)
+  return [...upcoming.reverse(), ...past]
 }
 
 // Letzter Kontakt: neueste Mail, neuester Einzelchat oder der letzte vergangene Termin in kleiner Runde

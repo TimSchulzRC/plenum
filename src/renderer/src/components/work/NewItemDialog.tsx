@@ -18,7 +18,8 @@ export function NewItemDialog(): JSX.Element | null {
   const [typeId, setTypeId] = useState(TASK)
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
-  const [values, setValues] = useState<Record<string, Value>>({})
+  // null: ausdrücklich geleert. Das geht so mit, damit der Speicher nichts nachträgt (Firma über die Maildomain).
+  const [values, setValues] = useState<Record<string, Value | null>>({})
   const [busy, setBusy] = useState(false)
   const form = useRef<HTMLFormElement>(null)
   useEffect(() => {
@@ -42,8 +43,8 @@ export function NewItemDialog(): JSX.Element | null {
     const bad = form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
     if (bad) return bad.focus()
     setBusy(true)
-    const v: Record<string, Value> = {}
-    for (const f of type.fields) if (values[f.id] != null && editable(f)) v[f.id] = values[f.id]
+    const v: Record<string, Value | null> = {}
+    for (const f of type.fields) if (values[f.id] !== undefined && editable(f)) v[f.id] = values[f.id]
     // Eine Quelle aus einer anderen Datenbank übernehmen, wenn diese ein Quellfeld hat
     const carried = Object.entries(values).find(([k]) => k === F.source)?.[1]
     if (sourceField && carried && !v[sourceField.id]) v[sourceField.id] = carried
@@ -98,10 +99,7 @@ export function NewItemDialog(): JSX.Element | null {
                           allowEmail
                           onChange={(v) =>
                             setValues((cur) => {
-                              const next = { ...cur }
-                              if (v == null) delete next[f.id]
-                              else next[f.id] = v
-                              return next
+                              return { ...cur, [f.id]: v ?? null }
                             })
                           }
                         />

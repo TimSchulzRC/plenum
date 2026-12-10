@@ -8,7 +8,7 @@ import type { LastContact, TypeDef } from '../src/shared/items/model.ts'
 import { COMPANY, F, PERSON, PROJECT, TASK, ensureSystemTypes, fieldName, typeName } from '../src/shared/items/system.ts'
 import { companyForEmails, emailDomain, unassignedPeople } from '../src/shared/items/companies.ts'
 import { mirrorIds } from '../src/shared/items/ops.ts'
-import { companyTasks, groupItems, itemLastContact, itemSource, matches, projectParties } from '../src/shared/items/query.ts'
+import { companyTasks, dropValue, groupItems, itemLastContact, itemSource, matches, projectParties } from '../src/shared/items/query.ts'
 import { USER } from '../src/shared/items/origin.ts'
 import { FileItemsStore } from '../src/main/items/store.ts'
 import { ItemService } from '../src/main/items/service.ts'
@@ -126,9 +126,15 @@ test('Neue Person bekommt die Firma über ihre Maildomain, Freemail und Mehrdeut
     const ole = s.create({ type: PERSON, title: 'Ole Kurz', values: { [F.emails]: ['ole@nordwind.example'], [F.company]: null } }, USER)
     assert.equal(ole.values[F.company], undefined)
     // Freemail sagt nichts über die Firma, auch wenn eine ihrer Personen so eine Adresse hat
-    s.create({ type: PERSON, title: 'Privat', values: { [F.emails]: ['privat@gmail.com'], [F.company]: [firm.id] } }, USER)
-    const other = s.create({ type: PERSON, title: 'Max Gast', values: { [F.emails]: ['max@gmail.com'] } }, USER)
-    assert.equal(other.values[F.company], undefined)
+    s.create({ type: PERSON, title: 'Privat', values: { [F.emails]: ['privat@gmail.com', 'privat@gmx.com'], [F.company]: [firm.id] } }, USER)
+    for (const mail of ['max@gmail.com', 'max@GMX.com']) {
+      const other = s.create({ type: PERSON, title: 'Max Gast', values: { [F.emails]: [mail] } }, USER)
+      assert.equal(other.values[F.company], undefined)
+      assert.equal(unassignedPeople(src(s), s.item(firm.id)!).some((x) => x.id === other.id), false)
+    }
+    // Umlaute in Mail und Webseite gleich gelesen
+    const umlaut = s.create({ type: COMPANY, title: 'Müller', values: { [F.website]: 'https://müller.example' } }, USER)
+    assert.equal(companyForEmails(src(s), ['jo@Müller.example'])?.id, umlaut.id)
     // Ohne Webseite lernt die Firma die Domain von ihren Personen
     const partner = s.create({ type: COMPANY, title: 'Brückner Software' }, USER)
     s.create({ type: PERSON, title: 'Ben Graf', values: { [F.emails]: ['ben@brueckner.example'], [F.company]: [partner.id] } }, USER)
@@ -176,12 +182,12 @@ test('Beteiligte nach Firma: Kunde zuerst, dann beteiligte Firmen, Firmen über 
     )
     const parties = projectParties(src(s), s.item(project.id)!)
     assert.deepEqual(
-      parties.map((p) => [p.company?.title ?? '–', p.customer, p.listed, p.people.map((x) => x.title)]),
+      parties.map((p) => [p.company?.title ?? '–', p.customer, p.people.map((x) => x.title)]),
       [
-        ['Nordwind Logistik', true, true, ['Anna Berg']],
-        ['Brückner Software', false, true, ['Clara Weiß', 'Ben Graf']],
-        ['Kessler IT-Service', false, false, ['Dana Kessler']],
-        ['–', false, false, ['Ich']]
+        ['Nordwind Logistik', true, ['Anna Berg']],
+        ['Brückner Software', false, ['Clara Weiß', 'Ben Graf']],
+        ['Kessler IT-Service', false, ['Dana Kessler']],
+        ['–', false, ['Ich']]
       ]
     )
     // Gelöschte Firma: ihre Personen stehen unter ohne Firma
@@ -235,6 +241,13 @@ test('Brett nach Beziehung: Eine Firma mit zwei Beziehungen steht in beiden Spal
     assert.deepEqual(at('supplier'), [both.id])
     assert.deepEqual(at('customer'), [])
     assert.deepEqual(at(''), [none.id])
+    // Ziehen: Nur die Option der Herkunftsspalte weicht, auch nach „Ohne“
+    const rel = s.type(COMPANY)!.fields.find((f) => f.id === F.relationship)!
+    assert.deepEqual(dropValue(rel, ['partner', 'supplier'], 'supplier', ['customer']), ['partner', 'customer'])
+    assert.deepEqual(dropValue(rel, ['partner', 'supplier'], 'partner', null), ['supplier'])
+    assert.equal(dropValue(rel, ['partner'], 'partner', null), null)
+    assert.deepEqual(dropValue(rel, undefined, '', ['prospect']), ['prospect'])
+    assert.equal(dropValue(s.type(TASK)!.fields.find((f) => f.id === F.priority)!, 'high', 'high', 'low'), 'low')
     // Einfachauswahl bleibt bei der ersten passenden Gruppe
     const task = s.create({ type: TASK, title: 'Eins', values: { [F.priority]: 'high' } }, USER)
     const prio = groupItems(src(s), s.type(TASK)!, [s.item(task.id)!], F.priority, { none: 'Ohne', due: { overdue: '', today: '', week: '', later: '', none: '' } })
