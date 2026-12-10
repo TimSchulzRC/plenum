@@ -206,6 +206,9 @@ const MAX_AHEAD = 50
 // Tasten erscheinen nur, während eine sichtbare Frage offen ist. Bei verdeckten Fragen erscheint nur die Frage,
 // ohne offene Frage gar nichts: Wechselt die Seite, während jemand ein Passwort tippt, erscheint der Rest nicht.
 // Das geht nur mit dem alten readline: Das aus readline/promises gibt nicht über _writeToOutput aus.
+//
+// readline merkt sich Gelöschtes (Strg+U, holt Strg+Y zurück) und Änderungen (Undo). Nach verdeckten Fragen und
+// beim Verwerfen leert scrub() beides, sonst käme ein Passwort bei der nächsten sichtbaren Frage wieder hervor.
 export class Terminal {
   private readonly rl: Interface
   private readonly output: NodeJS.WritableStream
@@ -260,6 +263,7 @@ export class Terminal {
     if (signal?.aborted) return Promise.reject(abortError())
     const line = this.ahead.shift()
     if (line !== undefined) {
+      if (secret) this.scrub()
       // Die Antwort nur bei sichtbaren Fragen und nur im Terminal zeigen, wie beim Tippen
       this.output.write(this.tty ? `${query}${secret ? '' : line}\n` : query)
       return Promise.resolve(line)
@@ -271,6 +275,7 @@ export class Terminal {
         this.query = ''
         this.waiter = undefined
         this.rl.setPrompt('')
+        if (secret) this.scrub()
         signal?.removeEventListener('abort', onAbort)
       }
       const onAbort = () => {
@@ -296,12 +301,24 @@ export class Terminal {
     })
   }
 
-  // Vorab Getipptes verwerfen: fertige Zeilen und die angefangene Zeile (Strg+E, Strg+U)
+  // Vorab Getipptes verwerfen: fertige Zeilen und die angefangene Zeile
   discard(): void {
     this.ahead.length = 0
-    if (!this.tty || this.closed) return
-    this.rl.write(null, { ctrl: true, name: 'e' })
-    this.rl.write(null, { ctrl: true, name: 'u' })
+    this.scrub()
+  }
+
+  // Angefangene Zeile, Gelöschtes und Undo leeren. Ohne Tasten: Strg+U legte den Text erst in den Speicher für
+  // Strg+Y, und mit TERM=dumb wertet readline Strg+U nicht aus.
+  private scrub(): void {
+    const rl = this.rl as unknown as Record<symbol, unknown> & { line: string; cursor: number }
+    for (const key of Object.getOwnPropertySymbols(rl)) {
+      const name = key.description
+      const value = rl[key]
+      if ((name === '_killRing' || name === '_undoStack' || name === '_redoStack') && Array.isArray(value)) value.length = 0
+      if (name === '_killRingCursor') rl[key] = 0
+    }
+    rl.line = ''
+    rl.cursor = 0
   }
 
   close(): void {
@@ -318,7 +335,7 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 async function settledPage(client: ServerClient, id: string): Promise<SignInPage | undefined> {
   let last: SignInPage | undefined
   let same = 0
-  const busyUntil = Date.now() + BUSY_MAX
+  let busySince: number | undefined
   for (;;) {
     const res = await client.call('GET', `/form/${id}`)
     // 404: Das Konto gibt es nicht mehr
@@ -329,7 +346,9 @@ async function settledPage(client: ServerClient, id: string): Promise<SignInPage
     else same = 0
     if (!page.busy) last = page
     if (last && same >= SETTLE - 1) return last
-    if (!last && Date.now() > busyUntil) throw new CliError(t('Die Anmeldeseite lädt seit einer Minute. Anmeldung abgebrochen.'))
+    if (!page.busy) busySince = undefined
+    else if (busySince === undefined) busySince = Date.now()
+    else if (Date.now() - busySince > BUSY_MAX) throw new CliError(t('Die Anmeldeseite lädt seit einer Minute. Anmeldung abgebrochen.'))
     await sleep(POLL)
   }
 }
@@ -341,6 +360,7 @@ type Change = 'changed' | 'closed' | 'timeout' | 'aborted'
 async function pageChange(client: ServerClient, id: string, seq: number, signal: AbortSignal, opts: { timeout?: number; afterSubmit?: boolean } = {}): Promise<Change> {
   const end = opts.timeout ? Date.now() + opts.timeout : Infinity
   let sawBusy = false
+  let busySince: number | undefined
   while (!signal.aborted) {
     let res: Response
     try {
@@ -351,8 +371,15 @@ async function pageChange(client: ServerClient, id: string, seq: number, signal:
     }
     if (res.status !== 200) return 'closed'
     const page = res.body as SignInPage
-    if (page.busy) sawBusy = true
-    else if (page.seq !== seq || (opts.afterSubmit && sawBusy)) return 'changed'
+    if (page.busy) {
+      sawBusy = true
+      busySince ??= Date.now()
+      // Lädt die Seite zu lange, endet die offene Frage, und settledPage bricht ab
+      if (Date.now() - busySince > BUSY_MAX) return 'changed'
+    } else {
+      busySince = undefined
+      if (page.seq !== seq || (opts.afterSubmit && sawBusy)) return 'changed'
+    }
     if (Date.now() > end) return 'timeout'
     await sleep(POLL)
   }
@@ -495,7 +522,7 @@ async function chooseAccount(term: Terminal, accounts: ServerAccount[], query: s
   }
 }
 
-// Ohne Adressen: Die tragen den Schlüssel, und die Ausgabe von „status“ landet leicht in einem Protokoll
+// Ohne Adressen: Die tragen den Schlüssel, und die Ausgabe von „status“ landet leicht in einem Protokoll.
 async function cmdStatus(term: Terminal, client: ServerClient): Promise<number> {
   const state = await client.state()
   term.print(t('Plenum-Server läuft.'), '', t('Konten'))
@@ -506,8 +533,12 @@ async function cmdStatus(term: Terminal, client: ServerClient): Promise<number> 
     for (const g of state.accounts.filter((x) => x.parentId === a.id)) term.print(`    ${g.label} – ${statusText(g)}`)
   }
   term.print('', t('MCP-Server'))
-  if (!state.mcp) term.print(`  ${t('Der MCP-Server läuft nicht.')}`)
-  else term.print(`  ${t('Läuft auf Port {port}. „plenum mcp“ zeigt die Befehle für Claude Code und Codex.', { port: new URL(state.mcp.url).port })}`)
+  // Ohne MCP-Server fehlt der Zweck: Exit-Code 1, darauf wartet auch das Installationsskript
+  if (!state.mcp) {
+    term.print(`  ${t('Der MCP-Server läuft nicht.')}`)
+    return 1
+  }
+  term.print(`  ${t('Läuft auf Port {port}. „plenum mcp“ zeigt die Befehle für Claude Code und Codex.', { port: new URL(state.mcp.url).port })}`)
   return 0
 }
 
@@ -564,7 +595,10 @@ async function cmdLogin(term: Terminal, client: ServerClient, query: string | un
     throw e
   }
   term.onInterrupt = undefined
-  if (!ok) return 1
+  if (!ok) {
+    if (fresh) await cancel()
+    return 1
+  }
   const a = (await client.state()).accounts.find((x) => x.id === accountId)
   if (a && !a.parentId) {
     try {

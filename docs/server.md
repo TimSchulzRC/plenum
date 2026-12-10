@@ -55,7 +55,7 @@ shows the MCP server's address and the commands that add it to Claude Code and C
 
 | Command | |
 | --- | --- |
-| `plenum status` | Service, accounts with their state, port of the MCP server |
+| `plenum status` | Service, accounts with their state, port of the MCP server. Exits with 1 if the MCP server is not running |
 | `plenum login [account]` | Add a Microsoft account, or sign in again |
 | `plenum tenants [account]` | Add guest organizations of an account |
 | `plenum logout [account]` | Remove an account and its sign-in from the server |

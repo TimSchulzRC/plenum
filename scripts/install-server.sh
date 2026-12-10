@@ -106,7 +106,7 @@ install_libraries() {
   packages=$resolved
   say "Plenum braucht noch diese Pakete:$packages" "Plenum still needs these packages:$packages"
   # shellcheck disable=SC2086
-  $sudo apt-get install -y -qq --no-install-recommends $packages </dev/null >/dev/null || die "Die Pakete ließen sich nicht installieren." "Could not install the packages."
+  $sudo apt-get install -y -qq --no-install-recommends $packages </dev/null >/dev/null 9>&- || die "Die Pakete ließen sich nicht installieren." "Could not install the packages."
   missing=$(missing_libraries "$1")
   [ -z "$missing" ] || die "Es fehlen immer noch: $missing" "Still missing: $missing"
 }
@@ -224,22 +224,45 @@ keep_running() {
       "That did not work. Plenum runs only while you are logged in. Later: sudo loginctl enable-linger $user"
 }
 
-# Only one install or update at a time. A lock left by a killed run is taken over.
+# Only one install or update at a time. flock lets go when the process ends, also after kill -9. Programs
+# that keep running (the service, apt) get "9>&-" so they do not hold the lock.
 take_lock() {
-  LOCK="$APP_HOME/.lock"
-  if ! mkdir "$LOCK" 2>/dev/null; then
-    pid=$(cat "$LOCK/pid" 2>/dev/null || true)
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-      die "Plenum wird gerade schon installiert oder aktualisiert (Prozess $pid)." "Plenum is already being installed or updated (process $pid)."
-    fi
-    rm -rf "$LOCK"
-    mkdir "$LOCK" || die "$LOCK lässt sich nicht anlegen." "Cannot create $LOCK."
-  fi
-  echo $$ >"$LOCK/pid"
+  exec 9>"$APP_HOME/.lock"
+  flock -n 9 || die "Plenum wird gerade schon installiert oder aktualisiert." "Plenum is already being installed or updated."
 }
 
+# Is PLENUM_HOME a folder this script created?
+home_is_ours() {
+  [ -f "$APP_HOME/.plenum-server" ] && [ "$(head -n 1 "$APP_HOME/.plenum-server" 2>/dev/null)" = "$MARK_HOME" ]
+}
+
+SWAPPED=0
+SERVICE=0
+RUNNING=0
+
+# Runs on every exit. Once the old version is stopped or moved, any failure puts it back.
 cleanup() {
-  rm -rf "${STAGE:-}" "${LOCK:-}"
+  status=$?
+  set +e
+  if [ "$SWAPPED" = 1 ] && [ "$status" != 0 ]; then restore_previous; fi
+  rm -rf "${STAGE:-}"
+  exit "$status"
+}
+
+restore_previous() {
+  restored=0
+  if [ -d "$APP_HOME/app.old" ]; then
+    if [ "$SERVICE" = 1 ]; then systemctl --user stop plenum >/dev/null 2>&1; fi
+    rm -rf "$APP_HOME/app" && mv "$APP_HOME/app.old" "$APP_HOME/app" && restored=1
+  fi
+  if [ "$RUNNING" = 1 ]; then
+    systemctl --user start plenum 9>&- >/dev/null 2>&1
+    if wait_for_server; then
+      say "Das Update ist fehlgeschlagen, die bisherige Version läuft wieder." "The update failed, the previous version is running again." >&2
+      return 0
+    fi
+  fi
+  if [ "$restored" = 1 ]; then say "Das Update ist fehlgeschlagen, die bisherige Version ist wieder installiert." "The update failed, the previous version is installed again." >&2; fi
 }
 
 wait_for_server() {
@@ -252,23 +275,23 @@ wait_for_server() {
   return 1
 }
 
-# The new version must answer before the old one goes. If the service does not come up, the old version
-# comes back.
+# The new version must answer before the old one goes. If anything fails after the old one stopped,
+# cleanup() puts it back.
 swap_and_start() {
-  service=0
-  if have_user_systemd; then service=1; fi
-  running=0
-  if [ "$service" = 1 ] && is_ours "$UNIT_DIR/plenum.service" "$MARK_UNIT" && systemctl --user is-active --quiet plenum 2>/dev/null; then
-    running=1
-    systemctl --user stop plenum
+  if have_user_systemd; then SERVICE=1; fi
+  if [ "$SERVICE" = 1 ] && is_ours "$UNIT_DIR/plenum.service" "$MARK_UNIT" && systemctl --user is-active --quiet plenum 2>/dev/null; then
+    RUNNING=1
   fi
   rm -rf "$APP_HOME/app.old"
+  SWAPPED=1
+  if [ "$RUNNING" = 1 ]; then systemctl --user stop plenum; fi
   if [ -d "$APP_HOME/app" ]; then mv "$APP_HOME/app" "$APP_HOME/app.old"; fi
   mv "$STAGE/squashfs-root" "$APP_HOME/app"
   copy_uninstaller
   write_command
 
-  if [ "$service" = 0 ]; then
+  if [ "$SERVICE" = 0 ]; then
+    SWAPPED=0
     rm -rf "$APP_HOME/app.old"
     say "" ""
     say "Plenum ist installiert. Ohne systemd startest du es selbst: plenum serve" \
@@ -277,30 +300,14 @@ swap_and_start() {
   fi
   write_service
   keep_running
-  systemctl --user restart plenum
+  systemctl --user restart plenum 9>&-
   say "Plenum startet …" "Starting Plenum…"
-  if wait_for_server; then
-    rm -rf "$APP_HOME/app.old"
-    say "" ""
-    say "Plenum läuft als Dienst „plenum“ und startet mit dem Rechner." "Plenum is running as the service \"plenum\" and starts with the machine."
-    return 0
-  fi
-  if [ -d "$APP_HOME/app.old" ]; then
-    systemctl --user stop plenum 2>/dev/null || true
-    rm -rf "$APP_HOME/app"
-    mv "$APP_HOME/app.old" "$APP_HOME/app"
-    if [ "$running" = 1 ]; then
-      systemctl --user start plenum 2>/dev/null || true
-      if wait_for_server; then
-        die "Die neue Version ist nicht gestartet, die bisherige läuft wieder. „journalctl --user -u plenum“ zeigt, warum." \
-          "The new version did not start, the previous one is running again. \"journalctl --user -u plenum\" shows why."
-      fi
-    fi
-    die "Die neue Version ist nicht gestartet, die bisherige ist wieder installiert. „journalctl --user -u plenum“ zeigt, warum." \
-      "The new version did not start, the previous one is installed again. \"journalctl --user -u plenum\" shows why."
-  fi
-  die "Plenum ist nicht gestartet. „journalctl --user -u plenum“ zeigt, warum." \
+  wait_for_server || die "Plenum ist nicht gestartet. „journalctl --user -u plenum“ zeigt, warum." \
     "Plenum did not start. \"journalctl --user -u plenum\" shows why."
+  SWAPPED=0
+  rm -rf "$APP_HOME/app.old"
+  say "" ""
+  say "Plenum läuft als Dienst „plenum“ und startet mit dem Rechner." "Plenum is running as the service \"plenum\" and starts with the machine."
 }
 
 main() {
@@ -312,7 +319,7 @@ main() {
     aarch64 | arm64) arch=arm64 ;;
     *) die "Für $(uname -m) gibt es keine Linux-Version." "There is no Linux build for $(uname -m)." ;;
   esac
-  for tool in curl sha256sum ldd; do
+  for tool in curl sha256sum ldd flock; do
     command -v "$tool" >/dev/null 2>&1 || die "$tool fehlt." "$tool is missing."
   done
 
@@ -328,7 +335,7 @@ main() {
     esac
   done
   # Uninstall deletes PLENUM_HOME, so it has to be a folder of its own
-  if [ -d "$APP_HOME" ] && [ ! -f "$APP_HOME/.plenum-server" ] && [ -n "$(ls -A "$APP_HOME")" ]; then
+  if [ -d "$APP_HOME" ] && ! home_is_ours && [ -n "$(ls -A "$APP_HOME")" ]; then
     die "$APP_HOME gibt es schon, und es gehört nicht zu Plenum. Wähle mit PLENUM_HOME einen eigenen Ordner." \
       "$APP_HOME already exists and does not belong to Plenum. Choose a folder of its own with PLENUM_HOME."
   fi
@@ -340,11 +347,18 @@ main() {
     die "Es gibt schon einen anderen Dienst „plenum“ ($UNIT_DIR/plenum.service)." \
       "There is already another service \"plenum\" ($UNIT_DIR/plenum.service)."
   fi
+  # Also one from /etc/systemd/user or elsewhere: our unit would hide it
+  if have_user_systemd; then
+    fragment=$(systemctl --user show plenum -p FragmentPath --value 2>/dev/null || true)
+    if [ -n "$fragment" ] && ! is_ours "$fragment" "$MARK_UNIT"; then
+      die "Es gibt schon einen anderen Dienst „plenum“ ($fragment)." "There is already another service \"plenum\" ($fragment)."
+    fi
+  fi
   mkdir -p "$APP_HOME"
   printf '%s\n' "$MARK_HOME" >"$APP_HOME/.plenum-server"
+  take_lock
   trap cleanup EXIT
   trap 'exit 130' INT TERM HUP
-  take_lock
 
   # A run that failed between the two moves left only app.old
   if [ ! -d "$APP_HOME/app" ] && [ -d "$APP_HOME/app.old" ]; then mv "$APP_HOME/app.old" "$APP_HOME/app"; fi

@@ -37,11 +37,13 @@ const COMMON = `
   }
   const fieldLabel = (el) => clean(el.placeholder || (el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute('aria-label') || el.title || el.name)
   const actionLabel = (el) => clean(el.innerText || el.value || el.getAttribute('aria-label') || el.title)
-  // Passwörter und Einmalcodes erscheinen im Terminal nicht
+  // Passwörter und Einmalcodes erscheinen im Terminal nicht. autocomplete ist eine Liste
+  // („section-login one-time-code“), Namen wie „otc“, „verificationCode“ oder „passcode“ zählen mit.
   const secretField = (el) => {
     const type = (el.getAttribute('type') || 'text').toLowerCase()
+    const tokens = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/)
     const id = (el.name || '') + ' ' + (el.id || '')
-    return type === 'password' || el.autocomplete === 'one-time-code' || /(^|[^a-z])(otc|otp)([^a-z]|$)/i.test(id)
+    return type === 'password' || tokens.includes('one-time-code') || /(^|[^a-z])(otc|otp|totp|passcode|pin)([^a-z]|$)|(verification|security|auth|sms|mfa)[-_ ]?code/i.test(id)
   }
   const ref = (el) => {
     let r = S.ids.get(el)
@@ -115,35 +117,57 @@ interface FillField {
   value: string
 }
 
-// Trägt die Werte ein und drückt den Knopf, alles in einem Schritt, nachdem Dokument, Elemente und Beschriftungen
-// geprüft sind. Werte über den Setter des Prototyps und input/change-Ereignisse, so übernehmen Knockout und React sie.
-export const fillScript = (doc: string, fields: FillField[], action?: { ref: string; label: string }): string => `((doc, fields, action) => {${COMMON}
+type Target = { ref: string; label: string }
+
+// Trägt die Werte ein und drückt den Knopf, in einem Aufruf, nachdem Dokument, Elemente und Beschriftungen geprüft
+// sind. Erst alle Werte über den Setter des Prototyps: Der ruft keinen Code der Seite auf, zwischen Prüfung und
+// Eintragen kann die Seite also nichts umbauen. Danach input/change, damit Knockout und React die Werte übernehmen.
+// Dabei läuft Code der Seite, deshalb prüft das Skript den Knopf danach noch einmal. Ohne Knopf bekommt das Feld
+// enter den Fokus für Enter.
+export const fillScript = (doc: string, fields: FillField[], action?: Target, enter?: Target): string => `((doc, fields, action, enter) => {${COMMON}
   if (S.doc !== doc) return 'stale'
   const live = (r) => {
     const el = S.refs.get(r)
     return el && el.isConnected && !el.disabled && vis(el) ? el : null
   }
+  const field = (f) => {
+    const el = live(f.ref)
+    return el && el.tagName === 'INPUT' && !el.readOnly && fieldLabel(el) === f.label && (f.secret === undefined || secretField(el) === f.secret) ? el : null
+  }
+  const button = () => {
+    const el = action && live(action.ref)
+    return el && actionLabel(el) === action.label ? el : null
+  }
   const targets = []
   for (const f of fields) {
-    const el = live(f.ref)
-    if (!el || el.tagName !== 'INPUT' || el.readOnly || fieldLabel(el) !== f.label || secretField(el) !== f.secret) return 'stale'
+    const el = field(f)
+    if (!el) return 'stale'
     targets.push([el, f.value])
   }
-  const button = action ? live(action.ref) : null
-  if (action && (!button || actionLabel(button) !== action.label)) return 'stale'
+  if (action && !button()) return 'stale'
+  if (enter && !field(enter)) return 'stale'
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
-  for (const [el, value] of targets) {
-    el.focus()
-    setValue.call(el, value)
+  for (const [el, value] of targets) setValue.call(el, value)
+  for (const [el] of targets) {
     el.dispatchEvent(new Event('input', { bubbles: true }))
     el.dispatchEvent(new Event('change', { bubbles: true }))
   }
-  if (button) {
-    button.click()
+  if (action) {
+    const el = button()
+    if (!el) return 'stale'
+    el.click()
     return 'clicked'
   }
+  const el = enter && field(enter)
+  if (!el) return 'stale'
+  el.focus()
   return 'filled'
-})(${JSON.stringify(doc)}, ${JSON.stringify(fields)}, ${JSON.stringify(action ?? null)})`
+})(${JSON.stringify(doc)}, ${JSON.stringify(fields)}, ${JSON.stringify(action ?? null)}, ${JSON.stringify(enter ?? null)})`
+
+// Hat das Feld noch den Fokus? Direkt vor Enter, damit die Taste nicht woanders landet.
+const focusScript = (doc: string, target: string): string => `((doc, target) => {${COMMON}
+  return S.doc === doc && document.activeElement === S.refs.get(target)
+})(${JSON.stringify(doc)}, ${JSON.stringify(target)})`
 
 interface FormState {
   sig: string
@@ -230,12 +254,15 @@ export async function fillSignInForm(win: BrowserWindow, s: FormSubmit): Promise
   }
   const action = s.action ? page.actions.find((a) => a.ref === s.action) : undefined
   if (s.action && !action) return 'stale'
-  const result = await run(win.webContents, fillScript(st.doc, fields, action && { ref: action.ref, label: action.label }))
+  // Ohne Knopf wie in einem Browser mit Enter abschicken, im zuletzt ausgefüllten Feld (oder im letzten Feld)
+  const last = action ? undefined : (page.fields.filter((f) => f.ref in s.fields).at(-1) ?? page.fields.at(-1))
+  if (!action && !last) return 'stale'
+  const result = await run(win.webContents, fillScript(st.doc, fields, action && { ref: action.ref, label: action.label }, last && { ref: last.ref, label: last.label }))
   if (win.isDestroyed()) return 'gone'
   if (result === 'clicked') return 'ok'
-  if (result !== 'filled') return 'stale'
-  // Ohne eigenen Knopf wie in einem Browser mit Enter abschicken. Im Fokus ist das zuletzt ausgefüllte Feld,
-  // die Taste trägt keinen Wert.
+  if (result !== 'filled' || !last) return 'stale'
+  // Die Taste trägt keinen Wert. Sie geht nur ab, wenn das Feld noch den Fokus hat.
+  if ((await run(win.webContents, focusScript(st.doc, last.ref))) !== true || win.isDestroyed()) return 'stale'
   sendScreenInput(win, { type: 'key', key: 'Enter' })
   return 'ok'
 }

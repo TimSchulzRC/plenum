@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { request, type IncomingMessage, type ServerResponse } from 'node:http'
 import { spawnSync } from 'node:child_process'
+import { connect } from 'node:net'
 import { join } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
 import { cliLocale, dataDir, findAccounts, helpText, isYes, otherActions, parseSelection, runCli, submitAction, Terminal } from '../src/main/server-cli.ts'
@@ -59,6 +60,17 @@ test('Socket für den Befehl: nur für den Benutzer, ersetzt einen alten Socket,
     })
     assert.equal(body, 'ok')
     assert.deepEqual(seen, ['GET /state'])
+    // Eine kaputte Adresse beendet den Server nicht
+    const reply = await new Promise<string>((resolve) => {
+      const sock = connect(path, () => sock.write('GET http://[ HTTP/1.1\r\nHost: x\r\n\r\n'))
+      let text = ''
+      sock.on('data', (c) => (text += c))
+      sock.on('close', () => resolve(text))
+      sock.on('error', () => resolve(text))
+      setTimeout(() => sock.end(), 300)
+    })
+    assert.match(reply, /^HTTP\/1\.1 400/)
+    assert.ok(srv.listening)
     closeCliSocket(srv, path)
     assert.throws(() => statSync(path))
     await assert.rejects(listenCliSocket(join(dir, 'x'.repeat(120)), async () => undefined), /too long/)
@@ -143,7 +155,7 @@ const MS_PAGES: SignInPage[] = [
   page({ seq: 3, text: ['Angemeldet bleiben?'], actions: [{ ref: '6', label: 'Nein', primary: false }, { ref: '7', label: 'Ja', primary: true }] })
 ]
 
-function signInFlow(pages: SignInPage[] = MS_PAGES) {
+function signInFlow(pages: SignInPage[] = MS_PAGES, end: 'ready' | 'error' = 'ready') {
   const accounts: ServerAccount[] = []
   const fills: FormSubmit[] = []
   const calls: string[] = []
@@ -176,7 +188,7 @@ function signInFlow(pages: SignInPage[] = MS_PAGES) {
       if (s.seq !== pages[step].seq) return 'stale'
       fills.push(s)
       step++
-      if (step === pages.length) accounts[0] = { id: 'n1', label: 'Anna Berg', status: 'ready' }
+      if (step === pages.length) accounts[0] = end === 'ready' ? { id: 'n1', label: 'Anna Berg', status: 'ready' } : { id: 'n1', label: 'Neues Konto', status: 'error', statusDetail: 'Konto gesperrt' }
       return 'ok'
     },
     mcp: () => ({ name: 'plenum', url: `http://127.0.0.1:1/mcp/${KEY}` })
@@ -287,6 +299,13 @@ test('plenum status und logout: Konten, MCP-Befehle, Entfernen nur nach Rückfra
     assert.doesNotMatch(output.text, new RegExp(KEY))
     const mcpOut = new Collect()
     assert.equal(await runCli(['mcp'], { env, home: '/x', variant: 'stable', input: new PassThrough(), output: mcpOut }), 0)
+    // Ohne MCP-Server ist der Server nicht gesund: Exit-Code 1, darauf wartet das Installationsskript
+    const mcp = deps.mcp
+    deps.mcp = () => ({ name: 'plenum' })
+    const down = new Collect()
+    assert.equal(await runCli(['status'], { env, home: '/x', variant: 'stable', input: new PassThrough(), output: down }), 1)
+    assert.match(down.text, /MCP server is not running/)
+    deps.mcp = mcp
     assert.match(mcpOut.text, /claude mcp add --transport http --scope user plenum 'http:\/\/127\.0\.0\.1:1\/mcp\//)
 
     const no = new PassThrough()
@@ -365,28 +384,41 @@ test('plenum login: Code mit Knopf ohne Abschicken, Werte gehen mit dem gewählt
 })
 
 test('plenum login: leeres Feld zeigt die Möglichkeiten, bisherige Werte gehen mit', async () => {
-  const two = page({
+  const three = page({
     seq: 1,
     text: ['Anmelden'],
     fields: [
       { ref: '1', label: 'Benutzer', secret: false, filled: true },
-      { ref: '2', label: 'Code', secret: true, filled: false }
+      { ref: '2', label: 'Name', secret: false, filled: false },
+      { ref: '3', label: 'Code', secret: true, filled: false }
     ],
     actions: [
-      { ref: '3', label: 'Anmelden', primary: true },
-      { ref: '4', label: 'Code senden', primary: false }
+      { ref: '4', label: 'Anmelden', primary: true },
+      { ref: '5', label: 'Code senden', primary: false }
     ]
   })
-  const { deps, fills } = signInFlow([two])
+  const { deps, fills } = signInFlow([three])
   await withServer(deps, async (cliDir) => {
     const s = loginSession(cliDir)
     // Ausgefülltes Feld: Enter behält den Wert, die Seite gibt ihn nicht heraus
     await s.answer('Benutzer (ausgefüllt, Enter behält den Wert): ', '')
+    await s.answer('Name: ', 'Anna')
     await s.answer('Code (verdeckt): ', '')
     await s.answer('Nummer wählen, Enter für zurück: ', '1')
     await s.answer('Welche hinzufügen?', '')
     assert.equal(await s.done, 0, s.errors.text)
-    assert.deepEqual(fills, [{ seq: 1, fields: {}, action: '4' }])
+    assert.deepEqual(fills, [{ seq: 1, fields: { '2': 'Anna' }, action: '5' }])
+  })
+})
+
+test('plenum login: fehlgeschlagene Anmeldung entfernt das neue Konto', async () => {
+  const { deps, calls } = signInFlow([MS_PAGES[0]], 'error')
+  await withServer(deps, async (cliDir) => {
+    const s = loginSession(cliDir)
+    await s.answer('E-Mail: ', 'anna@example.com')
+    assert.equal(await s.done, 1)
+    assert.match(s.output.text, /Die Anmeldung ist fehlgeschlagen: Konto gesperrt/)
+    assert.deepEqual(calls, ['add', 'cancel n1', 'remove n1'])
   })
 })
 
@@ -466,5 +498,45 @@ test('Terminal: nach einer abgebrochenen verdeckten Frage erscheint nichts vom W
     assert.doesNotMatch(output.text, /geh|eim/)
   } finally {
     term.close()
+  }
+})
+
+test('Terminal: Strg+Y holt kein gelöschtes Passwort zurück', async () => {
+  const { input, output } = fakeTty()
+  const term = new Terminal(input, output)
+  try {
+    const secret = term.ask('Kennwort (verdeckt): ', { secret: true })
+    // Tippfehler: alles löschen (Strg+U), dann richtig
+    input.write('geheim\u0015x\r')
+    assert.equal(await secret, 'x')
+    const next = term.ask('E-Mail: ')
+    input.write('\u0019a\r')
+    assert.equal(await next, 'a')
+    assert.doesNotMatch(output.text, /geheim/)
+  } finally {
+    term.close()
+  }
+})
+
+test('Terminal mit TERM=dumb: abgebrochenes Passwort landet nicht in der nächsten Antwort', async () => {
+  const term0 = process.env.TERM
+  process.env.TERM = 'dumb'
+  const { input, output } = fakeTty()
+  const term = new Terminal(input, output)
+  try {
+    const ctl = new AbortController()
+    const asked = term.ask('Kennwort (verdeckt): ', { secret: true, signal: ctl.signal })
+    input.write('geh')
+    await new Promise((r) => setImmediate(r))
+    ctl.abort()
+    await assert.rejects(asked, { name: 'AbortError' })
+    const next = term.ask('E-Mail: ')
+    input.write('anna@example.com\r')
+    assert.equal(await next, 'anna@example.com')
+    assert.doesNotMatch(output.text, /geh/)
+  } finally {
+    term.close()
+    if (term0 === undefined) delete process.env.TERM
+    else process.env.TERM = term0
   }
 })

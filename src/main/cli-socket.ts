@@ -27,11 +27,18 @@ export async function listenCliSocket(path: string, handle: SocketHandler): Prom
     // gibt es nicht
   }
   const srv = createServer((req, res) => {
-    const rest = new URL(req.url ?? '/', 'http://plenum').pathname
-    void handle(req, res, rest).catch(() => {
-      if (!res.headersSent) res.writeHead(500)
+    const fail = (status: number) => {
+      if (!res.headersSent) res.writeHead(status)
       res.end()
-    })
+    }
+    // Eine kaputte Adresse darf den Server nicht beenden
+    let rest: string
+    try {
+      rest = new URL(req.url ?? '/', 'http://plenum').pathname
+    } catch {
+      return fail(400)
+    }
+    void handle(req, res, rest).catch(() => fail(500))
   })
   await new Promise<void>((resolve, reject) => {
     srv.once('error', reject)
