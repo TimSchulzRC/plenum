@@ -1,0 +1,711 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { buildTranscript, callNotesLocale, speakerAt, transcriptForModel, withNotes, type NoteSegment } from '../src/shared/call-notes.ts'
+import { CallNotes, type NoteMeta } from '../src/main/call-notes.ts'
+import { NoteError, NotesHelper } from '../src/main/call-notes-helper.ts'
+import { finishWav, padWav, WAV_TAIL_SAMPLES, wavHeader, WavWriter } from '../src/main/wav.ts'
+import { createTools } from '../src/main/mcp/tools.ts'
+import type { CallLogEntry, CallNoteInfo, CallNoteSummaryText } from '../src/shared/types.ts'
+
+const T0 = Date.parse('2026-12-10T09:00:00Z')
+const quiet = { info: () => {}, warn: () => {} }
+
+// ---------- Zuordnung und Transkript ----------
+
+test('Sprecher einer Phrase: wer in ihrem Zeitraum am längsten dominant war', () => {
+  const marks = [
+    { at: 0, name: 'Anna' },
+    { at: 1000, name: 'Bernd' },
+    { at: 4000 },
+    { at: 5000, name: 'Anna' }
+  ]
+  assert.equal(speakerAt(marks, 500, 3000), 'Bernd')
+  assert.equal(speakerAt(marks, 0, 900), 'Anna')
+  // Niemand Bekanntes dominant: kein Name, die Oberfläche nimmt „Andere“
+  assert.equal(speakerAt(marks, 4100, 4900), undefined)
+  assert.equal(speakerAt([], 0, 1000), undefined)
+  // Die letzte Marke gilt bis zum Ende
+  assert.equal(speakerAt(marks, 60_000, 61_000), 'Anna')
+})
+
+test('Transkript: beide Spuren nach Zeit, Gegenseite mit Sprechernamen', () => {
+  const seg = (start: number, end: number, text: string): NoteSegment => ({ start, end, text })
+  const parts = [
+    { start: T0, me: [seg(0, 2, 'Hallo zusammen'), seg(10, 12, 'Dann machen wir das so')], others: [seg(3, 5, 'Hallo Tim'), seg(6, 9, 'Ich schicke das Angebot')] },
+    // Zweites Stück nach einer Pause
+    { start: T0 + 60_000, me: [], others: [seg(1, 2, 'Noch was')] }
+  ]
+  const marks = [
+    { at: T0, name: 'Anna' },
+    { at: T0 + 5500, name: 'Bernd' }
+  ]
+  const entries = buildTranscript(parts, { me: 'Tim', others: 'Andere', marks })
+  assert.deepEqual(
+    entries.map((e) => [e.speaker, (e.at! - T0) / 1000, e.text]),
+    [
+      ['Tim', 0, 'Hallo zusammen'],
+      ['Anna', 3, 'Hallo Tim'],
+      ['Bernd', 6, 'Ich schicke das Angebot'],
+      ['Tim', 10, 'Dann machen wir das so'],
+      ['Bernd', 61, 'Noch was']
+    ]
+  )
+  assert.equal(new Set(entries.map((e) => e.id)).size, entries.length)
+  // Ohne Sprechermarken (1:1) heißt die Gegenseite wie vorgegeben
+  assert.equal(buildTranscript(parts, { me: 'Tim', others: 'Kim', marks: [] })[1].speaker, 'Kim')
+})
+
+test('1:1 wird zur Gruppe: vorher das Gegenüber, danach die dominanten Sprecher, Unbekannte als „Andere“', () => {
+  const parts = [{ start: T0, me: [], others: [{ start: 2, end: 4, text: 'a' }, { start: 12, end: 14, text: 'b' }, { start: 22, end: 24, text: 'c' }] }]
+  // So legt CallManager die Marken an: Gegenüber ab Beginn, nach dem Wechsel zur Gruppe die dominanten Sprecher
+  const marks = [{ at: T0, name: 'Kim' }, { at: T0 + 10_000, name: 'Bernd' }, { at: T0 + 20_000 }]
+  assert.deepEqual(
+    buildTranscript(parts, { me: 'Tim', others: 'Andere', marks }).map((e) => e.speaker),
+    ['Kim', 'Bernd', 'Andere']
+  )
+})
+
+test('Text fürs Sprachmodell: aufeinanderfolgende Phrasen einer Person in einer Zeile', () => {
+  const text = transcriptForModel([
+    { id: '1', speaker: 'Tim', text: 'Hallo.', at: 1 },
+    { id: '2', speaker: 'Tim', text: 'Wie geht es?', at: 2 },
+    { id: '3', speaker: 'Kim', text: 'Gut.', at: 3 },
+    { id: '4', text: 'Ereignis', event: true },
+    { id: '5', speaker: 'Tim', text: 'Schön.', at: 5 }
+  ])
+  assert.equal(text, 'Tim: Hallo. Wie geht es?\nKim: Gut.\nTim: Schön.')
+})
+
+test('Sprache der Mitschrift: Einstellung oder wie die Oberfläche', () => {
+  assert.equal(callNotesLocale(undefined, 'de'), 'de-DE')
+  assert.equal(callNotesLocale(undefined, 'en'), 'en-US')
+  assert.equal(callNotesLocale('en-US', 'de'), 'en-US')
+  assert.equal(callNotesLocale('fr-FR', 'de'), 'de-DE')
+})
+
+function note(id: string, extra: Partial<CallNoteInfo>): CallNoteInfo {
+  return { id, accountId: 'a1', kind: 'call', title: 'Kim', start: T0, participants: [], status: 'done', lines: 3, ...extra }
+}
+function call(id: string, time: number, extra: Partial<CallLogEntry> = {}): CallLogEntry {
+  return { id, time, direction: 'outgoing', state: 'accepted', peerMri: '8:orgid:kim', ...extra }
+}
+
+test('Anrufliste: Mitschrift am passenden Anruf, Besprechungen als eigene Zeile', () => {
+  const calls = [call('c1', T0 - 20_000), call('c2', T0 - 3_600_000), call('c3', T0 + 120_000, { state: 'missed' })]
+  const notes = [note('n1', { start: T0, peerMri: '8:orgid:kim' }), note('m1', { kind: 'meeting', title: 'Weekly', start: T0 + 600_000, end: T0 + 2_400_000 })]
+  const rows = withNotes(calls, notes)
+  assert.deepEqual(
+    rows.map((r) => [r.call?.id ?? '-', r.note?.id ?? '-']),
+    [
+      ['-', 'm1'],
+      ['c3', '-'],
+      ['c1', 'n1'],
+      ['c2', '-']
+    ]
+  )
+})
+
+test('Anrufliste: andere Person oder zu weit weg bleibt eigene Zeile, zwei Anrufe kurz hintereinander je ihre', () => {
+  const calls = [call('c1', T0), call('c2', T0 + 90_000)]
+  const kim = { peerMri: '8:orgid:kim' }
+  const rows = withNotes(calls, [note('a', { ...kim, start: T0 + 100_000 }), note('b', { ...kim, start: T0 + 10_000 }), note('x', { start: T0, peerMri: '8:orgid:bernd' })])
+  const pairs = Object.fromEntries(rows.filter((r) => r.call).map((r) => [r.call!.id, r.note?.id]))
+  assert.deepEqual(pairs, { c1: 'b', c2: 'a' })
+  assert.ok(rows.some((r) => !r.call && r.note?.id === 'x'))
+  const far = withNotes([call('c1', T0)], [note('late', { ...kim, start: T0 + 10 * 60_000 })])
+  assert.equal(far.length, 2)
+})
+
+test('Anrufliste: Zuordnung nach Annahmezeit, nicht nach Klingeln', () => {
+  // Der erste Anruf klingelt eine Minute, der zweite folgt kurz nach dessen Annahme
+  const calls = [call('c1', T0, { connectedAt: T0 + 60_000, endedAt: T0 + 65_000 }), call('c2', T0 + 70_000, { connectedAt: T0 + 75_000, endedAt: T0 + 90_000 })]
+  const kim = { peerMri: '8:orgid:kim' }
+  // Nur der erste hat eine Mitschrift: Nach Klingelbeginn läge der zweite näher
+  const rows = withNotes(calls, [note('first', { ...kim, start: T0 + 60_500 })])
+  const pairs = Object.fromEntries(rows.filter((r) => r.call).map((r) => [r.call!.id, r.note?.id]))
+  assert.deepEqual(pairs, { c1: 'first', c2: undefined })
+  const both = withNotes(calls, [note('first', { ...kim, start: T0 + 60_500 }), note('second', { ...kim, start: T0 + 75_500 })])
+  assert.deepEqual(Object.fromEntries(both.filter((r) => r.call).map((r) => [r.call!.id, r.note?.id])), { c1: 'first', c2: 'second' })
+  // Ohne Annahmezeit zählt der Beginn
+  const plain = withNotes([call('c1', T0)], [note('n', { ...kim, start: T0 + 20_000 })])
+  assert.equal(plain[0].note?.id, 'n')
+})
+
+test('Anrufliste: schnell neu gewählt, die Mitschrift des neuen Anrufs bleibt vom vorigen fern', () => {
+  const kim = { peerMri: '8:orgid:kim' }
+  const first = call('c1', T0, { connectedAt: T0 + 5_000, endedAt: T0 + 30_000 })
+  // Der zweite Anruf steht noch nicht im Verlauf
+  const rows = withNotes([first], [note('second', { ...kim, start: T0 + 60_000, end: T0 + 120_000 })])
+  assert.deepEqual(
+    rows.map((r) => [r.call?.id ?? '-', r.note?.id ?? '-']),
+    [
+      ['-', 'second'],
+      ['c1', '-']
+    ]
+  )
+  // Auch wenn der neue Anruf nur Sekunden nach dem Ende des vorigen beginnt
+  assert.equal(withNotes([first], [note('quick', { ...kim, start: T0 + 37_000 })]).find((r) => r.call)?.note, undefined)
+  // Die eigene Mitschrift beginnt mit dem Gespräch und passt
+  assert.equal(withNotes([first], [note('own', { ...kim, start: T0 + 5_500, end: T0 + 29_000 })])[0].note?.id, 'own')
+  // Mitschrift endete, bevor der Anruf laut Teams begann: ein anderer Anruf
+  const later = call('c2', T0 + 200_000, { connectedAt: T0 + 205_000 })
+  assert.equal(withNotes([later], [note('early', { ...kim, start: T0 + 30_000, end: T0 + 90_000 })]).find((r) => r.call)?.note, undefined)
+})
+
+test('Anrufliste: ohne gleiche Person oder gleichen Chat, oder in der anderen Richtung, keine Zuordnung', () => {
+  const calls = [call('c1', T0), call('g1', T0 + 30_000, { peerMri: undefined, threadId: '19:gruppe@thread.v2' })]
+  const rows = withNotes(calls, [
+    note('group-unknown', { kind: 'group', title: 'Gruppe', start: T0 + 5_000 }),
+    note('kim-in', { start: T0, peerMri: '8:orgid:kim', direction: 'incoming' }),
+    note('group', { kind: 'group', title: 'Gruppe', start: T0 + 31_000, conversationId: '19:gruppe@thread.v2' })
+  ])
+  const pairs = Object.fromEntries(rows.filter((r) => r.call).map((r) => [r.call!.id, r.note?.id]))
+  assert.deepEqual(pairs, { c1: undefined, g1: 'group' })
+  assert.deepEqual(rows.filter((r) => !r.call).map((r) => r.note!.id).sort(), ['group-unknown', 'kim-in'])
+  // 1:1 mit Kim nicht am Gruppenanruf, den Kim kurz danach startete
+  const group = call('g2', T0 + 20_000, { direction: 'incoming', threadId: '19:gruppe@thread.v2' })
+  const one = withNotes([group], [note('kim', { start: T0, peerMri: '8:orgid:kim', direction: 'incoming' })])
+  assert.equal(one.find((r) => r.call)?.note, undefined)
+  // Auch ohne Thread im Verlauf, wenn Teams den Eintrag als Gruppenanruf führt
+  const multi = call('g3', T0 + 20_000, { direction: 'incoming', threadId: '', callType: 'multiParty' })
+  assert.equal(withNotes([multi], [note('kim', { start: T0, peerMri: '8:orgid:kim', direction: 'incoming' })]).find((r) => r.call)?.note, undefined)
+  assert.equal(withNotes([{ ...multi, callType: 'twoParty' }], [note('kim', { start: T0, peerMri: '8:orgid:kim', direction: 'incoming' })]).find((r) => r.call)?.note?.id, 'kim')
+})
+
+// ---------- WAV ----------
+
+test('WAV: Kopf mit Größen, auch nach abgebrochener Aufnahme', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wav-'))
+  const w = new WavWriter(join(dir, 'a.wav'))
+  w.write(new Uint8Array(new Int16Array([1, 2, 3, 4]).buffer))
+  w.write(new Uint8Array(new Int16Array([5, 6]).buffer))
+  await w.close()
+  const buf = readFileSync(join(dir, 'a.wav'))
+  assert.equal(buf.toString('ascii', 0, 4), 'RIFF')
+  assert.equal(buf.readUInt32LE(4), 36 + 12)
+  assert.equal(buf.readUInt32LE(24), 16_000)
+  assert.equal(buf.readUInt32LE(40), 12)
+  assert.deepEqual([...new Int16Array(buf.buffer, buf.byteOffset + 44, 6)], [1, 2, 3, 4, 5, 6])
+  // Absturz mitten in der Aufnahme: Kopf noch mit 0, ungerade Länge
+  writeFileSync(join(dir, 'b.wav'), Buffer.concat([wavHeader(0), Buffer.alloc(7)]))
+  assert.equal(finishWav(join(dir, 'b.wav')), 3)
+  assert.equal(readFileSync(join(dir, 'b.wav')).readUInt32LE(40), 6)
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('WAV: Stille am Ende fürs letzte Wort, nur einmal, auch nach einem Absturz', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wav-'))
+  const f = join(dir, 'a.wav')
+  const tail = WAV_TAIL_SAMPLES * 2
+  // Nach einem Absturz: Kopf mit 0, ungerade Länge
+  writeFileSync(f, Buffer.concat([wavHeader(0), Buffer.from([1, 2, 3, 4, 5])]))
+  padWav(f)
+  let buf = readFileSync(f)
+  assert.equal(buf.length, 44 + 5 + tail)
+  assert.equal(buf.readUInt32LE(40), 4 + tail)
+  assert.deepEqual([...buf.subarray(44, 48)], [1, 2, 3, 4])
+  assert.ok(buf.subarray(49).every((b) => b === 0))
+  // Zweiter Versuch: endet schon mit Stille, bleibt gleich
+  padWav(f)
+  assert.equal(readFileSync(f).length, 44 + 5 + tail)
+  // Abbruch nach dem Anhängen, vor dem neuen Kopf: Der Kopf wird trotzdem richtig
+  const raw = readFileSync(f)
+  raw.writeUInt32LE(4, 40)
+  writeFileSync(f, raw)
+  padWav(f)
+  assert.equal(readFileSync(f).readUInt32LE(40), 4 + tail)
+  assert.equal(readFileSync(f).length, 44 + 5 + tail)
+  // Lange stille Aufnahme: nichts anhängen
+  writeFileSync(f, Buffer.concat([wavHeader(tail + 2), Buffer.from([9, 9]), Buffer.alloc(tail)]))
+  padWav(f)
+  buf = readFileSync(f)
+  assert.equal(buf.length, 44 + 2 + tail)
+  rmSync(dir, { recursive: true, force: true })
+})
+
+// ---------- Speicher und Ablauf ----------
+
+interface FakeHelper {
+  present: boolean
+  calls: string[]
+  transcribe(file: string, locale: string): Promise<NoteSegment[]>
+  summarize(text: string, locale: string): Promise<CallNoteSummaryText>
+}
+
+function fakeHelper(o: { failTranscribe?: string; failSummary?: string; wavs?: { file: string; samples: number }[] } = {}): FakeHelper {
+  const h: FakeHelper = {
+    present: true,
+    calls: [],
+    async transcribe(file, locale) {
+      h.calls.push(`transcribe:${file.split('/').pop()}:${locale}`)
+      if (o.failTranscribe) throw new NoteError(o.failTranscribe)
+      const buf = readFileSync(file)
+      o.wavs?.push({ file: file.split('/').pop()!, samples: buf.readUInt32LE(40) / 2 })
+      return file.endsWith('me.wav') ? [{ start: 0.5, end: 1.5, text: 'Hallo Kim' }] : [{ start: 1, end: 2, text: 'Hallo Tim' }]
+    },
+    async summarize(text, locale) {
+      h.calls.push(`summarize:${locale}:${text}`)
+      if (o.failSummary) throw new NoteError(o.failSummary)
+      return { overview: 'Begrüßung', points: ['Hallo'], decisions: [], tasks: [] }
+    }
+  }
+  return h
+}
+
+const meta: NoteMeta = { accountId: 'a1', kind: 'call', title: 'Kim', direction: 'outgoing', peerMri: '8:orgid:kim', start: T0, me: 'Tim', others: 'Kim' }
+// Eine Sekunde Ton je Spur in vier Stücken: ich laut, Gegenseite laut
+const chunk = (value: number) => new Uint8Array(new Int16Array(4000).fill(value).buffer)
+
+function store(helper: FakeHelper) {
+  const dir = mkdtempSync(join(tmpdir(), 'notes-'))
+  const changes: CallNoteInfo[][] = []
+  const processed: unknown[] = []
+  const notes = new CallNotes({ dir, helper, locale: () => 'de-DE', changed: (l) => changes.push(l), log: quiet, processed: (r) => processed.push(r) })
+  return { dir, notes, changes, processed, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
+}
+
+async function settled(notes: CallNotes, id: string): Promise<CallNoteInfo> {
+  for (let i = 0; i < 100; i++) {
+    const n = notes.list().find((x) => x.id === id)!
+    if (n.status === 'done' || n.status === 'failed') return n
+    await new Promise((r) => setTimeout(r, 10))
+  }
+  throw new Error('nicht fertig')
+}
+
+test('Mitschrift: aufnehmen, nach dem Anruf mitschreiben, zusammenfassen und den Ton löschen', async () => {
+  const wavs: { file: string; samples: number }[] = []
+  const helper = fakeHelper({ wavs })
+  const { dir, notes, processed, cleanup } = store(helper)
+  const id = notes.start(meta)
+  assert.equal(notes.list()[0].status, 'recording')
+  for (let i = 1; i <= 4; i++) notes.audio(id, chunk(3000), chunk(2000), T0 + 5000 + i * 250)
+  notes.participants(id, ['Kim'])
+  notes.participants(id, ['Kim'])
+  await notes.finish(id, T0 + 70_000)
+  const done = await settled(notes, id)
+  assert.equal(done.status, 'done')
+  assert.equal(done.lines, 2)
+  assert.deepEqual(done.participants, ['Kim'])
+  assert.deepEqual(done.summary, { overview: 'Begrüßung', points: ['Hallo'], decisions: [], tasks: [] })
+  assert.deepEqual(wavs, [
+    { file: 'p0-me.wav', samples: 16_000 + WAV_TAIL_SAMPLES },
+    { file: 'p0-others.wav', samples: 16_000 + WAV_TAIL_SAMPLES }
+  ])
+  assert.equal(helper.calls.at(-1), 'summarize:de-DE:Tim: Hallo Kim\nKim: Hallo Tim')
+  const full = notes.get(id)!
+  // Beginn des ersten Stücks: Ankunft des ersten Stücks minus seine Länge
+  assert.equal(full.transcript[0].at, T0 + 5000 + 500)
+  assert.equal(full.transcript[0].speaker, 'Tim')
+  assert.equal(full.transcript[1].speaker, 'Kim')
+  assert.equal(full.locale, 'de-DE')
+  assert.ok(!('parts' in full))
+  // Nur Text bleibt
+  assert.deepEqual(readdirSync(join(dir, id)), ['note.json'])
+  assert.deepEqual(processed, [{ status: 'done', error: undefined, minutes: 0, lines: 2, summary: true }])
+  // Unbekannte IDs löschen nichts, auch keine Pfade außerhalb des Ordners
+  mkdirSync(join(dir, '..', `${id}-nachbar`))
+  notes.delete(`../${id}-nachbar`)
+  assert.ok(existsSync(join(dir, '..', `${id}-nachbar`)))
+  rmSync(join(dir, '..', `${id}-nachbar`), { recursive: true })
+  notes.delete(id)
+  assert.equal(notes.list().length, 0)
+  assert.ok(!existsSync(join(dir, id)))
+  cleanup()
+})
+
+test('Mitschrift: stille Spur wird nicht mitgeschrieben, Pause beginnt ein neues Stück', async () => {
+  const helper = fakeHelper()
+  const { notes, cleanup } = store(helper)
+  const id = notes.start(meta)
+  for (let i = 1; i <= 4; i++) notes.audio(id, chunk(3000), chunk(0), T0 + i * 250)
+  notes.pause(id)
+  // Während der Pause kommt noch Ton an: verworfen
+  notes.audio(id, chunk(3000), chunk(3000), T0 + 2000)
+  notes.resume(id)
+  for (let i = 1; i <= 4; i++) notes.audio(id, chunk(0), chunk(3000), T0 + 30_000 + i * 250)
+  await notes.finish(id, T0 + 40_000)
+  await settled(notes, id)
+  assert.deepEqual(
+    helper.calls.filter((c) => c.startsWith('transcribe')),
+    ['transcribe:p0-me.wav:de-DE', 'transcribe:p1-others.wav:de-DE']
+  )
+  const t = notes.get(id)!.transcript
+  assert.deepEqual(
+    t.map((e) => [e.speaker, e.at! - T0]),
+    [
+      ['Tim', 500],
+      ['Kim', 30_000 + 1000]
+    ]
+  )
+  cleanup()
+})
+
+test('Mitschrift: unter einer Sekunde Ton bleibt nichts', async () => {
+  const { dir, notes, cleanup } = store(fakeHelper())
+  const id = notes.start(meta)
+  notes.audio(id, chunk(3000), chunk(3000), T0)
+  await notes.finish(id, T0 + 1000)
+  assert.equal(notes.list().length, 0)
+  assert.ok(!existsSync(join(dir, id)))
+  cleanup()
+})
+
+test('Mitschrift: Fehler bleibt mit Code und Ton, erneut versuchen klappt', async () => {
+  const helper = fakeHelper({ failTranscribe: 'locale-unsupported' })
+  const { dir, notes, processed, cleanup } = store(helper)
+  const id = notes.start(meta)
+  for (let i = 1; i <= 4; i++) notes.audio(id, chunk(3000), chunk(3000), T0 + i * 250)
+  await notes.finish(id, T0 + 5000)
+  const failed = await settled(notes, id)
+  assert.equal(failed.status, 'failed')
+  assert.equal(failed.error, 'locale-unsupported')
+  assert.ok(existsSync(join(dir, id, 'p0-me.wav')))
+  assert.deepEqual(processed, [{ status: 'failed', error: 'locale-unsupported', minutes: 0, lines: 0, summary: false }])
+  helper.transcribe = fakeHelper().transcribe
+  notes.retry(id)
+  const done = await settled(notes, id)
+  assert.equal(done.status, 'done')
+  assert.equal(done.error, undefined)
+  assert.equal(done.lines, 2)
+  cleanup()
+})
+
+test('Mitschrift: ohne Zusammenfassung bleibt das Transkript, erneut versuchen fasst nur zusammen', async () => {
+  const helper = fakeHelper({ failSummary: 'model-unavailable' })
+  const { notes, cleanup } = store(helper)
+  const id = notes.start(meta)
+  for (let i = 1; i <= 4; i++) notes.audio(id, chunk(3000), chunk(3000), T0 + i * 250)
+  await notes.finish(id, T0 + 5000)
+  const done = await settled(notes, id)
+  assert.equal(done.status, 'done')
+  assert.equal(done.error, 'model-unavailable')
+  assert.equal(done.summary, undefined)
+  assert.equal(done.lines, 2)
+  helper.summarize = fakeHelper().summarize
+  helper.calls.length = 0
+  notes.retry(id)
+  const again = await settled(notes, id)
+  assert.equal(again.summary?.overview, 'Begrüßung')
+  assert.equal(helper.calls.filter((c) => c.startsWith('transcribe')).length, 0)
+  cleanup()
+})
+
+test('Mitschrift: nach einem Absturz mitten im Anruf macht der nächste Start sie fertig', async () => {
+  const wavs: { file: string; samples: number }[] = []
+  const first = store(fakeHelper())
+  const id = first.notes.start(meta)
+  for (let i = 1; i <= 4; i++) first.notes.audio(id, chunk(3000), chunk(3000), T0 + i * 250)
+  // Beenden der App: Aufnahme geschlossen, nichts ausgewertet
+  await first.notes.stopAll()
+  await first.notes.finish(id, T0 + 5000)
+  assert.equal(first.notes.list()[0].status, 'recording')
+  // Kopf wie nach einem Absturz: Größen noch 0
+  const f = join(first.dir, id, 'p0-me.wav')
+  const raw = readFileSync(f)
+  raw.writeUInt32LE(0, 40)
+  writeFileSync(f, raw)
+  const helper = fakeHelper({ wavs })
+  // Die Datei wurde viel später zuletzt geändert: Das Ende ergibt sich trotzdem aus Beginn und Länge (1 s)
+  utimesSync(f, new Date(T0 + 3 * 86_400_000), new Date(T0 + 3 * 86_400_000))
+  const second = new CallNotes({ dir: first.dir, helper, locale: () => 'en-US', changed: () => {}, log: quiet })
+  second.recover()
+  const done = await settled(second, id)
+  assert.equal(done.status, 'done')
+  assert.equal(done.lines, 2)
+  assert.equal(done.end, T0 + 1000)
+  assert.deepEqual(wavs[0], { file: 'p0-me.wav', samples: 16_000 + WAV_TAIL_SAMPLES })
+  // Die Sprache bleibt die der Aufnahme
+  assert.ok(helper.calls.every((c) => !c.startsWith('transcribe') || c.endsWith(':de-DE')))
+  first.cleanup()
+})
+
+test('Mitschrift: Absturz ohne Beenden, der Beginn des Stücks steht schon auf der Platte', async () => {
+  const first = store(fakeHelper())
+  const id = first.notes.start(meta)
+  for (let i = 1; i <= 4; i++) first.notes.audio(id, chunk(3000), chunk(3000), T0 + i * 250)
+  // Daten auf der Platte, aber weder finish() noch stopAll(): wie ein Absturz mitten im Anruf
+  await new Promise((r) => setTimeout(r, 100))
+  const second = new CallNotes({ dir: first.dir, helper: fakeHelper(), locale: () => 'de-DE', changed: () => {}, log: quiet })
+  second.recover()
+  const done = await settled(second, id)
+  assert.equal(done.status, 'done')
+  assert.equal(done.lines, 2)
+  assert.equal(second.get(id)!.transcript[0].at, T0 + 500)
+  first.cleanup()
+})
+
+test('Mitschrift: Ende zwischen „fertig“ und dem Löschen des Tons, der nächste Start löscht ihn', async () => {
+  const first = store(fakeHelper())
+  const id = first.notes.start(meta)
+  for (let i = 1; i <= 4; i++) first.notes.audio(id, chunk(3000), chunk(3000), T0 + i * 250)
+  await first.notes.finish(id, T0 + 5000)
+  assert.equal((await settled(first.notes, id)).status, 'done')
+  // Ton wie nach einem Ende direkt nach dem Speichern
+  writeFileSync(join(first.dir, id, 'p0-me.wav'), Buffer.alloc(44))
+  writeFileSync(join(first.dir, id, 'p0-others.wav'), Buffer.alloc(44))
+  // Auch mit ausgeschaltetem Experiment (recover(false))
+  const second = new CallNotes({ dir: first.dir, helper: fakeHelper(), locale: () => 'de-DE', changed: () => {}, log: quiet })
+  second.recover(false)
+  assert.deepEqual(readdirSync(join(first.dir, id)), ['note.json'])
+  assert.equal(second.list()[0].status, 'done')
+  first.cleanup()
+})
+
+test('Mitschrift: Start mit ausgeschaltetem Experiment macht nichts fertig, ein Löschfehler hält ihn nicht auf', async () => {
+  const first = store(fakeHelper())
+  const open = first.notes.start(meta)
+  for (let i = 1; i <= 4; i++) first.notes.audio(open, chunk(3000), chunk(3000), T0 + i * 250)
+  await first.notes.stopAll()
+  await first.notes.finish(open, T0 + 5000)
+  const done = store(fakeHelper())
+  const id = done.notes.start(meta)
+  for (let i = 1; i <= 4; i++) done.notes.audio(id, chunk(3000), chunk(3000), T0 + i * 250)
+  await done.notes.finish(id, T0 + 5000)
+  await settled(done.notes, id)
+  // Ton, der sich nicht löschen lässt (ein Ordner statt der Datei), und einer, der sich löschen lässt
+  mkdirSync(join(done.dir, id, 'p0-me.wav'))
+  writeFileSync(join(done.dir, id, 'p0-me.wav', 'x'), '')
+  writeFileSync(join(done.dir, id, 'p0-others.wav'), Buffer.alloc(44))
+  const warnings: unknown[][] = []
+  const log = { ...quiet, warn: (...a: unknown[]) => warnings.push(a) }
+  const helper = fakeHelper()
+  const off = new CallNotes({ dir: first.dir, helper, locale: () => 'de-DE', changed: () => {}, log })
+  off.recover(false)
+  assert.equal(off.list()[0].status, 'recording')
+  assert.equal(helper.calls.length, 0)
+  const again = new CallNotes({ dir: done.dir, helper, locale: () => 'de-DE', changed: () => {}, log })
+  assert.doesNotThrow(() => again.recover())
+  assert.deepEqual(readdirSync(join(done.dir, id)).sort(), ['note.json', 'p0-me.wav'])
+  assert.equal(warnings[0][0], '[notes] Ton nicht gelöscht')
+  // Eine Aufnahme, die sich nicht abschließen lässt, hält den Start ebenso nicht auf. Sie steht als gescheitert da,
+  // „Erneut versuchen“ schließt sie noch einmal ab und schreibt mit.
+  const wav = join(first.dir, open, 'p0-me.wav')
+  renameSync(wav, `${wav}.bak`)
+  mkdirSync(wav)
+  const on = new CallNotes({ dir: first.dir, helper, locale: () => 'de-DE', changed: () => {}, log })
+  assert.doesNotThrow(() => on.recover())
+  assert.equal(warnings.at(-1)![0], '[notes] Wiederaufnahme gescheitert')
+  assert.deepEqual([on.list()[0].status, on.list()[0].error], ['failed', 'recover-failed'])
+  assert.equal(JSON.parse(readFileSync(join(first.dir, open, 'note.json'), 'utf8')).status, 'failed')
+  on.retry(open)
+  assert.deepEqual([on.list()[0].status, on.list()[0].error], ['failed', 'recover-failed'])
+  rmSync(wav, { recursive: true })
+  renameSync(`${wav}.bak`, wav)
+  on.retry(open)
+  const fixed = await settled(on, open)
+  assert.deepEqual([fixed.status, fixed.error, fixed.lines], ['done', undefined, 2])
+  first.cleanup()
+  done.cleanup()
+})
+
+test('Mitschrift: Löschen scheitert, die Mitschrift bleibt (auch nach einem Neustart) und lässt sich danach löschen', { skip: process.getuid?.() === 0 }, async () => {
+  const { dir, notes, cleanup } = store(fakeHelper())
+  const id = notes.start(meta)
+  for (let i = 1; i <= 4; i++) notes.audio(id, chunk(3000), chunk(3000), T0 + i * 250)
+  await notes.finish(id, T0 + 5000)
+  await settled(notes, id)
+  // Ordner schreibgeschützt: nichts lässt sich löschen
+  chmodSync(join(dir, id), 0o555)
+  assert.throws(() => notes.delete(id), /EACCES|EPERM/)
+  assert.equal(notes.list().length, 1)
+  chmodSync(join(dir, id), 0o755)
+  // Ein Rest Ton, der sich nicht löschen lässt (geschützter Ordner an seiner Stelle): note.json bleibt
+  const stuck = join(dir, id, 'p0-me.wav')
+  mkdirSync(join(stuck, 'x'), { recursive: true })
+  writeFileSync(join(stuck, 'x', 'y'), '')
+  chmodSync(join(stuck, 'x'), 0o555)
+  // note.json neu anlegen, damit es im Ordner vor dem Rest steht (tmpfs listet das Neueste zuerst)
+  const json = readFileSync(join(dir, id, 'note.json'))
+  rmSync(join(dir, id, 'note.json'))
+  writeFileSync(join(dir, id, 'note.json'), json)
+  assert.throws(() => notes.delete(id), /EACCES|EPERM/)
+  assert.ok(existsSync(join(dir, id, 'note.json')))
+  const restarted = new CallNotes({ dir, helper: fakeHelper(), locale: () => 'de-DE', changed: () => {}, log: quiet })
+  assert.deepEqual(
+    restarted.list().map((n) => n.id),
+    [id]
+  )
+  chmodSync(join(stuck, 'x'), 0o755)
+  notes.delete(id)
+  assert.equal(notes.list().length, 0)
+  assert.ok(!existsSync(join(dir, id)))
+  // Nur der leere Ordner bleibt (Ordner aller Mitschriften schreibgeschützt): Die Mitschrift ist trotzdem gelöscht
+  const other = notes.start(meta)
+  for (let i = 1; i <= 4; i++) notes.audio(other, chunk(3000), chunk(3000), T0 + i * 250)
+  await notes.finish(other, T0 + 5000)
+  await settled(notes, other)
+  chmodSync(dir, 0o555)
+  assert.doesNotThrow(() => notes.delete(other))
+  chmodSync(dir, 0o755)
+  assert.equal(notes.list().length, 0)
+  assert.deepEqual(readdirSync(join(dir, other)), [])
+  cleanup()
+})
+
+test('Mitschrift: Beenden während der Zusammenfassung lässt sie offen, die nächste wartet', async () => {
+  const helper = fakeHelper()
+  let fail: (e: Error) => void = () => {}
+  let calls = 0
+  helper.summarize = () => {
+    calls++
+    return new Promise((_ok, no) => (fail = no))
+  }
+  const { dir, notes, cleanup } = store(helper)
+  const a = notes.start(meta)
+  for (let i = 1; i <= 4; i++) notes.audio(a, chunk(3000), chunk(3000), T0 + i * 250)
+  await notes.finish(a, T0 + 5000)
+  const b = notes.start({ ...meta, start: T0 + 60_000 })
+  for (let i = 1; i <= 4; i++) notes.audio(b, chunk(3000), chunk(3000), T0 + 60_000 + i * 250)
+  await notes.finish(b, T0 + 65_000)
+  for (let i = 0; i < 50 && !calls; i++) await new Promise((r) => setTimeout(r, 10))
+  // App endet: stopAll(), dann bricht der Helfer ab
+  await notes.stopAll()
+  fail(new NoteError('failed', 'stopped'))
+  await new Promise((r) => setTimeout(r, 100))
+  const saved = (id: string) => JSON.parse(readFileSync(join(dir, id, 'note.json'), 'utf8'))
+  assert.equal(saved(a).status, 'summarizing')
+  assert.equal(saved(a).transcript.length, 2)
+  assert.ok(existsSync(join(dir, a, 'p0-me.wav')))
+  assert.equal(saved(b).status, 'transcribing')
+  assert.equal(calls, 1)
+  cleanup()
+})
+
+test('Mitschrift: ohne Hilfsprogramm scheitert sie mit „unsupported“', async () => {
+  const helper = fakeHelper()
+  helper.present = false
+  const { notes, cleanup } = store(helper)
+  const id = notes.start(meta)
+  for (let i = 1; i <= 4; i++) notes.audio(id, chunk(3000), chunk(3000), T0 + i * 250)
+  await notes.finish(id, T0 + 5000)
+  assert.equal((await settled(notes, id)).error, 'unsupported')
+  cleanup()
+})
+
+// ---------- Hilfsprozess ----------
+
+const MAC = { platform: 'darwin', arch: 'arm64', release: '25.0.0' }
+
+function fakeBinary(dir: string, mode: 'ok' | 'hang' | 'serial'): string {
+  const bin = join(dir, `${mode}.mjs`)
+  writeFileSync(
+    bin,
+    `#!${process.execPath}
+import { createInterface } from 'node:readline'
+console.log(JSON.stringify({ ready: true }))
+const queue = []
+let busy = false
+// Wie der Swift-Helfer: eine Zeile nach der anderen; im Modus serial dauert Mitschreiben 400 ms
+const next = () => {
+  if (busy || !queue.length) return
+  busy = true
+  const r = queue.shift()
+  setTimeout(() => { answer(r); busy = false; next() }, ${JSON.stringify(mode)} === 'serial' && r.op === 'transcribe' ? 400 : 0)
+}
+createInterface({ input: process.stdin }).on('line', (l) => {
+  if (${JSON.stringify(mode)} === 'hang') return
+  queue.push(JSON.parse(l))
+  next()
+})
+function answer(r) {
+  if (r.op === 'status') console.log(JSON.stringify({ id: r.id, speech: 'download', model: 'ready' }))
+  if (r.op === 'transcribe') {
+    if (r.file.endsWith('bad.wav')) return console.log(JSON.stringify({ id: r.id, error: 'locale-unsupported', message: 'no model' }))
+    console.log(JSON.stringify({ id: r.id, progress: 'download' }))
+    console.log(JSON.stringify({ id: r.id, segments: [{ start: 0.5, end: 1, text: r.locale + ' ' + r.file }, { start: 'x', text: 'kaputt' }] }))
+  }
+  if (r.op === 'summarize') console.log(JSON.stringify({ id: r.id, summary: { overview: r.text.length + ' Zeichen', points: ['a', '', 3], decisions: [], tasks: null } }))
+}
+`
+  )
+  chmodSync(bin, 0o755)
+  return bin
+}
+
+test('Hilfsprozess: Anfragen mit ID, Fortschritt, Fehlercodes und bereinigte Antworten', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'notes-helper-'))
+  const h = new NotesHelper(fakeBinary(dir, 'ok'), { log: quiet, ...MAC, idleMs: 50 })
+  assert.equal(h.present, true)
+  assert.deepEqual(await h.status('de-DE'), { speech: 'download', model: 'ready' })
+  const steps: string[] = []
+  const [segs, sum] = await Promise.all([h.transcribe('/x/me.wav', 'de-DE', 2000, (s) => steps.push(s)), h.summarize('Tim: Hallo', 'de-DE', 2000)])
+  assert.deepEqual(segs, [{ start: 0.5, end: 1, text: 'de-DE /x/me.wav' }])
+  assert.deepEqual(steps, ['download'])
+  assert.deepEqual(sum, { overview: '10 Zeichen', points: ['a'], decisions: [], tasks: [] })
+  await assert.rejects(h.transcribe('/x/bad.wav', 'xx', 2000), (e: NoteError) => e.code === 'locale-unsupported')
+  // Nach der Leerlaufzeit beendet, die nächste Anfrage startet ihn neu
+  await new Promise((r) => setTimeout(r, 150))
+  assert.deepEqual(await h.status('en-US'), { speech: 'download', model: 'ready' })
+  h.stop()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('Hilfsprozess: hängt er, gibt es timeout und einen neuen Start', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'notes-helper-'))
+  const h = new NotesHelper(fakeBinary(dir, 'hang'), { log: quiet, ...MAC })
+  await assert.rejects(h.transcribe('/x/me.wav', 'de-DE', 100), (e: NoteError) => e.code === 'timeout')
+  await assert.rejects(h.summarize('x', 'de-DE', 100), (e: NoteError) => e.code === 'timeout')
+  // Beim Beenden der App startet eine wartende Anfrage keinen neuen Helfer
+  const queued = h.status('de-DE')
+  h.close()
+  await assert.rejects(queued, (e: NoteError) => e.code === 'failed')
+  await assert.rejects(h.summarize('x', 'de-DE', 100), /closed/)
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('Hilfsprozess: eine Anfrage nach der anderen, die Zeit läuft erst, wenn sie dran ist', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'notes-helper-'))
+  const h = new NotesHelper(fakeBinary(dir, 'serial'), { log: quiet, ...MAC })
+  // Mitschreiben dauert 400 ms, die Zusammenfassung dahinter hat nur 300 ms
+  const [segs, sum] = await Promise.all([h.transcribe('/x/me.wav', 'de-DE', 2000), h.summarize('Tim: Hallo', 'de-DE', 300)])
+  assert.equal(segs.length, 1)
+  assert.equal(sum.overview, '10 Zeichen')
+  h.stop()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('Hilfsprozess: außerhalb von macOS, auf Intel, vor macOS 26 oder ohne Datei nicht vorhanden', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'notes-helper-'))
+  assert.equal(new NotesHelper(fakeBinary(dir, 'ok'), { log: quiet, ...MAC }).present, true)
+  assert.equal(new NotesHelper(fakeBinary(dir, 'ok'), { log: quiet, ...MAC, arch: 'x64' }).present, false)
+  assert.equal(new NotesHelper(fakeBinary(dir, 'ok'), { log: quiet, ...MAC, release: '24.6.0' }).present, false)
+  const linux = new NotesHelper(fakeBinary(dir, 'ok'), { log: quiet, platform: 'linux' })
+  assert.equal(linux.present, false)
+  await assert.rejects(linux.status('de-DE'), (e: NoteError) => e.code === 'unsupported')
+  assert.equal(new NotesHelper(join(dir, 'fehlt'), { log: quiet, ...MAC }).present, false)
+  rmSync(dir, { recursive: true, force: true })
+})
+
+// ---------- MCP ----------
+
+test('MCP get_call_notes: Liste mit Zusammenfassung, Transkript per note_id, aus ohne Experiment', async () => {
+  const info: CallNoteInfo = note('n1', { title: 'Weekly', kind: 'meeting', start: T0, end: T0 + 30 * 60_000, participants: ['Anna'], summary: { overview: 'Plan', points: [], decisions: ['Ja'], tasks: ['Anna: Angebot'] } })
+  const store = {
+    list: () => [info, note('n0', { start: T0 - 86_400_000, status: 'failed', error: 'model-unavailable', lines: 0 })],
+    get: (id: string) => (id === 'n1' ? { ...info, locale: 'de-DE', transcript: [{ id: '1', speaker: 'Anna', at: T0 + 60_000, text: 'Hallo' }] } : null)
+  }
+  let on = true
+  const account = { id: 'a1', info: () => ({ id: 'a1', upn: 'tim@firma.de', label: 'Firma', status: 'ready' }) } as never
+  const tools = createTools({ accounts: () => [account], saveFile: async (n) => n, callNotes: () => (on ? store : null) })
+  const tool = tools.find((t) => t.name === 'get_call_notes')!
+  const list = (await tool.run({})) as { notes: any[] }
+  assert.deepEqual(
+    list.notes.map((n) => [n.note_id, n.kind, n.duration_min, n.status, n.error, n.account]),
+    [
+      ['n1', 'meeting', 30, 'done', undefined, 'tim@firma.de'],
+      ['n0', 'call', undefined, 'failed', 'model-unavailable', 'tim@firma.de']
+    ]
+  )
+  assert.deepEqual(list.notes[0].summary.tasks, ['Anna: Angebot'])
+  const since = (await tool.run({ since: '2026-12-10' })) as { notes: any[] }
+  assert.deepEqual(since.notes.map((n) => n.note_id), ['n1'])
+  const one = (await tool.run({ note_id: 'n1' })) as { transcript: string; locale: string }
+  assert.match(one.transcript, /^\d\d:\d\d Anna: Hallo$/)
+  await assert.rejects(tool.run({ note_id: 'zz' }), /Keine Mitschrift/)
+  on = false
+  await assert.rejects(tool.run({}), /Mitschriften sind aus/)
+})

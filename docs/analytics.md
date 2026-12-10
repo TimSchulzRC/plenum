@@ -47,6 +47,8 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `setting_mailSendDelay` | Sekunden bis zum Verschicken einer gesendeten Mail, `0` heißt sofort (Standard `30`) |
 | `setting_mailChatLab` | Experiment Mail als Chat an (`true`, `false`) |
 | `setting_agentLab` | Experiment Agent an (`true`, `false`) |
+| `setting_callNotesLab` | Experiment Mitschrift von Anrufen an (`true`, `false`) |
+| `setting_callNotesMode` | Mitschrift bei jedem Anruf (`always`) oder nur auf Knopfdruck (`manual`) |
 | `setting_mailSignatureModel` | `true`, `false` |
 | `setting_mailSignature` | `true`: bei mindestens einem Konto ist eine Outlook-Signatur als Standard gewählt (nie Name oder Inhalt) |
 | `setting_primaryAccount` | `chosen`, `default` (nie das Konto) |
@@ -67,7 +69,7 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `app_focused` | ein Fenster der App bekommt den Fokus, höchstens alle 30 Minuten | `route` |
 | `$screen` | Ansicht gewechselt | `$screen_name`: `welcome`, `chat`, `teams`, `activity`, `mail`, `calendar`, `calls`, `files`, `settings`; bei `settings` zusätzlich `settings_page` (`accounts`, `appearance`, `notifications`, `devices`, `permissions`, `updates`, `mcp`, `privacy`, `feedback`, `diagnostics`); bei `activity` und `calls` mit mehreren Konten zusätzlich `grouped_by_account` (Liste nach Konto gruppiert) |
 | `keyboard_shortcut` | Tastenkürzel im Hauptfenster | `shortcut` |
-| `setting_changed` | Einstellung geändert (z. B. `language` mit `system`, `de`, `en`), auch der Schalter „Nach Konto gruppieren“ in Aktivität und Anrufen (`groupActivityByAccount`, `groupCallsByAccount`) und die Wischaktionen der Mailliste (`mailSwipeLeft`, `mailSwipeRight` mit `delete`, `archive`, `read`, `flag`, `none`), die Verzögerung beim Senden von Mails (`mailSendDelay` mit den Sekunden, `0` für sofort), das Hauptkonto in Einstellungen › Konten (`primaryAccount` mit `changed`, ohne das Konto), die Terminerinnerung eines Kontos (`eventReminder` mit den Minuten vor Beginn oder `off`, ohne das Konto), das neue Design (`orbisDesign`) und seine Akzentfarbe (`orbisAccent` mit dem Namen der Farbe), die Rechte des Agenten (`agentPermissionMode` mit `auto`, `bypass`, `ask`), das Wiedereinschalten der Nutzungsdaten (`usageData` mit `true`) | `setting`, `value` |
+| `setting_changed` | Einstellung geändert (z. B. `language` mit `system`, `de`, `en`), auch der Schalter „Nach Konto gruppieren“ in Aktivität und Anrufen (`groupActivityByAccount`, `groupCallsByAccount`) und die Wischaktionen der Mailliste (`mailSwipeLeft`, `mailSwipeRight` mit `delete`, `archive`, `read`, `flag`, `none`), die Verzögerung beim Senden von Mails (`mailSendDelay` mit den Sekunden, `0` für sofort), das Hauptkonto in Einstellungen › Konten (`primaryAccount` mit `changed`, ohne das Konto), die Terminerinnerung eines Kontos (`eventReminder` mit den Minuten vor Beginn oder `off`, ohne das Konto), das neue Design (`orbisDesign`) und seine Akzentfarbe (`orbisAccent` mit dem Namen der Farbe), die Rechte des Agenten (`agentPermissionMode` mit `auto`, `bypass`, `ask`), die Mitschrift von Anrufen (`callNotesMode` mit `always`, `manual`, `callNotesLanguage` mit `de-DE`, `en-US`, `ui`), das Wiedereinschalten der Nutzungsdaten (`usageData` mit `true`) | `setting`, `value` |
 | `feedback_sent` | Feedback abgeschickt | `kind`, `message`, `message_length` |
 
 ### Konten und Verbindung
@@ -155,7 +157,10 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `call_start_failed` | Start gescheitert | `origin`, `reason`: `trouter` (Anrufdienst nicht erreichbar), `service` (Dienst lehnt ab), `timeout`, `link` (Besprechungslink unlesbar), `target` (niemand zum Anrufen), `permission` (kein Mikrofon), `media` (Medienfenster antwortet nicht), `answer` (Annehmen gescheitert), `other`; ältere Versionen `web_app`; `seconds` |
 | `call_start_cancelled` | Start abgebrochen | `origin`, `seconds` |
 | `call_not_joined` | Vorschau oder Wartebereich verlassen, ohne beizutreten | `origin`, `last_phase`, `seconds` |
-| `call_action` | Knopf im Anruf, auch `startTranscript`, `stopTranscript`, `consent` | `action`, `reaction` |
+| `call_action` | Knopf im Anruf, auch `startTranscript`, `stopTranscript`, `consent`, `startNotes`, `stopNotes` | `action`, `reaction` |
+| `call_notes_started` | Mitschrift auf dem Mac gestartet | `trigger` (`auto` bei „Jeden Anruf mitschreiben“, `manual`), `kind` (`call`, `group`, `meeting`) |
+| `call_notes_opened`, `call_notes_deleted`, `call_notes_retried` | Mitschrift in der Anrufliste geöffnet, gelöscht oder noch einmal versucht | |
+| `call_notes_processed` | Mitschrift nach dem Anruf fertig oder gescheitert | `status` (`done`, `failed`), `error` (Code wie `model-unavailable`, `locale-unsupported`, `timeout`, nie Text), `minutes` (Länge der Aufnahme), `lines` (Zeilen im Transkript), `summary` (Zusammenfassung da) |
 | `transcript_start_failed` | Transkription ließ sich nicht starten | `reason`: `token` (kein Token für den Aufnahmedienst), `invite` (Bot nicht eingeladen), `host` (Befehlsadresse außerhalb von Microsoft), `command` (Bot lehnt den Befehl ab), `timeout` (Bot meldet nach 60 s keinen Start) |
 | `incoming_call_received`, `incoming_call_missed` | eingehender Anruf | `video` |
 | `incoming_call_answered` | angenommen oder abgelehnt | `mode` |

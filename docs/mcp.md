@@ -16,7 +16,7 @@ Plenum includes a local MCP server. Claude Code, Codex and other MCP clients on 
 | Accounts and people | `list_accounts`, `search_people` |
 | Chats and channels | `list_conversations`, `list_teams`, `get_messages`, `search_messages` |
 | Files | `search_drive`, `list_drive_locations`, `list_drive_folder`, `list_files`, `read_file` |
-| Calls, activity, calendar | `get_call_history`, `get_activity`, `get_calendar` |
+| Calls, activity, calendar | `get_call_history`, `get_call_notes`, `get_activity`, `get_calendar` |
 | Mail | `list_mail_folders`, `list_mail`, `search_mail`, `get_mail`, `read_mail_attachment`, `draft_mail` |
 | Out of office | `get_out_of_office`, `set_out_of_office` |
 
@@ -29,6 +29,7 @@ Plenum includes a local MCP server. Claude Code, Codex and other MCP clients on 
 - `read_file` and `read_mail_attachment` also save the file to the temp folder under "Plenum MCP", so the agent can read PDFs and Office files. Files from SharePoint and OneDrive come through Microsoft Graph. The token never goes to SharePoint: downloads use the pre-signed address from Graph.
 - Files in guest tenants are not available yet.
 - `get_call_history` gives each call its start (`time`, including ringing) and, for calls that were answered, the conversation from pickup to hang-up (`from`, `to`, `duration_sec`). With `since` and `until` an agent reads the calls of one day, e.g. for time tracking.
+- `get_call_notes` reads the notes Plenum took of calls and meetings on this Mac (Settings › Labs › "Take notes of calls"): who was there, when, and the summary with key points, decisions and tasks. With `note_id` it returns the whole transcript with speaker and time. Without the experiment, or on Linux, it says that notes are off.
 - `search_mail` lets Exchange search the whole mailbox with words or KQL (`from:`, `subject:`, `hasattachments:true`).
 - `get_mail` returns HTML mail as readable text, table cells separated by "|" and links with their target.
 - While an account has no mail token yet, the mail tools say so in their answer.

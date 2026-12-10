@@ -66,6 +66,8 @@ export type MediaCommand =
   | { op: 'requestVideo'; subs: VideoSubscription[] }
   | { op: 'sourceId'; id: number }
   | { op: 'ringback'; on: boolean }
+  // Mitschrift: Mikrofon und Ton der Gegenseite aufnehmen und als NotesAudio schicken
+  | { op: 'notes'; on: boolean }
   | { op: 'close' }
 
 export type MediaCommandResult = {
@@ -87,6 +89,7 @@ export type MediaCommandResult = {
   requestVideo: void
   sourceId: void
   ringback: void
+  notes: void
   close: void
 }
 
@@ -103,7 +106,10 @@ export type MediaEvent =
   | { ev: 'stagedConnection'; state: string }
   | { ev: 'tracks'; tracks: TrackInfo[] }
   | { ev: 'levels'; remote: number; self: number }
-  | { ev: 'dominantSpeakers'; history: number[] }
+  // staged: von der zweiten Verbindung, solange der Dienst den Anruf umzieht
+  | { ev: 'dominantSpeakers'; history: number[]; staged?: boolean }
+  // Die Mitschrift nimmt ab jetzt diese Verbindung auf (nach commit), mit ihren zuletzt gemeldeten Sprechern
+  | { ev: 'notesSpeakers'; history: number[] }
   // Zeilen und Ereignisse eines Transkriptions-Bots vom Datenkanal
   | { ev: 'botData'; data: BotData }
   | { ev: 'shareEnded' }
@@ -116,6 +122,8 @@ export type MediaHostMessage =
   | { type: 'event'; event: MediaEvent }
   | { type: 'bridge'; msg: BridgeMessage }
   | { type: 'streams'; streams: MediaStreamInfo[] }
+  // Mitschrift: ein Stück Ton, beide Spuren gleich lang (16 kHz, 16 Bit, mono), at: Zeit am Ende des Stücks
+  | { type: 'notes'; me: Int16Array; others: Int16Array; at: number }
 
 // Stream-IDs der Brücke: entfernte Videos je m-Zeile, eigene Kamera, eigene Freigabe
 export const SELF_STREAM = 'self'

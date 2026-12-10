@@ -294,5 +294,19 @@ export default {
   '{n} Minuten': '{n} minutes',
   'Eigene Dauer …': 'Custom…',
   'Eigene Dauer in Sekunden': 'Custom delay in seconds',
-  'Sek.': 'sec'
+  'Sek.': 'sec',
+  // Experimente: Mitschrift von Anrufen
+  'Anrufe und Besprechungen mitschreiben': 'Take notes of calls and meetings',
+  'Nimmt dein Mikrofon und den Ton der anderen getrennt auf. Nach dem Anruf schreibt der Mac mit, wer was gesagt hat, und Apple Intelligence fasst es zusammen, beides auf dem Mac. Danach löscht Plenum den Ton. Die Mitschrift steht unter Anrufe. Der Agent, Claude Code und Codex können sie lesen und geben sie dann wie Mails und Chats an ihr Sprachmodell weiter. Die anderen erfahren von der Mitschrift nichts, sag ihnen vorher Bescheid.': 'Records your mic and the others’ audio separately. After the call the Mac transcribes who said what, and Apple Intelligence summarizes it, both on the Mac. Then Plenum deletes the audio. The notes appear under Calls. The agent, Claude Code and Codex can read them and then pass them to their language model, like emails and chats. The others aren’t told about the notes, so let them know first.',
+  'Apple Intelligence ist aus oder noch nicht bereit. Dann gibt es nur das Transkript, keine Zusammenfassung.': 'Apple Intelligence is off or not ready yet. You’ll get the transcript without a summary.',
+  'Apple Intelligence kann {language} nicht zusammenfassen. Dann gibt es nur das Transkript.': 'Apple Intelligence can’t summarize {language}. You’ll get the transcript without a summary.',
+  'Bei jedem Anruf und jeder Besprechung': 'In every call and meeting',
+  'Beim ersten Mal lädt macOS die Spracherkennung für {language}. Das dauert einen Moment.': 'The first time, macOS downloads speech recognition for {language}. This takes a moment.',
+  'Dieser Mac kann mitschreiben und zusammenfassen.': 'This Mac can take notes and summarize them.',
+  'Braucht macOS 26 oder neuer auf einem Mac mit Apple-Chip.': 'Needs macOS 26 or later on a Mac with Apple silicon.',
+  'Gesprochene Sprache': 'Spoken language',
+  'macOS kann {language} nicht mitschreiben.': 'macOS can’t transcribe {language}.',
+  'Nur, wenn ich es im Anruf starte (Mehr › Auf dem Mac mitschreiben)': 'Only when I start it in the call (More › Take notes on this Mac)',
+  'Plenum sieht nach, ob dieser Mac mitschreiben kann …': 'Checking whether this Mac can take notes …',
+  'Wann mitschreiben': 'When to take notes'
 } satisfies Record<string, string>

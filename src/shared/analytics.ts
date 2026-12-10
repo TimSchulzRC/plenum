@@ -179,7 +179,8 @@ const BOOLEAN_SETTINGS = [
   'groupCallsByAccount',
   'mailChatLab',
   'orbisDesign',
-  'agentLab'
+  'agentLab',
+  'callNotesLab'
 ] as const
 const accentLabel = (v: string | undefined): string => v || 'amber'
 const DEVICE_SETTINGS = ['preferredCamera', 'preferredMic', 'preferredSpeaker'] as const
@@ -200,6 +201,8 @@ export function settingsChanges(prev: AppSettings, next: AppSettings): TrackedEv
   if (mailSendDelayFor(prev) !== mailSendDelayFor(next)) add('mailSendDelay', mailSendDelayFor(next))
   if ((prev.agentPermissionMode ?? 'auto') !== (next.agentPermissionMode ?? 'auto')) add('agentPermissionMode', next.agentPermissionMode ?? 'auto')
   if ((prev.agentTitleModel ?? 'haiku') !== (next.agentTitleModel ?? 'haiku')) add('agentTitleModel', next.agentTitleModel ?? 'haiku')
+  if ((prev.callNotesMode ?? 'manual') !== (next.callNotesMode ?? 'manual')) add('callNotesMode', next.callNotesMode ?? 'manual')
+  if ((prev.callNotesLanguage ?? 'ui') !== (next.callNotesLanguage ?? 'ui')) add('callNotesLanguage', next.callNotesLanguage ?? 'ui')
   // Fehlt der Wert, ist die Signatursuche mit Apple Intelligence an
   if ((prev.mailSignatureModel !== false) !== (next.mailSignatureModel !== false)) add('mailSignatureModel', next.mailSignatureModel !== false)
   // Ebenso die Emoji-Kürzel
@@ -265,6 +268,8 @@ export function settingsSnapshot(s: AppSettings, ctx: SettingsContext): Record<s
     setting_orbisDesign: !!s.orbisDesign,
     setting_orbisAccent: accentLabel(s.orbisAccent),
     setting_agentLab: !!s.agentLab,
+    setting_callNotesLab: !!s.callNotesLab,
+    setting_callNotesMode: s.callNotesMode ?? 'manual',
     setting_mailSignatureModel: s.mailSignatureModel !== false,
     // Eine Outlook-Signatur ist bei mindestens einem Konto als Standard gewählt
     setting_mailSignature: signatures.some((m) => !!m.newDefault || !!m.replyDefault),

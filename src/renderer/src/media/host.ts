@@ -26,6 +26,7 @@ import {
 } from '@shared/calling/media-host'
 import type { BridgeMessage, CallDevices, MediaStreamInfo } from '@shared/types'
 import { playTeamsSound, type SoundLoop } from '../lib/teams-sound'
+import { NotesRecorder } from './notes-recorder'
 
 const ICE_MAX_WAIT = 8000
 const ICE_AFTER_RELAY = 1200
@@ -108,6 +109,8 @@ class CallMedia {
   // Empfing die Freigabe-m-Zeile vor dem eigenen Teilen (Besprechung)? Dann empfängt sie danach wieder.
   private shareRecv = false
   mcp: MediaControl | null = null
+  // Zuletzt gemeldete dominante Sprecher dieser Verbindung
+  speakers: number[] = []
   private slots: Slot[] = []
   private mic: MediaStreamTrack | null = null
   private muted = false
@@ -203,7 +206,10 @@ class CallMedia {
         else throw new Error('closed')
       },
       log,
-      onDominantSpeakers: (history) => emit({ ev: 'dominantSpeakers', history }),
+      onDominantSpeakers: (history) => {
+        this.speakers = history
+        emit({ ev: 'dominantSpeakers', history, staged: this === stagedMedia })
+      },
       onBotData: (bytes) => {
         const data = decodeBotData(bytes)
         if (data) emit({ ev: 'botData', data })
@@ -279,6 +285,16 @@ class CallMedia {
       .map((t) => ({ mid: t.mid!, kind: t.receiver.track.kind as 'audio' | 'video', label: this.labelOf(t), receiving: !t.receiver.track.muted && t.receiver.track.readyState === 'live' && /recv/.test(t.currentDirection ?? t.direction) }))
     emit({ ev: 'tracks', tracks })
     bridge.scan()
+    syncNotes()
+  }
+
+  // Für die Mitschrift: eigenes Mikrofon und Tonspuren der Gegenseite
+  get micTrack(): MediaStreamTrack | null {
+    return this.mic
+  }
+
+  remoteAudio(): MediaStreamTrack[] {
+    return [...this.audioEls.values()].flatMap((el) => (el.srcObject instanceof MediaStream ? el.srcObject.getAudioTracks() : []))
   }
 
   labelOf(t: RTCRtpTransceiver): string | undefined {
@@ -557,6 +573,7 @@ class CallMedia {
         throw new Error('device-unavailable')
       }
       await this.slot('main-audio')?.transceiver.sender.replaceTrack(this.mic)
+      if (this === media) syncNotes()
     }
     return { changed: false }
   }
@@ -641,6 +658,13 @@ class CallMedia {
 }
 
 let media = new CallMedia()
+
+// Mitschrift: folgt immer der aktuellen Verbindung, auch nach dem Umzug zum Gruppenanruf
+const notes = new NotesRecorder((me, others) => post({ type: 'notes', me, others, at: Date.now() }))
+
+function syncNotes(): void {
+  if (notes.active) notes.bind(media.micTrack, media.remoteAudio())
+}
 // Zweite Verbindung, solange der Dienst den Anruf umzieht (Wechsel zum Gruppenanruf). Wie Teams'
 // reconnectManager: die bisherige läuft weiter, bis feststeht, ob der Umzug geklappt hat.
 let stagedMedia: CallMedia | null = null
@@ -655,13 +679,17 @@ async function stage(setup: MediaSetup): Promise<void> {
 // Die neue Verbindung übernimmt, die bisherige endet
 function commitStaged(): void {
   const next = stagedMedia
-  if (!next) return
-  stagedMedia = null
-  const old = media
-  media = next
-  old.close()
-  if (next.pc) emit({ ev: 'connection', state: next.pc.connectionState })
-  next.tracksChanged()
+  if (next) {
+    stagedMedia = null
+    const old = media
+    media = next
+    old.close()
+    if (next.pc) emit({ ev: 'connection', state: next.pc.connectionState })
+    next.tracksChanged()
+  }
+  // Die Mitschrift nimmt ab hier die neue Verbindung auf (tracksChanged hängt sie um): deren Sprecher
+  // gelten jetzt, auch wenn sie noch keine gemeldet hat
+  emit({ ev: 'notesSpeakers', history: media.speakers })
 }
 
 function discardStaged(): void {
@@ -969,7 +997,12 @@ async function run(cmd: MediaCommand): Promise<unknown> {
       return
     case 'ringback':
       return media.ringback(cmd.on)
+    case 'notes':
+      if (!cmd.on) return notes.stop()
+      notes.start()
+      return syncNotes()
     case 'close':
+      notes.stop()
       discardStaged()
       return media.close()
   }

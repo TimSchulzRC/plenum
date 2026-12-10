@@ -17,6 +17,8 @@ interface MainState extends NavState {
   icloudAccounts: AccountInfo[]
   snapshots: Record<string, AccountSnapshot>
   callState: CallState | null
+  // Ende des letzten eigenen Anrufs (ms seit 1970): Der Anrufverlauf lädt kurz danach neu
+  callEndedAt: number | null
   settings?: AppSettings
   // Offener Bereich des Einstellungsfensters, null: Fenster zu
   settingsPage: SettingsPage | null
@@ -47,6 +49,7 @@ export const useStore = create<MainState>((set, get) => ({
   view: 'chat',
   selection: {},
   callState: null,
+  callEndedAt: null,
   settingsPage: null,
   update: null,
   typing: {},
@@ -261,7 +264,7 @@ export function initStore(): void {
   void api.getUpdateState().then((update) => useStore.setState({ update }))
   onEvent('update-state', (update) => useStore.setState({ update }))
   onEvent('settings', (settings) => useStore.setState({ settings }))
-  onEvent('call-state', (callState) => useStore.setState({ callState }))
+  onEvent('call-state', (callState) => useStore.setState((s) => ({ callState, callEndedAt: s.callState && !callState ? Date.now() : s.callEndedAt })))
   onEvent('typing', (t) => {
     const key = `${t.accountId}|${t.conversationId}`
     useStore.setState((s) => ({ typing: { ...s.typing, [key]: { name: t.name, until: Date.now() + 6000 } } }))

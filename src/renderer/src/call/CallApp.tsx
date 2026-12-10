@@ -18,6 +18,8 @@ import {
   MicOff24Regular,
   MicOff16Filled,
   MoreHorizontal24Regular,
+  NotepadPerson16Regular,
+  NotepadPerson24Regular,
   People20Regular,
   People24Regular,
   PersonAdd20Regular,
@@ -848,6 +850,14 @@ export default function CallApp(): JSX.Element {
               </span>
             </Tooltip>
           )}
+          {state?.notes && (
+            <Tooltip content={t('Plenum schreibt diesen Anruf auf diesem Mac mit. Die anderen sehen davon nichts.')} relationship="label">
+              <span className="cw-rec cw-notes">
+                <NotepadPerson16Regular />
+                {t('Mitschrift')}
+              </span>
+            </Tooltip>
+          )}
         </div>
         <div className="cw-bar-group">
           <BarButton icon={<Chat24Regular />} label={t('Chat')} disabled={!state?.conversationId} onClick={() => void api.openCallChat()} />
@@ -938,6 +948,15 @@ export default function CallApp(): JSX.Element {
                 >
                   {showTranscript ? t('Transkript ausblenden') : t('Transkript anzeigen')}
                 </MenuItem>
+                {state?.notes !== undefined && (
+                  <MenuItem
+                    icon={<NotepadPerson24Regular />}
+                    disabled={state.notes ? !can('stopNotes') : !can('startNotes')}
+                    onClick={() => act(state.notes ? 'stopNotes' : 'startNotes')}
+                  >
+                    {state.notes ? t('Mitschrift beenden') : t('Auf dem Mac mitschreiben')}
+                  </MenuItem>
+                )}
                 <MenuItem icon={<ArrowMinimize24Regular />} onClick={() => void api.setCallCompact(true)}>
                   {t('Kompaktansicht')}
                 </MenuItem>

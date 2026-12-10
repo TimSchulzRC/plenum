@@ -6,7 +6,8 @@ import { BrowserWindow, desktopCapturer, dialog, ipcMain, screen, session, shell
 import { randomUUID } from 'node:crypto'
 import { release } from 'node:os'
 import type { AccountService } from './account'
-import type { BridgeMessage, CallAction, CallDevices, CallParticipant, CallState, IncomingCall, MediaStreamInfo, Person, TranscriptEntry } from '@shared/types'
+import type { BridgeMessage, CallAction, CallDevices, CallNoteInfo, CallNotesMode, CallParticipant, CallState, IncomingCall, MediaStreamInfo, Person, TranscriptEntry } from '@shared/types'
+import type { CallNotes, NoteMeta } from './call-notes'
 import { createCallWindow, createIncomingWindow, createMediaWindow, createPopoutWindow, uiWindows } from './windows'
 import { log } from './log'
 import { analytics } from './analytics'
@@ -145,6 +146,11 @@ interface Call {
   dtlsRole?: 'active' | 'passive'
   levels: { remote: number; self: number }
   dominant: number[]
+  // Dominante Sprecher der Verbindung, die die Mitschrift aufnimmt
+  heard: number[]
+  // Nach dem Umzug, bis der Medienprozess die Mitschrift auf die neue Verbindung umgehängt hat
+  // (notesSpeakers). Bis dahin bleibt die bisherige Zuordnung, etwa das Gegenüber eines 1:1-Anrufs.
+  recorderMoving?: boolean
   // Besprechung: Quelle (MSI) je Empfangs-m-Zeile
   subscriptions: Map<string, number>
   self: LocalParticipant
@@ -162,6 +168,17 @@ interface Call {
   transcript: LiveTranscript
   // Plenum startet oder beendet die Transkription, bis der Bot im Roster den neuen Zustand zeigt
   transcribe?: Transcribing
+  // Mitschrift auf dem Mac: ID und ob gerade aufgenommen wird
+  notes?: { id: string; on: boolean }
+  // Im Anruf beendet: „Immer mitschreiben“ startet sie in diesem Anruf nicht wieder
+  notesStopped?: boolean
+}
+
+// Mitschrift auf dem Mac (Experiment callNotesLab), gesetzt in index.ts
+export interface NotesHost {
+  enabled(): boolean
+  mode(): CallNotesMode
+  store: Pick<CallNotes, 'start' | 'resume' | 'pause' | 'audio' | 'speaker' | 'participants' | 'finish'>
 }
 
 interface Transcribing {
@@ -224,7 +241,8 @@ class MediaHost {
     private readonly onEvent: (e: MediaEvent) => void,
     private readonly onStreams: (s: MediaStreamInfo[]) => void,
     private readonly onBridge: (m: BridgeMessage) => void,
-    private readonly onReady: () => void
+    private readonly onReady: () => void,
+    private readonly onNotes: (m: Extract<MediaHostMessage, { type: 'notes' }>) => void
   ) {}
 
   get wcId(): number | undefined {
@@ -272,6 +290,9 @@ class MediaHost {
         break
       case 'bridge':
         this.onBridge(m.msg)
+        break
+      case 'notes':
+        this.onNotes(m)
         break
     }
   }
@@ -339,6 +360,8 @@ export class CallManager {
   private loadingDisplay?: { cb: (s: any) => void }
   private stats?: CallStats
   private displayReady = false
+  // Mitschrift auf dem Mac, fehlt ohne das Experiment
+  notes?: NotesHost
 
   constructor(
     private readonly broadcast: Broadcast,
@@ -348,7 +371,8 @@ export class CallManager {
       (e) => this.onMediaEvent(e),
       (s) => this.onStreams(s),
       (m) => this.onMediaBridge(m),
-      () => this.onMediaReady()
+      () => this.onMediaReady(),
+      (m) => this.onNotesAudio(m)
     )
     ipcMain.on('bridge:send', (e, m: BridgeMessage) => this.onReceiverMessage(e.sender.id, m))
     ipcMain.on('media:msg', (e, m: MediaHostMessage) => {
@@ -540,6 +564,7 @@ export class CallManager {
       tracks: [],
       levels: { remote: 0, self: 0 },
       dominant: [],
+      heard: [],
       subscriptions: new Map(),
       self: this.selfOf(acct, engine),
       renegotiating: Promise.resolve(),
@@ -767,6 +792,7 @@ export class CallManager {
     if (!s) return
     this.endStaged(call, s)
     log.info('call: neue Verbindung übernommen')
+    call.recorderMoving = true
     call.sharing = false
     this.media.cmd({ op: 'commit' }).catch(() => undefined)
     this.sendSourceId(call)
@@ -1168,6 +1194,17 @@ export class CallManager {
         if (!call) return
         call.dominant = e.history
         this.updateMediaMapping(call)
+        // Sprecher der zweiten Verbindung gelten für die Mitschrift erst, wenn der Medienprozess sie
+        // übernimmt und aufnimmt (notesSpeakers)
+        if (e.staged) return
+        call.heard = e.history
+        this.noteSpeaker(call)
+        return
+      case 'notesSpeakers':
+        if (!call) return
+        call.recorderMoving = false
+        call.heard = e.history
+        this.noteSpeaker(call)
         return
       case 'shareEnded':
         if (call?.sharing) void this.setShare(call, false)
@@ -1271,6 +1308,7 @@ export class CallManager {
       this.broadcast('call-state', null)
       return
     }
+    this.autoNotes(call)
     const s = call.session
     const connected = call.phase === 'in-call'
     const ringing = s?.phase === 'ringing'
@@ -1287,6 +1325,14 @@ export class CallManager {
     const rec = call.roster.recording()
     const bot = call.roster.transcriptBot()
     const lobby = call.roster.lobby()
+    const notes = !!this.notes?.enabled()
+    const participants = this.participants(call)
+    if (call.notes?.on) {
+      // Aus 1:1 wird eine Gruppe: Ab jetzt zählt der dominante Sprecher, nicht mehr das Gegenüber
+      this.noteSpeaker(call)
+      const unnamed = t('Teilnehmer')
+      this.notes?.store.participants(call.notes.id, participants.filter((p) => !p.isMe && p.name !== unnamed).map((p) => p.name))
+    }
     const state: CallState = {
       accountId: call.acct.id,
       phase: call.phase,
@@ -1298,7 +1344,7 @@ export class CallManager {
       handRaised: !!call.roster.self()?.handRaised,
       soundMuted: this.sound.muted,
       volume: this.sound.volume,
-      participants: this.participants(call),
+      participants,
       available: {
         toggleMute: true,
         toggleCamera: true,
@@ -1311,7 +1357,9 @@ export class CallManager {
         admit: connected && !!s?.hasLink('admit'),
         muteParticipant: connected && !!s?.hasLink('mute'),
         startTranscript: !rec.transcribing && !call.transcribe && this.mayTranscribe(call) && call.roster.transcriptionAllowed() && (!!bot || !!s?.canAddParticipants()),
-        stopTranscript: rec.transcribing && !call.transcribe && this.mayTranscribe(call) && !!bot
+        stopTranscript: rec.transcribing && !call.transcribe && this.mayTranscribe(call) && !!bot,
+        startNotes: notes && connected && !call.notes?.on,
+        stopNotes: notes && !!call.notes?.on
       },
       conversationId: call.conversationId,
       error: call.error,
@@ -1320,6 +1368,7 @@ export class CallManager {
       recording: rec.recording || rec.compliance,
       transcribing: rec.transcribing,
       transcriptPending: call.transcribe?.action,
+      notes: notes ? !!call.notes?.on : undefined,
       consent: call.roster.consentMissing()
     }
     this.state = state
@@ -1373,9 +1422,102 @@ export class CallManager {
       case 'consent':
         void this.answerConsent(call, arg === 'yes')
         return
+      case 'startNotes':
+      case 'stopNotes':
+        if (this.setNotes(call, action === 'startNotes', 'manual')) this.publish()
+        return
       default:
         return
     }
+  }
+
+  // ---------- Mitschrift auf dem Mac ----------
+
+  private noteKind(call: Call): CallNoteInfo['kind'] {
+    if (call.origin === 'meeting') return 'meeting'
+    return call.meeting || call.session?.multiParty ? 'group' : 'call'
+  }
+
+  private noteMeta(call: Call): NoteMeta {
+    const kind = this.noteKind(call)
+    return {
+      accountId: call.acct.id,
+      kind,
+      title: call.title,
+      direction: call.origin === 'incoming' ? 'incoming' : call.origin === 'call' ? 'outgoing' : undefined,
+      peerMri: kind === 'call' ? call.remote?.id : undefined,
+      conversationId: call.conversationId,
+      start: call.startedAt ?? Date.now(),
+      me: call.self.displayName || t('Ich##Mitschrift'),
+      others: t('Andere##Mitschrift')
+    }
+  }
+
+  // Mitschrift starten oder anhalten. Gibt zurück, ob sich etwas geändert hat (dann publish()).
+  private setNotes(call: Call, on: boolean, trigger: 'auto' | 'manual'): boolean {
+    const host = this.notes
+    if (!host) return false
+    if (on) {
+      if (call.notes?.on || call.phase !== 'in-call' || !host.enabled()) return false
+      if (call.notes) host.store.resume(call.notes.id)
+      else {
+        const meta = this.noteMeta(call)
+        call.notes = { id: host.store.start(meta), on: true }
+        // 1:1: Die Gegenseite ist das Gegenüber, bis der Anruf zur Gruppe wird und die dominanten Sprecher übernehmen
+        if (meta.kind === 'call' && call.remote) host.store.speaker(call.notes.id, call.remote.name, meta.start)
+      }
+      call.notes.on = true
+      analytics.track('call_notes_started', { trigger, kind: this.noteKind(call) }, { active: trigger === 'manual' })
+      this.noteSpeaker(call)
+    } else {
+      if (!call.notes?.on) return false
+      call.notes.on = false
+      call.notesStopped = true
+      host.store.pause(call.notes.id)
+    }
+    this.media.cmd({ op: 'notes', on }).catch((e: Error) => log.warn('call notes', e.message))
+    return true
+  }
+
+  // „Jeden Anruf mitschreiben“: sobald man im Anruf ist (nicht im Wartebereich)
+  private autoNotes(call: Call): void {
+    if (call.notes || call.notesStopped || call.phase !== 'in-call' || this.notes?.mode() !== 'always') return
+    this.setNotes(call, true, 'auto')
+  }
+
+  // Wer in Besprechungen und Gruppenanrufen gerade spricht, für die Namen im Transkript
+  private noteSpeaker(call: Call): void {
+    // Während aus 1:1 eine Gruppe wird, nimmt die Aufnahme noch die bisherige Verbindung auf, auch kurz
+    // nach commitStaged(), bis der Medienprozess sie umhängt (notesSpeakers). discardStaged() stellt
+    // den 1:1-Anruf wieder her.
+    if (!call.notes?.on || call.staged?.escalation || call.recorderMoving || this.noteKind(call) === 'call') return
+    const top = call.heard[0]
+    const p = top === undefined ? undefined : call.roster.participants().find((x) => x.audioSourceIds.includes(top))
+    this.notes?.store.speaker(call.notes.id, p ? p.displayName || t('Teilnehmer') : undefined, Date.now())
+  }
+
+  // Experiment an- oder ausgeschaltet: Ausgeschaltet endet eine laufende Mitschrift sofort
+  notesSettingChanged(): void {
+    const call = this.call
+    if (!call) return
+    if (call.notes?.on && !this.notes?.enabled()) this.setNotes(call, false, 'manual')
+    this.publish()
+  }
+
+  private onNotesAudio(m: Extract<MediaHostMessage, { type: 'notes' }>): void {
+    const n = this.call?.notes
+    if (!n?.on || !this.notes?.enabled() || !ArrayBuffer.isView(m.me) || !ArrayBuffer.isView(m.others)) return
+    const bytes = (v: ArrayBufferView) => new Uint8Array(v.buffer, v.byteOffset, v.byteLength)
+    this.notes?.store.audio(n.id, bytes(m.me), bytes(m.others), typeof m.at === 'number' ? m.at : Date.now())
+  }
+
+  // Anruf zu Ende: Aufnahme schließen, danach schreibt der Mac mit
+  private endNotes(call: Call): void {
+    const n = call.notes
+    call.notesStopped = true
+    if (!n) return
+    call.notes = undefined
+    void this.notes?.store.finish(n.id, Date.now()).catch((e: Error) => log.warn('call notes finish', e.message))
   }
 
   private async setMuted(call: Call, muted: boolean): Promise<void> {
@@ -1640,6 +1782,7 @@ export class CallManager {
   // Anruf abschließen: Medien zu, Zustand weg, Fenster nach kurzer Zeit schließen
   private finish(call: Call, delay: number): void {
     if (this.call !== call) return
+    this.endNotes(call)
     clearTimeout(call.connectionLost)
     clearTimeout(call.transcribe?.timer)
     if (call.staged) this.endStaged(call, call.staged)

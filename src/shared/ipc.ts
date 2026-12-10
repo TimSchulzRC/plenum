@@ -33,6 +33,8 @@ import type {
   MailThread,
   CallAction,
   CallLogEntry,
+  CallNote,
+  CallNoteInfo,
   CallState,
   ChannelThread,
   DebugInfo,
@@ -191,6 +193,14 @@ export interface ApiMethods {
   markActivityRead(accountId: string): ActivityItem[]
   markActivityItemRead(accountId: string, activityId: string): ActivityItem[]
   getCallHistory(accountId: string): CallLogEntry[]
+  // Mitschriften auf dem Mac (Experiment callNotesLab), neueste zuerst. Ohne Experiment leer.
+  listCallNotes(): CallNoteInfo[]
+  getCallNote(id: string): CallNote | null
+  deleteCallNote(id: string): void
+  // Gescheiterte Mitschrift oder fehlende Zusammenfassung noch einmal versuchen
+  retryCallNote(id: string): void
+  // Kann dieser Mac mitschreiben (speech) und zusammenfassen (model)? Startet den Hilfsprozess.
+  callNotesStatus(): { speech: string; model: string }
 
   joinMeeting(accountId: string, joinUrl: string, opts: { video: boolean; audio: boolean }): void
   startCall(accountId: string, target: { mris?: string[]; conversationId?: string }, video: boolean): void
@@ -301,6 +311,8 @@ export interface EventMap {
   'call-notice': string
   // Neue oder gewachsene Zeilen des Live-Transkripts. Leer: neuer Anruf, Liste leeren.
   'call-transcript': TranscriptEntry[]
+  // Mitschriften auf dem Mac haben sich geändert (neu, fertig, gelöscht)
+  'call-notes': CallNoteInfo[]
   typing: { accountId: string; conversationId: string; mri: string; name: string }
   'activity-updated': { accountId: string }
   'update-state': UpdateState
