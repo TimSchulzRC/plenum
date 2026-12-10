@@ -127,6 +127,8 @@ export default {
   'Nicht angemeldet. Die Anmeldung startest du in der Agent-Leiste.': 'Not signed in. Start the sign-in from the agent sidebar.',
   Modell: 'Model',
   'Gilt für neue Chats.': 'Applies to new chats.',
+  'Modell für Chat-Titel': 'Model for chat titles',
+  'Benennt neue Chats nach ihrem Inhalt. Ein kleines Modell reicht dafür.': 'Names new chats after what they are about. A small model is enough for this.',
   'Der Agent nutzt Claude Code auf diesem Rechner mit deinem Claude-Abo. Er liest Mails, Chats und Termine aller Konten, dazu die MCP-Server aus Claude Code, etwa Orbis.':
     'The agent uses Claude Code on this computer with your Claude plan. It reads mail, chats and events of all accounts, plus the MCP servers set up in Claude Code, such as Orbis.',
 

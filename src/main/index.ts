@@ -939,7 +939,7 @@ function startAgent(): void {
     dir: agentDir,
     tools,
     server: () => inProcessServer(mcpProtocol(AGENT_SERVER, tools)),
-    settings: () => ({ claudePath: settings.agentClaudePath, model: settings.agentModel, permissionMode: settings.agentPermissionMode }),
+    settings: () => ({ claudePath: settings.agentClaudePath, model: settings.agentModel, titleModel: settings.agentTitleModel, permissionMode: settings.agentPermissionMode }),
     emitStatus: (s) => broadcast('agent-status', s),
     emitChats: (list) => broadcast('agent-chats', list),
     emitItem: (chatId, item) => broadcast('agent-item', { chatId, item }),

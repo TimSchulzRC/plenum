@@ -1,6 +1,6 @@
 import { Button, Dropdown, Input, Option, Radio, RadioGroup } from '@fluentui/react-components'
 import { useEffect, useState } from 'react'
-import { AGENT_PERMISSION_MODES, DEFAULT_AGENT_PERMISSION_MODE, type AgentPermissionMode } from '@shared/agent'
+import { AGENT_PERMISSION_MODES, AGENT_TITLE_MODELS, DEFAULT_AGENT_PERMISSION_MODE, DEFAULT_AGENT_TITLE_MODEL, type AgentPermissionMode } from '@shared/agent'
 import { t } from '@shared/i18n'
 import { api } from '../api'
 import { permissionModeHint, permissionModeLabel, refreshStatus, setAgentOpen, useAgent, useGlobalPermissionMode } from '../lib/agent'
@@ -13,6 +13,9 @@ const MODELS: { id: string; label: () => string }[] = [
   { id: 'sonnet', label: () => 'Sonnet' },
   { id: 'haiku', label: () => 'Haiku' }
 ]
+
+const MODEL_NAMES: Record<string, string> = { haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus' }
+const titleModelLabel = (id: string) => (id === DEFAULT_AGENT_TITLE_MODEL ? `${MODEL_NAMES[id]} · ${t('Standard')}` : (MODEL_NAMES[id] ?? id))
 
 // Einstellungen › Agent: welches Claude Code, angemeldet als wer, welches Modell, was ohne Nachfrage darf
 export function AgentSettings(): JSX.Element | null {
@@ -97,6 +100,24 @@ export function AgentSettings(): JSX.Element | null {
             {MODELS.map((m) => (
               <Option key={m.id} value={m.id}>
                 {m.label()}
+              </Option>
+            ))}
+          </Dropdown>
+        </div>
+        <div className="row">
+          <div className="grow">
+            {t('Modell für Chat-Titel')}
+            <div className="hint">{t('Benennt neue Chats nach ihrem Inhalt. Ein kleines Modell reicht dafür.')}</div>
+          </div>
+          <Dropdown
+            size="small"
+            value={titleModelLabel(settings.agentTitleModel ?? DEFAULT_AGENT_TITLE_MODEL)}
+            selectedOptions={[settings.agentTitleModel ?? DEFAULT_AGENT_TITLE_MODEL]}
+            onOptionSelect={(_e, d) => void api.setSettings({ agentTitleModel: d.optionValue === DEFAULT_AGENT_TITLE_MODEL ? undefined : d.optionValue })}
+          >
+            {AGENT_TITLE_MODELS.map((m) => (
+              <Option key={m} value={m} text={titleModelLabel(m)}>
+                {titleModelLabel(m)}
               </Option>
             ))}
           </Dropdown>

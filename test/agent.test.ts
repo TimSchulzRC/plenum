@@ -8,6 +8,7 @@ import {
   agentLink,
   agentPrompt,
   chatTitle,
+  cleanTitle,
   claudeCandidates,
   claudeInstallOptions,
   chatUnread,
@@ -22,6 +23,7 @@ import {
   signInUrl,
   toolLabel,
   toolNeedsPermission,
+  titlePrompt,
   type AgentAction,
   type AgentItem,
   type AgentRef
@@ -68,6 +70,25 @@ test('chat titles come from the first question or the first reference', () => {
   assert.equal(chatTitle('  Was ist   offen? ', []), 'Was ist offen?')
   assert.equal(chatTitle('', [{ kind: 'mail', accountId: 'a', id: '1', title: 'Rechnung 42' }]), 'Rechnung 42')
   assert.equal(chatTitle('x'.repeat(80), []).length, 59)
+})
+
+test('cleanTitle liest den Titel aus der Antwort des Titelmodells', () => {
+  assert.equal(cleanTitle('Language: German\nTitle: Rechnung von Contoso prüfen'), 'Rechnung von Contoso prüfen')
+  assert.equal(cleanTitle('Language: German\nTitle: "Offene Punkte der Woche."\n'), 'Offene Punkte der Woche')
+  assert.equal(cleanTitle('Language: German\nTitel: „Urlaub planen“'), 'Urlaub planen')
+  assert.equal(cleanTitle('**Language:** English\n**Title:** Summarize project status'), 'Summarize project status')
+  assert.equal(cleanTitle('Title: ' + 'x'.repeat(80))?.length, 59)
+  // Ohne Titelzeile hat das Modell die Frage beantwortet
+  assert.equal(cleanTitle('Ich kann im Moment nicht auf dein Postfach zugreifen.'), undefined)
+  assert.equal(cleanTitle('Language: English'), undefined)
+  assert.equal(cleanTitle('  \n '), undefined)
+})
+
+test('titlePrompt gibt die Frage und die Bezüge nur mit Titel mit', () => {
+  const p = titlePrompt('Fass das zusammen', [{ kind: 'mail', accountId: 'a', id: '1', title: 'Angebot Q1', subtitle: 'Anna' }])
+  assert.match(p, /<message>\nFass das zusammen\n<\/message>/)
+  assert.match(p, /- mail: Angebot Q1 \(Anna\)/)
+  assert.doesNotMatch(titlePrompt('Hallo', []), /referenced_items/)
 })
 
 // ---------- Rückfragen ----------

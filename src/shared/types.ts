@@ -833,6 +833,8 @@ export interface AppSettings {
   // Agent (Claude Code): eigener Pfad zur CLI, sonst gesucht. Modell, sonst das von Claude Code.
   agentClaudePath?: string
   agentModel?: string
+  // Modell, das neue Agent-Chats nach ihrem Inhalt benennt. Fehlt: DEFAULT_AGENT_TITLE_MODEL (haiku).
+  agentTitleModel?: string
   // Werkzeuge, die der Agent ohne Rückfrage nutzen darf („Immer erlauben“), z. B. mcp__orbis__update
   // Wie viel der Agent ohne Rückfrage darf, Standard auto
   agentPermissionMode?: AgentPermissionMode
