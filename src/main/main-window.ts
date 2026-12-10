@@ -1,7 +1,8 @@
 // Hauptfenster. Schließen versteckt es nur. Bleibt es eine Weile versteckt, gibt Plenum seinen Renderer
 // frei (der größte Prozess der App) und baut es beim nächsten Öffnen neu. Was offen war (Ansicht, Auswahl),
-// hebt diese Klasse auf; Navigation während des Ladens wartet, bis die Oberfläche restoreMainState aufruft.
+// hebt diese Klasse auf; Navigation und Entwürfe während des Ladens warten, bis die Oberfläche restoreMainState aufruft.
 import type { BrowserWindow } from 'electron'
+import type { AgentAction } from '@shared/agent'
 import type { MainRestore, NavigateRequest, SavedNav } from '@shared/types'
 
 // Ohne Electron, damit die Tests die Klasse direkt aufrufen können
@@ -24,7 +25,7 @@ export interface MainWindowOptions {
   quitting: () => boolean
   releaseMs: number
   // An die Oberfläche (alle eigenen Fenster)
-  broadcast: (event: 'navigate', payload: NavigateRequest) => void
+  broadcast: (event: 'navigate' | 'agent-action', payload: NavigateRequest | AgentAction) => void
   onRelease?: () => void
 }
 
@@ -33,6 +34,8 @@ export class MainWindow {
   // Die Oberfläche hat restoreMainState aufgerufen und hört auf Ereignisse
   private ready = false
   private pending?: NavigateRequest
+  // Entwürfe (Agent, MCP), die kamen, während die Oberfläche noch lud
+  private actions: AgentAction[] = []
   private nav?: SavedNav
   private timer?: ReturnType<typeof setTimeout>
   // Zählt jedes Zeigen: Eine Freigabe, die vor dem letzten Zeigen begann, verfällt
@@ -59,11 +62,22 @@ export class MainWindow {
     else this.pending = nav
   }
 
+  // Entwurf öffnen, auch wenn die Oberfläche gerade freigegeben ist: Das Fenster wird dann neu gebaut
+  act(a: AgentAction): void {
+    this.show()
+    if (this.ready) this.opts.broadcast('agent-action', a)
+    else this.actions.push(a)
+  }
+
   // Aufruf aus der Oberfläche des Hauptfensters beim Start
   restore(): MainRestore {
     this.ready = true
     const out: MainRestore = { nav: this.nav, navigate: this.pending }
     this.pending = undefined
+    // Nach der Antwort auf restoreMainState. Die Oberfläche hört dann schon und wendet sie nach dem Start an.
+    const actions = this.actions
+    this.actions = []
+    if (actions.length) setTimeout(() => actions.forEach((a) => this.opts.broadcast('agent-action', a)), 0)
     return out
   }
 

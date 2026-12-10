@@ -1,5 +1,6 @@
-// Werkzeuge, die nur der Agent in der App hat: Entwürfe im Mail- oder Chat-Editor öffnen und Mails oder
-// Chats in der App zeigen. Gesendet wird nichts, der Nutzer prüft den Entwurf und schickt ihn selbst.
+// Werkzeuge, die der Agent in der App hat: Entwürfe im Mail- oder Chat-Editor öffnen und Mails oder Chats in
+// der App zeigen. Den Mail-Entwurf gibt es auch über den MCP-Server (draftMailTool). Gesendet wird nichts, der
+// Nutzer prüft den Entwurf und schickt ihn selbst.
 // Ohne Electron-Abhängigkeiten, damit `pnpm test` sie prüft.
 import { constants } from 'node:fs'
 import { lstat, open, realpath } from 'node:fs/promises'
@@ -96,7 +97,7 @@ export async function readAttachments(v: unknown, roots: string[]): Promise<Agen
     const file = await realpath(full).catch(() => undefined)
     if (!file) throw new ToolError(`${p}: Datei nicht gefunden`)
     if (!allowed.some((r) => file.startsWith(r + sep)))
-      throw new ToolError(`${p}: Anhänge nur aus ${where}. Andere Dateien erst in deinen Arbeitsordner kopieren.`)
+      throw new ToolError(`${p}: Anhänge nur aus ${where}. Andere Dateien erst dorthin kopieren.`)
     const data = await readChecked(file, p)
     out.push({ name: basename(full), contentType: TYPES[extname(full).toLowerCase()] ?? 'application/octet-stream', size: data.length, data: data.toString('base64') })
   }
@@ -121,58 +122,84 @@ function schema(props: Record<string, unknown>, required: string[] = []): Record
   return { type: 'object', properties: props, required, additionalProperties: false }
 }
 
-export function createAppTools(deps: AppToolDeps): ToolDef[] {
-  const toolDeps: ToolDeps = { accounts: deps.accounts, saveFile: () => Promise.reject(new Error('nicht verfügbar')) }
-  const act = (a: AgentAction) => {
+// Wo Anhänge herkommen dürfen, als Text für Beschreibung und Schema. Der Agent in der App hat einen eigenen
+// Arbeitsordner, Programme über den MCP-Server nur Plenums Ablage.
+export interface DraftMailOptions {
+  files: string
+}
+
+const AGENT_FILES: DraftMailOptions = {
+  files: 'saved_to aus read_mail_attachment oder read_file, oder Dateien in deinem Arbeitsordner. Andere Dateien erst dorthin kopieren.'
+}
+
+function toolDepsOf(deps: AppToolDeps): ToolDeps {
+  return { accounts: deps.accounts, saveFile: () => Promise.reject(new Error('nicht verfügbar')) }
+}
+
+function actOf(deps: AppToolDeps): (a: AgentAction) => void {
+  return (a) => {
     if (!deps.act(a)) throw new ToolError('Plenum hat gerade kein offenes Fenster. Den Text bitte als Antwort ausgeben.')
   }
+}
+
+// Mail-Entwurf im Editor von Plenum. Der Editor speichert ihn gleich unter „Entwürfe“ im Postfach.
+export function draftMailTool(deps: AppToolDeps, opts: DraftMailOptions = AGENT_FILES): ToolDef {
+  const toolDeps = toolDepsOf(deps)
+  const act = actOf(deps)
+  return {
+    name: 'draft_mail',
+    title: 'Mail-Entwurf öffnen',
+    creates: true,
+    description:
+      `Öffnet einen Mail-Entwurf im Editor von Plenum, im richtigen Konto, und legt ihn unter „Entwürfe“ im Postfach ab. Für Antworten reply_to_message_id angeben (message_id aus get_mail, list_mail oder dem Kontext), dann setzt Plenum Empfänger, Betreff und den zitierten Verlauf wie beim Klick auf Antworten. Der Nutzer prüft und sendet selbst, das Werkzeug sendet nichts. Den Text als Markdown ohne Anrede-Platzhalter, ohne Signatur (die setzt Plenum) und ohne zitierten Verlauf schreiben. Anhänge als lokale Dateipfade in attachments: ${opts.files} Je Datei höchstens 3 MB.`,
+    inputSchema: schema(
+      {
+        body: { type: 'string', description: 'Text der Mail als Markdown (Absätze, Listen, **fett**)' },
+        reply_to_message_id: { type: 'string', description: 'Mail, auf die geantwortet oder die weitergeleitet wird' },
+        reply_kind: { type: 'string', enum: KINDS, description: 'reply (Standard), replyAll oder forward' },
+        account: { type: 'string', description: 'Absenderkonto (E-Mail-Adresse oder id). Bei Antworten das Konto der Mail.' },
+        to: { type: 'array', items: { type: 'string' }, description: 'Empfänger als E-Mail-Adressen. Bei Antworten nur angeben, um die Vorgabe zu ersetzen.' },
+        cc: { type: 'array', items: { type: 'string' }, description: 'Cc als E-Mail-Adressen. Bei Antworten nur angeben, um die Vorgabe zu ersetzen.' },
+        subject: { type: 'string', description: 'Betreff einer neuen Mail. Antworten behalten den Betreff der Mail.' },
+        attachments: {
+          type: 'array',
+          items: { type: 'string' },
+          description: `Absolute Pfade der Dateien, die an den Entwurf sollen: ${opts.files}`
+        }
+      },
+      ['body']
+    ),
+    run: async (args) => {
+      const body = str(args.body)
+      if (!body) throw new ToolError('body fehlt')
+      const to = list(args.to, 'to')
+      const cc = list(args.cc, 'cc')
+      const replyId = str(args.reply_to_message_id)
+      if (!replyId && !to?.length && !cc?.length) throw new ToolError('Eine neue Mail braucht to oder cc')
+      const files = await readAttachments(args.attachments, deps.fileRoots?.() ?? [])
+      const attached = files?.length ? { attachments: files.map((f) => f.name) } : {}
+      if (replyId) {
+        const kind = KINDS.includes(args.reply_kind as MailReplyKind) ? (args.reply_kind as MailReplyKind) : 'reply'
+        const { a, value: m } = await findMail(toolDeps, args.account, (x) => x.mail(replyId))
+        act({ kind: 'mail-draft', accountId: a.id, reply: { mailId: m.id, kind }, to, cc, markdown: body, ...(files ? { files } : {}) })
+        return { opened: true, account: label(a), reply_kind: kind, subject: m.subject, ...attached, note: 'Der Entwurf ist in Plenum offen. Der Nutzer prüft und sendet ihn selbst.' }
+      }
+      const { ready } = mailAccounts(toolDeps, args.account)
+      // Ohne Angabe das Hauptkonto wie beim Verfassen von Hand, sonst das erste ohne übergeordnetes Konto
+      const primary = deps.primary?.()
+      const a = str(args.account) ? ready[0] : (ready.find((x) => x.id === primary) ?? ready.find((x) => !x.info().parentId) ?? ready[0])
+      act({ kind: 'mail-draft', accountId: a.id, to, cc, subject: str(args.subject), markdown: body, ...(files ? { files } : {}) })
+      return { opened: true, account: label(a), ...attached, note: 'Der Entwurf ist in Plenum offen. Der Nutzer prüft und sendet ihn selbst.' }
+    }
+  }
+}
+
+export function createAppTools(deps: AppToolDeps): ToolDef[] {
+  const toolDeps = toolDepsOf(deps)
+  const act = actOf(deps)
 
   return [
-    {
-      name: 'draft_mail',
-      title: 'Mail-Entwurf öffnen',
-      description:
-        'Öffnet einen Mail-Entwurf im Editor von Plenum, im richtigen Konto. Für Antworten reply_to_message_id angeben (message_id aus get_mail, list_mail oder dem Kontext), dann setzt Plenum Empfänger, Betreff und den zitierten Verlauf wie beim Klick auf Antworten. Der Nutzer prüft und sendet selbst, das Werkzeug sendet nichts. Den Text als Markdown ohne Anrede-Platzhalter, ohne Signatur (die setzt Plenum) und ohne zitierten Verlauf schreiben. Anhänge als lokale Dateipfade in attachments: saved_to aus read_mail_attachment oder read_file, oder Dateien in deinem Arbeitsordner. Je Datei höchstens 3 MB.',
-      inputSchema: schema(
-        {
-          body: { type: 'string', description: 'Text der Mail als Markdown (Absätze, Listen, **fett**)' },
-          reply_to_message_id: { type: 'string', description: 'Mail, auf die geantwortet oder die weitergeleitet wird' },
-          reply_kind: { type: 'string', enum: KINDS, description: 'reply (Standard), replyAll oder forward' },
-          account: { type: 'string', description: 'Absenderkonto (E-Mail-Adresse oder id). Bei Antworten das Konto der Mail.' },
-          to: { type: 'array', items: { type: 'string' }, description: 'Empfänger als E-Mail-Adressen. Bei Antworten nur angeben, um die Vorgabe zu ersetzen.' },
-          cc: { type: 'array', items: { type: 'string' }, description: 'Cc als E-Mail-Adressen. Bei Antworten nur angeben, um die Vorgabe zu ersetzen.' },
-          subject: { type: 'string', description: 'Betreff einer neuen Mail. Antworten behalten den Betreff der Mail.' },
-          attachments: {
-            type: 'array',
-            items: { type: 'string' },
-            description: 'Absolute Pfade der Dateien, die an den Entwurf sollen: saved_to aus read_mail_attachment oder read_file, oder Dateien in deinem Arbeitsordner. Andere Dateien erst dorthin kopieren.'
-          }
-        },
-        ['body']
-      ),
-      run: async (args) => {
-        const body = str(args.body)
-        if (!body) throw new ToolError('body fehlt')
-        const to = list(args.to, 'to')
-        const cc = list(args.cc, 'cc')
-        const replyId = str(args.reply_to_message_id)
-        if (!replyId && !to?.length && !cc?.length) throw new ToolError('Eine neue Mail braucht to oder cc')
-        const files = await readAttachments(args.attachments, deps.fileRoots?.() ?? [])
-        const attached = files?.length ? { attachments: files.map((f) => f.name) } : {}
-        if (replyId) {
-          const kind = KINDS.includes(args.reply_kind as MailReplyKind) ? (args.reply_kind as MailReplyKind) : 'reply'
-          const { a, value: m } = await findMail(toolDeps, args.account, (x) => x.mail(replyId))
-          act({ kind: 'mail-draft', accountId: a.id, reply: { mailId: m.id, kind }, to, cc, markdown: body, ...(files ? { files } : {}) })
-          return { opened: true, account: label(a), reply_kind: kind, subject: m.subject, ...attached, note: 'Der Entwurf ist in Plenum offen. Der Nutzer prüft und sendet ihn selbst.' }
-        }
-        const { ready } = mailAccounts(toolDeps, args.account)
-        // Ohne Angabe das Hauptkonto wie beim Verfassen von Hand, sonst das erste ohne übergeordnetes Konto
-        const primary = deps.primary?.()
-        const a = str(args.account) ? ready[0] : (ready.find((x) => x.id === primary) ?? ready.find((x) => !x.info().parentId) ?? ready[0])
-        act({ kind: 'mail-draft', accountId: a.id, to, cc, subject: str(args.subject), markdown: body, ...(files ? { files } : {}) })
-        return { opened: true, account: label(a), ...attached, note: 'Der Entwurf ist in Plenum offen. Der Nutzer prüft und sendet ihn selbst.' }
-      }
-    },
+    draftMailTool(deps),
     {
       name: 'draft_chat_message',
       title: 'Chat-Entwurf öffnen',

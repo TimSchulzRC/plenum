@@ -6,7 +6,7 @@ import { t } from '@shared/i18n'
 import type { MailReplyKind } from '@shared/types'
 import { api, onEvent } from '../api'
 import { track } from '../analytics'
-import { applyNavigate, releaseGuards, useStore } from '../store'
+import { afterStart, applyNavigate, releaseGuards, useStore } from '../store'
 import { draftKey, getDraft, setDraft } from './drafts'
 import { markdownToMailHtml } from './mail-markdown'
 import { pastedMailHtml } from './mail-editor'
@@ -341,7 +341,8 @@ export function initAgent(): void {
       return { items: { ...s.items, [chatId]: next } }
     })
   )
-  onEvent('agent-action', runAgentAction)
+  // Entwürfe von Claude Code über MCP können ein gerade neu gebautes Fenster öffnen
+  onEvent('agent-action', (a) => afterStart(() => runAgentAction(a)))
   useAgent.subscribe((a, prev) => {
     if (a.chats !== prev.chats || a.chatId !== prev.chatId || a.open !== prev.open || a.status !== prev.status) markVisibleSeen()
   })
@@ -354,7 +355,7 @@ export function initAgent(): void {
 
 // ---------- Was der Agent in der App auslöst ----------
 
-// Entwurf für den Mail-Bereich. MailView holt ihn ab, sobald er zu sehen ist.
+// Entwürfe für den Mail-Bereich, der Reihe nach. MailView holt sie ab, sobald er zu sehen ist.
 export interface ComposeRequest {
   accountId: string
   reply?: { mailId: string; kind: MailReplyKind }
@@ -366,7 +367,7 @@ export interface ComposeRequest {
   text: string
   files?: AgentFile[]
 }
-export const useComposeRequest = create<{ request: ComposeRequest | null }>(() => ({ request: null }))
+export const useComposeRequest = create<{ requests: ComposeRequest[] }>(() => ({ requests: [] }))
 
 // Chat, dessen Eingabefeld den Entwurf neu laden soll, auch wenn es schon offen ist
 export const useDraftReload = create<{ key: string | null; n: number }>(() => ({ key: null, n: 0 }))
@@ -392,7 +393,9 @@ export function runAgentAction(a: AgentAction): void {
   s.closeSettings()
   keepChatVisible()
   if (a.kind === 'mail-draft') {
-    useComposeRequest.setState({ request: { accountId: a.accountId, reply: a.reply, to: a.to, cc: a.cc, subject: a.subject, html: markdownHtml(a.markdown), text: a.markdown, files: a.files } })
+    const request: ComposeRequest = { accountId: a.accountId, reply: a.reply, to: a.to, cc: a.cc, subject: a.subject, html: markdownHtml(a.markdown), text: a.markdown, files: a.files }
+    // Mehrere Entwürfe kurz nacheinander (etwa zwei draft_mail über MCP): keiner überschreibt den anderen
+    useComposeRequest.setState((s) => ({ requests: [...s.requests, request] }))
     s.setView('mail')
     return
   }

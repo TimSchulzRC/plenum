@@ -71,7 +71,7 @@ export default {
   'App': 'App',
   'Updates': 'Updates',
   'Claude Code und Codex': 'Claude Code and Codex',
-  'MCP-Clients auf diesem Gerät lesen darüber Daten aller Konten, etwa Chats, Mails und Kalender. Senden oder ändern können sie nichts.': 'MCP clients on this device can read data from all accounts, such as chats, email and calendars. They cannot send or change anything.',
+  'MCP-Clients auf diesem Gerät lesen darüber Daten aller Konten, etwa Chats, Mails und Kalender. Senden können sie nichts, nur Mail-Entwürfe anlegen und deine Abwesenheit ändern.': 'MCP clients on this device can read data from all accounts, such as chats, email and calendars. They cannot send anything. They can only create mail drafts and change your out-of-office status.',
   'Datenschutz': 'Privacy',
   'Feedback': 'Feedback',
   'Diagnose': 'Diagnostics',
@@ -148,7 +148,7 @@ export default {
   'Andere Clients und Konfigurationsdateien': 'Other clients and config files',
   'JSON-Konfiguration (.mcp.json, ~/.claude.json)': 'JSON config (.mcp.json, ~/.claude.json)',
   'Kopieren': 'Copy',
-  'Wer die Adresse kennt, kann auf diesem Gerät alles lesen, was Plenum aus deinen Konten lädt, und deine Abwesenheit setzen.': 'Anyone with this address can read everything Plenum loads from your accounts on this device and set your out-of-office status.',
+  'Wer die Adresse kennt, kann auf diesem Gerät alles lesen, was Plenum aus deinen Konten lädt, Mail-Entwürfe anlegen und deine Abwesenheit setzen.': 'Anyone with this address can read everything Plenum loads from your accounts on this device, create mail drafts and set your out-of-office status.',
   'Neuer Schlüssel': 'New key',
 
   // renderer/src/components/PermissionSettings.tsx

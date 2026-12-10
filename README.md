@@ -78,7 +78,7 @@ Details are in [docs/agent.md](docs/agent.md).
 
 ## MCP server for AI agents
 
-The server runs on your machine. It reads chats, channels, call history, activity, calendar, mail, people and files: those shared in chats and everything in OneDrive, SharePoint sites and team libraries the account can open. The only thing it can change is your out-of-office status, so you can ask an agent to set you out of office from 3 pm today.
+The server runs on your machine. It reads chats, channels, call history, activity, calendar, mail, people and files: those shared in chats and everything in OneDrive, SharePoint sites and team libraries the account can open. It sends nothing. An agent can open mail drafts in Plenum for you to review and send, and it can change your out-of-office status, so you can ask it to set you out of office from 3 pm today.
 
 1. Turn it on under Settings → Claude Code and Codex.
 2. Copy the command shown there and run it in a terminal.

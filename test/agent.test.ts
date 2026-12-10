@@ -31,7 +31,7 @@ import {
   type AgentItem,
   type AgentRef
 } from '../src/shared/agent.ts'
-import { createAppTools } from '../src/main/agent/app-tools.ts'
+import { createAppTools, draftMailTool } from '../src/main/agent/app-tools.ts'
 import { inProcessServer } from '../src/main/agent/inprocess.ts'
 import { McpProtocol } from '../src/main/mcp/protocol.ts'
 import type { McpAccount, McpMail } from '../src/main/mcp/tools.ts'
@@ -305,6 +305,24 @@ test('draft_mail attaches files from the allowed folders only', async () => {
   } finally {
     rmSync(base, { recursive: true, force: true })
   }
+})
+
+test('draft_mail over the MCP server: tools/list marks it as non-read-only, non-destructive and names only the given attachment folder', async () => {
+  const tool = draftMailTool(
+    { accounts: () => [account('a1', 'tim@firma.de', { mails: ['m1'] })], act: () => true, fileRoots: () => ['/tmp/Plenum MCP'] },
+    { files: 'saved_to aus read_file. Andere Dateien erst nach /tmp/Plenum MCP kopieren.' }
+  )
+  const protocol = new McpProtocol({ name: 'plenum', title: 'Plenum', version: '0' }, [tool])
+  const list = (await protocol.handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })) as {
+    result: { tools: { name: string; description: string; annotations: Record<string, boolean> }[] }
+  }
+  const t = list.result.tools[0]
+  assert.equal(t.name, 'draft_mail')
+  // Legt einen Entwurf an: nicht nur lesend, aber auch nichts Bestehendes überschrieben
+  assert.equal(t.annotations.readOnlyHint, false)
+  assert.equal(t.annotations.destructiveHint, false)
+  assert.match(t.description, /Andere Dateien erst nach \/tmp\/Plenum MCP kopieren/)
+  assert.doesNotMatch(t.description, /Arbeitsordner/)
 })
 
 test('draft_chat_message picks the account that knows the chat', async () => {

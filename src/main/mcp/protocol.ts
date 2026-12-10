@@ -15,8 +15,10 @@ export interface ToolDef {
   title: string
   description: string
   inputSchema: Record<string, unknown>
-  // Ändert etwas (die Abwesenheit). Alle anderen Werkzeuge lesen nur.
+  // Ändert etwas (die Abwesenheit). Alle anderen Werkzeuge lesen nur, bis auf creates.
   writes?: boolean
+  // Legt etwas Neues an, ohne Bestehendes zu ändern (Mail-Entwurf)
+  creates?: boolean
   run(args: Record<string, unknown>): Promise<ToolResult | unknown>
 }
 
@@ -107,8 +109,15 @@ export class McpProtocol {
             title: t.title,
             description: t.description,
             inputSchema: t.inputSchema,
-            // Fast alle Werkzeuge lesen nur. Das schreibende (Abwesenheit) ersetzt gespeicherte Antworttexte.
-            annotations: { title: t.title, readOnlyHint: !t.writes, destructiveHint: !!t.writes, idempotentHint: !t.writes, openWorldHint: true }
+            // Fast alle Werkzeuge lesen nur. Das schreibende (Abwesenheit) ersetzt gespeicherte Antworttexte,
+            // ein Entwurf kommt neu dazu.
+            annotations: {
+              title: t.title,
+              readOnlyHint: !t.writes && !t.creates,
+              destructiveHint: !!t.writes,
+              idempotentHint: !t.writes && !t.creates,
+              openWorldHint: true
+            }
           }))
         }
       case 'tools/call': {

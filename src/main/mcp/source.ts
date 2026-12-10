@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Verbindet die Werkzeuge des MCP-Servers mit den laufenden Konten. Ruft nur lesende Endpunkte auf,
 // auch bei E-Mail (GET auf Graph bzw. Outlook REST, nichts wird als gelesen markiert). Einzige
-// Ausnahme: die eigene Abwesenheit (set_out_of_office).
+// Ausnahme: die eigene Abwesenheit (set_out_of_office). Mail-Entwürfe speichert der Editor in der App.
 import type { AccountService } from '../account'
 import { mapCallLog, mapChatsvcMessage } from '../engine/parse'
 import { isAmsView, isChatMessagesPage } from '../engine/hosts'

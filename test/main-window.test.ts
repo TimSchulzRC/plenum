@@ -116,6 +116,30 @@ test('Nach dem Freigeben kommt die gemerkte Ansicht zurück, Navigation wartet w
   assert.deepEqual(r.navigate, nav)
 })
 
+test('Ein Entwurf baut das freigegebene Fenster neu und kommt erst nach dem Laden an', async () => {
+  const { mw, made, sent } = setup()
+  mw.show()
+  mw.restore()
+  made[0].hide()
+  await mw.release()
+  const draft = { kind: 'mail-draft', accountId: 'a', to: ['kim@beispiel.de'], markdown: 'Hallo' } as const
+  mw.act(draft)
+  assert.equal(made.length, 2)
+  assert.equal(made[1].visible, true)
+  assert.deepEqual(sent, [])
+  mw.restore()
+  // Erst nach der Antwort auf restoreMainState
+  assert.deepEqual(sent, [])
+  await new Promise((r) => setTimeout(r, 0))
+  assert.deepEqual(sent, [draft])
+  // Mit geladener Oberfläche sofort
+  mw.act({ ...draft, markdown: 'Zweiter' })
+  assert.equal(sent.length, 2)
+  assert.equal(mw.restore().navigate, undefined)
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(sent.length, 2)
+})
+
 test('PLENUM_UI_RELEASE_S nur ab 5 Sekunden', () => {
   assert.equal(releaseSeconds(undefined), DEFAULT_RELEASE_S)
   assert.equal(releaseSeconds('2'), DEFAULT_RELEASE_S)

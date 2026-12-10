@@ -606,13 +606,14 @@ export function MailView(): JSX.Element {
   }, [mailRequest])
 
   // Entwurf des Agenten: im Konto der Mail öffnen, Antworten mit der beantworteten Mail
-  const composeRequest = useComposeRequest((s) => s.request)
+  const composeRequest = useComposeRequest((s) => s.requests[0])
   useEffect(() => {
     if (!composeRequest) return
+    // Gleich aus der Reihe nehmen, auch ohne passendes Konto, damit der nächste Entwurf drankommt
+    useComposeRequest.setState((s) => ({ requests: s.requests.filter((x) => x !== composeRequest) }))
     // Gastmandanten haben kein eigenes Postfach, ihr Entwurf gehört ins Konto darüber
     const owner = byId(composeRequest.accountId) ? composeRequest.accountId : useStore.getState().accounts.find((a) => a.id === composeRequest.accountId)?.parentId
     if (!owner || !byId(owner)) return
-    useComposeRequest.setState({ request: null })
     const r = composeRequest
     const prefill = { to: r.to, cc: r.cc, subject: r.subject, html: r.html, text: r.text, files: r.files }
     // Ersetzt ein offenes Formular. Dessen Entwurf bleibt unter „Entwürfe“. Antworten stehen unten unter
