@@ -221,8 +221,8 @@ function pageHtml(): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(tx.title)}</title>
 <style>
-:root { color-scheme: light dark; --bg: #f5f5f5; --card: #fff; --fg: #1f1f1f; --muted: #666; --line: #ddd; --accent: #0f6cbd; --ok: #107c10; --warn: #bc4b09; --bad: #c50f1f; }
-@media (prefers-color-scheme: dark) { :root { --bg: #1b1b1b; --card: #262626; --fg: #eee; --muted: #aaa; --line: #3a3a3a; --accent: #4aa3ef; --ok: #54b054; --warn: #f0a050; --bad: #f1707b; } }
+:root { color-scheme: light dark; --bg: #f5f5f5; --card: #fff; --fg: #1f1f1f; --muted: #666; --line: #ddd; --accent: #0f6cbd; --on-accent: #fff; --ok: #107c10; --warn: #bc4b09; --bad: #c50f1f; }
+@media (prefers-color-scheme: dark) { :root { --bg: #1b1b1b; --card: #262626; --fg: #eee; --muted: #aaa; --line: #3a3a3a; --accent: #4aa3ef; --on-accent: #0b1a2b; --ok: #54b054; --warn: #f0a050; --bad: #f1707b; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
 main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
@@ -238,7 +238,7 @@ p { margin: 0 0 8px; color: var(--muted); }
 .status.ready { color: var(--ok); } .status.login-required { color: var(--warn); } .status.error { color: var(--bad); } .status.starting, .status.connecting { color: var(--muted); }
 .detail { display: block; font-size: 12px; color: var(--muted); }
 button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 button:disabled { opacity: .5; cursor: default; }
 .empty { padding: 14px; color: var(--muted); }
 .tenants { padding: 4px 14px 10px 34px; border-top: 1px dashed var(--line); }
@@ -280,6 +280,7 @@ const $ = (id) => document.getElementById(id);
 let state = { accounts: [], mcp: null };
 let active = null;      // Konto mit offenem Anmeldefenster
 let seq = -1;           // zuletzt gezeigtes Bild
+let shown = null;       // Konto, dessen Bild gerade zu sehen ist
 let openTenants = null; // Konto, dessen Gastmandanten aufgeklappt sind
 let tenantList = [];
 let chain = Promise.resolve();
@@ -292,8 +293,15 @@ async function call(method, path, body) {
   return res.status === 204 ? null : res.headers.get('content-type')?.includes('json') ? res.json() : res;
 }
 const post = (path, body) => call('POST', path, body || {}).then((r) => { showError(); return r; }).catch((e) => { showError(e.message); });
-// Eingaben der Reihe nach, damit Text und Tasten nicht überholen
-const input = (ev) => { if (active) { const id = active; chain = chain.then(() => post('/input/' + id, ev)); } };
+// Eingaben der Reihe nach, damit Text und Tasten nicht überholen. Nur an das Fenster, dessen Bild zu sehen ist.
+const input = (ev) => { if (active && shown === active) { const id = active; chain = chain.then(() => post('/input/' + id, ev)); } };
+
+// Anderes Anmeldefenster: altes Bild weg, Eingaben erst wieder mit dem ersten Bild des neuen
+function select(id) {
+  if (id === active) return;
+  active = id; seq = -1; shown = null;
+  $('img').removeAttribute('src');
+}
 
 function el(tag, attrs, ...children) {
   const n = document.createElement(tag);
@@ -325,7 +333,7 @@ function render() {
     }
   }
   // Anmeldung fertig oder abgebrochen: Bild ausblenden
-  if (active && !state.accounts.some((a) => a.id === active && a.screen)) active = null;
+  if (active && !state.accounts.some((a) => a.id === active && a.screen)) select(null);
   $('screen').hidden = !active;
   if (active) $('screen-title').textContent = T.signInTitle + ': ' + (state.accounts.find((a) => a.id === active)?.label || '');
   const mcp = $('mcp');
@@ -342,26 +350,31 @@ async function toggleTenants(id) {
   try { tenantList = await call('GET', '/tenants/' + id); openTenants = id; render(); } catch (e) { showError(e.message); }
 }
 
-function show(id) { active = id; seq = -1; render(); $('kb').focus(); }
+function show(id) { select(id); render(); $('kb').focus(); }
 
 async function refresh() {
   try {
     state = await call('GET', '/state');
     // Neues Anmeldefenster ohne gewähltes: das erste zeigen
-    if (!active) active = state.accounts.find((a) => a.screen)?.id ?? null;
+    if (!active) select(state.accounts.find((a) => a.screen)?.id ?? null);
     render();
   } catch (e) { showError(e.message); }
 }
 
 let objectUrl;
 async function pullFrame() {
-  if (active) {
+  const id = active;
+  if (id) {
     try {
-      const res = await fetch(base + '/frame/' + active + '?after=' + seq);
+      const res = await fetch(base + '/frame/' + id + '?after=' + seq);
       if (res.status === 200) {
+        const blob = await res.blob();
+        // Inzwischen ein anderes Fenster gewählt: dieses Bild nicht zeigen
+        if (id !== active) throw 0;
         seq = Number(res.headers.get('x-seq'));
-        const url = URL.createObjectURL(await res.blob());
+        const url = URL.createObjectURL(blob);
         $('img').src = url;
+        shown = id;
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         objectUrl = url;
       }
@@ -392,8 +405,8 @@ $('kb').addEventListener('input', (e) => {
   if (text) input({ type: 'text', text });
 });
 $('kb').addEventListener('compositionend', () => { const text = $('kb').value; $('kb').value = ''; if (text) input({ type: 'text', text }); });
-$('add').onclick = () => post('/add').then((r) => { if (r) { active = r.id; seq = -1; } refresh(); });
-$('cancel').onclick = () => { const id = active; active = null; post('/cancel/' + id).then(refresh); };
+$('add').onclick = () => post('/add').then((r) => { if (r) select(r.id); refresh(); });
+$('cancel').onclick = () => { const id = active; select(null); post('/cancel/' + id).then(refresh); };
 
 refresh();
 setInterval(refresh, 2000);

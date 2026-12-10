@@ -19,14 +19,14 @@ Everything else works as on the desktop: chats, channels, mail, calendar and fil
 
 With the `.deb`, run `plenum --server --ozone-platform=headless`. Without FUSE, set `APPIMAGE_EXTRACT_AND_RUN=1`. `--ozone-platform=headless` lets Chromium run without an X server and has to be on the command line. On a machine with a display (or under `xvfb-run`), `--server` alone is enough. `PLENUM_SERVER=1` has the same effect as `--server`.
 
-On start Plenum prints two addresses:
+Started in a terminal, Plenum prints two addresses:
 
 ```
 Plenum: MCP server: http://127.0.0.1:47311/mcp/<key>
 Plenum: Accounts and sign-in: http://127.0.0.1:47311/server/<key>/
 ```
 
-The first one is for the agents. Register it with `claude mcp add --transport http --scope user plenum '<address>'`. The second one is the page for accounts and sign-in. Both contain the same secret key, which is stored in `mcp.json` in the data folder (`~/.config/Plenum`).
+The first one is for the agents. Register it with `claude mcp add --transport http --scope user plenum '<address>'`. The second one is the page for accounts and sign-in. Both contain the same secret key, which is stored as `token` in `mcp.json` in the data folder (`~/.config/Plenum`). Without a terminal, for example as a service, Plenum prints only the port and the path of `mcp.json`, so the key does not end up in the log. The addresses are then `http://127.0.0.1:<port>/mcp/<token>` and `http://127.0.0.1:<port>/server/<token>/`.
 
 ## Sign in
 
@@ -64,7 +64,7 @@ WantedBy=default.target
 ```sh
 systemctl --user enable --now plenum
 loginctl enable-linger "$USER"   # keeps the service running without a login
-journalctl --user -u plenum      # shows the two addresses
+journalctl --user -u plenum      # shows the port and the path of mcp.json
 ```
 
 Updates are manual: replace the AppImage and run `systemctl --user restart plenum`.
@@ -72,5 +72,6 @@ Updates are manual: replace the AppImage and run `systemctl --user restart plenu
 ## Security
 
 - The sign-in cookies live in the data folder, as on the desktop, protected by the file permissions of your user.
-- Anyone who can read `mcp.json` or the service log has the key and can read your Teams data through the MCP server. Run Plenum under your own user and do not share that user.
+- Anyone who can read `mcp.json` has the key and can read your Teams data through the MCP server. Run Plenum under your own user and do not share that user.
+- What you type on the sign-in page, including your password, goes through the SSH tunnel to Plenum on the server, which types it into Microsoft's page. Plenum neither stores nor logs it.
 - The page and the MCP server accept requests only for `127.0.0.1` and `localhost`, and refuse calls from other websites. "New key" does not exist on the server yet: to change the key, stop Plenum, delete `token` from `mcp.json` and start it again.

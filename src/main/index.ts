@@ -945,15 +945,16 @@ function startMcp(): void {
     protocol: mcpProtocol(name, plenumTools('mcp_tool_called')),
     onChange: (info) => broadcast('mcp', info),
     log: (level, msg) => log[level](msg),
-    page: serverMode ? { prefix: SERVER_PAGE_PREFIX, handle: (req, res, rest) => handleServerPage(req, res, rest, serverPageDeps) } : undefined
+    page: serverMode ? { prefix: SERVER_PAGE_PREFIX, handle: (req, res, rest) => handleServerPage(req, res, rest, serverPageDeps) } : undefined,
+    // Servermodus: Der MCP-Server ist der Zweck, also immer an
+    alwaysOn: serverMode
   })
-  if (!serverMode) {
-    void mcp.start()
-    return
-  }
-  // Servermodus: Der MCP-Server ist der Zweck, also immer an. Adressen einmal auf die Konsole.
-  void mcp.setEnabled(true).then((info) => {
-    if (!info.url) return console.error(`Plenum: ${t('Der MCP-Server läuft nicht.')} ${info.error ?? ''}`)
+  void mcp.start().then(() => {
+    if (!serverMode) return
+    const info = mcp.info()
+    if (!info.running || !info.url) return console.error(`Plenum: ${t('Der MCP-Server läuft nicht.')} ${info.error ?? ''}`)
+    // Die Adressen tragen den Schlüssel: nur im Terminal zeigen, nicht im Protokoll eines Dienstes
+    if (!process.stdout.isTTY) return console.log(`Plenum: ${t('MCP-Server auf Port {port}, Schlüssel in {file}', { port: new URL(info.url).port, file: join(app.getPath('userData'), 'mcp.json') })}`)
     console.log(`Plenum: ${t('MCP-Server: {url}', { url: info.url })}`)
     console.log(`Plenum: ${t('Konten und Anmeldung: {url}', { url: `${info.url.replace(/\/mcp\//, `/${SERVER_PAGE_PREFIX}/`)}/` })}`)
   })
@@ -1332,7 +1333,9 @@ void app.whenReady().then(() => {
     () => app.quit()
   )
   lastUpdate = updater.state
+  // Ohne Oberfläche auch ohne Electrons Standardmenü und dessen Tastenkürzel
   if (features.ui) buildMenu()
+  else Menu.setApplicationMenu(null)
   setupIpc()
   // Beginnt ein Anruf, verschwindet die Erinnerung an diese Besprechung gleich, nicht erst im nächsten Takt
   calls = new CallManager((event, payload) => {

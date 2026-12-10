@@ -241,6 +241,7 @@ export default {
   'Fehlgeschlagen: {error}': 'Failed: {error}',
   'Verbindet …': 'Connecting…',
   'MCP-Server: {url}': 'MCP server: {url}',
+  'MCP-Server auf Port {port}, Schlüssel in {file}': 'MCP server on port {port}, key in {file}',
   'Konten und Anmeldung: {url}': 'Accounts and sign-in: {url}',
   '„{name}“ entfernen? Die Anmeldung auf diesem Server wird gelöscht, Gastmandanten des Kontos auch.':
     'Remove "{name}"? This deletes the sign-in on this server, along with the account’s guest organizations.'

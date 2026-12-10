@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { request } from 'node:http'
@@ -85,9 +85,14 @@ test('Seite des Servers: Schlüssel, Host, Konten, Bild, Eingaben, Gastmandanten
   const dir = mkdtempSync(join(tmpdir(), 'plenum-server-'))
   const { deps, inputs, calls } = fakeDeps()
   const protocol = new McpProtocol({ name: 'plenum', title: 'Plenum', version: '0', instructions: '' }, [])
-  const srv = new McpServer({ file: join(dir, 'mcp.json'), defaultPort: 0, name: 'plenum', protocol, page: { prefix: SERVER_PAGE_PREFIX, handle: (req, res, rest) => handleServerPage(req, res, rest, deps) } })
+  // Servermodus mit demselben Datenordner wie die App: Ihr Schalter „aus“ bleibt gespeichert
+  writeFileSync(join(dir, 'mcp.json'), JSON.stringify({ enabled: false, port: 0 }))
+  const srv = new McpServer({ file: join(dir, 'mcp.json'), defaultPort: 0, name: 'plenum', protocol, page: { prefix: SERVER_PAGE_PREFIX, handle: (req, res, rest) => handleServerPage(req, res, rest, deps) }, alwaysOn: true })
   try {
-    const info = await srv.setEnabled(true)
+    await srv.start()
+    const info = srv.info()
+    assert.ok(info.running)
+    assert.equal(JSON.parse(readFileSync(join(dir, 'mcp.json'), 'utf8')).enabled, false)
     const base = info.url!.replace('/mcp/', `/${SERVER_PAGE_PREFIX}/`)
     const origin = new URL(base).origin
     const post = (path: string, body: unknown = {}) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(body) })
