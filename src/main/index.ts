@@ -764,9 +764,9 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     signatureModelAvailable: () => signatureModel.available(),
     listDrive: (id, loc, next) => get(id).listDrive(loc, next),
     getDriveSources: (id) => get(id).getDriveSources(),
-    openDriveItem: async (id, driveId, itemId, mode) => deliverAttachment(sender(), await get(id).getDriveFile(driveId, itemId), mode),
-    previewDriveItem: async (id, driveId, itemId) => {
-      const p = await get(id).previewDriveItem(driveId, itemId)
+    openDriveItem: async (id, file, mode) => deliverAttachment(sender(), await get(id).getDriveFile(file), mode),
+    previewDriveItem: async (id, file) => {
+      const p = await get(id).previewDriveItem(file)
       if (p.kind === 'pdf') return { kind: 'pdf', name: p.name, url: holdPreviewPdf(p.name, p.data) }
       if (p.kind === 'none') return p
       return { kind: p.kind, name: p.name, mime: p.mime, data: p.data }

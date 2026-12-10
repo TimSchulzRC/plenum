@@ -6,6 +6,8 @@ import type { AccountService } from '../account'
 import { mapCallLog, mapChatsvcMessage } from '../engine/parse'
 import { isAmsView, isChatMessagesPage } from '../engine/hosts'
 import { mailHtmlToText } from '../engine/mail'
+import { driveItemAddress } from '../engine/drive'
+import { isDriveUrl } from '@shared/drive-links'
 import { ToolError, type McpAccount, type Page } from './tools'
 import type { CallLogEntry, Message } from '@shared/types'
 
@@ -34,10 +36,6 @@ async function page(acct: AccountService, conversationId: string, pageSize: numb
   return { raw, older: raw.length ? res?._metadata?.backwardLink || undefined : undefined }
 }
 
-function base64url(s: string): string {
-  return Buffer.from(s).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')
-}
-
 async function readBody(res: Response): Promise<Uint8Array> {
   const len = Number(res.headers.get('content-length') ?? 0)
   if (len > MAX_DOWNLOAD) throw new ToolError(`Datei ist größer als ${MAX_DOWNLOAD / 1024 / 1024} MB`)
@@ -54,12 +52,11 @@ async function download(acct: AccountService, url: string): Promise<{ data: Uint
     throw new ToolError('url ist keine gültige Adresse')
   }
   if (u.protocol !== 'https:') throw new ToolError('url muss eine https-Adresse sein')
-  const host = u.hostname.toLowerCase()
 
   // Dateien aus Chats liegen in SharePoint oder OneDrive. Die Tokens der App gehen nie an
-  // *.sharepoint.com (Subdomains beliebiger Mandanten). Graph liefert zur Datei eine vorab
+  // *.sharepoint.com oder *.sharepoint.de (Subdomains beliebiger Mandanten). Graph liefert zur Datei eine vorab
   // freigegebene Download-Adresse, die ohne Token und Cookies geladen wird.
-  if (/(^|\.)sharepoint(-df)?\.com$/.test(host) || /(^|\.)(onedrive\.live\.com|1drv\.ms)$/.test(host)) {
+  if (isDriveUrl(url)) {
     if (!acct.engine.tokens.findBearer('graph.microsoft.com')) {
       throw new ToolError(
         'Für Dateien aus SharePoint und OneDrive fehlt noch ein Graph-Token. Versuche es in einer Minute erneut.'
@@ -67,7 +64,7 @@ async function download(acct: AccountService, url: string): Promise<{ data: Uint
     }
     let item: any
     try {
-      item = await acct.api.json('graph', `https://graph.microsoft.com/v1.0/shares/u!${base64url(url)}/driveItem`)
+      item = await acct.api.json('graph', driveItemAddress({ url }))
     } catch (e) {
       throw new ToolError(`Datei nicht abrufbar (${(e as Error).message}). Die Datei ist evtl. nicht mehr freigegeben.`)
     }

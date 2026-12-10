@@ -2,8 +2,9 @@
 // Alles läuft über Graph mit dem eigenen Token (Files.ReadWrite.All, Sites.ReadWrite.All). Der Token geht
 // nie an *.sharepoint.com: Downloads nehmen die vorsignierte Adresse aus Graph, ohne Token und Cookies.
 // Ohne Electron-Abhängigkeit, damit die Tests die Datei direkt laden können.
-import type { DriveEntry, DriveFolder, DriveLocation, DrivePage, DrivePreviewKind, DrivePreviewNone, DriveSource, DriveSources } from '@shared/types'
+import type { DriveEntry, DriveFolder, DriveLocation, DrivePage, DrivePreviewKind, DrivePreviewNone, DriveRef, DriveSource, DriveSources } from '@shared/types'
 import { t } from '@shared/i18n'
+import { fileNameFromUrl, isDriveUrl } from '@shared/drive-links'
 import { driveFileName, GRAPH, uploadDriveFile, type GraphRequest, type SessionRequest } from './chat-files'
 
 // Einträge je Seite. Graph liefert bei Ordnern höchstens 200 (eigene Wahl: so viele wie erlaubt,
@@ -113,6 +114,14 @@ export function graphNext(next: unknown): string | undefined {
 
 function itemUrl(driveId: string, itemId: string): string {
   return itemId === 'root' ? `${GRAPH}/drives/${enc(driveId)}/root` : `${GRAPH}/drives/${enc(driveId)}/items/${enc(itemId)}`
+}
+
+// Graph-Adresse einer Datei: per ID oder, für Dateien aus Nachrichten, über /shares mit ihrer Adresse
+// (u! und die Adresse in base64url). Graph nimmt dort Freigabelinks und direkte Pfade.
+export function driveItemAddress(ref: DriveRef): string {
+  if (!('url' in ref)) return itemUrl(ref.driveId, ref.itemId)
+  if (!isDriveUrl(ref.url)) throw new Error(t('Nur Dateien aus SharePoint und OneDrive lassen sich in der App öffnen'))
+  return `${GRAPH}/shares/u!${Buffer.from(ref.url, 'utf8').toString('base64url')}/driveItem`
 }
 
 function children(base: string): string {
@@ -321,13 +330,8 @@ export async function driveSources(graph: GraphRequest): Promise<DriveSources> {
 type DriveFile = { name: string; contentType?: string; data: Uint8Array }
 
 // Datei laden: Graph nennt die vorsignierte Adresse, fetchBytes lädt sie ohne Token und Cookies
-export async function downloadDriveItem(
-  graph: GraphRequest,
-  fetchBytes: (url: string) => Promise<Uint8Array>,
-  driveId: string,
-  itemId: string
-): Promise<DriveFile> {
-  return originalFile(await graph(itemUrl(driveId, itemId)), fetchBytes)
+export async function downloadDriveItem(graph: GraphRequest, fetchBytes: (url: string) => Promise<Uint8Array>, file: DriveRef): Promise<DriveFile> {
+  return originalFile(await graph(driveItemAddress(file)), fetchBytes)
 }
 
 async function originalFile(item: any, fetchBytes: (url: string) => Promise<Uint8Array>): Promise<DriveFile> {
@@ -435,23 +439,38 @@ export async function previewDriveItem(
   graph: GraphRequest,
   fetchBytes: (url: string) => Promise<Uint8Array>,
   locate: (url: string) => Promise<string>,
-  driveId: string,
-  itemId: string
+  file: DriveRef
 ): Promise<LoadedPreview> {
-  const item = await graph(itemUrl(driveId, itemId))
+  let item: any
+  try {
+    item = await graph(driveItemAddress(file))
+  } catch (e) {
+    // Dateien aus anderen Mandanten (etwa von Partnern im Chat) zeigt Graph dem eigenen Konto nicht (403).
+    // Die öffnet der Browser mit seiner Anmeldung.
+    if ('url' in file && (e as { status?: number })?.status === 403) return { kind: 'none', name: fileNameFromUrl(file.url) ?? t('Datei'), reason: 'browser' }
+    throw e
+  }
   const name = typeof item?.name === 'string' ? item.name : t('Datei')
+  // Ein Link, der doch auf einen Ordner oder ein Notizbuch zeigt, geht wie bisher an den Browser
+  if ('url' in file && (item?.folder || item?.package)) return { kind: 'none', name, reason: 'browser' }
   if (item?.folder) throw new Error(t('Ordner lassen sich nicht herunterladen'))
   const p = item?.package ? null : previewKind(name)
   if (!p) return { kind: 'none', name, reason: 'type' }
   const size = Number(item?.size)
   if (size > (p.kind === 'text' ? TEXT_PREVIEW_MAX : PREVIEW_MAX)) return { kind: 'none', name, reason: 'size' }
   if (p.convert) {
+    // Umwandeln geht nur über die Bibliothek der Datei, auch wenn sie über ihre Adresse kam
+    const driveId = 'url' in file ? item?.parentReference?.driveId : file.driveId
+    const itemId = 'url' in file ? item?.id : file.itemId
+    if (typeof driveId !== 'string' || typeof itemId !== 'string') return { kind: 'none', name, reason: 'convert' }
     let link: string
     try {
-      link = await locate(`${GRAPH}/drives/${enc(driveId)}/items/${enc(itemId)}/content?format=${p.convert}`)
+      link = await locate(`${itemUrl(driveId, itemId)}/content?format=${p.convert}`)
     } catch (e) {
-      // Fehlende Rechte oder gelöschte Datei melden, sonst kann Graph diese Datei nicht umwandeln
+      // Manche Mandanten sperren das Herunterladen von Office-Dateien (403), Office im Browser zeigt sie trotzdem.
+      // Fehlende Rechte oder gelöschte Datei melden, sonst kann Graph diese Datei nicht umwandeln.
       const status = (e as { status?: number })?.status
+      if ('url' in file && status === 403) return { kind: 'none', name, reason: 'browser' }
       if (status === 401 || status === 403 || status === 404 || status === 429 || status === 503) throw e
       return { kind: 'none', name, reason: 'convert' }
     }

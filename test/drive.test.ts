@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createFolder, downloadDriveItem, driveSources, entryLocation, graphNext, listDrive, MAX_DOWNLOAD, PartialUpload, PREVIEW_MAX, previewDriveItem, previewKind, readDriveItem, snippetText, TEXT_PREVIEW_MAX, toEntry, uploadToFolder } from '../src/main/engine/drive.ts'
+import { createFolder, downloadDriveItem, driveItemAddress, driveSources, entryLocation, graphNext, listDrive, MAX_DOWNLOAD, PartialUpload, PREVIEW_MAX, previewDriveItem, previewKind, readDriveItem, snippetText, TEXT_PREVIEW_MAX, toEntry, uploadToFolder } from '../src/main/engine/drive.ts'
 import { GRAPH } from '../src/main/engine/chat-files.ts'
 import { ancestorKeys, cachedPage, childFolders, driveKey, expandable, onPageStored, sortEntries, sortedLocation, storePage } from '../src/renderer/src/lib/drive.ts'
 import { usageFor } from '../src/main/usage-events.ts'
@@ -368,10 +368,10 @@ test('Download: vorsignierte Adresse ohne Token, Ordner, Notizbücher und große
     [`${GRAPH}/drives/d/items/big`, () => ({ name: 'b', size: MAX_DOWNLOAD + 1, '@microsoft.graph.downloadUrl': link })],
     [`${GRAPH}/drives/d/items/plain`, () => ({ name: 'p', size: 1, '@microsoft.graph.downloadUrl': 'http://insecure.example/x' })]
   ])
-  const f = await downloadDriveItem(graph, fetchBytes, 'd', 'file')
+  const f = await downloadDriveItem(graph, fetchBytes, { driveId: 'd', itemId: 'file' })
   assert.deepEqual(f, { name: 'a.pdf', contentType: 'application/pdf', data: new Uint8Array([1, 2, 3]) })
   assert.deepEqual(fetched, [link])
-  for (const id of ['dir', 'note', 'big', 'plain']) await assert.rejects(downloadDriveItem(graph, fetchBytes, 'd', id))
+  for (const id of ['dir', 'note', 'big', 'plain']) await assert.rejects(downloadDriveItem(graph, fetchBytes, { driveId: 'd', itemId: id }))
   assert.equal(fetched.length, 1)
 })
 
@@ -414,25 +414,90 @@ test('Vorschau: direkt geladen, umgewandelt über die Weiterleitung, sonst Grund
     [`${GRAPH}/drives/d/items/longtext`, () => ({ name: 'log.txt', size: TEXT_PREVIEW_MAX + 1, '@microsoft.graph.downloadUrl': link })],
     [`${GRAPH}/drives/d/items/dir`, () => ({ name: 'x', folder: {} })]
   ])
-  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, 'd', 'img'), { kind: 'image', name: 'Foto.png', mime: 'image/png', data: new Uint8Array([7]) })
+  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, { driveId: 'd', itemId: 'img' }), { kind: 'image', name: 'Foto.png', mime: 'image/png', data: new Uint8Array([7]) })
   assert.deepEqual(fetched, [link])
   assert.deepEqual(located, [])
 
   // Office: nicht die Datei selbst laden, sondern die umgewandelte, ohne Token über die vorsignierte Adresse
-  const doc = await previewDriveItem(graph, fetchBytes, locate, 'd', 'doc')
+  const doc = await previewDriveItem(graph, fetchBytes, locate, { driveId: 'd', itemId: 'doc' })
   assert.deepEqual(doc, { kind: 'pdf', name: 'Angebot.docx', mime: 'application/pdf', data: new Uint8Array([7]) })
   assert.deepEqual(located, [`${GRAPH}/drives/d/items/doc/content?format=pdf`])
   assert.deepEqual(fetched, [link, pdfLink])
 
-  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, 'd', 'broken'), { kind: 'none', name: 'Alt.doc', reason: 'convert' })
-  await assert.rejects(previewDriveItem(graph, fetchBytes, locate, 'd', 'gone'), (e: any) => e.status === 404)
-  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, 'd', 'zip'), { kind: 'none', name: 'a.zip', reason: 'type' })
-  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, 'd', 'note'), { kind: 'none', name: 'Notizen', reason: 'type' })
-  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, 'd', 'huge'), { kind: 'none', name: 'film.mp4', reason: 'size' })
-  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, 'd', 'longtext'), { kind: 'none', name: 'log.txt', reason: 'size' })
-  await assert.rejects(previewDriveItem(graph, fetchBytes, locate, 'd', 'dir'))
+  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, { driveId: 'd', itemId: 'broken' }), { kind: 'none', name: 'Alt.doc', reason: 'convert' })
+  await assert.rejects(previewDriveItem(graph, fetchBytes, locate, { driveId: 'd', itemId: 'gone' }), (e: any) => e.status === 404)
+  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, { driveId: 'd', itemId: 'zip' }), { kind: 'none', name: 'a.zip', reason: 'type' })
+  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, { driveId: 'd', itemId: 'note' }), { kind: 'none', name: 'Notizen', reason: 'type' })
+  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, { driveId: 'd', itemId: 'huge' }), { kind: 'none', name: 'film.mp4', reason: 'size' })
+  assert.deepEqual(await previewDriveItem(graph, fetchBytes, locate, { driveId: 'd', itemId: 'longtext' }), { kind: 'none', name: 'log.txt', reason: 'size' })
+  await assert.rejects(previewDriveItem(graph, fetchBytes, locate, { driveId: 'd', itemId: 'dir' }))
   // Nichts davon hat weitere Dateien geladen
   assert.equal(fetched.length, 2)
+})
+
+test('Vorschau einer Datei aus einer Nachricht: Graph findet sie über /shares, umgewandelt über ihre Bibliothek', async () => {
+  const url = 'https://contoso.sharepoint.com/sites/Vertrieb/Shared%20Documents/General/Angebot Nord.docx'
+  // u! und die Adresse in base64url, ohne Füllzeichen
+  const share = `u!${Buffer.from(url).toString('base64url')}`
+  assert.equal(driveItemAddress({ url }), `${GRAPH}/shares/${share}/driveItem`)
+  assert.equal(driveItemAddress({ driveId: 'b!x', itemId: 'F1' }), `${GRAPH}/drives/b!x/items/F1`)
+  // Nur SharePoint und OneDrive, sonst ginge eine beliebige Adresse an Graph
+  assert.throws(() => driveItemAddress({ url: 'https://evil.example/a.docx' }))
+  assert.throws(() => driveItemAddress({ url: 'http://contoso.sharepoint.com/a.docx' }))
+
+  const located: string[] = []
+  const fetched: string[] = []
+  const link = 'https://contoso.sharepoint.com/_layouts/15/download.aspx?UniqueId=abc&tempauth=xyz'
+  const { graph, calls } = fakeGraph([
+    [`${GRAPH}/shares/${share}/driveItem`, () => ({ id: 'F7', name: 'Angebot Nord.docx', size: 10, parentReference: { driveId: 'b!team' }, '@microsoft.graph.downloadUrl': link })]
+  ])
+  const p = await previewDriveItem(
+    graph,
+    async (u) => (fetched.push(u), new Uint8Array([3])),
+    async (u) => (located.push(u), 'https://contoso.sharepoint.com/transform/pdf?tempauth=xyz'),
+    { url }
+  )
+  assert.deepEqual(p, { kind: 'pdf', name: 'Angebot Nord.docx', mime: 'application/pdf', data: new Uint8Array([3]) })
+  assert.deepEqual(located, [`${GRAPH}/drives/b!team/items/F7/content?format=pdf`])
+  assert.deepEqual(fetched, ['https://contoso.sharepoint.com/transform/pdf?tempauth=xyz'])
+  assert.equal(calls.length, 1)
+
+  // Video direkt über die vorsignierte Adresse; ohne Bibliothek lässt sich nichts umwandeln
+  const video = fakeGraph([[`${GRAPH}/shares/`, () => ({ id: 'V1', name: 'clip.mp4', size: 5, '@microsoft.graph.downloadUrl': link })]])
+  const v = await previewDriveItem(video.graph, async () => new Uint8Array([5]), async () => '', { url: 'https://contoso.sharepoint.com/:v:/s/Vertrieb/EAbc?e=x' })
+  assert.deepEqual(v, { kind: 'video', name: 'clip.mp4', mime: 'video/mp4', data: new Uint8Array([5]) })
+  const noDrive = fakeGraph([[`${GRAPH}/shares/`, () => ({ id: 'D1', name: 'a.docx', size: 5 })]])
+  assert.deepEqual(await previewDriveItem(noDrive.graph, async () => new Uint8Array(), async () => '', { url }), { kind: 'none', name: 'a.docx', reason: 'convert' })
+
+  // Mandant sperrt das Herunterladen von Office-Dateien: Umwandeln antwortet 403, Office im Browser zeigt sie
+  // (in der Ansicht „Dateien“ bleibt es ein Fehler)
+  const doc = () => ({ id: 'F7', name: 'Angebot Nord.docx', size: 10, parentReference: { driveId: 'b!team' } })
+  const office = fakeGraph([[`${GRAPH}/shares/`, doc], [`${GRAPH}/drives/`, doc]])
+  const blocked = async () => Promise.reject(Object.assign(new Error('graph 403'), { status: 403 }))
+  assert.deepEqual(await previewDriveItem(office.graph, async () => new Uint8Array(), blocked, { url }), { kind: 'none', name: 'Angebot Nord.docx', reason: 'browser' })
+  await assert.rejects(previewDriveItem(office.graph, async () => new Uint8Array(), blocked, { driveId: 'b!team', itemId: 'F7' }), (e: any) => e.status === 403)
+
+  // Herunterladen nimmt denselben Weg
+  const dl = await downloadDriveItem(graph, async () => new Uint8Array([1]), { url })
+  assert.equal(dl.name, 'Angebot Nord.docx')
+
+  // Datei aus einem anderen Mandanten: kein Fehler, sondern ein Grund, damit der Browser sie öffnet.
+  // Teams liefert den Pfad mit echten Leerzeichen, auch unter sharepoint.de.
+  const denied = () => Promise.reject(Object.assign(new Error('graph 403'), { status: 403 }))
+  const foreign = fakeGraph([
+    [`${GRAPH}/shares/`, denied],
+    [`${GRAPH}/drives/`, denied]
+  ])
+  const other = 'https://fabrikam.sharepoint.de/sites/Partner/Freigegebene Dokumente/Allgemein/Specs 2.pdf'
+  assert.deepEqual(await previewDriveItem(foreign.graph, async () => new Uint8Array(), async () => '', { url: other }), { kind: 'none', name: 'Specs 2.pdf', reason: 'browser' })
+  assert.equal(foreign.calls[0].url, `${GRAPH}/shares/u!${Buffer.from(other).toString('base64url')}/driveItem`)
+  // In der Ansicht „Dateien“ bleibt es ein Fehler
+  await assert.rejects(previewDriveItem(foreign.graph, async () => new Uint8Array(), async () => '', { driveId: 'd', itemId: 'x' }), (e: any) => e.status === 403)
+
+  // Ein Link, der auf einen Ordner zeigt (Ordnername mit Punkt), geht ebenfalls an den Browser
+  const folder = fakeGraph([[`${GRAPH}/shares/`, () => ({ id: 'D', name: 'Release 1.0', folder: { childCount: 2 } })]])
+  const folderUrl = 'https://contoso.sharepoint.com/sites/Vertrieb/Shared%20Documents/Release%201.0'
+  assert.deepEqual(await previewDriveItem(folder.graph, async () => new Uint8Array(), async () => '', { url: folderUrl }), { kind: 'none', name: 'Release 1.0', reason: 'browser' })
 })
 
 test('Meine Dateien: Wurzel ohne parentReference bekommt die Bibliothek nachgefragt, Kinder mit remoteItem', async () => {
@@ -546,10 +611,14 @@ test('Nutzungsdaten: Art des Orts und Anzahlen, nie Namen, Suchbegriffe oder IDs
   assert.ok(search?.throttleMs)
   const up = usageFor('uploadDriveFiles', ['acc-1', { driveId: 'b!secret', itemId: 'P' }, [{ name: 'Vertrag.pdf', contentType: 'application/pdf', data: new Uint8Array() }]], ctx)
   assert.deepEqual(up, { event: 'files_uploaded', props: { count: 1 } })
-  assert.deepEqual(usageFor('openDriveItem', ['acc-1', 'b!secret', 'item-9', 'download'], ctx), { event: 'file_opened', props: { mode: 'download' } })
-  assert.deepEqual(usageFor('previewDriveItem', ['acc-1', 'b!secret', 'F1'], ctx), { event: 'file_previewed' })
+  assert.deepEqual(usageFor('openDriveItem', ['acc-1', { driveId: 'b!secret', itemId: 'item-9' }, 'download'], ctx), { event: 'file_opened', props: { mode: 'download', from: 'drive' } })
+  assert.deepEqual(usageFor('previewDriveItem', ['acc-1', { driveId: 'b!secret', itemId: 'F1' }], ctx), { event: 'file_previewed', props: { from: 'drive' } })
+  // Dateien aus Nachrichten: nur woher, nie die Adresse
+  const fromChat = usageFor('previewDriveItem', ['acc-1', { url: 'https://contoso.sharepoint.com/sites/Geheim/Shared%20Documents/Vertrag.mp4' }], ctx)
+  assert.deepEqual(fromChat, { event: 'file_previewed', props: { from: 'message' } })
+  assert.deepEqual(usageFor('openDriveItem', ['acc-1', { url: 'https://contoso.sharepoint.com/:v:/s/Geheim/EAbc' }, 'download'], ctx), { event: 'file_opened', props: { mode: 'download', from: 'message' } })
   assert.deepEqual(usageFor('createDriveFolder', ['acc-1', { driveId: 'b!secret', itemId: 'P' }, 'Geheim'], ctx), { event: 'files_folder_created' })
-  assert.doesNotMatch(JSON.stringify([list, search, up]), /secret|item-9|Gehalt|Vertrag|acc-1/)
+  assert.doesNotMatch(JSON.stringify([list, search, up, fromChat]), /secret|item-9|Gehalt|Geheim|Vertrag|acc-1/)
 })
 
 test('Lesen für den Agenten: Word und PowerPoint als PDF, Tabellen im Original, PDF auf Wunsch', async () => {

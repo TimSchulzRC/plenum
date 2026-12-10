@@ -4,7 +4,6 @@ import {
   Copy20Regular,
   Edit20Regular,
   Delete20Regular,
-  Document20Regular,
   Call20Regular,
   DocumentText20Regular,
   Open16Regular,
@@ -18,11 +17,13 @@ import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from
 import { intlLocale, t, uses12Hours } from '@shared/i18n'
 import type { Message } from '@shared/types'
 import { api } from '../api'
-import { clock, duration, messageTime } from '../lib/format'
+import { clock, duration, messageTime, sameDay } from '../lib/format'
 import { fitImage, isImageOnly, reactionEmoji, renderMessageHtml, REACTIONS } from '../lib/html'
 import { PersonAvatar } from './Avatars'
 import { ChatPersonPopover } from './ChatPersonPopover'
 import { ReactionPicker } from './EmojiPicker'
+import { FileIcon } from './FileIcon'
+import { openAttachment, openLink } from './FileViewer'
 import { openImage } from './ImageViewer'
 
 interface Props {
@@ -88,7 +89,7 @@ export const MessageBody = memo(function MessageBody({ msg, accountId, myMri, my
             const a = target.closest('a')
             if (a?.href) {
               e.preventDefault()
-              void api.openExternal(a.href)
+              openLink(accountId, a.href, a.textContent ?? undefined)
               return
             }
             const quote = target.closest<HTMLElement>('.quote[data-mid]')
@@ -109,10 +110,10 @@ export const MessageBody = memo(function MessageBody({ msg, accountId, myMri, my
       {msg.attachments.length > 0 && (
         <div className="attachments">
           {msg.attachments.map((a, i) => (
-            <div key={i} className="attachment" onClick={() => a.url && void api.openExternal(a.url)}>
-              <Document20Regular />
-              <div style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</div>
-            </div>
+            <button key={i} className="attachment" disabled={!a.url} onClick={() => openAttachment(accountId, a)}>
+              <FileIcon name={a.name} />
+              <span className="attachment-name">{a.name}</span>
+            </button>
           ))}
         </div>
       )}
@@ -141,6 +142,12 @@ export function Reactions({ msg, accountId, myMri, names, onChanged }: { msg: Me
       })}
     </div>
   )
+}
+
+// Nachricht mit Kopf (Bild, Name, Zeit): neuer Absender, mehr als fünf Minuten oder ein neuer Tag seit
+// der vorigen, nach einer Anruf- oder Systemzeile, und jede mit Betreff. Gilt im Chat und im Thread.
+export function startsGroup(prev: Message | undefined, m: Message): boolean {
+  return !prev || prev.from !== m.from || m.time - prev.time > 5 * 60_000 || prev.kind !== 'text' || !sameDay(prev.time, m.time) || !!m.subject
 }
 
 // Zur zitierten Nachricht springen und sie kurz hervorheben

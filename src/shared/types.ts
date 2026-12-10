@@ -501,10 +501,15 @@ export interface DrivePage {
   onlyMine?: boolean
 }
 
+// Datei in OneDrive oder SharePoint: per ID (Ansicht „Dateien“) oder per Adresse (in einer Nachricht
+// geteilt, siehe drive-links.ts)
+export type DriveRef = { driveId: string; itemId: string } | { url: string }
+
 // Vorschau einer Datei in der App. Office-Dateien wandelt Graph in PDF um.
 export type DrivePreviewKind = 'pdf' | 'image' | 'video' | 'audio' | 'text'
 
-export type DrivePreviewNone = { kind: 'none'; name: string; reason: 'type' | 'size' | 'convert' }
+// browser: Adresse aus einer Nachricht, die nur der Browser öffnet (anderer Mandant, Ordner, Notizbuch, gesperrte Office-Datei)
+export type DrivePreviewNone = { kind: 'none'; name: string; reason: 'type' | 'size' | 'convert' | 'browser' }
 
 export type DrivePreview =
   // PDF unter tmimg://preview/…, angezeigt von Chromium

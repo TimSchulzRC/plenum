@@ -5,23 +5,16 @@ import {
   ArrowUpload20Regular,
   ChevronRight12Regular,
   Dismiss16Regular,
-  Document20Regular,
   DocumentCopy20Regular,
-  DocumentPdf20Regular,
-  DocumentText20Regular,
   Eye20Regular,
   Folder20Regular,
   FolderAdd20Regular,
   FolderOpen20Regular,
-  FolderZip20Regular,
-  Image20Regular,
   Link20Regular,
   MoreHorizontal20Regular,
-  MusicNote220Regular,
   Notebook20Regular,
   Open20Regular,
-  SaveArrowRight20Regular,
-  Video20Regular
+  SaveArrowRight20Regular
 } from '@fluentui/react-icons'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { DriveEntry, DriveFolder, DriveLocation, DrivePage } from '@shared/types'
@@ -31,6 +24,7 @@ import { listTime } from '../lib/format'
 import { fileSize } from '../lib/mail'
 import { ipcErrorText } from '../lib/calendar'
 import { cachedPage, driveKey, sortEntries, sortedLocation, storePage, type Crumb } from '../lib/drive'
+import { FileIcon } from './FileIcon'
 import { FilePreview } from './FilePreview'
 
 // Wie im Chat: größere Dateien liest die Oberfläche nicht ein
@@ -39,21 +33,10 @@ const MAX_UPLOAD_BYTES = 250 * 1024 * 1024
 type Notice = { kind: 'error' | 'info'; text: string; path?: string }
 
 
-const ICON_BY_EXT: [RegExp, () => JSX.Element][] = [
-  [/^pdf$/, () => <DocumentPdf20Regular />],
-  [/^(png|jpe?g|gif|bmp|webp|heic|svg|tiff?)$/, () => <Image20Regular />],
-  [/^(mp4|mov|m4v|avi|mkv|webm)$/, () => <Video20Regular />],
-  [/^(mp3|m4a|wav|aac|flac|ogg)$/, () => <MusicNote220Regular />],
-  [/^(zip|7z|rar|gz|tgz|tar)$/, () => <FolderZip20Regular />],
-  [/^(txt|md|csv|log|json|xml)$/, () => <DocumentText20Regular />]
-]
-
-export function EntryIcon({ entry }: { entry: DriveEntry }): JSX.Element {
+function EntryIcon({ entry }: { entry: DriveEntry }): JSX.Element {
   if (entry.folder) return <Folder20Regular className="drive-icon folder" />
   if (entry.package) return <Notebook20Regular className="drive-icon" />
-  const ext = entry.name.match(/\.([A-Za-z0-9]{1,10})$/)?.[1]?.toLowerCase() ?? ''
-  const hit = ICON_BY_EXT.find(([re]) => re.test(ext))
-  return <span className="drive-icon">{hit ? hit[1]() : <Document20Regular />}</span>
+  return <FileIcon name={entry.name} />
 }
 
 // Inhalt eines Orts in OneDrive oder SharePoint: oben Brotkrumen und Knöpfe, darunter die Liste.
@@ -162,7 +145,7 @@ export function DriveBrowser({
     async (e: DriveEntry, mode: 'open' | 'download' | 'saveAs') => {
       setNotice(mode === 'open' ? { kind: 'info', text: t('{name} wird geladen …', { name: e.name }) } : null)
       try {
-        const path = await api.openDriveItem(accountId, e.driveId, e.id, mode)
+        const path = await api.openDriveItem(accountId, { driveId: e.driveId, itemId: e.id }, mode)
         setNotice(path ? { kind: 'info', text: t('{name} gespeichert', { name: e.name }), path } : null)
       } catch (err) {
         setNotice({ kind: 'error', text: t('{name}: {error}', { name: e.name, error: ipcErrorText(err) }) })
@@ -419,7 +402,9 @@ export function DriveBrowser({
         )}
         {dropping && <div className="drive-drop">{t('Zum Hochladen loslassen')}</div>}
       </div>
-      {preview && <FilePreview accountId={accountId} entry={preview} onClose={closePreview} />}
+      {preview && (
+        <FilePreview accountId={accountId} file={{ ref: { driveId: preview.driveId, itemId: preview.id }, name: preview.name, webUrl: preview.webUrl }} onClose={closePreview} />
+      )}
       {newFolder && folder && (
         <NewFolderDialog
           onClose={() => setNewFolder(false)}
