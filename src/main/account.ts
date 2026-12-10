@@ -221,6 +221,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
   // Anmeldefenster öffnet von selbst, wenn Microsoft eine Eingabe will (nur einmal je Start)
   private autoShowLogin: boolean
   private signInWin?: BrowserWindow
+  // Servermodus (server-mode.ts): Anmeldefenster ohne Bildschirm, keine Abfrage für Mail-Mitteilungen
+  private readonly server: boolean
   // Echtzeit des Chat-Dienstes (Nachrichten, Tippen, Lesebestätigungen) über eine eigene Trouter-Verbindung
   private readonly chatTrouter: Trouter
   private chatSeen = false
@@ -228,10 +230,11 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   constructor(
     public record: AccountRecord,
-    opts: { autoShowLogin: boolean }
+    opts: { autoShowLogin: boolean; server?: boolean }
   ) {
     super()
     this.autoShowLogin = opts.autoShowLogin
+    this.server = !!opts.server
     this.engine = new Engine(record.id)
     this.api = new TeamsApi(this.engine)
     const parentId = record.parentId
@@ -359,6 +362,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
   // Anmeldefenster: nur die Microsoft-Anmeldung, danach geht es mit eigenen Tokens weiter
   showLogin(): void {
     if (this.signInWin && !this.signInWin.isDestroyed()) {
+      if (this.server) return
       this.signInWin.show()
       this.signInWin.focus()
       return
@@ -372,12 +376,22 @@ export class AccountService extends EventEmitter<AccountEvents> {
       redirectUri: req.redirectUri,
       title: t('{account} – Anmeldung', { account }),
       log: (line) => log.info(`[${this.id}] ${line}`),
-      onRedirect: (location) => void req.complete(location)
+      onRedirect: (location) => void req.complete(location),
+      offscreen: this.server
     })
     this.signInWin = win
     win.on('closed', () => {
       if (this.signInWin === win) this.signInWin = undefined
     })
+  }
+
+  // Offenes Anmeldefenster (im Servermodus zeigt es die Seite des Servers)
+  get signInWindow(): BrowserWindow | undefined {
+    return this.signInWin && !this.signInWin.isDestroyed() ? this.signInWin : undefined
+  }
+
+  cancelSignIn(): void {
+    this.signInWindow?.destroy()
   }
 
   // „Neu verbinden“: Tokens neu holen (auch wenn die alten noch gültig aussehen) und abgleichen
@@ -444,7 +458,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
     this.presenceTimer = setInterval(() => void this.refreshPresence(), PRESENCE_INTERVAL)
     // Gastmandanten haben im fremden Mandanten kein Postfach
     clearInterval(this.mailWatchTimer)
-    if (!this.record.parentId) {
+    // Die Abfrage gibt es nur für Mitteilungen, der Servermodus zeigt keine
+    if (!this.record.parentId && !this.server) {
       this.mailWatchTimer = setInterval(() => void this.watchMail(), MAIL_WATCH_INTERVAL)
       void this.watchMail()
     }

@@ -35,6 +35,9 @@ export interface McpServerOptions {
   protocol: McpProtocol
   onChange?: (info: McpInfo) => void
   log?: (level: 'info' | 'warn', msg: string) => void
+  // Weitere Seite unter /<prefix>/<schlüssel>, mit derselben Host-, Origin- und Schlüsselprüfung
+  // (Servermodus, siehe server-page.ts). rest ist der Pfad danach, mindestens „/“.
+  page?: { prefix: string; handle: (req: IncomingMessage, res: ServerResponse, rest: string) => Promise<void> }
 }
 
 export class McpServer {
@@ -193,6 +196,12 @@ export class McpServer {
       if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) return send(403, 'Aufrufe aus dem Browser sind nicht erlaubt')
 
       const path = (req.url ?? '').split('?')[0].replace(/\/+$/, '')
+      const page = this.opts.page
+      if (page && path.startsWith(`/${page.prefix}/`)) {
+        const [key = '', ...rest] = path.slice(page.prefix.length + 2).split('/')
+        if (!this.config.enabled || !sameSecret(key, this.config.token)) return send(404, 'Unbekannte Adresse')
+        return await page.handle(req, res, `/${rest.join('/')}`)
+      }
       const auth = String(req.headers.authorization ?? '')
       const authorized = () =>
         this.config.enabled &&

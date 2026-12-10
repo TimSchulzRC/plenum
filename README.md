@@ -86,6 +86,8 @@ The server runs on your machine. It reads chats, channels, call history, activit
 
 Tools and details are in [docs/mcp.md](docs/mcp.md).
 
+On a Linux server, Plenum can also run without a window and serve the MCP server to agents there, for example on a home server. It then stays quiet toward Teams: no presence, no ringing, no notifications. See [docs/server.md](docs/server.md).
+
 ## Privacy
 
 - You sign in on Microsoft's own page. Plenum never sees your password, and the sign-in stays on your computer.

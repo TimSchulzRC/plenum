@@ -228,5 +228,20 @@ export default {
 
   // main/account.ts (Abwesenheit)
   'Das Ende liegt in der Vergangenheit.': 'The end is in the past.',
-  'Ohne Antwort an deine Organisation zeigt Teams „Nicht im Büro“ nicht.': 'Teams only shows "Out of office" with a reply to your organization.'
+  'Ohne Antwort an deine Organisation zeigt Teams „Nicht im Büro“ nicht.': 'Teams only shows "Out of office" with a reply to your organization.',
+
+  // main/server-page.ts (Servermodus)
+  'Plenum-Server': 'Plenum server',
+  'Plenum läuft hier ohne Fenster und stellt den MCP-Server für Agenten auf diesem Rechner bereit. Präsenz, Anrufe und Mitteilungen bleiben aus.':
+    'Plenum runs here without a window and provides the MCP server for agents on this machine. Presence, calls and notifications stay off.',
+  'Noch kein Konto. Füge eines hinzu und melde dich an.': 'No account yet. Add one and sign in.',
+  'Keine weiteren Gastmandanten': 'No other guest organizations',
+  'Klicke ins Bild und tippe wie gewohnt. Das Fenster schließt sich nach der Anmeldung von selbst.': 'Click into the picture and type as usual. The window closes by itself after you sign in.',
+  'Der MCP-Server läuft nicht.': 'The MCP server is not running.',
+  'Fehlgeschlagen: {error}': 'Failed: {error}',
+  'Verbindet …': 'Connecting…',
+  'MCP-Server: {url}': 'MCP server: {url}',
+  'Konten und Anmeldung: {url}': 'Accounts and sign-in: {url}',
+  '„{name}“ entfernen? Die Anmeldung auf diesem Server wird gelöscht, Gastmandanten des Kontos auch.':
+    'Remove "{name}"? This deletes the sign-in on this server, along with the account’s guest organizations.'
 } satisfies Record<string, string>
