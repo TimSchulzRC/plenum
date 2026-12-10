@@ -23,11 +23,21 @@ export interface TileModel {
   participant?: CallParticipant
   label: string
   kind: 'camera' | 'screen' | 'self'
+  speaking: boolean
 }
 
 function participantFor(label: string, participants: CallParticipant[]): CallParticipant | undefined {
   const l = label.toLowerCase()
   return participants.find((p) => p.name.toLowerCase() === l) ?? participants.find((p) => l.startsWith(p.name.toLowerCase()))
+}
+
+// Rahmen „spricht gerade“ für die Kachel eines Streams. Die Teilnehmerliste hält der Hauptprozess live. Das
+// speaking des Streams heißt in Besprechungen „zuletzt dominant“ (für die Sprecheransicht) und gilt nur als Rückfall.
+export function streamSpeaking(stream: BridgeStream, participants: CallParticipant[]): boolean {
+  if (stream.kind === 'screen') return false
+  if (stream.kind === 'self') return !!participants.find((p) => p.isMe)?.speaking
+  const p = participantFor(stream.label, participants.filter((x) => !x.isMe))
+  return p ? !!p.speaking : !!stream.speaking
 }
 
 // Kacheln mit Avatar für Teilnehmer ohne Video, bis die Galerie so viele Kacheln hat
@@ -46,13 +56,20 @@ export function stageModel(state: CallState, streams: BridgeStream[], view: 'gal
   const remoteScreens = streams.filter((s) => s.kind === 'screen' && s.label !== OWN_SCREEN_LABEL)
   const cameras = streams.filter((s) => s.kind === 'camera')
 
-  const tiles: TileModel[] = cameras.map((s) => ({ key: s.streamId, stream: s, label: s.label, kind: 'camera', participant: participantFor(s.label, state.participants) }))
+  const tiles: TileModel[] = cameras.map((s) => ({
+    key: s.streamId,
+    stream: s,
+    label: s.label,
+    kind: 'camera',
+    participant: participantFor(s.label, state.participants),
+    speaking: streamSpeaking(s, state.participants)
+  }))
   // Alle ohne eigene Videokachel bekommen eine Avatar-Kachel. Wer laut Teams Video hat, wird nur
   // ausgelassen, solange es Videos gibt, die keinem Namen zugeordnet sind (sonst doppelt).
   const matched = new Set(tiles.map((t) => t.participant?.id).filter(Boolean))
   const unnamedVideo = tiles.some((t) => !t.participant)
   const placeholders = state.participants.filter((p) => !p.isMe && !matched.has(p.id) && !(p.hasVideo && unnamedVideo))
-  for (const p of placeholders.slice(0, Math.max(0, MAX_TILES - tiles.length))) tiles.push({ key: `p:${p.id}`, participant: p, label: p.name, kind: 'camera' })
+  for (const p of placeholders.slice(0, Math.max(0, MAX_TILES - tiles.length))) tiles.push({ key: `p:${p.id}`, participant: p, label: p.name, kind: 'camera', speaking: !!p.speaking })
 
   const pinnedStream = pinned ? streams.find((s) => s.streamId === pinned) : undefined
   const speaking = cameras.find((c) => c.speaking) ?? cameras[0]

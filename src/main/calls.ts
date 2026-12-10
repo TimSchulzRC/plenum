@@ -23,6 +23,7 @@ import { openSocket, stableEndpointId } from './calling/trouter'
 import { localToNgc, ngcToLocal, offerPlan, type MediaLabel } from '@shared/calling/sdp-ngc'
 import { admitBody, consentBody, muteOthersBody, publishHandBody, reactionBody, removeHandBody, Roster } from '@shared/calling/roster'
 import { botCommand, botInvitation, LiveTranscript, RECORDER_BOT, type BotData } from '@shared/calling/transcript'
+import { isSpeaking, meetingSpeaker } from '@shared/calling/speaking'
 import {
   remoteStreamId,
   SELF_STREAM,
@@ -1077,7 +1078,7 @@ export class CallManager {
     // Namen der Streams sind deutsch, das Anruffenster übersetzt sie (layout.ts tileLabel)
     if (!multi) {
       const name = call.roster.participants()[0]?.displayName || call.remote?.name || 'Teilnehmer'
-      for (const m of videoMids) labels[remoteStreamId(m.mid)] = m.label === 'applicationsharing-video' ? { label: `${name} (Bildschirm)`, kind: 'screen' } : { label: name, kind: 'camera', speaking: call.levels.remote > 0.1 }
+      for (const m of videoMids) labels[remoteStreamId(m.mid)] = m.label === 'applicationsharing-video' ? { label: `${name} (Bildschirm)`, kind: 'screen' } : { label: name, kind: 'camera', speaking: isSpeaking(call.levels.remote) }
     } else {
       const people = call.roster.participants().filter((p) => !p.inLobby)
       const speakerRank = (msiList: number[]) => {
@@ -1218,7 +1219,7 @@ export class CallManager {
       handRaised: !!call.roster.self()?.handRaised,
       hasVideo: call.cameraOn,
       streamId: call.cameraOn ? SELF_STREAM : undefined,
-      speaking: call.levels.self > 0.1
+      speaking: isSpeaking(call.levels.self)
     }
     const streamOf = (sourceId: number | undefined) => {
       if (sourceId === undefined) return undefined
@@ -1236,14 +1237,14 @@ export class CallManager {
         id: p?.id || call.remote?.id || 'remote',
         name,
         muted: p?.muted,
-        speaking: call.levels.remote > 0.1,
+        speaking: isSpeaking(call.levels.remote),
         hasVideo: receiving,
         streamId: receiving && videoMid ? remoteStreamId(videoMid) : undefined,
         external: !!p?.tenantId && !!myTenant && p.tenantId.toLowerCase() !== myTenant
       }
       return call.phase === 'in-call' || p ? [me, remote] : [me]
     }
-    const top = call.dominant[0]
+    const top = meetingSpeaker(call.dominant, call.levels.remote)
     return [
       me,
       ...people.map((p) => ({

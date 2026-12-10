@@ -7,6 +7,7 @@
 // lokale WebRTC-Verbindung, auf der dieses Fenster die gewünschten Tracks sendet.
 import { acceptsChannelId, MAIN_CHANNEL_LABEL, MAIN_CHANNEL_OPTIONS, MediaControl } from '@shared/calling/media-control'
 import { cameraConstraints, micConstraints, SHARE_CONSTRAINTS, shareDirection } from '@shared/calling/capture'
+import { LevelHold } from '@shared/calling/speaking'
 import { decodeBotData } from '@shared/calling/transcript'
 import { mungeLocal, videoCodecPreferences } from '@shared/calling/sdp-ngc'
 import {
@@ -118,6 +119,9 @@ class CallMedia {
   private audioEls = new Map<string, HTMLAudioElement>()
   private levelTimer?: ReturnType<typeof setInterval>
   private lastLevels = { remote: -1, self: -1 }
+  // Hält den Pegel über die Pausen zwischen Wörtern, sonst flackert die Sprechanzeige
+  private holdRemote = new LevelHold()
+  private holdSelf = new LevelHold()
   private ring?: SoundLoop
 
   async init(setup: MediaSetup): Promise<void> {
@@ -517,7 +521,7 @@ class CallMedia {
     return { changed: false }
   }
 
-  // Pegel: Gegenseite (1:1) und eigenes Mikrofon, 0–1
+  // Pegel: Gegenseite (in Besprechungen der vom Server gemischte Ton aller) und eigenes Mikrofon, 0–1
   private async levels(): Promise<void> {
     const pc = this.pc
     if (!pc || pc.connectionState === 'closed' || this !== media) return
@@ -525,8 +529,10 @@ class CallMedia {
     if (!stats) return
     const all: AudioLevelStats[] = [...stats.values()]
     const level = (type: RTCStatsType) => Math.max(0, ...all.filter((s) => s.type === type && s.kind === 'audio').map((s) => s.audioLevel ?? 0))
-    const r = Math.round(level('inbound-rtp') * 20) / 20
-    const m = this.muted ? 0 : Math.round(level('media-source') * 20) / 20
+    const r = this.holdRemote.push(Math.round(level('inbound-rtp') * 20) / 20)
+    // Stummschalten löscht die eigene Anzeige sofort, ohne Nachlauf
+    if (this.muted) this.holdSelf.reset()
+    const m = this.muted ? 0 : this.holdSelf.push(Math.round(level('media-source') * 20) / 20)
     if (r !== this.lastLevels.remote || m !== this.lastLevels.self) {
       this.lastLevels = { remote: r, self: m }
       emit({ ev: 'levels', remote: r, self: m })
@@ -581,6 +587,8 @@ class CallMedia {
     this.pc = null
     this.slots = []
     this.lastLevels = { remote: -1, self: -1 }
+    this.holdRemote.reset()
+    this.holdSelf.reset()
     bridge.scan()
   }
 }
