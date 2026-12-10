@@ -184,6 +184,15 @@ function trackNavigation(): void {
 // Bedingungen, unter denen das Hauptfenster seine Oberfläche freigeben darf (Composer: keine Anhänge im Speicher)
 export const releaseGuards: (() => boolean)[] = []
 
+// Konten und Snapshots sind geladen, die gemerkte Ansicht ist wiederhergestellt. Was davor kommt (Entwürfe aus
+// dem Hauptprozess), wartet, sonst überschriebe die gemerkte Ansicht es oder das Konto fehlte noch.
+let started = false
+const afterStartQueue: (() => void)[] = []
+export function afterStart(fn: () => void): void {
+  if (started) fn()
+  else afterStartQueue.push(fn)
+}
+
 let initialized = false
 export function initStore(): void {
   if (initialized) return
@@ -232,6 +241,8 @@ export function initStore(): void {
     navReady = true
     for (const n of [restored.navigate, queued]) if (n) applyNavigate(n)
     queued = undefined
+    started = true
+    for (const fn of afterStartQueue.splice(0)) fn()
   })
   onEvent('accounts', (accounts) => {
     useStore.setState((s) => {

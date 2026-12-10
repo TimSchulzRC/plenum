@@ -35,7 +35,7 @@ import { mcpAccount } from './mcp/source'
 import { mcpFilesDir, saveMcpFile } from './mcp/files'
 import type { ToolDef } from './mcp/protocol'
 import { agentWorkspace, AgentService } from './agent/service'
-import { createAppTools } from './agent/app-tools'
+import { createAppTools, draftMailTool } from './agent/app-tools'
 import { inProcessServer } from './agent/inprocess'
 import { AGENT_SERVER, type AgentAction } from '@shared/agent'
 import { openPermissionSettings, permissions, requestPermission } from './permissions'
@@ -911,28 +911,40 @@ function startMcp(): void {
     file: join(app.getPath('userData'), 'mcp.json'),
     defaultPort: variant === 'dev' ? 47312 : 47311,
     name,
-    protocol: mcpProtocol(name, plenumTools('mcp_tool_called')),
+    // Mail-Entwürfe wie beim Agenten in der App. Anhänge nur aus Plenums Ablage, andere Dateien kopiert das
+    // Programm erst dorthin, dann gelten seine eigenen Rechte.
+    protocol: mcpProtocol(
+      name,
+      plenumTools('mcp_tool_called', (deps) => [
+        draftMailTool(
+          { accounts: deps.accounts, act: openDraft, primary: primaryId, fileRoots: () => [mcpFilesDir()] },
+          { files: `saved_to aus read_mail_attachment oder read_file. Andere lokale Dateien erst in den Ordner ${mcpFilesDir()} kopieren (anlegen, falls er fehlt).` }
+        )
+      ])
+    ),
     onChange: (info) => broadcast('mcp', info),
     log: (level, msg) => log[level](msg)
   })
   void mcp.start()
 }
 
+// Entwürfe und Öffnen in der App, für den Agenten und den MCP-Server. Ist die Oberfläche freigegeben, baut
+// Plenum das Hauptfenster neu und öffnet den Entwurf, sobald es geladen ist.
+function openDraft(a: AgentAction): boolean {
+  mainWindow.act(a)
+  return true
+}
+
+const primaryId = () => primaryAccountId([...accounts.values()].map((a) => a.record), settings.primaryAccountId)
+
 // Agent in der App: Claude Code des Nutzers mit Plenums Werkzeugen im Prozess, dazu Entwürfe und Öffnen in der App
 function startAgent(): void {
-  // Entwürfe öffnen nur in einem vorhandenen Hauptfenster. Ohne Fenster gibt der Agent den Text aus.
-  const act = (a: AgentAction): boolean => {
-    if (!mainWindow.win || mainWindow.win.isDestroyed()) return false
-    mainWindow.show()
-    broadcast('agent-action', a)
-    return true
-  }
   const agentDir = join(app.getPath('userData'), 'agent')
   const tools = plenumTools('agent_tool_called', (deps) =>
     createAppTools({
       accounts: deps.accounts,
-      act,
-      primary: () => primaryAccountId([...accounts.values()].map((a) => a.record), settings.primaryAccountId),
+      act: openDraft,
+      primary: primaryId,
       fileRoots: () => [mcpFilesDir(), agentWorkspace(agentDir)]
     })
   )

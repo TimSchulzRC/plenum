@@ -6,7 +6,7 @@ import { t } from '@shared/i18n'
 import type { MailReplyKind } from '@shared/types'
 import { api, onEvent } from '../api'
 import { track } from '../analytics'
-import { applyNavigate, releaseGuards, useStore } from '../store'
+import { afterStart, applyNavigate, releaseGuards, useStore } from '../store'
 import { draftKey, getDraft, setDraft } from './drafts'
 import { markdownToMailHtml } from './mail-markdown'
 import { pastedMailHtml } from './mail-editor'
@@ -341,7 +341,8 @@ export function initAgent(): void {
       return { items: { ...s.items, [chatId]: next } }
     })
   )
-  onEvent('agent-action', runAgentAction)
+  // Entwürfe von Claude Code über MCP können ein gerade neu gebautes Fenster öffnen
+  onEvent('agent-action', (a) => afterStart(() => runAgentAction(a)))
   useAgent.subscribe((a, prev) => {
     if (a.chats !== prev.chats || a.chatId !== prev.chatId || a.open !== prev.open || a.status !== prev.status) markVisibleSeen()
   })

@@ -60,7 +60,7 @@ Die Oberfläche gibt es auf Deutsch und Englisch, die Bilder zeigen die englisch
 
 ## MCP-Server für KI-Agenten
 
-Der Server läuft auf deinem Gerät. Er liest Chats, Kanäle, Dateien, Anrufverlauf, Aktivität, Kalender, Mail und Personen. Ändern kann er nur deine Abwesenheit, ein Agent kann dich also zum Beispiel heute ab 15 Uhr auf „Nicht im Büro“ setzen.
+Der Server läuft auf deinem Gerät. Er liest Chats, Kanäle, Dateien, Anrufverlauf, Aktivität, Kalender, Mail und Personen. Er sendet nichts. Ein Agent kann Mail-Entwürfe in Plenum öffnen, die du prüfst und selbst sendest, und deine Abwesenheit ändern, dich also zum Beispiel heute ab 15 Uhr auf „Nicht im Büro“ setzen.
 
 1. Unter Einstellungen → Claude Code und Codex einschalten.
 2. Den dort gezeigten Befehl kopieren und im Terminal ausführen.

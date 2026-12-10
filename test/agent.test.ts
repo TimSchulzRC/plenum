@@ -31,7 +31,7 @@ import {
   type AgentItem,
   type AgentRef
 } from '../src/shared/agent.ts'
-import { createAppTools } from '../src/main/agent/app-tools.ts'
+import { createAppTools, draftMailTool } from '../src/main/agent/app-tools.ts'
 import { inProcessServer } from '../src/main/agent/inprocess.ts'
 import { McpProtocol } from '../src/main/mcp/protocol.ts'
 import type { McpAccount, McpMail } from '../src/main/mcp/tools.ts'
@@ -302,6 +302,40 @@ test('draft_mail attaches files from the allowed folders only', async () => {
     const viaLink = tools([account('a1', 'tim@firma.de', { mails: [] })], true, undefined, [join(base, 'linked')])
     await assert.rejects(viaLink.run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(other, 'geheim.txt')] }), /Anhänge nur aus/)
     assert.equal(actions.length, 1)
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('draft_mail over the MCP server: creates a draft, files only from the given folder', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'plenum-mcp-draft-'))
+  try {
+    const store = join(base, 'Plenum MCP')
+    const work = join(base, 'projekt')
+    mkdirSync(store)
+    mkdirSync(work)
+    writeFileSync(join(store, 'Bericht.pdf'), '%PDF-1.4')
+    writeFileSync(join(work, 'notiz.txt'), 'geheim')
+    const actions: AgentAction[] = []
+    const tool = draftMailTool(
+      { accounts: () => [account('a1', 'tim@firma.de', { mails: ['m1'] })], act: (a) => (actions.push(a), true), fileRoots: () => [store] },
+      { files: `saved_to aus read_file. Andere Dateien erst nach ${store} kopieren.` }
+    )
+    const protocol = new McpProtocol({ name: 'plenum', title: 'Plenum', version: '0' }, [tool])
+    const list = (await protocol.handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })) as {
+      result: { tools: { name: string; description: string; annotations: Record<string, boolean> }[] }
+    }
+    const t = list.result.tools[0]
+    assert.equal(t.name, 'draft_mail')
+    // Legt einen Entwurf an: nicht nur lesend, aber auch nichts Bestehendes überschrieben
+    assert.equal(t.annotations.readOnlyHint, false)
+    assert.equal(t.annotations.destructiveHint, false)
+    assert.match(t.description, /Andere Dateien erst nach .*Plenum MCP kopieren/)
+    assert.doesNotMatch(t.description, /Arbeitsordner/)
+    const res = (await tool.run({ body: 'Anbei.', reply_to_message_id: 'm1', attachments: [join(store, 'Bericht.pdf')] })) as Record<string, unknown>
+    assert.deepEqual(res.attachments, ['Bericht.pdf'])
+    assert.equal(actions[0].kind, 'mail-draft')
+    await assert.rejects(tool.run({ body: 'x', to: ['kim@beispiel.de'], attachments: [join(work, 'notiz.txt')] }), /Anhänge nur aus/)
   } finally {
     rmSync(base, { recursive: true, force: true })
   }
