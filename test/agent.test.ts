@@ -195,6 +195,9 @@ test('draft_mail attaches files from the allowed folders only', async () => {
     writeFileSync(join(other, 'geheim.txt'), 'x')
     symlinkSync(join(other, 'geheim.txt'), join(work, 'link.txt'))
     writeFileSync(join(work, 'gross.bin'), Buffer.alloc(3_000_001))
+    writeFileSync(join(work, 'leer.txt'), '')
+    // Eine Wurzel, die selbst ein Link ist, erlaubt nichts
+    symlinkSync(other, join(base, 'linked'))
     const { run, actions } = tools([account('a1', 'tim@firma.de', { mails: ['m1'] })], true, undefined, [work])
     const res = (await run('draft_mail', { body: 'Anbei das Angebot.', reply_to_message_id: 'm1', attachments: [join(work, 'Angebot.pdf')] })) as Record<string, unknown>
     assert.deepEqual(res.attachments, ['Angebot.pdf'])
@@ -203,11 +206,14 @@ test('draft_mail attaches files from the allowed folders only', async () => {
     // Außerhalb, auch über einen Link oder .., zu groß, relativ oder fehlend: kein Entwurf
     await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(other, 'geheim.txt')] }), /Anhänge nur aus/)
     await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(work, 'link.txt')] }), /Anhänge nur aus/)
-    await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(work, '..', 'other', 'geheim.txt')] }), /Anhänge nur aus/)
+    await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [`${work}/../other/geheim.txt`] }), /Anhänge nur aus/)
     await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(work, 'gross.bin')] }), /größer als 3 MB/)
     await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: ['Angebot.pdf'] }), /absoluten Pfad/)
     await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(work, 'fehlt.pdf')] }), /nicht gefunden/)
     await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(work, 'ordner')] }), /keine Datei/)
+    await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(work, 'leer.txt')] }), /leer/)
+    const viaLink = tools([account('a1', 'tim@firma.de', { mails: [] })], true, undefined, [join(base, 'linked')])
+    await assert.rejects(viaLink.run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(other, 'geheim.txt')] }), /Anhänge nur aus/)
     assert.equal(actions.length, 1)
   } finally {
     rmSync(base, { recursive: true, force: true })

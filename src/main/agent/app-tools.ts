@@ -1,7 +1,8 @@
 // Werkzeuge, die nur der Agent in der App hat: Entwürfe im Mail- oder Chat-Editor öffnen und Mails oder
 // Chats in der App zeigen. Gesendet wird nichts, der Nutzer prüft den Entwurf und schickt ihn selbst.
 // Ohne Electron-Abhängigkeiten, damit `pnpm test` sie prüft.
-import { realpath, stat, readFile } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { lstat, open, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, extname, isAbsolute, join, sep } from 'node:path'
 import type { AgentAction, AgentFile } from '@shared/agent'
@@ -49,9 +50,32 @@ const TYPES: Record<string, string> = {
   '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
 }
 
-// Echter Pfad, auch für Ordner, die es (noch) nicht gibt
-async function real(path: string): Promise<string> {
-  return realpath(path).catch(() => path)
+// Echter Pfad einer erlaubten Wurzel. Nicht, wenn sie selbst ein Link ist oder jemand anderem gehört (etwa ein
+// vorab angelegter Ordner im geteilten /tmp), sonst wäre über sie alles Mögliche erlaubt.
+async function root(path: string): Promise<string | undefined> {
+  const st = await lstat(path).catch(() => undefined)
+  if (!st?.isDirectory() || (process.getuid && st.uid !== process.getuid())) return undefined
+  return realpath(path).catch(() => undefined)
+}
+
+// Liest höchstens MAX_ATTACHMENT_BYTES aus der schon geprüften Datei, ohne Links zu folgen. Typ und Größe
+// am offenen Handle, damit ein Tausch oder Wachsen nach der Prüfung nichts ändert.
+async function readChecked(file: string, p: string): Promise<Buffer> {
+  const h = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch(() => {
+    throw new ToolError(`${p}: nicht lesbar`)
+  })
+  try {
+    const info = await h.stat()
+    if (!info.isFile()) throw new ToolError(`${p}: keine Datei`)
+    const buf = Buffer.alloc(MAX_ATTACHMENT_BYTES + 1)
+    let n = 0
+    for (let r; n < buf.length && (r = await h.read(buf, n, buf.length - n, n)).bytesRead > 0; ) n += r.bytesRead
+    if (n > MAX_ATTACHMENT_BYTES) throw new ToolError(`${p}: größer als 3 MB, das kann Plenum nicht anhängen`)
+    if (!n) throw new ToolError(`${p}: Datei ist leer`)
+    return buf.subarray(0, n)
+  } finally {
+    await h.close()
+  }
 }
 
 // Liest die Anhänge für einen Entwurf. Nur aus den erlaubten Ordnern, Links aufgelöst, damit kein Umweg hinausführt.
@@ -62,7 +86,7 @@ export async function readAttachments(v: unknown, roots: string[]): Promise<Agen
   const paths = (raw as string[]).map((x) => x.trim()).filter(Boolean)
   if (!paths.length) return undefined
   if (paths.length > MAX_FILES) throw new ToolError(`Höchstens ${MAX_FILES} Anhänge je Entwurf`)
-  const allowed = await Promise.all(roots.map(real))
+  const allowed = (await Promise.all(roots.map(root))).filter((r): r is string => !!r)
   const where = roots.join(' oder ')
   const out: AgentFile[] = []
   for (const p of paths) {
@@ -72,10 +96,7 @@ export async function readAttachments(v: unknown, roots: string[]): Promise<Agen
     if (!file) throw new ToolError(`${p}: Datei nicht gefunden`)
     if (!allowed.some((r) => file.startsWith(r + sep)))
       throw new ToolError(`${p}: Anhänge nur aus ${where}. Andere Dateien erst in deinen Arbeitsordner kopieren.`)
-    const info = await stat(file)
-    if (!info.isFile()) throw new ToolError(`${p}: keine Datei`)
-    if (info.size > MAX_ATTACHMENT_BYTES) throw new ToolError(`${p}: größer als 3 MB, das kann Plenum nicht anhängen`)
-    const data = await readFile(file)
+    const data = await readChecked(file, p)
     out.push({ name: basename(full), contentType: TYPES[extname(full).toLowerCase()] ?? 'application/octet-stream', size: data.length, data: data.toString('base64') })
   }
   return out
