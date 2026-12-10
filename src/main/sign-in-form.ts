@@ -146,12 +146,20 @@ export const fillScript = (doc: string, fields: FillField[], action?: Target, en
   }
   if (action && !button()) return 'stale'
   if (enter && !field(enter)) return 'stale'
+  // Feld für Feld wie beim Tippen: Wert setzen, dann die Ereignisse. Leert ein Handler dabei ein anderes Feld
+  // (Benutzername geändert, Kennwort weg), bekommt es seinen Wert noch einmal. Bleibt es leer oder ersetzt die
+  // Seite die Felder, gilt die Seite als geändert.
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
-  for (const [el, value] of targets) setValue.call(el, value)
-  for (const [el] of targets) {
+  const put = (el, value) => {
+    setValue.call(el, value)
     el.dispatchEvent(new Event('input', { bubbles: true }))
     el.dispatchEvent(new Event('change', { bubbles: true }))
   }
+  for (const [el, value] of targets) put(el, value)
+  const same = (i) => field(fields[i]) === targets[i][0]
+  const kept = (i) => targets[i][1] === '' || targets[i][0].value !== ''
+  for (let i = 0; i < targets.length; i++) if (same(i) && !kept(i)) put(...targets[i])
+  for (let i = 0; i < targets.length; i++) if (!same(i) || !kept(i)) return 'stale'
   if (action) {
     const el = button()
     if (!el) return 'stale'
@@ -164,9 +172,33 @@ export const fillScript = (doc: string, fields: FillField[], action?: Target, en
   return 'filled'
 })(${JSON.stringify(doc)}, ${JSON.stringify(fields)}, ${JSON.stringify(action ?? null)}, ${JSON.stringify(enter ?? null)})`
 
-// Hat das Feld noch den Fokus? Direkt vor Enter, damit die Taste nicht woanders landet.
-const focusScript = (doc: string, target: string): string => `((doc, target) => {${COMMON}
-  return S.doc === doc && document.activeElement === S.refs.get(target)
+// Direkt vor Enter: Hat das Feld noch den Fokus? Dann lässt ein Wächter die nächste Enter-Taste nur in diesem Feld
+// durch. Verschiebt die Seite den Fokus, bevor die Taste ankommt, schluckt er sie, statt einen anderen Knopf
+// oder Link auszulösen. Er läuft vor den Handlern der Seite an Elementen und am Dokument.
+export const enterGuardScript = (doc: string, target: string): string => `((doc, target) => {${COMMON}
+  const el = S.refs.get(target)
+  if (S.doc !== doc || !el || document.activeElement !== el) return false
+  if (S.guard) S.guard()
+  let pass
+  const types = ['keydown', 'keypress', 'keyup']
+  const guard = (e) => {
+    if (e.key !== 'Enter') return
+    if (e.type === 'keydown') pass = e.target === el && document.activeElement === el
+    if (!pass) {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+    }
+    if (e.type === 'keyup') off()
+  }
+  const off = () => {
+    for (const type of types) window.removeEventListener(type, guard, true)
+    clearTimeout(timer)
+    if (S.guard === off) S.guard = undefined
+  }
+  const timer = setTimeout(off, ${SCRIPT_TIMEOUT})
+  for (const type of types) window.addEventListener(type, guard, true)
+  S.guard = off
+  return true
 })(${JSON.stringify(doc)}, ${JSON.stringify(target)})`
 
 interface FormState {
@@ -262,7 +294,7 @@ export async function fillSignInForm(win: BrowserWindow, s: FormSubmit): Promise
   if (result === 'clicked') return 'ok'
   if (result !== 'filled' || !last) return 'stale'
   // Die Taste trägt keinen Wert. Sie geht nur ab, wenn das Feld noch den Fokus hat.
-  if ((await run(win.webContents, focusScript(st.doc, last.ref))) !== true || win.isDestroyed()) return 'stale'
+  if ((await run(win.webContents, enterGuardScript(st.doc, last.ref))) !== true || win.isDestroyed()) return 'stale'
   sendScreenInput(win, { type: 'key', key: 'Enter' })
   return 'ok'
 }

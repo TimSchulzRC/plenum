@@ -37,6 +37,8 @@ export interface ServerAccount {
   statusDetail?: string
   // Offenes Anmeldefenster: Bildnummer, steigt mit jedem neuen Bild
   screen?: { seq: number }
+  // Microsoft hat angemeldet, das Fenster ist zu, Plenum löst den Code noch ein und holt die übrigen Tokens
+  signingIn?: boolean
 }
 
 // Anmeldeseite als Text für die Anmeldung im Terminal (server-cli.ts, sign-in-form.ts). seq steigt, sobald sich
@@ -75,7 +77,7 @@ export interface FormSubmit {
   action?: string
 }
 
-// stale: Die Seite hat sich seit seq geändert, nichts wurde eingegeben
+// stale: Die Seite hat sich seit seq geändert oder hat Werte wieder geleert, nichts wurde abgeschickt
 export type FormResult = 'ok' | 'stale' | 'gone'
 
 export interface ServerPageDeps {
@@ -92,7 +94,7 @@ export interface ServerPageDeps {
   // Anmeldeseite als Text, ohne offenes Anmeldefenster undefined
   form(id: string): Promise<SignInPage | undefined> | SignInPage | undefined
   fill(id: string, submit: FormSubmit): Promise<FormResult> | FormResult
-  mcp(): { name: string; url?: string }
+  mcp(): { name: string; url?: string; running: boolean }
 }
 
 class HttpError extends Error {
@@ -192,8 +194,9 @@ export async function handleServerPage(req: IncomingMessage, res: ServerResponse
       return
     }
     if (method === 'GET' && route === 'state') {
-      const { name, url } = deps.mcp()
-      return send(200, { accounts: deps.accounts(), mcp: url ? { url, claude: mcpCommand('claude', name, url), codex: mcpCommand('codex', name, url) } : null })
+      // Ohne laufenden MCP-Server keine Adresse: Der Installer prüft damit, ob das Update läuft
+      const { name, url, running } = deps.mcp()
+      return send(200, { accounts: deps.accounts(), mcp: url && running ? { url, claude: mcpCommand('claude', name, url), codex: mcpCommand('codex', name, url) } : null })
     }
     if (method === 'GET' && route === 'frame') {
       const frame = deps.frame(known(id))

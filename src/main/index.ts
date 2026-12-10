@@ -977,7 +977,16 @@ const serverPageDeps: ServerPageDeps = {
     [...accounts.values()].map((a) => {
       const info = a.info()
       const win = a.signInWindow
-      return { id: info.id, label: info.label, parentId: info.parentId, tenantId: info.tenantId, status: info.status, statusDetail: info.statusDetail, screen: win ? { seq: screenSeq(win) ?? 0 } : undefined }
+      return {
+        id: info.id,
+        label: info.label,
+        parentId: info.parentId,
+        tenantId: info.tenantId,
+        status: info.status,
+        statusDetail: info.statusDetail,
+        screen: win ? { seq: screenSeq(win) ?? 0 } : undefined,
+        signingIn: a.signingIn || undefined
+      }
     }),
   addAccount,
   signIn: (id) => get(id).showLogin(),

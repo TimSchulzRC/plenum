@@ -155,7 +155,8 @@ const MS_PAGES: SignInPage[] = [
   page({ seq: 3, text: ['Angemeldet bleiben?'], actions: [{ ref: '6', label: 'Nein', primary: false }, { ref: '7', label: 'Ja', primary: true }] })
 ]
 
-function signInFlow(pages: SignInPage[] = MS_PAGES, end: 'ready' | 'error' = 'ready') {
+// end redeem: Nach der letzten Seite steht noch „Anmeldung erforderlich“, während Plenum den Code einlöst
+function signInFlow(pages: SignInPage[] = MS_PAGES, end: 'ready' | 'error' | 'redeem' = 'ready') {
   const accounts: ServerAccount[] = []
   const fills: FormSubmit[] = []
   const calls: string[] = []
@@ -188,10 +189,15 @@ function signInFlow(pages: SignInPage[] = MS_PAGES, end: 'ready' | 'error' = 're
       if (s.seq !== pages[step].seq) return 'stale'
       fills.push(s)
       step++
-      if (step === pages.length) accounts[0] = end === 'ready' ? { id: 'n1', label: 'Anna Berg', status: 'ready' } : { id: 'n1', label: 'Neues Konto', status: 'error', statusDetail: 'Konto gesperrt' }
+      if (step === pages.length && end === 'redeem') {
+        accounts[0] = { id: 'n1', label: 'Neues Konto', status: 'login-required', signingIn: true }
+        setTimeout(() => (accounts[0] = { id: 'n1', label: 'Anna Berg', status: 'ready' }), 1500)
+      } else if (step === pages.length) {
+        accounts[0] = end === 'ready' ? { id: 'n1', label: 'Anna Berg', status: 'ready' } : { id: 'n1', label: 'Neues Konto', status: 'error', statusDetail: 'Konto gesperrt' }
+      }
       return 'ok'
     },
-    mcp: () => ({ name: 'plenum', url: `http://127.0.0.1:1/mcp/${KEY}` })
+    mcp: () => ({ name: 'plenum', url: `http://127.0.0.1:1/mcp/${KEY}`, running: true })
   }
   return { deps, fills, calls }
 }
@@ -299,9 +305,10 @@ test('plenum status und logout: Konten, MCP-Befehle, Entfernen nur nach Rückfra
     assert.doesNotMatch(output.text, new RegExp(KEY))
     const mcpOut = new Collect()
     assert.equal(await runCli(['mcp'], { env, home: '/x', variant: 'stable', input: new PassThrough(), output: mcpOut }), 0)
-    // Ohne MCP-Server ist der Server nicht gesund: Exit-Code 1, darauf wartet das Installationsskript
+    // Ohne MCP-Server ist der Server nicht gesund: Exit-Code 1, darauf wartet das Installationsskript. Die
+    // Adresse gibt es auch, wenn der Port belegt war.
     const mcp = deps.mcp
-    deps.mcp = () => ({ name: 'plenum' })
+    deps.mcp = () => ({ name: 'plenum', url: `http://127.0.0.1:1/mcp/${KEY}`, running: false })
     const down = new Collect()
     assert.equal(await runCli(['status'], { env, home: '/x', variant: 'stable', input: new PassThrough(), output: down }), 1)
     assert.match(down.text, /MCP server is not running/)
@@ -422,6 +429,19 @@ test('plenum login: fehlgeschlagene Anmeldung entfernt das neue Konto', async ()
   })
 })
 
+test('plenum login: wartet, solange Plenum den Code nach dem Fenster einlöst', async () => {
+  const { deps, calls } = signInFlow([MS_PAGES[0]], 'redeem')
+  await withServer(deps, async (cliDir) => {
+    const s = loginSession(cliDir)
+    await s.answer('E-Mail: ', 'anna@example.com')
+    // Ohne signingIn wartete der Befehl 15 s auf ein Fenster und entfernte danach das Konto
+    await until(() => s.output.text.includes('Anna Berg ist verbunden.'), 'verbunden', 6000)
+    assert.deepEqual(calls, ['add'])
+    s.input.end()
+    await s.done
+  })
+})
+
 test('plenum login: Ende der Eingabe bricht ab und entfernt das neue Konto', async () => {
   const { deps, fills, calls } = signInFlow()
   await withServer(deps, async (cliDir) => {
@@ -502,6 +522,9 @@ test('Terminal: nach einer abgebrochenen verdeckten Frage erscheint nichts vom W
 })
 
 test('Terminal: Strg+Y holt kein gelöschtes Passwort zurück', async () => {
+  // Mit TERM=dumb wertet readline Strg+U und Strg+Y nicht aus, der Test braucht ein echtes Terminal
+  const term0 = process.env.TERM
+  process.env.TERM = 'xterm-256color'
   const { input, output } = fakeTty()
   const term = new Terminal(input, output)
   try {
@@ -515,6 +538,8 @@ test('Terminal: Strg+Y holt kein gelöschtes Passwort zurück', async () => {
     assert.doesNotMatch(output.text, /geheim/)
   } finally {
     term.close()
+    if (term0 === undefined) delete process.env.TERM
+    else process.env.TERM = term0
   }
 })
 

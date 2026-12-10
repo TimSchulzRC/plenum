@@ -227,6 +227,14 @@ keep_running() {
 # Only one install or update at a time. flock lets go when the process ends, also after kill -9. Programs
 # that keep running (the service, apt) get "9>&-" so they do not hold the lock.
 take_lock() {
+  # Earlier versions of this script locked with a folder that held the process ID
+  if [ -d "$APP_HOME/.lock" ]; then
+    pid=$(cat "$APP_HOME/.lock/pid" 2>/dev/null || true)
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      die "Plenum wird gerade schon installiert oder aktualisiert." "Plenum is already being installed or updated."
+    fi
+    rm -rf "$APP_HOME/.lock"
+  fi
   exec 9>"$APP_HOME/.lock"
   flock -n 9 || die "Plenum wird gerade schon installiert oder aktualisiert." "Plenum is already being installed or updated."
 }

@@ -160,6 +160,8 @@ const SYNC_INTERVAL = 12_000
 const FULL_SYNC_INTERVAL = 15 * 60_000
 const DUPLICATE_TEXT = msg('Das ist der Mandant des Hauptkontos. In den Einstellungen entfernen.')
 const PRESENCE_INTERVAL = 60_000
+// Nach dem eingelösten Code: so lange gilt „Anmeldung erforderlich“ noch als Anmeldung, die gerade fertig wird
+const REDEEM_SETTLE = 60_000
 
 export class AccountService extends EventEmitter<AccountEvents> {
   readonly engine: Engine
@@ -221,6 +223,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
   // Anmeldefenster öffnet von selbst, wenn Microsoft eine Eingabe will (nur einmal je Start)
   private autoShowLogin: boolean
   private signInWin?: BrowserWindow
+  // Eingelöste Codes aus dem Anmeldefenster: laufende und Zeitpunkt der letzten erfolgreichen (signingIn)
+  private redeeming = 0
+  private redeemedAt?: number
   // Servermodus (server-mode.ts): Anmeldefenster ohne Bildschirm, keine Abfrage für Mail-Mitteilungen
   private readonly server: boolean
   // Echtzeit des Chat-Dienstes (Nachrichten, Tippen, Lesebestätigungen) über eine eigene Trouter-Verbindung
@@ -339,6 +344,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
   // Die stille Anmeldung geht nicht: Eingabe nötig (Anmeldefenster) oder abgelehnt. Netzfehler kommen
   // hier nicht an, die wiederholt SilentAuth selbst.
   private onOwnFailure(kind: OwnFailure, detail: string): void {
+    this.redeemedAt = undefined
     if (!this.started || this.duplicate) return
     log.warn(`[${this.id}] Eigene Anmeldung geht nicht (${kind}, ${detail})`)
     analytics.track('sign_in_needed', { reason: kind, guest: !!this.record.parentId }, { throttle: { key: `sign-in-${kind}-${this.id}`, ms: 30 * 60_000 } })
@@ -376,7 +382,15 @@ export class AccountService extends EventEmitter<AccountEvents> {
       redirectUri: req.redirectUri,
       title: t('{account} – Anmeldung', { account }),
       log: (line) => log.info(`[${this.id}] ${line}`),
-      onRedirect: (location) => void req.complete(location),
+      onRedirect: (location) => {
+        this.redeeming++
+        void req
+          .complete(location)
+          .then((ok) => {
+            this.redeemedAt = ok ? Date.now() : undefined
+          })
+          .finally(() => this.redeeming--)
+      },
       offscreen: this.server
     })
     this.signInWin = win
@@ -392,6 +406,13 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   cancelSignIn(): void {
     this.signInWindow?.destroy()
+  }
+
+  // Microsoft hat im Fenster angemeldet, das Konto ist aber noch nicht bereit: Plenum löst den Code ein und holt
+  // den Skype-Token. Für die Anmeldung im Terminal, die sonst „Anmeldung erforderlich“ als Abbruch liest.
+  get signingIn(): boolean {
+    if (this.redeeming) return true
+    return this.redeemedAt !== undefined && this.engine.status === 'login-required' && Date.now() - this.redeemedAt < REDEEM_SETTLE
   }
 
   // „Neu verbinden“: Tokens neu holen (auch wenn die alten noch gültig aussehen) und abgleichen

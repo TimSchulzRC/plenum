@@ -331,24 +331,35 @@ export class Terminal {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
-// Seite lesen, bis sie sich SETTLE Abfragen lang nicht ändert. undefined: kein Anmeldefenster mehr offen.
-async function settledPage(client: ServerClient, id: string): Promise<SignInPage | undefined> {
+// Seit wann die Seite lädt, über settledPage und pageChange hinweg: Endet die Frage, weil die Seite zu lange lädt,
+// bekommt settledPage keine neue Minute.
+interface Loading {
+  since?: number
+}
+
+// Seite lesen, bis sie sich SETTLE Abfragen lang nicht ändert. undefined: kein Anmeldefenster mehr offen. Auch eine
+// Seite, die abwechselnd lädt und fertig ist, muss nach BUSY_MAX stehen.
+async function settledPage(client: ServerClient, id: string, loading: Loading): Promise<SignInPage | undefined> {
   let last: SignInPage | undefined
   let same = 0
-  let busySince: number | undefined
   for (;;) {
     const res = await client.call('GET', `/form/${id}`)
     // 404: Das Konto gibt es nicht mehr
-    if (res.status === 204 || res.status === 404) return undefined
+    if (res.status === 204 || res.status === 404) {
+      loading.since = undefined
+      return undefined
+    }
     if (res.status !== 200) throw new CliError(t('Fehlgeschlagen: {error}', { error: String(res.body || res.status) }))
     const page = res.body as SignInPage
     if (!page.busy && last && page.seq === last.seq) same++
     else same = 0
     if (!page.busy) last = page
-    if (last && same >= SETTLE - 1) return last
-    if (!page.busy) busySince = undefined
-    else if (busySince === undefined) busySince = Date.now()
-    else if (Date.now() - busySince > BUSY_MAX) throw new CliError(t('Die Anmeldeseite lädt seit einer Minute. Anmeldung abgebrochen.'))
+    if (last && same >= SETTLE - 1) {
+      loading.since = undefined
+      return last
+    }
+    loading.since ??= Date.now()
+    if (Date.now() - loading.since > BUSY_MAX) throw new CliError(t('Die Anmeldeseite lädt seit einer Minute. Anmeldung abgebrochen.'))
     await sleep(POLL)
   }
 }
@@ -357,10 +368,9 @@ type Change = 'changed' | 'closed' | 'timeout' | 'aborted'
 
 // Wartet, bis die Seite eine andere Nummer hat als seq oder das Fenster zu ist. afterSubmit: Auch eine Seite, die
 // erst lädt und danach gleich aussieht (dieselbe Fehlermeldung noch einmal), gilt als neu.
-async function pageChange(client: ServerClient, id: string, seq: number, signal: AbortSignal, opts: { timeout?: number; afterSubmit?: boolean } = {}): Promise<Change> {
+async function pageChange(client: ServerClient, id: string, seq: number, loading: Loading, signal: AbortSignal, opts: { timeout?: number; afterSubmit?: boolean } = {}): Promise<Change> {
   const end = opts.timeout ? Date.now() + opts.timeout : Infinity
   let sawBusy = false
-  let busySince: number | undefined
   while (!signal.aborted) {
     let res: Response
     try {
@@ -373,11 +383,11 @@ async function pageChange(client: ServerClient, id: string, seq: number, signal:
     const page = res.body as SignInPage
     if (page.busy) {
       sawBusy = true
-      busySince ??= Date.now()
+      loading.since ??= Date.now()
       // Lädt die Seite zu lange, endet die offene Frage, und settledPage bricht ab
-      if (Date.now() - busySince > BUSY_MAX) return 'changed'
+      if (Date.now() - loading.since > BUSY_MAX) return 'changed'
     } else {
-      busySince = undefined
+      loading.since = undefined
       if (page.seq !== seq || (opts.afterSubmit && sawBusy)) return 'changed'
     }
     if (Date.now() > end) return 'timeout'
@@ -430,7 +440,8 @@ async function waitForAccount(term: Terminal, client: ServerClient, id: string):
   let said = false
   for (;;) {
     const a = (await client.state()).accounts.find((x) => x.id === id)
-    if (!a || a.status === 'ready' || a.status === 'error' || a.status === 'login-required' || a.screen) return a
+    // Nach der Anmeldung im Fenster steht noch „Anmeldung erforderlich“, bis Plenum den Code eingelöst hat
+    if (!a || a.status === 'ready' || a.status === 'error' || (a.status === 'login-required' && !a.signingIn) || a.screen) return a
     if (!said) {
       term.print('', t('Angemeldet. Plenum verbindet das Konto …'))
       said = true
@@ -443,13 +454,15 @@ async function waitForAccount(term: Terminal, client: ServerClient, id: string):
 // Führt durch die Anmeldeseite, bis das Fenster zu ist. true: Microsoft hat angemeldet.
 async function signInLoop(term: Terminal, client: ServerClient, id: string): Promise<boolean> {
   const opened = Date.now()
+  const loading: Loading = {}
   let shown = -1
+  let opening = true
   for (;;) {
-    const page = await settledPage(client, id)
+    const page = await settledPage(client, id, loading)
     if (!page) {
       const a = (await client.state()).accounts.find((x) => x.id === id)
-      // Gleich nach dem Hinzufügen ist das Fenster noch nicht offen
-      if (a?.status === 'login-required' && !a.screen && Date.now() - opened < OPEN_WAIT) {
+      // Gleich nach dem Hinzufügen ist das Fenster noch nicht offen. Später heißt ein geschlossenes Fenster: fertig.
+      if (opening && a?.status === 'login-required' && !a.screen && !a.signingIn && Date.now() - opened < OPEN_WAIT) {
         await sleep(POLL)
         continue
       }
@@ -462,6 +475,7 @@ async function signInLoop(term: Terminal, client: ServerClient, id: string): Pro
       term.print(done?.status === 'error' ? t('Die Anmeldung ist fehlgeschlagen: {error}', { error: done.statusDetail ?? '' }) : t('Die Anmeldung wurde nicht abgeschlossen.'))
       return false
     }
+    opening = false
     if (page.seq !== shown) {
       // Vorab Getipptes gehört zur vorigen Seite
       term.discard()
@@ -472,7 +486,7 @@ async function signInLoop(term: Terminal, client: ServerClient, id: string): Pro
     // und die neue Seite erscheint. Eine Seite ohne Felder und Knöpfe wartet höchstens WAIT_MAX.
     const ctl = new AbortController()
     const idle = !page.fields.length && !page.actions.length
-    const watch = pageChange(client, id, page.seq, ctl.signal, { timeout: idle ? WAIT_MAX : undefined }).catch((): Change => 'closed')
+    const watch = pageChange(client, id, page.seq, loading, ctl.signal, { timeout: idle ? WAIT_MAX : undefined }).catch((): Change => 'closed')
     const change = watch.finally(() => ctl.abort())
     let answer: Answer
     try {
@@ -503,7 +517,7 @@ async function signInLoop(term: Terminal, client: ServerClient, id: string): Pro
     }
     if (res.status === 404) continue
     if (res.status !== 200) throw new CliError(t('Fehlgeschlagen: {error}', { error: String(res.body || res.status) }))
-    const after = await pageChange(client, id, page.seq, new AbortController().signal, { timeout: SUBMIT_WAIT, afterSubmit: true })
+    const after = await pageChange(client, id, page.seq, loading, new AbortController().signal, { timeout: SUBMIT_WAIT, afterSubmit: true })
     // Dieselbe Seite noch einmal (Fehlermeldung wiederholt) oder nichts passiert: noch einmal zeigen
     if (after !== 'closed') shown = -1
   }

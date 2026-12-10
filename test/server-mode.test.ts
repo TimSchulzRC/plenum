@@ -66,7 +66,7 @@ function fakeDeps() {
     input: (id, ev) => void inputs.push({ id, ev }),
     form: () => undefined,
     fill: () => 'gone',
-    mcp: () => ({ name: 'plenum', url: 'http://127.0.0.1:1/mcp/abc' })
+    mcp: () => ({ name: 'plenum', url: 'http://127.0.0.1:1/mcp/abc', running: true })
   }
   return { deps, inputs, calls }
 }
