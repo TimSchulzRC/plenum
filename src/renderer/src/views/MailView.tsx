@@ -700,8 +700,9 @@ export function MailView(): JSX.Element {
     // Zeile einer Unterhaltung: Gelesen, Löschen und Archivieren gelten wie in Outlook für alle ihre Mails
     // in der Liste. Sonst rückte die nächste Mail der Unterhaltung an ihre Stelle.
     const group = conv?.groups.get(k) ?? [m]
-    const unread = group.filter((x) => !x.isRead)
-    if (action === 'read') (unread.length ? unread : [m]).forEach(toggleRead)
+    // Ist eine ungelesen, werden alle gelesen, sonst alle ungelesen
+    const read = group.some((x) => !x.isRead)
+    if (action === 'read') group.filter((x) => x.isRead !== read).forEach(toggleRead)
     else if (action === 'flag') toggleFlag(m)
     else group.forEach((x) => removeMail(x, action))
   }
