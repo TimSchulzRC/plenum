@@ -139,6 +139,9 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   pickDisplaySource: ([sourceId]) => ({ event: 'screen_share_source_picked', props: { kind: displaySourceKind(sourceId) } }),
   openScreenCaptureSettings: () => ({ event: 'screen_capture_settings_opened' }),
   setCallDevice: ([kind]) => ({ event: 'call_device_changed', props: { kind } }),
+  getCallNote: () => ({ event: 'call_notes_opened' }),
+  deleteCallNote: () => ({ event: 'call_notes_deleted' }),
+  retryCallNote: () => ({ event: 'call_notes_retried' }),
   // Ergebnis: ob Teams die Person angerufen hat, sonst der Schritt, an dem es scheiterte
   addCallParticipant: () => ({
     event: 'call_participant_added',

@@ -6,6 +6,8 @@ import type {
   ActivityItem,
   CalendarEvent,
   CallLogEntry,
+  CallNote,
+  CallNoteInfo,
   ChatSummary,
   DriveEntry,
   DriveLocation,
@@ -76,6 +78,8 @@ export interface ToolDeps {
   accounts(): McpAccount[]
   // Legt eine heruntergeladene Datei lokal ab und gibt den Pfad zurück
   saveFile(name: string, data: Uint8Array): Promise<string>
+  // Mitschriften auf dem Mac (Experiment callNotesLab), null, wenn das Experiment aus ist
+  callNotes?(): { list(): CallNoteInfo[]; get(id: string): CallNote | null } | null
   now?(): number
 }
 
@@ -1180,6 +1184,63 @@ export function createTools(deps: ToolDeps): ToolDef[] {
       }
     },
     {
+      name: 'get_call_notes',
+      title: 'Mitschriften von Anrufen',
+      description:
+        'Liest Mitschriften von Anrufen und Besprechungen, die Plenum auf diesem Mac aufgenommen hat: Teilnehmer, Zeitraum und Zusammenfassung (Überblick, Punkte, Entscheidungen, Aufgaben), die neuesten zuerst. Mit note_id das ganze Transkript mit Sprecher und Uhrzeit. Nur mit dem Experiment „Anrufe mitschreiben“ (macOS).',
+      inputSchema: schema({
+        note_id: { type: 'string', description: 'Mitschrift aus einer vorigen Antwort: liefert dazu das Transkript' },
+        account: ACCOUNT_PROP,
+        since: { type: 'string', description: 'Ab diesem Datum (ISO 8601)' },
+        limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Standard 20' }
+      }),
+      run: async (args) => {
+        const store = deps.callNotes?.()
+        if (!store) throw new ToolError('Mitschriften sind aus. Es gibt sie nur auf dem Mac mit dem Experiment „Anrufe mitschreiben“ unter Einstellungen › Experimente.')
+        const all = deps.accounts()
+        const accountOf = (id: string) => {
+          const a = all.find((x) => x.id === id)
+          return a ? label(a) : undefined
+        }
+        const head = (n: CallNoteInfo) => ({
+          note_id: n.id,
+          kind: n.kind,
+          title: n.title,
+          direction: n.direction,
+          start: localIso(n.start),
+          end: localIso(n.end),
+          duration_min: n.end ? Math.max(1, Math.round((n.end - n.start) / 60_000)) : undefined,
+          participants: n.participants,
+          status: n.status,
+          // Code wie model-unavailable (Apple Intelligence aus) oder locale-unsupported
+          error: n.error,
+          summary: n.summary,
+          transcript_lines: n.lines,
+          conversation_id: n.conversationId,
+          account: accountOf(n.accountId)
+        })
+        const id = str(args.note_id)
+        if (id) {
+          const n = store.get(id)
+          if (!n) throw new ToolError(`Keine Mitschrift mit note_id „${id}“. Die Liste liefert get_call_notes ohne note_id.`)
+          const text = n.transcript
+            .filter((e) => !e.event)
+            .map((e) => `${e.at ? localIso(e.at)!.slice(11, 16) : ''} ${e.speaker ?? '?'}: ${e.text}`.trim())
+            .join('\n')
+          return { ...head(n), locale: n.locale, transcript: text.length > MAX_INLINE_TEXT ? `${text.slice(0, MAX_INLINE_TEXT)}\n…` : text }
+        }
+        const since = parseTime(args.since, 'since')
+        const limit = int(args.limit, 20, 1, 100)
+        const accountIds = args.account ? new Set(resolveAccounts(deps, args.account).map((a) => a.id)) : undefined
+        const notes = store
+          .list()
+          .filter((n) => (!since || n.start >= since) && (!accountIds || accountIds.has(n.accountId)))
+          .slice(0, limit)
+          .map(head)
+        return { notes }
+      }
+    },
+    {
       name: 'get_activity',
       title: 'Aktivität',
       description: 'Liest den Aktivitäts-Feed: Erwähnungen, Antworten, Reaktionen, verpasste Anrufe und Besprechungshinweise, die neuesten zuerst.',
@@ -1520,7 +1581,7 @@ export const SERVER_INSTRUCTIONS = [
   'Ablauf: list_conversations (oder list_teams für Kanäle) liefert conversation_id, get_messages liest einen Chat, search_messages sucht über viele Chats.',
   'Dateien in OneDrive, SharePoint und Kanälen: search_drive (Microsoft Search, auch im Dateiinhalt) oder list_drive_locations und list_drive_folder, Inhalt über read_file mit drive_id und item_id.',
   'In Chats geteilte Dateien: list_files oder die files/images einer Nachricht, Inhalt über read_file mit url.',
-  'Anrufe: get_call_history. Erwähnungen und Antworten: get_activity. Termine: get_calendar.',
+  'Anrufe: get_call_history, Mitschriften mit Zusammenfassung und Transkript (nur Mac): get_call_notes. Erwähnungen und Antworten: get_activity. Termine: get_calendar.',
   'Abwesenheit (lila Status „Nicht im Büro“ mit automatischen Antworten, z. B. Urlaub oder halber Tag): get_out_of_office, set_out_of_office.',
   'E-Mail: list_mail (Ordner, Standard Posteingang) oder search_mail (Exchange-Suche im ganzen Postfach) liefern message_id, get_mail den vollen Text, read_mail_attachment einen Anhang.',
   'Ohne account gelten die Werkzeuge für alle Konten. Zeiten sind Ortszeit mit Versatz (ISO 8601).'

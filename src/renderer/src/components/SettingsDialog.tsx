@@ -38,6 +38,7 @@ import { isMac, shortcut } from '../lib/platform'
 import { ACCENTS, accentChoice, type AccentName } from '../lib/accent'
 import { useDarkMode } from '../theme'
 import { accountTitle, primaryAccountId } from '@shared/accounts'
+import { CALL_NOTE_LANGUAGES, callNotesLocale } from '@shared/call-notes'
 import { LOCALES, getLocale, intlLocale, msg, t, tn, type LanguageSetting, type Locale, type Msg, type TimeFormat } from '@shared/i18n'
 
 interface PageInfo {
@@ -584,7 +585,74 @@ function LabsPage(): JSX.Element | null {
         <Switch checked={!!settings.agentLab} onChange={(_e, d) => set({ agentLab: d.checked })} />
       </div>
       {settings.agentLab && <AgentLabStatus />}
+      {isMac && (
+        <div className="row">
+          <div className="grow">
+            {t('Anrufe und Besprechungen mitschreiben')}
+            <div className="hint">
+              {t('Nimmt dein Mikrofon und den Ton der anderen getrennt auf. Nach dem Anruf schreibt der Mac mit, wer was gesagt hat, und Apple Intelligence fasst es zusammen, beides auf dem Mac. Danach löscht Plenum den Ton. Die Mitschrift steht unter Anrufe. Der Agent, Claude Code und Codex können sie lesen und geben sie dann wie Mails und Chats an ihr Sprachmodell weiter. Die anderen erfahren von der Mitschrift nichts, sag ihnen vorher Bescheid.')}
+            </div>
+          </div>
+          <Switch checked={!!settings.callNotesLab} onChange={(_e, d) => set({ callNotesLab: d.checked })} />
+        </div>
+      )}
+      {isMac && settings.callNotesLab && <CallNotesSettings settings={settings} set={set} />}
     </section>
+  )
+}
+
+// Unter dem Schalter: wann mitgeschrieben wird, in welcher Sprache, und ob der Mac das kann
+function CallNotesSettings({ settings, set }: { settings: AppSettings; set: (patch: Partial<AppSettings>) => void }): JSX.Element {
+  const locale = callNotesLocale(settings.callNotesLanguage, getLocale())
+  const language = CALL_NOTE_LANGUAGES.find((l) => l.id === locale)?.name ?? locale
+  // null, solange der Hilfsprozess nachsieht; 'missing', wenn es ihn nicht gibt (macOS vor 26, Intel)
+  const [status, setStatus] = useState<{ speech: string; model: string } | 'missing' | null>(null)
+  useEffect(() => {
+    let alive = true
+    setStatus(null)
+    void api
+      .callNotesStatus()
+      .then((s) => alive && setStatus(s))
+      .catch(() => alive && setStatus('missing'))
+    return () => {
+      alive = false
+    }
+  }, [locale])
+  const problems: string[] = []
+  if (status === 'missing') problems.push(t('Braucht macOS 26 oder neuer auf einem Mac mit Apple-Chip.'))
+  else if (status) {
+    if (status.speech === 'unavailable') problems.push(t('Die Spracherkennung von macOS ist auf diesem Mac nicht verfügbar.'))
+    else if (status.speech === 'unsupported') problems.push(t('macOS kann {language} nicht mitschreiben.', { language }))
+    else if (status.speech === 'download') problems.push(t('Beim ersten Mal lädt macOS die Spracherkennung für {language}. Das dauert einen Moment.', { language }))
+    if (status.model === 'language') problems.push(t('Apple Intelligence kann {language} nicht zusammenfassen. Dann gibt es nur das Transkript.', { language }))
+    else if (status.model !== 'ready') problems.push(t('Apple Intelligence ist aus oder noch nicht bereit. Dann gibt es nur das Transkript, keine Zusammenfassung.'))
+  }
+  return (
+    <>
+      <div className="row">
+        <div className="grow">{t('Wann mitschreiben')}</div>
+        <RadioGroup value={settings.callNotesMode ?? 'manual'} onChange={(_e, d) => set({ callNotesMode: d.value === 'always' ? 'always' : 'manual' })}>
+          <Radio value="always" label={t('Bei jedem Anruf und jeder Besprechung')} />
+          <Radio value="manual" label={t('Nur, wenn ich es im Anruf starte (Mehr › Auf dem Mac mitschreiben)')} />
+        </RadioGroup>
+      </div>
+      <div className="row">
+        <div className="grow">{t('Gesprochene Sprache')}</div>
+        <Dropdown
+          aria-label={t('Gesprochene Sprache')}
+          value={language}
+          selectedOptions={[locale]}
+          onOptionSelect={(_e, d) => d.optionValue && set({ callNotesLanguage: d.optionValue })}
+        >
+          {CALL_NOTE_LANGUAGES.map((l) => (
+            <Option key={l.id} value={l.id}>
+              {l.name}
+            </Option>
+          ))}
+        </Dropdown>
+      </div>
+      <div className="row hint">{status === null ? t('Plenum sieht nach, ob dieser Mac mitschreiben kann …') : problems.length ? problems.join(' ') : t('Dieser Mac kann mitschreiben und zusammenfassen.')}</div>
+    </>
   )
 }
 

@@ -495,6 +495,10 @@ button.cw-person:disabled {
   color: #f1707b;
   font-size: 12px;
 }
+/* Mitschrift auf dem Mac: nur hier zu sehen, nicht bei den anderen */
+.cw-rec.cw-notes {
+  color: #c8c6f5;
+}
 .cw-person-name {
   flex: 1;
   min-width: 0;

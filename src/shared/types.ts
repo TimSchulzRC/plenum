@@ -637,6 +637,50 @@ export interface CallLogEntry {
   isVideo?: boolean
 }
 
+// ---------- Mitschriften (Experiment callNotesLab, nur macOS) ----------
+
+// recording: der Anruf läuft und Plenum nimmt auf. transcribing/summarizing: nach dem Anruf auf dem Mac.
+// failed: error sagt, woran es lag, der Ton bleibt für „Erneut versuchen“.
+export type CallNoteStatus = 'recording' | 'transcribing' | 'summarizing' | 'done' | 'failed'
+
+export interface CallNoteSummaryText {
+  overview: string
+  points: string[]
+  decisions: string[]
+  tasks: string[]
+}
+
+// Mitschrift eines Anrufs oder einer Besprechung, ohne das Transkript (für Listen)
+export interface CallNoteInfo {
+  id: string
+  accountId: string
+  // call: 1:1, group: Gruppenanruf, meeting: Besprechung
+  kind: 'call' | 'group' | 'meeting'
+  title: string
+  direction?: 'incoming' | 'outgoing'
+  // 1:1: Gegenseite, damit die Liste die Mitschrift dem Eintrag aus Teams zuordnet
+  peerMri?: string
+  conversationId?: string
+  start: number
+  end?: number
+  // Namen aller, die im Anruf waren, ohne mich
+  participants: string[]
+  status: CallNoteStatus
+  // Code, wenn status failed ist oder die Zusammenfassung fehlt (CALL_NOTE_ERRORS)
+  error?: string
+  summary?: CallNoteSummaryText
+  // Zahl der Zeilen im Transkript
+  lines: number
+}
+
+export interface CallNote extends CallNoteInfo {
+  // BCP 47, in dieser Sprache wurde mitgeschrieben
+  locale: string
+  transcript: TranscriptEntry[]
+}
+
+export type CallNotesMode = 'always' | 'manual'
+
 export interface ChatFolder {
   id: string
   name: string
@@ -696,6 +740,8 @@ export interface CallState {
   lobby?: { id: string; name: string }[]
   recording?: boolean
   transcribing?: boolean
+  // Mitschrift auf dem Mac (callNotesLab): läuft gerade. Fehlt, wenn das Experiment aus ist.
+  notes?: boolean
   // Plenum startet oder beendet gerade die Transkription
   transcriptPending?: 'start' | 'stop'
   // Die Besprechung verlangt die ausdrückliche Zustimmung zur Aufzeichnung, und sie fehlt (needed) oder wurde
@@ -722,6 +768,9 @@ export type CallAction =
   | 'stopTranscript'
   // Zustimmung zur Aufzeichnung (Argument: 'yes' oder 'no')
   | 'consent'
+  // Mitschrift auf dem Mac (callNotesLab)
+  | 'startNotes'
+  | 'stopNotes'
 
 // Eine Zeile aus dem Live-Transkript. event: Hinweis wie „… hat die Transkription gestartet“.
 // Die letzte Zeile einer Person wächst, solange sie noch spricht.
@@ -818,6 +867,13 @@ export interface AppSettings {
   mailChatLab?: boolean
   // Experiment: Agent in der Seitenleiste (⌘J) über Claude Code. Fehlt: aus, kein Knopf, keine Leiste.
   agentLab?: boolean
+  // Experiment, nur macOS: Anrufe und Besprechungen auf dem Mac mitschreiben und zusammenfassen
+  // (Speech und Apple Intelligence). Fehlt: aus, kein Knopf im Anruf, keine Mitschriften.
+  callNotesLab?: boolean
+  // Jeden Anruf mitschreiben oder nur, wenn man es im Anruf startet. Fehlt: manual.
+  callNotesMode?: CallNotesMode
+  // Sprache, in der gesprochen wird (BCP 47, CALL_NOTE_LANGUAGES). Fehlt: wie die Oberfläche.
+  callNotesLanguage?: string
   // Signaturen in Mails zusätzlich mit Apple Intelligence (auf dem Gerät) suchen, nur mit mailChatLab.
   // Fehlt: an.
   mailSignatureModel?: boolean

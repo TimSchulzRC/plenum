@@ -4166,6 +4166,13 @@ button {
   justify-content: flex-end;
   min-width: 0;
 }
+/* Knöpfe am Ende einer Zeile im Anrufverlauf: Platz für zwei, auch wenn es weniger sind */
+.call-actions {
+  flex: 0 0 74px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
 /* Tageskopf im Anrufverlauf */
 .call-day {
   padding: 16px 12px 6px;
@@ -4199,6 +4206,227 @@ button {
 }
 .call-when .call-end {
   justify-self: start;
+}
+/* Mitschrift eines Anrufs (Experiment callNotesLab): Abzeichen in der Zeile und Dialog */
+/* Zweite Zeile einer Zeile im Anrufverlauf: Ist sie zu schmal, rückt das Abzeichen darunter, statt in die
+   Zeitspalten zu ragen */
+.call-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  min-width: 0;
+  /* Das Abzeichen ragt nie in die Zeitspalten; der Rand lässt Platz für den Fokusrahmen */
+  overflow: clip;
+  overflow-clip-margin: 3px;
+}
+/* Symbol, Richtung und Dauer bleiben zusammen in einer Zeile, nur das Abzeichen rückt darunter */
+.call-sub-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+/* Zeile im Anrufverlauf: Name und Angaben behalten mindestens 160 px. Reicht die Breite dafür nicht, rücken Konto,
+   Uhrzeit und Knöpfe gemeinsam rechtsbündig in eine zweite Zeile; die Zeitspalten stehen weiter untereinander. */
+.person-row.call-row {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.call-info {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.call-meta {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-left: auto;
+}
+/* Allein in der zweiten Zeile gibt die Kontospalte nach, nie Uhrzeit und Knöpfe */
+.call-meta .call-acct {
+  flex-shrink: 1;
+}
+/* Konto unter dem Namen statt in der Kontospalte, nur im sehr schmalen Verlauf */
+.call-acct-inline {
+  display: none;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: 4px;
+}
+/* Sehr schmaler Verlauf (kleines Fenster, breite Seitenleiste): Das Konto rückt zu den Angaben unter dem Namen, die
+   Abstände werden enger. Die Grenze liegt dort, wo neben Uhrzeit und Knöpfen keine 100 px mehr für die Kontospalte
+   bleiben; die 12-Stunden-Zeit ist breiter und braucht eine eigene. */
+.calls-scroll {
+  container-type: inline-size;
+}
+@container (max-width: 320px) {
+  .call-meta {
+    gap: 4px;
+  }
+  .call-meta .call-acct {
+    display: none;
+  }
+  .call-sub .call-acct-inline {
+    display: inline-flex;
+  }
+  .call-meta .call-when {
+    margin-right: 0;
+  }
+  .call-meta .call-actions {
+    flex-basis: 68px;
+    gap: 4px;
+  }
+}
+@container (max-width: 370px) {
+  .calls-scroll.h12 .call-meta {
+    gap: 4px;
+  }
+  .calls-scroll.h12 .call-meta .call-acct {
+    display: none;
+  }
+  .calls-scroll.h12 .call-sub .call-acct-inline {
+    display: inline-flex;
+  }
+  .calls-scroll.h12 .call-meta .call-when {
+    margin-right: 0;
+  }
+  .calls-scroll.h12 .call-meta .call-actions {
+    flex-basis: 68px;
+    gap: 4px;
+  }
+}
+/* Mitschriften ohne Microsoft-Konto im Willkommensbildschirm */
+.leftover-notes {
+  width: 100%;
+  max-height: 40vh;
+  overflow-y: auto;
+  text-align: left;
+}
+.leftover-notes .calls-scroll {
+  padding: 0;
+}
+/* Mitschriften entfernter Konten unter den Kontogruppen */
+.call-removed {
+  padding: 16px 12px 0;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--fg-2);
+}
+.call-note-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  height: 20px;
+  margin-left: 4px;
+  padding: 0 8px 0 6px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--brand-soft);
+  color: var(--brand-fg);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.call-note-badge > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.call-note-badge:hover {
+  background: var(--selected-strong);
+}
+.call-note-badge.recording,
+.call-note-badge.transcribing,
+.call-note-badge.summarizing {
+  background: var(--hover);
+  color: var(--fg-2);
+}
+.call-note-badge.failed {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger-fg);
+}
+.call-note-surface.call-note-surface {
+  width: calc(100vw - 48px);
+  max-width: 720px;
+}
+.call-note {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.call-note h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--fg-2);
+}
+.call-note h4 {
+  margin: 10px 0 2px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--fg-3);
+}
+.call-note ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.call-note p {
+  margin: 0;
+}
+.call-note-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  color: var(--fg-3);
+}
+.call-note-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--hover-soft);
+  font-size: 13px;
+  color: var(--fg-2);
+}
+.call-note-status.error {
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  color: var(--danger-fg);
+}
+.call-note-summary {
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--surface), var(--fg) 4%);
+}
+.call-note-line.head {
+  margin-top: 10px;
+}
+.call-note-transcript h3 + .call-note-line.head {
+  margin-top: 0;
+}
+.call-note-who {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.call-note-who span {
+  font-size: 11.5px;
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+.call-note-empty {
+  color: var(--fg-3);
 }
 /* Kontoköpfe im Inhaltsbereich: auf dessen Hintergrund abgestimmt */
 .main-pane .acct-head {

@@ -20,7 +20,7 @@ import type { AccountInfo } from '@shared/types'
 import { initStore, useCurrent, useStore, type View } from './store'
 import { ActivityView } from './views/ActivityView'
 import { CalendarView } from './views/CalendarView'
-import { CallsView } from './views/CallsView'
+import { CallsView, LeftoverNotes } from './views/CallsView'
 import { FilesView } from './views/FilesView'
 import { AgentView } from './views/AgentView'
 import { MailView } from './views/MailView'
@@ -53,6 +53,7 @@ function MainContent(): JSX.Element {
   // Ohne das Experiment gibt es die Seite des Agenten nicht, etwa nach dem Ausschalten auf dieser Seite
   const view = useStore((s) => (s.view === 'agent' && !s.settings?.agentLab ? 'chat' : s.view))
   const settingsLoaded = useStore((s) => !!s.settings)
+  const notesLab = useStore((s) => !!s.settings?.callNotesLab)
   const { snapshot } = useCurrent()
   const current = useStore((s) => s.currentAccountId)
 
@@ -97,8 +98,10 @@ function MainContent(): JSX.Element {
   if (accounts.length === 0 && icloud.length === 0) return <Welcome />
 
   // Mail, Dateien, Aktivität und Anrufe zeigen alle Konten und warten nicht auf das ausgewählte. Der Kalender auch,
-  // sobald ein iCloud-Kalender dabei ist. Mit nur einem Konto bleibt es bei der Ladeanzeige mit Anmeldeknopf.
-  const allAccounts = view === 'mail' || view === 'files' || (view === 'calendar' && icloud.length > 0) || (accounts.length > 1 && (view === 'activity' || view === 'calls'))
+  // sobald ein iCloud-Kalender dabei ist. Mit nur einem Konto bleibt es bei der Ladeanzeige mit Anmeldeknopf, außer
+  // bei Anrufen mit Mitschriften: Die liegen auf dem Mac und bleiben auch vor der Anmeldung erreichbar.
+  const allAccounts =
+    view === 'mail' || view === 'files' || (view === 'calendar' && icloud.length > 0) || (accounts.length > 1 && (view === 'activity' || view === 'calls')) || (view === 'calls' && notesLab)
   let content: JSX.Element
   if (view === 'mail') content = <MailView />
   else if (view === 'agent') content = <AgentView />
@@ -177,6 +180,7 @@ function NoMicrosoft(): JSX.Element {
         <Button appearance="primary" onClick={() => void api.addAccount()}>
           {t('Microsoft-Konto hinzufügen')}
         </Button>
+        <LeftoverNotes />
       </div>
     </div>
   )
@@ -244,6 +248,7 @@ function Welcome(): JSX.Element {
         <Button appearance="subtle" onClick={() => openICloudDialog()}>
           {t('Oder ein iCloud-Konto hinzufügen (Mail und Kalender)')}
         </Button>
+        <LeftoverNotes />
       </div>
       <SettingsDialog />
     </div>

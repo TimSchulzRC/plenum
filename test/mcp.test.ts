@@ -281,6 +281,7 @@ test('Werkzeuge: alle lesen nur, außer der Abwesenheit', async () => {
     'search_drive',
     'read_file',
     'get_call_history',
+    'get_call_notes',
     'get_activity',
     'get_calendar',
     'search_people',

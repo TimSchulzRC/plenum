@@ -13,6 +13,9 @@ import { holdPreviewPdf } from './preview-files'
 import { imageAction } from './image-actions'
 import { chooseFolder, deliverAttachment, downloadsDir, saveAttachmentsTo, showSavedFile, type AttachmentFile } from './mail-files'
 import { SignatureModel } from './signature-model'
+import { CallNotes } from './call-notes'
+import { NotesHelper } from './call-notes-helper'
+import { callNotesLocale } from '@shared/call-notes'
 import { store } from './store'
 import { createMainWindow, uiWindows, windowIcon } from './windows'
 import { AppTray } from './tray'
@@ -122,6 +125,8 @@ const accounts = new Map<string, AccountService>()
 // iCloud-Konten: nur Mail (lesen) und Kalender, getrennt von den Microsoft-Konten
 const icloud = new Map<string, ICloudAccount>()
 let calls: CallManager
+// Mitschriften von Anrufen auf dem Mac (Experiment callNotesLab)
+let callNotes: CallNotes | undefined
 // Klassische Teams-Töne für Klingeln und Freiton
 let sounds: TeamsSounds
 let updater: Updater
@@ -777,6 +782,11 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     markActivityRead: (id) => get(id).markActivityRead(),
     markActivityItemRead: (id, activityId) => get(id).markActivityItemRead(activityId),
     getCallHistory: (id) => get(id).getCallHistory(),
+    listCallNotes: () => (notesOn() ? (callNotes?.list() ?? []) : []),
+    getCallNote: (id) => (notesOn() ? (callNotes?.get(id) ?? null) : null),
+    deleteCallNote: (id) => callNotes?.delete(id),
+    retryCallNote: (id) => (notesOn() ? callNotes?.retry(id) : undefined),
+    callNotesStatus: () => notesHelper.status(notesLocale()),
     // Termine aus iCloud: Teams-Besprechungen über das Hauptkonto, andere Links öffnet calls im Browser
     joinMeeting: (id, url) => {
       if (!icloud.has(id)) return calls.joinMeeting(get(id), url)
@@ -879,7 +889,11 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
 // Werkzeuge über Plenums Daten, für den lokalen MCP-Server und den Agenten in der App.
 // Nutzungsdaten: nur welches Werkzeug, nie Argumente oder Ergebnisse, je Werkzeug höchstens alle 10 Minuten.
 function plenumTools(event: string, extra: (deps: { accounts: () => ReturnType<typeof mcpAccount>[] }) => ToolDef[] = () => []): ToolDef[] {
-  const deps = { accounts: () => [...accounts.values()].map(mcpAccount), saveFile: (name: string, data: Uint8Array) => saveMcpFile(name, data) }
+  const deps = {
+    accounts: () => [...accounts.values()].map(mcpAccount),
+    saveFile: (name: string, data: Uint8Array) => saveMcpFile(name, data),
+    callNotes: () => (notesOn() ? (callNotes ?? null) : null)
+  }
   return [...createTools(deps), ...extra(deps)].map((t) => ({
     ...t,
     run: (args: Record<string, unknown>) => {
@@ -980,6 +994,11 @@ function applySettings(patch: Partial<AppSettings>): AppSettings {
   if ('agentPermissionMode' in patch) agent?.applyPermissionMode()
   // Experiment aus: laufende Chats und eine offene Anmeldung beenden
   if (patch.agentLab === false) agent?.shutdown()
+  if ('callNotesLab' in patch && !!prev.callNotesLab !== !!settings.callNotesLab) {
+    calls?.notesSettingChanged()
+    if (notesOn()) callNotes?.recover()
+    broadcast('call-notes', notesOn() ? (callNotes?.list() ?? []) : [])
+  }
   broadcast('settings', settings)
   pushPrefs()
   return settings
@@ -1194,6 +1213,11 @@ const signatureModel = new SignatureModel(
   app.isPackaged ? join(process.resourcesPath, 'native', 'mail-signatures') : join(app.getAppPath(), 'out', 'native', 'mail-signatures'),
   { log }
 )
+// Mitschriften mit Speech und Apple Intelligence (native/call-notes.swift), ebenso gebaut
+const notesHelper = new NotesHelper(app.isPackaged ? join(process.resourcesPath, 'native', 'call-notes') : join(app.getAppPath(), 'out', 'native', 'call-notes'), { log })
+// Experiment an und ein Mac mit dem Hilfsprogramm
+const notesOn = (): boolean => !!settings?.callNotesLab && notesHelper.present
+const notesLocale = (): string => callNotesLocale(settings.callNotesLanguage, getLocale())
 
 // Bei SIGTERM sauber beenden, damit Cookies und Speicher geschrieben werden
 process.on('SIGTERM', () => app.quit())
@@ -1206,10 +1230,11 @@ app.on('before-quit', () => {
   for (const a of accounts.values()) void a.engine.ses.cookies.flushStore().catch(() => undefined)
   // Laufenden Anruf beenden und die Endpunkte abmelden, damit Teams nicht weiter hierher klingelt und zustellt.
   // will-quit wartet kurz darauf.
-  shutdownWork = Promise.all([calls?.stopAll(), ...[...accounts.values()].map((a) => a.stop()), ...[...icloud.values()].map((a) => a.stop())]).then(() => undefined)
+  shutdownWork = Promise.all([calls?.stopAll(), callNotes?.stopAll(), ...[...accounts.values()].map((a) => a.stop()), ...[...icloud.values()].map((a) => a.stop())]).then(() => undefined)
   void mcp?.stop()
   agent?.shutdown()
   signatureModel.stop()
+  notesHelper.close()
 })
 // Wartende Nutzungsdaten noch senden, höchstens zwei Sekunden lang. Ohne PostHog-Client
 // (kein Schlüssel) beendet sich die App in einem Durchgang.
@@ -1281,6 +1306,17 @@ void app.whenReady().then(() => {
   calls.onDevicePicked = (kind, label) => {
     if (settings[deviceKey[kind]] !== label) applySettings({ [deviceKey[kind]]: label })
   }
+  callNotes = new CallNotes({
+    dir: join(app.getPath('userData'), 'call-notes'),
+    helper: notesHelper,
+    locale: notesLocale,
+    changed: (list) => broadcast('call-notes', notesOn() ? list : []),
+    log,
+    processed: (r) => analytics.track('call_notes_processed', { status: r.status, error: r.error ?? null, minutes: r.minutes, lines: r.lines, summary: r.summary })
+  })
+  calls.notes = { enabled: notesOn, mode: () => settings.callNotesMode ?? 'manual', store: callNotes }
+  // Mitschriften, die beim letzten Beenden noch liefen oder warteten; Ton fertiger Mitschriften löschen
+  callNotes.recover(notesOn())
   sounds = new TeamsSounds({ dir: join(app.getPath('userData'), 'sounds'), fetch: (url) => net.fetch(url), log: (text) => log.info(text) })
   setTimeout(() => void sounds.warm(), 20_000)
   pushPrefs()
