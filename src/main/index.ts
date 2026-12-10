@@ -205,6 +205,7 @@ interface MailCalendarSource {
   getMail: AccountService['getMail']
   getMailImageIndex: AccountService['getMailImageIndex']
   getMailThread: AccountService['getMailThread']
+  getMailConversation: AccountService['getMailConversation']
   prefetchMailImages: AccountService['prefetchMailImages']
   getMailAttachment: AccountService['getMailAttachment']
   setMailRead: AccountService['setMailRead']
@@ -718,6 +719,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     getMail: (id, mid, background) => source(id).getMail(mid, background),
     getMailImageIndex: (id, mid) => source(id).getMailImageIndex(mid),
     getMailThread: (id, cid, background) => source(id).getMailThread(cid, background),
+    getMailConversation: (id, cid) => source(id).getMailConversation(cid),
     prefetchMailImages: (id, mid) => source(id).prefetchMailImages(mid),
     openMailAttachment: async (id, mid, aid, mode) => deliverAttachment(sender(), await source(id).getMailAttachment(mid, aid), mode),
     saveMailAttachments: async (id, mid, aids, target) => {

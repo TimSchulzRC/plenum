@@ -9,7 +9,7 @@ import { amsImageIds, replaceInlineImages } from './engine/ams'
 import { channelFilesTarget, chatFilesTarget, filesEntry, inviteMembers, inviteRecipients, uploadDriveFile, type UploadTarget } from './engine/chat-files'
 import { createFolder, downloadDriveItem, driveSources, listDrive, MAX_DOWNLOAD, PartialUpload, previewDriveItem, readDriveItem, uploadToFolder, type LoadedPreview, type ReadFormat } from './engine/drive'
 import { inlineToLoad, Limiter, MailImageStore, type ImageEntry } from './engine/mail-images'
-import { contentId, draftPatch, draftTemplate, isTeamsItem, mapAttachment, mapFolder, mapMessage, mapReactions, mapReply, REACTION_GAP_MS, reactionSettled, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, newDraftBody, replyDraftBody, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
+import { contentId, conversationMails, draftPatch, draftTemplate, isTeamsItem, mapAttachment, mapFolder, mapMessage, mapReactions, mapReply, REACTION_GAP_MS, reactionSettled, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, newDraftBody, replyDraftBody, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
 import { mailSignatures, parseSignatureBodies, parseSignatureList, signatureBodiesUrl, signatureListUrl } from './engine/outlook-signatures'
 import { MailDirectory, mailMatches } from './engine/mail-people'
 import { isContact, matchesPerson, mergePeople, parseSubstratePeople } from './engine/people-search'
@@ -1985,6 +1985,13 @@ export class AccountService extends EventEmitter<AccountEvents> {
       return [{ id: String(m.id), from: mapSummary(m, this.id).from, sent: Date.parse(m.sentDateTime) || Date.parse(m.receivedDateTime) || 0, attachments }]
     })
     return { files, replies: replies.filter((r): r is MailReply => !!r), others }
+  }
+
+  // Mails einer Unterhaltung für die aufgeklappte Zeile der Liste, über alle Ordner (auch eigene gesendete),
+  // neueste zuerst. Gelöschte und Junk-Mails fehlen wie in Outlook.
+  async getMailConversation(conversationId: string): Promise<MailSummary[]> {
+    const [res] = await Promise.all([this.mailLimit.run(() => this.api.mailConversationMails(conversationId), true), this.resolveMailKinds()])
+    return conversationMails(((res?.value ?? []) as any[]).map((m) => mapSummary(m, this.id)), (id) => this.mailKinds.get(id))
   }
 
   // Welcher Inline-Anhang welches Bild ist, damit die Liste eingebettete Anhänge weglässt

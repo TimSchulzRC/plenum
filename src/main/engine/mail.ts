@@ -118,6 +118,25 @@ export function conversationUrl(api: MailApi, conversationId: string): string {
   return `${MAIL_BASE[api]}/messages?$top=50&$select=${select(api, ['id', 'from', 'sentDateTime', 'receivedDateTime', 'hasAttachments', 'isDraft', 'parentFolderId'])}&$filter=${encodeURIComponent(filter)}`
 }
 
+// Alle Mails eines Verlaufs als Zeilen für die Liste (aufgeklappte Unterhaltung), mit Ordner. Ohne $orderby
+// wie bei conversationUrl, sortiert wird danach.
+export function conversationMailsUrl(api: MailApi, conversationId: string): string {
+  const p = (k: string) => (api === 'graph' ? k : pascal(k))
+  const filter = `${p('conversationId')} eq '${conversationId.replace(/'/g, "''")}'`
+  return `${MAIL_BASE[api]}/messages?$top=50&$select=${select(api, [...SUMMARY, 'parentFolderId'])}&$filter=${encodeURIComponent(filter)}`
+}
+
+// Zeilen der aufgeklappten Unterhaltung: ohne Mails im Papierkorb und in Junk, neueste zuerst.
+// kindOf: bekannter Ordner zur Ordner-ID.
+export function conversationMails(items: MailSummary[], kindOf: (folderId: string) => MailFolderKind | undefined): MailSummary[] {
+  return items
+    .filter((m) => {
+      const kind = m.folderId ? kindOf(m.folderId) : undefined
+      return kind !== 'deleteditems' && kind !== 'junkemail'
+    })
+    .sort((a, b) => b.received - a.received)
+}
+
 // Eigene Antwort für die Chat-Ansicht: der neue Teil (uniqueBody), ohne das Zitat darunter. Den lässt
 // Exchange bei manchen Mails leer, dann gilt body (die Ansicht zeigt davon nur den obersten Teil).
 export function replyUrl(api: MailApi, id: string): string {

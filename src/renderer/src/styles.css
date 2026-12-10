@@ -2969,6 +2969,68 @@ button {
   text-overflow: ellipsis;
   margin-top: 1px;
 }
+/* Unterhaltungen wie in Outlook: Pfeil links an der Zeile, die übrigen Mails eingerückt darunter.
+   Zeilen ohne weitere Mails behalten den Platz, damit die Bilder untereinander stehen. */
+.mail-item .conv-toggle {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin: 9px -6px 0 -8px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-3);
+  cursor: pointer;
+}
+.mail-item button.conv-toggle:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.conv-mails {
+  border-bottom: 1px solid var(--border);
+}
+.mail-item.conv-mail {
+  padding: 0 14px 0 70px;
+  border-bottom: none;
+}
+.mail-item.conv-mail .mail-main {
+  padding: 6px 0 7px;
+}
+/* Trennlinie zwischen den Mails, nur über der Textspalte */
+.mail-item.conv-mail + .mail-item.conv-mail .mail-main {
+  border-top: 1px solid var(--border);
+}
+.mail-item.conv-mail::after {
+  content: '';
+  position: absolute;
+  left: 43px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--border);
+}
+.mail-item.conv-mail .name {
+  font-size: 12.5px;
+}
+.mail-item.conv-mail .mail-folder {
+  max-width: 60%;
+}
+.mail-item.conv-mail .att {
+  flex-shrink: 0;
+  color: var(--fg-3);
+}
+.conv-note {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 2px 14px 6px 70px;
+  font-size: 12px;
+  color: var(--fg-3);
+}
 .mail-reader {
   flex: 1;
   /* Breit gezogene Spalten links schrumpfen im schmalen Fenster, bevor der Inhalt verschwindet */
