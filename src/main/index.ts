@@ -809,29 +809,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     addCallParticipant: (person) => calls.addParticipant(person),
     getSettings: () => settings,
     getLocale: () => ({ locale: getLocale(), system: systemLocale() }),
-    setSettings: (patch) => {
-      const prev = settings
-      settings = { ...settings, ...patch }
-      store.saveSettings(settings)
-      // Vor dem Zählen: Das Ausschalten selbst geht nicht mehr raus, das Einschalten schon
-      const usageDataOn = settings.usageData !== false
-      const usageDataTurnedOn = usageDataOn && prev.usageData === false
-      analytics.setEnabled(usageDataOn)
-      for (const c of settingsChanges(prev, settings)) analytics.track(c.event, c.props, { active: true })
-      // Was sich geändert hat, während nichts gesendet wurde, kommt mit dem Einschalten nach
-      if (usageDataTurnedOn) analytics.setProperties(settingsProps())
-      else syncSettingsProps()
-      if (patch.theme) nativeTheme.themeSource = settings.theme
-      if ('language' in patch) applyLocale()
-      if ('timeFormat' in patch) setTimeFormat(settings.timeFormat)
-      if ('eventReminders' in patch) fetchAllReminders()
-      if ('agentPermissionMode' in patch) agent?.applyPermissionMode()
-      // Experiment aus: laufende Chats und eine offene Anmeldung beenden
-      if (patch.agentLab === false) agent?.shutdown()
-      broadcast('settings', settings)
-      pushPrefs()
-      return settings
-    },
+    setSettings: (patch) => applySettings(patch),
     openExternal: (url) => {
       if (/^(https?|mailto|tel):/.test(url)) void shell.openExternal(url)
     },
@@ -968,6 +946,30 @@ function startAgent(): void {
     openExternal: (url) => void shell.openExternal(url),
     log: (level, msg) => log[level](msg)
   })
+}
+
+function applySettings(patch: Partial<AppSettings>): AppSettings {
+  const prev = settings
+  settings = { ...settings, ...patch }
+  store.saveSettings(settings)
+  // Vor dem Zählen: Das Ausschalten selbst geht nicht mehr raus, das Einschalten schon
+  const usageDataOn = settings.usageData !== false
+  const usageDataTurnedOn = usageDataOn && prev.usageData === false
+  analytics.setEnabled(usageDataOn)
+  for (const c of settingsChanges(prev, settings)) analytics.track(c.event, c.props, { active: true })
+  // Was sich geändert hat, während nichts gesendet wurde, kommt mit dem Einschalten nach
+  if (usageDataTurnedOn) analytics.setProperties(settingsProps())
+  else syncSettingsProps()
+  if (patch.theme) nativeTheme.themeSource = settings.theme
+  if ('language' in patch) applyLocale()
+  if ('timeFormat' in patch) setTimeFormat(settings.timeFormat)
+  if ('eventReminders' in patch) fetchAllReminders()
+  if ('agentPermissionMode' in patch) agent?.applyPermissionMode()
+  // Experiment aus: laufende Chats und eine offene Anmeldung beenden
+  if (patch.agentLab === false) agent?.shutdown()
+  broadcast('settings', settings)
+  pushPrefs()
+  return settings
 }
 
 function pushPrefs(): void {
@@ -1261,6 +1263,11 @@ void app.whenReady().then(() => {
     broadcast(event, payload)
     if (event === 'call-state') liveNotifications.closeRead(stillOpen)
   }, () => quitting)
+  // Ein Gerätewechsel im Anruf wird der neue Standard in den Einstellungen
+  const deviceKey = { mic: 'preferredMic', camera: 'preferredCamera', speaker: 'preferredSpeaker' } as const
+  calls.onDevicePicked = (kind, label) => {
+    if (settings[deviceKey[kind]] !== label) applySettings({ [deviceKey[kind]]: label })
+  }
   sounds = new TeamsSounds({ dir: join(app.getPath('userData'), 'sounds'), fetch: (url) => net.fetch(url), log: (text) => log.info(text) })
   setTimeout(() => void sounds.warm(), 20_000)
   pushPrefs()

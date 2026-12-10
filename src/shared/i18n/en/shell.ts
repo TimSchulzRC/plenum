@@ -94,6 +94,8 @@ export default {
   'Kamera': 'Camera',
   'Mikrofon##Gerät': 'Microphone',
   'Lautsprecher': 'Speaker',
+  'Diese Geräte nimmt die App in jedem Anruf. Wechselst du im Anruf ein Gerät, wird es hier der neue Standard.':
+    'The app uses these devices in every call. When you switch a device during a call, it becomes the new default here.',
   'Fehlt ein Gerät? Ohne Freigabe für Mikrofon und Kamera zeigt die App nicht alle an.': 'Device missing? Without microphone and camera access, the app may not list all of them.',
   'Geräte erkennen': 'Detect devices',
   'Version {version}': 'Version {version}',
