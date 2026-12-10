@@ -1,7 +1,7 @@
 import { Button, Dropdown, Field, Input, Option } from '@fluentui/react-components'
 import { Attach20Regular, Dismiss12Regular, Send20Regular } from '@fluentui/react-icons'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import type { AccountInfo } from '@shared/types'
+import { mailSendDelayFor, type AccountInfo } from '@shared/types'
 import { msg, t, type Msg } from '@shared/i18n'
 import { api } from '../api'
 import { accountTitle } from '@shared/accounts'
@@ -15,6 +15,7 @@ import { defaultSignature, findSignature, useMailSignatures } from '../lib/mail-
 import { ComposeSignature, type SignatureChoice } from './ComposeSignature'
 import { AttendeesInput, attendeeAddresses } from './AttendeesInput'
 import { shortcut } from '../lib/platform'
+import { useStore } from '../store'
 import { changeComposeAccount, discardCompose, releaseCompose, sendCompose, updateCompose, useCompose, type ComposeFile, type ComposeKind } from '../lib/mail-compose'
 
 // Was gesendet wurde, damit die Chat-Ansicht die Antwort sofort zeigt
@@ -63,6 +64,7 @@ export function MailCompose({
   // Unten im Lesebereich unter dem Verlauf: ohne Betreff und ohne Vorschau der Mail, die steht darüber
   docked?: boolean
   onClose: () => void
+  // Die Mail ist raus. Mit Wartezeit (Einstellungen › Mail) erst danach, das Formular ist dann schon zu.
   onSent: (sent: SentMail) => void
 }): JSX.Element | null {
   const draft = useCompose((s) => s.items[cid])
@@ -191,10 +193,13 @@ function ComposeForm({
       // Was rausgeht, für die Chat-Ansicht: nur die Signatur dieses Kontos
       const sigHtml = !d.whole && sig?.name && sig.accountId === accountId ? cleanSignature({ html: sig.html, text: '' }) : ''
       const sentHtml = html ? mailHtmlForSend(html) : ''
-      await sendCompose(cid)
       const names = new Map([...to, ...cc].map((a) => [a.address.toLowerCase(), a.name]))
       const forward = kind === 'forward' ? [...toList, ...ccList].map((a) => names.get(a.toLowerCase()) || a) : undefined
-      onSent({ accountId, to: toList, cc: ccList, text, html: sentHtml || undefined, files: files.length, at: Date.now(), signature: sigHtml || undefined, forward })
+      const sent = { accountId, to: toList, cc: ccList, text, html: sentHtml || undefined, files: files.length, signature: sigHtml || undefined, forward }
+      // Mit Wartezeit geht die Mail in den Postausgang, das Formular schließt gleich
+      const delay = mailSendDelayFor(useStore.getState().settings) * 1000
+      await sendCompose(cid, delay, () => onSent({ ...sent, at: Date.now() }))
+      onClose()
     } catch (e) {
       setError(ipcErrorText(e))
       setBusy(false)

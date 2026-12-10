@@ -21,3 +21,11 @@ export const useMailSearchRequest = create<{ request: MailSearchRequest | null }
 export function requestMailSearch(request: MailSearchRequest): void {
   useMailSearchRequest.setState({ request })
 }
+
+// Formular, das der Mail-Bereich öffnen soll (cid aus lib/mail-compose), etwa nach „Rückgängig“ im
+// Postausgang. Antworten stehen unter der beantworteten Mail.
+export const useComposeOpenRequest = create<{ request: { cid: string } | null }>(() => ({ request: null }))
+
+export function requestComposeOpen(cid: string): void {
+  useComposeOpenRequest.setState({ request: { cid } })
+}

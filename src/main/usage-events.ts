@@ -86,7 +86,7 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   markActivityItemRead: () => ({ event: 'activity_item_opened' }),
   sendMailDraft: ([, , stats]) => ({
     event: 'mail_sent',
-    props: { kind: stats.kind, recipients: stats.recipients, attachments: stats.attachments, signature: stats.signature }
+    props: { kind: stats.kind, recipients: stats.recipients, attachments: stats.attachments, signature: stats.signature, delay: stats.delay ?? 0 }
   }),
   deleteMail: () => ({ event: 'mail_deleted' }),
   archiveMail: () => ({ event: 'mail_archived' }),

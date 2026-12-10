@@ -98,8 +98,10 @@ test('Termin gelöscht: ohne Konto oder Termin-ID, nur ob es die ganze Serie war
 })
 
 test('Mail gesendet: Art und Anzahl, nie Adressen, Betreff, Text oder Dateinamen', () => {
-  const spec = usageFor('sendMailDraft', ['acc-1', 'AAMkGeheim', { kind: 'replyAll', recipients: 2, attachments: 1, signature: false }], ctx)
-  assert.deepEqual(spec, { event: 'mail_sent', props: { kind: 'replyAll', recipients: 2, attachments: 1, signature: false } })
+  const spec = usageFor('sendMailDraft', ['acc-1', 'AAMkGeheim', { kind: 'replyAll', recipients: 2, attachments: 1, signature: false, delay: 30 }], ctx)
+  assert.deepEqual(spec, { event: 'mail_sent', props: { kind: 'replyAll', recipients: 2, attachments: 1, signature: false, delay: 30 } })
+  // Ältere Aufrufe ohne Wartezeit zählen als sofort gesendet
+  assert.equal(usageFor('sendMailDraft', ['acc-1', 'AAMkGeheim', { kind: 'new', recipients: 1, attachments: 0, signature: false }], ctx)?.props?.delay, 0)
   assert.doesNotMatch(JSON.stringify(spec), /AAMk|acc-1/)
   // Entwürfe speichern zählt nicht
   assert.equal(usageFor('saveMailDraft', ['acc-1', { kind: 'new', to: ['kim@fabrikam.de'], cc: [], add: [], remove: [] }], ctx), null)

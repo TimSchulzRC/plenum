@@ -1,6 +1,6 @@
 // Nutzungsdaten und Fehlerberichte (PostHog). Reine Logik ohne Electron, damit `pnpm test`
 // sie direkt prüfen kann. Was die App sendet, steht in docs/analytics.md.
-import { eventReminderFor, MAIL_SWIPE_DEFAULTS, type AppSettings, type UpdateState } from './types'
+import { eventReminderFor, MAIL_SWIPE_DEFAULTS, mailSendDelayFor, type AppSettings, type UpdateState } from './types'
 
 export type AnalyticsValue = string | number | boolean | null
 export type AnalyticsProps = Record<string, AnalyticsValue | undefined>
@@ -196,6 +196,8 @@ export function settingsChanges(prev: AppSettings, next: AppSettings): TrackedEv
   if (prev.callVideoFit !== next.callVideoFit) add('callVideoFit', next.callVideoFit ?? 'contain')
   if (prev.mailSwipeLeft !== next.mailSwipeLeft) add('mailSwipeLeft', next.mailSwipeLeft ?? 'default')
   if (prev.mailSwipeRight !== next.mailSwipeRight) add('mailSwipeRight', next.mailSwipeRight ?? 'default')
+  // Sekunden bis zum Verschicken, 0 heißt sofort
+  if (mailSendDelayFor(prev) !== mailSendDelayFor(next)) add('mailSendDelay', mailSendDelayFor(next))
   if ((prev.agentPermissionMode ?? 'auto') !== (next.agentPermissionMode ?? 'auto')) add('agentPermissionMode', next.agentPermissionMode ?? 'auto')
   if ((prev.agentTitleModel ?? 'haiku') !== (next.agentTitleModel ?? 'haiku')) add('agentTitleModel', next.agentTitleModel ?? 'haiku')
   // Fehlt der Wert, ist die Signatursuche mit Apple Intelligence an
@@ -258,6 +260,7 @@ export function settingsSnapshot(s: AppSettings, ctx: SettingsContext): Record<s
     setting_preferredSpeaker: s.preferredSpeaker ? 'chosen' : 'default',
     setting_mailSwipeLeft: s.mailSwipeLeft ?? MAIL_SWIPE_DEFAULTS.left,
     setting_mailSwipeRight: s.mailSwipeRight ?? MAIL_SWIPE_DEFAULTS.right,
+    setting_mailSendDelay: mailSendDelayFor(s),
     setting_mailChatLab: !!s.mailChatLab,
     setting_orbisDesign: !!s.orbisDesign,
     setting_orbisAccent: accentLabel(s.orbisAccent),

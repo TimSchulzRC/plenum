@@ -284,5 +284,15 @@ export default {
   'Auch außerhalb meiner Organisation antworten': 'Also reply outside my organization',
   'Nur meinen Kontakten': 'Only my contacts',
   'Allen externen Absendern': 'All external senders',
-  'Antwort nach außen': 'Reply to external senders'
+  'Antwort nach außen': 'Reply to external senders',
+  'Senden verzögern': 'Undo send delay',
+  'Gesendete Mails warten so lange, bevor sie rausgehen. Bis dahin holst du sie mit „Rückgängig“ zurück.': 'Sent mails wait this long before they go out. Until then, Undo brings them back.',
+  'Aus##Verzögerung': 'Off',
+  '{n} Sekunde': '{n} second',
+  '{n} Sekunden': '{n} seconds',
+  '{n} Minute': '{n} minute',
+  '{n} Minuten': '{n} minutes',
+  'Eigene Dauer …': 'Custom…',
+  'Eigene Dauer in Sekunden': 'Custom delay in seconds',
+  'Sek.': 'sec'
 } satisfies Record<string, string>

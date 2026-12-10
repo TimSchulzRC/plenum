@@ -6229,3 +6229,52 @@ button.tree-twisty:hover {
   pointer-events: none;
   z-index: 5;
 }
+
+/* Postausgang: gesendete Mails in der Wartezeit als schlichter Toast (sonner, OutboxBar.tsx). Dezent:
+   kleiner Schatten, Knöpfe nur als Text, Rückgängig im Akzent, Jetzt senden grau. */
+[data-sonner-toaster] [data-sonner-toast].outbox-toast {
+  padding: 10px 10px 10px 14px;
+  gap: 8px;
+  font-family: var(--font);
+  box-shadow: var(--shadow);
+}
+[data-sonner-toaster] [data-sonner-toast].outbox-toast [data-content] {
+  flex: 1;
+  min-width: 0;
+}
+[data-sonner-toaster] [data-sonner-toast].outbox-toast [data-title] {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+[data-sonner-toaster] [data-sonner-toast].outbox-toast [data-description] {
+  color: var(--fg-3);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-sonner-toaster] [data-sonner-toast].outbox-toast.error [data-description] {
+  color: var(--danger-fg);
+  white-space: normal;
+}
+[data-sonner-toaster] [data-sonner-toast].outbox-toast [data-button] {
+  margin: 0;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--brand-fg);
+  font-weight: 600;
+}
+[data-sonner-toaster] [data-sonner-toast].outbox-toast [data-cancel] {
+  background: transparent;
+  color: var(--fg-3);
+  font-weight: 500;
+}
+[data-sonner-toaster] [data-sonner-toast].outbox-toast [data-button]:hover {
+  background: var(--hover);
+}
+.send-delay-input {
+  width: 96px;
+  margin-right: 8px;
+}

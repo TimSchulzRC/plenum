@@ -374,4 +374,13 @@ export default {
   '{kind} an {names}': '{kind} to {names}',
   'Entwurf öffnen': 'Open draft',
   '(Kein Text)': '(No text)',
+  'Nicht gesendet': 'Not sent',
+  'Vielleicht schon gesendet': 'Maybe already sent',
+  'Der Entwurf ist weg. Sieh unter „Gesendete Elemente“ nach, bevor du sie noch einmal sendest.': 'The draft is gone. Check Sent Items before you send it again.',
+  'Wird in {n} s gesendet': 'Sending in {n} s',
+  '{subject} an {names}': '{subject} to {names}',
+  'Rückgängig': 'Undo',
+  'Jetzt senden': 'Send now',
+  'Erneut senden': 'Try again',
+  'Die Mail wird gerade gesendet': 'This mail is being sent right now',
 } satisfies Record<string, string>

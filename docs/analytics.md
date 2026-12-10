@@ -44,6 +44,7 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `setting_callVideoFit` | `contain`, `cover` |
 | `setting_preferredCamera`, `setting_preferredMic`, `setting_preferredSpeaker` | `chosen`, `default` (nie der Gerätename) |
 | `setting_mailSwipeLeft`, `setting_mailSwipeRight` | `delete`, `archive`, `read`, `flag`, `none` |
+| `setting_mailSendDelay` | Sekunden bis zum Verschicken einer gesendeten Mail, `0` heißt sofort (Standard `30`) |
 | `setting_mailChatLab` | Experiment Mail als Chat an (`true`, `false`) |
 | `setting_agentLab` | Experiment Agent an (`true`, `false`) |
 | `setting_mailSignatureModel` | `true`, `false` |
@@ -66,7 +67,7 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `app_focused` | ein Fenster der App bekommt den Fokus, höchstens alle 30 Minuten | `route` |
 | `$screen` | Ansicht gewechselt | `$screen_name`: `welcome`, `chat`, `teams`, `activity`, `mail`, `calendar`, `calls`, `files`, `settings`; bei `settings` zusätzlich `settings_page` (`accounts`, `appearance`, `notifications`, `devices`, `permissions`, `updates`, `mcp`, `privacy`, `feedback`, `diagnostics`); bei `activity` und `calls` mit mehreren Konten zusätzlich `grouped_by_account` (Liste nach Konto gruppiert) |
 | `keyboard_shortcut` | Tastenkürzel im Hauptfenster | `shortcut` |
-| `setting_changed` | Einstellung geändert (z. B. `language` mit `system`, `de`, `en`), auch der Schalter „Nach Konto gruppieren“ in Aktivität und Anrufen (`groupActivityByAccount`, `groupCallsByAccount`) und die Wischaktionen der Mailliste (`mailSwipeLeft`, `mailSwipeRight` mit `delete`, `archive`, `read`, `flag`, `none`), das Hauptkonto in Einstellungen › Konten (`primaryAccount` mit `changed`, ohne das Konto), die Terminerinnerung eines Kontos (`eventReminder` mit den Minuten vor Beginn oder `off`, ohne das Konto), das neue Design (`orbisDesign`) und seine Akzentfarbe (`orbisAccent` mit dem Namen der Farbe), die Rechte des Agenten (`agentPermissionMode` mit `auto`, `bypass`, `ask`), das Wiedereinschalten der Nutzungsdaten (`usageData` mit `true`) | `setting`, `value` |
+| `setting_changed` | Einstellung geändert (z. B. `language` mit `system`, `de`, `en`), auch der Schalter „Nach Konto gruppieren“ in Aktivität und Anrufen (`groupActivityByAccount`, `groupCallsByAccount`) und die Wischaktionen der Mailliste (`mailSwipeLeft`, `mailSwipeRight` mit `delete`, `archive`, `read`, `flag`, `none`), die Verzögerung beim Senden von Mails (`mailSendDelay` mit den Sekunden, `0` für sofort), das Hauptkonto in Einstellungen › Konten (`primaryAccount` mit `changed`, ohne das Konto), die Terminerinnerung eines Kontos (`eventReminder` mit den Minuten vor Beginn oder `off`, ohne das Konto), das neue Design (`orbisDesign`) und seine Akzentfarbe (`orbisAccent` mit dem Namen der Farbe), die Rechte des Agenten (`agentPermissionMode` mit `auto`, `bypass`, `ask`), das Wiedereinschalten der Nutzungsdaten (`usageData` mit `true`) | `setting`, `value` |
 | `feedback_sent` | Feedback abgeschickt | `kind`, `message`, `message_length` |
 
 ### Konten und Verbindung
@@ -118,7 +119,9 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 
 | Ereignis | Wann | Eigenschaften |
 | --- | --- | --- |
-| `mail_sent` | Mail gesendet, beantwortet oder weitergeleitet | `kind` (`new`, `reply`, `replyAll`, `forward`), `recipients` (Anzahl), `attachments` (Anzahl) |
+| `mail_sent` | Mail gesendet, beantwortet oder weitergeleitet | `kind` (`new`, `reply`, `replyAll`, `forward`), `recipients` (Anzahl), `attachments` (Anzahl), `delay` (Sekunden zwischen Senden und Verschicken) |
+| `mail_send_undone` | Senden in der Wartezeit rückgängig gemacht | `left` (Sekunden, die noch übrig waren) |
+| `mail_send_now` | „Jetzt senden“ in der Wartezeit | |
 | `mail_marked` | als gelesen oder ungelesen markiert | `read` |
 | `mail_deleted` | Mail gelöscht (nach „Gelöschte Elemente“) | |
 | `mail_archived` | Mail archiviert (nach „Archiv“) | |

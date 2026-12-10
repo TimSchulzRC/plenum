@@ -7,6 +7,7 @@ import { api } from './api'
 import { track } from './analytics'
 import { ImageViewer } from './components/ImageViewer'
 import { FileViewer } from './components/FileViewer'
+import { OutboxBar } from './components/OutboxBar'
 import { Rail } from './components/Rail'
 import { SettingsDialog } from './components/SettingsDialog'
 import { ICloudDialog, openICloudDialog } from './components/ICloudDialog'
@@ -139,6 +140,7 @@ function MainContent(): JSX.Element {
       </div>
       <ImageViewer />
       <FileViewer />
+      <OutboxBar />
       <SettingsDialog />
     </div>
   )
