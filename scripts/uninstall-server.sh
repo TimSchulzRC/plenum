@@ -57,6 +57,17 @@ main() {
     esac
   done
 
+  # Not while install-server.sh installs or updates: it would put files back that this removes
+  ours=0
+  if [ -f "$APP_HOME/.plenum-server" ] && [ "$(head -n 1 "$APP_HOME/.plenum-server" 2>/dev/null)" = "$MARK_HOME" ]; then ours=1; fi
+  if [ "$ours" = 1 ] && command -v flock >/dev/null 2>&1; then
+    exec 9>"$APP_HOME/.install.lock"
+    if ! flock -n 9; then
+      say "Plenum wird gerade installiert oder aktualisiert. Bitte danach noch einmal." "Plenum is being installed or updated. Please try again afterwards." >&2
+      exit 1
+    fi
+  fi
+
   if is_ours "$UNIT_DIR/plenum.service" "$MARK_UNIT"; then
     if command -v systemctl >/dev/null 2>&1; then
       systemctl --user disable --now plenum >/dev/null 2>&1 || true
@@ -72,7 +83,7 @@ main() {
   fi
   # Only a folder install-server.sh created, and in it only what the script put there
   if [ -d "$APP_HOME" ]; then
-    if [ -f "$APP_HOME/.plenum-server" ] && [ "$(head -n 1 "$APP_HOME/.plenum-server" 2>/dev/null)" = "$MARK_HOME" ]; then
+    if [ "$ours" = 1 ]; then
       rm -rf "$APP_HOME/app" "$APP_HOME/app.old" "$APP_HOME/.new" "$APP_HOME/uninstall.sh" "$APP_HOME/.lock" "$APP_HOME/.install.lock" "$APP_HOME/.plenum-server"
       rmdir "$APP_HOME" 2>/dev/null || true
       say "App entfernt ($APP_HOME)." "Removed the app ($APP_HOME)."

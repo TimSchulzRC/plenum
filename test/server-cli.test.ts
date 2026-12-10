@@ -141,9 +141,10 @@ test('Anmeldeseite lesen: nur erwartete Form, keine Feldwerte, keine Steuerzeich
 })
 
 test('Eingaben aus dem Terminal: nur Verweise und Text', () => {
-  assert.deepEqual(parseFormSubmit({ seq: 2, fields: { '4': 'geheim' }, action: '5' }), { seq: 2, fields: { '4': 'geheim' }, action: '5' })
-  assert.deepEqual(parseFormSubmit({ seq: 3 }), { seq: 3, fields: {}, action: undefined })
-  for (const bad of [{}, { seq: -1 }, { seq: 1.5 }, { seq: 1, fields: { a: 'x' } }, { seq: 1, fields: { '1': 5 } }, { seq: 1, fields: { '1': 'x'.repeat(1001) } }, { seq: 1, fields: [] }, { seq: 1, action: 'button' }, { seq: 1, fields: Object.fromEntries(Array.from({ length: 11 }, (_, i) => [String(i), 'x'])) }]) {
+  assert.deepEqual(parseFormSubmit({ seq: 2, fields: { '4': 'geheim' }, action: '5' }), { seq: 2, fields: { '4': 'geheim' }, keep: [], action: '5' })
+  assert.deepEqual(parseFormSubmit({ seq: 3 }), { seq: 3, fields: {}, keep: [], action: undefined })
+  assert.deepEqual(parseFormSubmit({ seq: 3, fields: { '2': 'x' }, keep: ['1'] }), { seq: 3, fields: { '2': 'x' }, keep: ['1'], action: undefined })
+  for (const bad of [{}, { seq: -1 }, { seq: 1, keep: '1' }, { seq: 1, keep: ['a'] }, { seq: 1, fields: { '1': 'x' }, keep: ['1'] }, { seq: 1.5 }, { seq: 1, fields: { a: 'x' } }, { seq: 1, fields: { '1': 5 } }, { seq: 1, fields: { '1': 'x'.repeat(1001) } }, { seq: 1, fields: [] }, { seq: 1, action: 'button' }, { seq: 1, fields: Object.fromEntries(Array.from({ length: 11 }, (_, i) => [String(i), 'x'])) }]) {
     assert.throws(() => parseFormSubmit(bad), undefined, JSON.stringify(bad).slice(0, 60))
   }
 })
@@ -162,6 +163,7 @@ function signInFlow(pages: SignInPage[] = MS_PAGES, end: 'ready' | 'error' | 're
   const fills: FormSubmit[] = []
   const calls: string[] = []
   let step = -1
+  let signed = false
   const deps: ServerPageDeps = {
     accounts: () => accounts,
     addAccount: () => {
@@ -173,6 +175,14 @@ function signInFlow(pages: SignInPage[] = MS_PAGES, end: 'ready' | 'error' | 're
     signIn: (id) => void calls.push(`sign-in ${id}`),
     cancelSignIn: (id) => void calls.push(`cancel ${id}`),
     removeAccount: (id) => void calls.push(`remove ${id}`),
+    // Wie im Servermodus: entfernt nur ein Konto, das Microsoft noch nicht angemeldet hat
+    abandonSignIn: (id) => {
+      calls.push(`cancel ${id}`)
+      const a = accounts.find((x) => x.id === id)
+      if (signed || a?.signingIn || a?.status === 'ready') return false
+      calls.push(`remove ${id}`)
+      return true
+    },
     tenants: () => [
       { tenantId: '22222222-2222-2222-2222-222222222222', tenantName: 'Partner GmbH', guest: true, current: false, hidden: false },
       { tenantId: '11111111-1111-1111-1111-111111111111', tenantName: 'Eigener Mandant', guest: false, current: true, hidden: false }
@@ -194,7 +204,8 @@ function signInFlow(pages: SignInPage[] = MS_PAGES, end: 'ready' | 'error' | 're
         accounts[0] = { id: 'n1', label: 'Neues Konto', status: 'login-required', signingIn: true }
         setTimeout(() => (accounts[0] = { id: 'n1', label: 'Anna Berg', status: 'ready' }), 1500)
       } else if (step === pages.length && end === 'signed') {
-        accounts[0] = { id: 'n1', label: 'Neues Konto', status: 'login-required', signedIn: true }
+        signed = true
+        accounts[0] = { id: 'n1', label: 'Neues Konto', status: 'login-required' }
       } else if (step === pages.length) {
         accounts[0] = end === 'ready' ? { id: 'n1', label: 'Anna Berg', status: 'ready' } : { id: 'n1', label: 'Neues Konto', status: 'error', statusDetail: 'Konto gesperrt' }
       }
@@ -259,7 +270,7 @@ test('Seite des Servers: Anmeldeseite als Text lesen und ausfüllen', async () =
     assert.equal(fills.length, 0)
     assert.equal((await post('/form/n1', { seq: 1, fields: { '1': 'x' }, action: 'weiter' })).status, 400)
     assert.equal((await post('/form/n1', { seq: 1, fields: { '1': 'anna@example.com' }, action: '2' })).status, 200)
-    assert.deepEqual(fills, [{ seq: 1, fields: { '1': 'anna@example.com' }, action: '2' }])
+    assert.deepEqual(fills, [{ seq: 1, fields: { '1': 'anna@example.com' }, keep: [], action: '2' }])
   })
 })
 
@@ -282,9 +293,9 @@ test('plenum login: Anmeldung im Terminal bis zum verbundenen Konto, dann Gastma
     await answer('Welche hinzufügen?', 'a')
     assert.equal(await done, 0, errors.text)
     assert.deepEqual(fills, [
-      { seq: 1, fields: { '1': 'anna@example.com' }, action: '2' },
-      { seq: 2, fields: { '4': 'geheim' }, action: '5' },
-      { seq: 3, fields: {}, action: '7' }
+      { seq: 1, fields: { '1': 'anna@example.com' }, keep: [], action: '2' },
+      { seq: 2, fields: { '4': 'geheim' }, keep: [], action: '5' },
+      { seq: 3, fields: {}, keep: [], action: '7' }
     ])
     assert.deepEqual(calls, ['add', 'tenant n1 22222222-2222-2222-2222-222222222222 Partner GmbH'])
     assert.match(output.text, /── login\.microsoftonline\.com ──\n {2}Kennwort eingeben/)
@@ -388,7 +399,7 @@ test('plenum login: Code mit Knopf ohne Abschicken, Werte gehen mit dem gewählt
     await s.answer('Nummer wählen, Enter zum Abschicken: ', '1')
     await s.answer('Welche hinzufügen?', '')
     assert.equal(await s.done, 0, s.errors.text)
-    assert.deepEqual(fills, [{ seq: 1, fields: { '1': '123456' }, action: '2' }])
+    assert.deepEqual(fills, [{ seq: 1, fields: { '1': '123456' }, keep: [], action: '2' }])
     assert.doesNotMatch(s.output.text, /123456/)
   })
 })
@@ -410,14 +421,14 @@ test('plenum login: leeres Feld zeigt die Möglichkeiten, bisherige Werte gehen 
   const { deps, fills } = signInFlow([three])
   await withServer(deps, async (cliDir) => {
     const s = loginSession(cliDir)
-    // Ausgefülltes Feld: Enter behält den Wert, die Seite gibt ihn nicht heraus
+    // Ausgefülltes Feld: Enter behält den Wert (keep), die Seite gibt ihn nicht heraus
     await s.answer('Benutzer (ausgefüllt, Enter behält den Wert): ', '')
     await s.answer('Name: ', 'Anna')
     await s.answer('Code (verdeckt): ', '')
     await s.answer('Nummer wählen, Enter für zurück: ', '1')
     await s.answer('Welche hinzufügen?', '')
     assert.equal(await s.done, 0, s.errors.text)
-    assert.deepEqual(fills, [{ seq: 1, fields: { '2': 'Anna' }, action: '5' }])
+    assert.deepEqual(fills, [{ seq: 1, fields: { '2': 'Anna' }, keep: ['1'], action: '5' }])
   })
 })
 

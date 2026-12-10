@@ -400,7 +400,7 @@ async function pageChange(client: ServerClient, id: string, seq: number, loading
   return 'aborted'
 }
 
-type Answer = { fields: Record<string, string>; action?: string } | undefined
+type Answer = { fields: Record<string, string>; keep: string[]; action?: string } | undefined
 
 // Fragt die Felder einer Seite ab. Ein leeres Feld zeigt die weiteren Möglichkeiten, die Werte bis dahin gehen mit.
 // Ohne eindeutigen Knopf zum Abschicken stehen nach den Feldern alle Knöpfe zur Wahl, sonst nur Enter: Manche
@@ -409,21 +409,24 @@ async function answerFields(term: Terminal, page: SignInPage, signal: AbortSigna
   const others = otherActions(page)
   if (others.length) term.print(`  (${t('Leer lassen für weitere Möglichkeiten')})`)
   const fields: Record<string, string> = {}
+  // Mit Enter behaltene Werte: Leert die Seite eines davon, bevor sie abschickt, geht nichts ab
+  const keep: string[] = []
   for (const f of page.fields) {
     const label = f.label || t('Eingabe')
     const hints = [f.secret ? t('verdeckt') : '', f.filled ? t('ausgefüllt, Enter behält den Wert') : ''].filter(Boolean)
     const value = await term.ask(hints.length ? `${label} (${hints.join(', ')}): ` : `${label}: `, { secret: f.secret, signal })
     if (value || f.filled || !others.length) {
       if (value) fields[f.ref] = value
+      else if (f.filled) keep.push(f.ref)
       continue
     }
     const action = await chooseAction(term, others, signal, 'back')
-    if (action) return { fields, action }
+    if (action) return { fields, keep, action }
     return answerFields(term, page, signal)
   }
   const submit = submitAction(page)
-  if (submit || !page.actions.length) return { fields, action: submit?.ref }
-  return { fields, action: await chooseAction(term, page.actions, signal, 'submit') }
+  if (submit || !page.actions.length) return { fields, keep, action: submit?.ref }
+  return { fields, keep, action: await chooseAction(term, page.actions, signal, 'submit') }
 }
 
 // Enter heißt: wait – weiter warten (Authenticator-App), back – zurück zu den Feldern, submit – mit Enter abschicken
@@ -498,7 +501,7 @@ async function signInLoop(term: Terminal, client: ServerClient, id: string): Pro
         answer = await answerFields(term, page, ctl.signal)
       } else if (page.actions.length) {
         const action = await chooseAction(term, page.actions, ctl.signal, 'wait')
-        answer = action ? { fields: {}, action } : undefined
+        answer = action ? { fields: {}, keep: [], action } : undefined
       } else {
         term.print(`  ${t('Warte auf Microsoft …')}`)
         if ((await watch) === 'timeout') throw new CliError(t('Seit zehn Minuten keine Änderung auf der Anmeldeseite. Anmeldung abgebrochen.'))
@@ -513,7 +516,7 @@ async function signInLoop(term: Terminal, client: ServerClient, id: string): Pro
       await change
     }
     if (!answer) continue
-    const res = await client.call('POST', `/form/${id}`, { seq: page.seq, fields: answer.fields, action: answer.action })
+    const res = await client.call('POST', `/form/${id}`, { seq: page.seq, fields: answer.fields, keep: answer.keep, action: answer.action })
     if (res.status === 409) {
       term.print(`  ${t('Die Seite hat sich geändert.')}`)
       shown = -1

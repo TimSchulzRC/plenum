@@ -20,6 +20,8 @@ const PENDING_MAX = 4000
 // Nach Enter: so oft nachsehen, ob der Wächter die Taste durchgelassen hat
 const ENTER_POLLS = 10
 const ENTER_POLL = 100
+// So lange bleibt der Wächter für Enter höchstens
+const GUARD_MAX = 10_000
 
 // Gemeinsam für Lesen und Ausfüllen: Zustand der Welt (je Dokument neu), Sichtbarkeit, Beschriftung, Verweise.
 // Die Dokument-ID über getRandomValues: randomUUID gibt es nur auf Seiten mit HTTPS.
@@ -128,7 +130,7 @@ type FieldRef = { ref: string; label: string; secret: boolean }
 // laufen, deshalb prüft das Skript Dokument, Element, Beschriftung und Typ vor jedem Feld und den Knopf direkt vor
 // dem Klick. Leert die Seite dabei einen eingetragenen Wert, bekommt das Feld ihn noch einmal. Bleibt er leer, oder
 // leert sie ein Feld, dessen Wert die Antwort behalten wollte (keep), schickt das Skript nichts ab. Ohne Knopf
-// bekommt das Feld enter den Fokus für Enter.
+// bekommt das Feld enter den Fokus für Enter, und S.verify prüft alle Werte noch einmal, wenn die Taste ankommt.
 export const fillScript = (doc: string, fields: FillField[], keep: FieldRef[], action?: Target, enter?: Target): string => `((doc, fields, keep, action, enter) => {${COMMON}
   if (S.doc !== doc) return 'stale'
   const live = (r) => {
@@ -162,38 +164,42 @@ export const fillScript = (doc: string, fields: FillField[], keep: FieldRef[], a
     put(i)
   }
   for (let i = 0; i < targets.length; i++) if (same(i) && !kept(i)) put(i)
-  for (let i = 0; i < targets.length; i++) if (!same(i) || !kept(i)) return 'stale'
-  for (let i = 0; i < keep.length; i++) if (field(keep[i]) !== held[i] || held[i].value === '') return 'stale'
+  const verify = () => targets.every((_, i) => same(i) && kept(i)) && keep.every((k, i) => field(k) === held[i] && held[i].value !== '')
   if (action) {
     const el = button()
-    if (!el) return 'stale'
+    if (!el || !verify()) return 'stale'
     el.click()
     return 'clicked'
   }
   const el = enter && field(enter)
-  if (!el) return 'stale'
+  if (!el || !verify()) return 'stale'
   el.focus()
+  if (!verify() || field(enter) !== el) return 'stale'
+  S.verify = verify
   return 'filled'
 })(${JSON.stringify(doc)}, ${JSON.stringify(fields)}, ${JSON.stringify(keep)}, ${JSON.stringify(action ?? null)}, ${JSON.stringify(enter ?? null)})`
 
 // Direkt vor Enter: Hat das Feld noch den Fokus? Dann lässt ein Wächter die nächste Enter-Taste nur in diesem Feld
-// durch, bei keydown und bei keypress (damit schickt Chromium ab). Verschiebt die Seite den Fokus, bevor die Taste
-// ankommt oder zwischen den Ereignissen, schluckt er sie, statt einen anderen Knopf oder Link auszulösen. Er läuft
-// vor den Handlern der Seite an Elementen und am Dokument. S.enter sagt danach, ob die Taste durchging.
+// durch, bei keydown und bei keypress (damit schickt Chromium ab), und nur, solange die eingetragenen und
+// behaltenen Werte noch stehen (S.verify aus fillScript). Sonst schluckt er sie, statt einen anderen Knopf oder
+// Link auszulösen oder leere Felder abzuschicken. Er läuft vor den Handlern der Seite an Elementen und am Dokument.
+// S.enter sagt danach, ob die Taste durchging. Kommt sie nicht rechtzeitig, schluckt er sie auch später (expired).
 export const enterGuardScript = (doc: string, target: string): string => `((doc, target) => {${COMMON}
   const el = S.refs.get(target)
   if (S.doc !== doc || !el || document.activeElement !== el) return false
   if (S.guard) S.guard()
+  const verify = S.verify
+  S.verify = undefined
   let blocked = false
   S.enter = 'armed'
   const types = ['keydown', 'keypress', 'keyup']
   const guard = (e) => {
     if (e.key !== 'Enter') return
-    if (e.type !== 'keyup' && (e.target !== el || document.activeElement !== el || !el.isConnected)) {
-      if (e.type === 'keydown') S.enter = 'blocked'
-      blocked = true
-    }
+    // Die Werte nur bei keydown: Danach reagiert schon die Seite selbst auf die Taste
+    const ok = e.target === el && document.activeElement === el && el.isConnected && (e.type !== 'keydown' || !verify || verify())
+    if (S.enter === 'expired' || (e.type !== 'keyup' && !ok)) blocked = true
     if (blocked) {
+      S.enter = 'blocked'
       e.preventDefault()
       e.stopImmediatePropagation()
     } else if (e.type === 'keydown') S.enter = 'passed'
@@ -204,16 +210,19 @@ export const enterGuardScript = (doc: string, target: string): string => `((doc,
     clearTimeout(timer)
     if (S.guard === off) S.guard = undefined
   }
-  const timer = setTimeout(off, ${SCRIPT_TIMEOUT})
+  const timer = setTimeout(off, ${GUARD_MAX})
   for (const type of types) window.addEventListener(type, guard, true)
   S.guard = off
   return true
 })(${JSON.stringify(doc)}, ${JSON.stringify(target)})`
 
-// Was der Wächter mit der Taste gemacht hat: armed (noch nicht da), passed, blocked, gone (anderes Dokument)
-const enterResultScript = (doc: string): string => `((doc) => {${COMMON}
-  return S.doc === doc ? S.enter : 'gone'
-})(${JSON.stringify(doc)})`
+// Was der Wächter mit der Taste gemacht hat: armed (noch nicht da), passed, blocked, gone (anderes Dokument).
+// expire: Ist sie noch nicht da, gilt sie als verworfen, und der Wächter schluckt sie, falls sie noch kommt.
+const enterResultScript = (doc: string, expire = false): string => `((doc, expire) => {${COMMON}
+  if (S.doc !== doc) return 'gone'
+  if (expire && S.enter === 'armed') S.enter = 'expired'
+  return S.enter
+})(${JSON.stringify(doc)}, ${expire})`
 
 interface FormState {
   sig: string
@@ -303,8 +312,13 @@ export async function fillSignInForm(win: BrowserWindow, s: FormSubmit): Promise
   // Ohne Knopf wie in einem Browser mit Enter abschicken, im zuletzt ausgefüllten Feld (oder im letzten Feld)
   const last = action ? undefined : (page.fields.filter((f) => f.ref in s.fields).at(-1) ?? page.fields.at(-1))
   if (!action && !last) return 'stale'
-  // Ausgefüllte Felder ohne neuen Wert („Enter behält den Wert“) müssen ihren Wert behalten
-  const keep = page.fields.filter((f) => f.filled && !(f.ref in s.fields)).map((f) => ({ ref: f.ref, label: f.label, secret: f.secret }))
+  // Felder, deren Wert die Antwort behält: Sie müssen jetzt ausgefüllt sein und es bis zum Abschicken bleiben
+  const keep: FieldRef[] = []
+  for (const ref of s.keep ?? []) {
+    const f = page.fields.find((x) => x.ref === ref)
+    if (!f || !f.filled) return 'stale'
+    keep.push({ ref, label: f.label, secret: f.secret })
+  }
   const wc = win.webContents
   const result = await run(wc, fillScript(st.doc, fields, keep, action && { ref: action.ref, label: action.label }, last && { ref: last.ref, label: last.label }))
   if (win.isDestroyed()) return 'gone'
@@ -317,9 +331,10 @@ export async function fillSignInForm(win: BrowserWindow, s: FormSubmit): Promise
   for (let i = 0; i < ENTER_POLLS; i++) {
     await new Promise((r) => setTimeout(r, ENTER_POLL))
     if (win.isDestroyed()) return 'ok'
-    const r = await run(wc, enterResultScript(st.doc))
-    if (r === 'blocked') return 'stale'
+    const r = await run(wc, enterResultScript(st.doc, i === ENTER_POLLS - 1))
+    // passed, gone (neues Dokument) oder keine Antwort, weil die Seite gerade navigiert: abgeschickt
+    if (r === 'blocked' || r === 'expired') return 'stale'
     if (r !== 'armed') return 'ok'
   }
-  return 'ok'
+  return 'stale'
 }

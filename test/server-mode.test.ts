@@ -54,6 +54,10 @@ function fakeDeps() {
     signIn: (id) => void calls.push(`sign-in ${id}`),
     cancelSignIn: (id) => void calls.push(`cancel ${id}`),
     removeAccount: async (id) => void calls.push(`remove ${id}`),
+    abandonSignIn: (id) => {
+      calls.push(`abandon ${id}`)
+      return true
+    },
     tenants: async () => [
       { tenantId: '22222222-2222-2222-2222-222222222222', tenantName: 'Partner GmbH', guest: true, current: false, hidden: false },
       { tenantId: '11111111-1111-1111-1111-111111111111', tenantName: 'Eigener Mandant', guest: false, current: true, hidden: false }

@@ -971,6 +971,9 @@ function startMcp(): void {
   })
 }
 
+// Konten, die die Seite des Servermodus in diesem Lauf angelegt hat (abandonSignIn)
+const serverAdded = new Set<string>()
+
 // Seite des Servermodus: Konten, Gastmandanten und das Anmeldefenster ohne Bildschirm
 const serverPageDeps: ServerPageDeps = {
   accounts: () =>
@@ -985,14 +988,27 @@ const serverPageDeps: ServerPageDeps = {
         status: info.status,
         statusDetail: info.statusDetail,
         screen: win ? { seq: screenSeq(win) ?? 0 } : undefined,
-        signingIn: a.signingIn || undefined,
-        signedIn: a.signedIn || undefined
+        signingIn: a.signingIn || undefined
       }
     }),
-  addAccount,
+  addAccount: () => {
+    const id = addAccount()
+    serverAdded.add(id)
+    return id
+  },
   signIn: (id) => get(id).showLogin(),
   cancelSignIn: (id) => get(id).cancelSignIn(),
   removeAccount,
+  // Nur ein Konto, das dieser Lauf über die Seite angelegt hat: Nach einem Neustart weiß Plenum nicht mehr, ob
+  // Microsoft es schon angemeldet hat. Dann bleibt es, sonst ginge eine fertige Anmeldung verloren.
+  abandonSignIn: async (id) => {
+    const a = get(id)
+    a.cancelSignIn()
+    if (!serverAdded.has(id) || a.signingIn || a.signedIn || a.info().status === 'ready') return false
+    serverAdded.delete(id)
+    await removeAccount(id)
+    return true
+  },
   tenants: (id) => get(id).listTenants(),
   addTenant,
   frame: (id) => {
