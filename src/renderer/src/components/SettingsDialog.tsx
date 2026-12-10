@@ -1,4 +1,4 @@
-import { Avatar, Button, Dropdown, Option, Radio, RadioGroup, Switch, Badge, Textarea } from '@fluentui/react-components'
+import { Avatar, Button, Dropdown, Input, Option, Radio, RadioGroup, Switch, Badge, Textarea } from '@fluentui/react-components'
 import {
   Alert20Regular,
   ArrowLeft20Regular,
@@ -17,7 +17,7 @@ import {
 } from '@fluentui/react-icons'
 import { Fragment, useEffect, useRef, useState, type ComponentType } from 'react'
 import { FEEDBACK_MAX_LENGTH, type FeedbackKind } from '@shared/analytics'
-import { EVENT_REMINDER_CHOICES, MAIL_SWIPE_DEFAULTS, eventReminderFor, type AccountInfo, type AppSettings, type DebugInfo, type MailSwipeAction, type SettingsPage, type TenantInfo } from '@shared/types'
+import { EVENT_REMINDER_CHOICES, MAIL_SEND_DELAY_CHOICES, MAIL_SWIPE_DEFAULTS, MAX_MAIL_SEND_DELAY, eventReminderFor, mailSendDelayFor, type AccountInfo, type AppSettings, type DebugInfo, type MailSwipeAction, type SettingsPage, type TenantInfo } from '@shared/types'
 import { api } from '../api'
 import { USAGE_DATA_DOC } from '../analytics'
 import { PersonAvatar } from './Avatars'
@@ -464,7 +464,67 @@ function MailPage(): JSX.Element | null {
       </div>
       <SwipeRow label={t('Nach links wischen')} value={settings.mailSwipeLeft ?? MAIL_SWIPE_DEFAULTS.left} onChange={(mailSwipeLeft) => set({ mailSwipeLeft })} />
       <SwipeRow label={t('Nach rechts wischen')} value={settings.mailSwipeRight ?? MAIL_SWIPE_DEFAULTS.right} onChange={(mailSwipeRight) => set({ mailSwipeRight })} />
+      <SendDelayRow value={mailSendDelayFor(settings)} onChange={(mailSendDelay) => set({ mailSendDelay })} />
     </section>
+  )
+}
+
+// Wartezeit vor dem Verschicken, wie „Verzögerung für Senden widerrufen“ in Apple Mail: feste Vorschläge
+// und eine eigene Dauer in Sekunden
+function SendDelayRow({ value, onChange }: { value: number; onChange: (v: number) => void }): JSX.Element {
+  const label = (n: number) => (n === 0 ? t('Aus##Verzögerung') : n % 60 === 0 ? tn(n / 60, '{n} Minute', '{n} Minuten') : tn(n, '{n} Sekunde', '{n} Sekunden'))
+  const [custom, setCustom] = useState(!MAIL_SEND_DELAY_CHOICES.includes(value))
+  const [text, setText] = useState(String(value))
+  useEffect(() => setText(String(value)), [value])
+  const options = [...MAIL_SEND_DELAY_CHOICES.map((n) => ({ id: String(n), label: label(n) })), { id: 'custom', label: t('Eigene Dauer …') }]
+  const selected = custom ? 'custom' : String(value)
+  const commit = () => {
+    const n = Math.round(Number(text.replace(',', '.')))
+    if (!Number.isFinite(n) || n < 0) return setText(String(value))
+    const v = Math.min(n, MAX_MAIL_SEND_DELAY)
+    setText(String(v))
+    if (v !== value) onChange(v)
+  }
+  return (
+    <div className="row">
+      <div className="grow">
+        <div>{t('Senden verzögern')}</div>
+        <div className="hint">{t('Gesendete Mails warten so lange, bevor sie rausgehen. Bis dahin holst du sie mit „Rückgängig“ zurück.')}</div>
+      </div>
+      {custom && (
+        <Input
+          className="send-delay-input"
+          aria-label={t('Eigene Dauer in Sekunden')}
+          type="number"
+          min={0}
+          max={MAX_MAIL_SEND_DELAY}
+          value={text}
+          onChange={(_e, d) => setText(d.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit()
+          }}
+          contentAfter={<span className="hint">{t('Sek.')}</span>}
+        />
+      )}
+      <Dropdown
+        aria-label={t('Senden verzögern')}
+        value={options.find((o) => o.id === selected)?.label ?? ''}
+        selectedOptions={[selected]}
+        onOptionSelect={(_e, d) => {
+          if (!d.optionValue) return
+          if (d.optionValue === 'custom') return setCustom(true)
+          setCustom(false)
+          onChange(Number(d.optionValue))
+        }}
+      >
+        {options.map((o) => (
+          <Option key={o.id} value={o.id}>
+            {o.label}
+          </Option>
+        ))}
+      </Dropdown>
+    </div>
   )
 }
 

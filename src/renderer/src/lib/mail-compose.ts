@@ -71,6 +71,9 @@ export interface ComposeDraft {
   savedRev?: number
   // Wird gerade gesendet: Das Formular ist gesperrt, auch nach einem Wechsel der Ansicht
   sending?: boolean
+  // Gesendet, aber noch in der Wartezeit (Einstellungen › Mail): geht um at raus, bis dahin rückgängig zu
+  // machen. delay: die Wartezeit in ms. error: Verschicken gescheitert, der Entwurf liegt unter „Entwürfe“.
+  outbox?: { at: number; delay: number; error?: string }
 }
 
 interface Storage {
@@ -98,6 +101,8 @@ export function loadCompose(s: Storage | undefined, now = Date.now()): Record<st
       // Dateien ohne Inhalt, die noch nicht am Entwurf hingen, sind verloren
       const files = (Array.isArray(d.files) ? d.files : []).filter((f) => d.uploaded?.[f.key])
       out[d.cid] = { ...d, files, uploaded: d.uploaded ?? {}, status: undefined, error: undefined, discarded: undefined, sending: undefined }
+      // Beim Beenden noch in der Wartezeit: Die Mail geht raus, sobald das Konto verbunden ist (resumeOutbox)
+      if (d.outbox && !(typeof d.outbox.at === 'number' && d.draftId)) delete out[d.cid].outbox
     }
     return out
   } catch {
@@ -244,7 +249,7 @@ export function startCompose(
 export function updateCompose(cid: string, p: Partial<Pick<ComposeDraft, 'to' | 'cc' | 'toText' | 'ccText' | 'showCc' | 'subject' | 'html' | 'text' | 'files' | 'sig'>>, touch = true): void {
   const cur = getCompose(cid)
   // Während des Sendens ginge eine Änderung nicht mehr mit
-  if (!cur || cur.discarded || cur.sending) return
+  if (!cur || cur.discarded || cur.sending || cur.outbox) return
   patch(cid, { ...p, touched: cur.touched || touch, updated: Date.now(), rev: cur.rev + 1 })
   if (cur.touched || touch) schedule(cid)
 }
@@ -391,7 +396,7 @@ async function saveOnce(cid: string, force = false): Promise<void> {
 // speichern, ein unberührtes Formular fällt weg
 export function releaseCompose(cid: string): void {
   const d = getCompose(cid)
-  if (!d) return
+  if (!d || d.outbox) return
   if (!d.touched) {
     clearTimer(cid)
     drop(cid)
@@ -441,7 +446,9 @@ export async function changeComposeAccount(cid: string, accountId: string): Prom
 }
 
 // Senden: letzter Stand in den Entwurf, dann den Entwurf verschicken. Scheitert es, bleibt er unter „Entwürfe“.
-export async function sendCompose(cid: string): Promise<void> {
+// Mit delay (ms) wartet die Mail so lange im Postausgang der App, wie in Apple Mail: Bis dahin holt
+// undoSend sie zurück ins Formular. onSent kommt, sobald sie wirklich raus ist (auch sofort, ohne delay).
+export async function sendCompose(cid: string, delay = 0, onSent?: () => void): Promise<void> {
   clearTimer(cid)
   // In der Warteschlange bis zum Ende: Ein Kontowechsel oder Verwerfen kommt erst danach dran
   patch(cid, { sending: true })
@@ -450,16 +457,125 @@ export async function sendCompose(cid: string): Promise<void> {
     const d = getCompose(cid)
     if (!d) return
     if (d.status === 'error' || !d.draftId) throw new Error(d.error ?? t('Kein Entwurf angelegt'))
-    const { to, cc } = recipients(d)
-    const stats: MailSendStats = { kind: d.kind, recipients: to.length + cc.length, attachments: d.files.length, signature: !!signatureHtml(d) }
-    await api.sendMailDraft(d.accountId, d.draftId, stats)
-    drop(cid)
-    useCompose.setState((s) => ({ created: { accountId: d.accountId, n: (s.created?.n ?? 0) + 1 } }))
+    if (delay > 0) {
+      if (onSent) sentCallbacks.set(cid, onSent)
+      // touched: Auch eine unveränderte Antwort übersteht so einen Neustart in der Wartezeit
+      patch(cid, { sending: false, touched: true, outbox: { at: Date.now() + delay, delay } })
+      armSend(cid)
+      return
+    }
+    await deliverNow(d)
+    onSent?.()
   }).catch((e) => {
     patch(cid, { sending: false })
     throw e
   })
 }
+
+async function deliverNow(d: ComposeDraft): Promise<void> {
+  const { to, cc } = recipients(d)
+  const stats: MailSendStats = {
+    kind: d.kind,
+    recipients: to.length + cc.length,
+    attachments: d.files.length,
+    signature: !!signatureHtml(d),
+    delay: Math.round((d.outbox?.delay ?? 0) / 1000)
+  }
+  await api.sendMailDraft(d.accountId, d.draftId!, stats)
+  drop(d.cid)
+  useCompose.setState((s) => ({ created: { accountId: d.accountId, n: (s.created?.n ?? 0) + 1 } }))
+}
+
+// ---------- Postausgang: gesendet, aber noch in der Wartezeit ----------
+
+const sendTimers = new Map<string, ReturnType<typeof setTimeout>>()
+// Was nach dem Verschicken passieren soll (Antwort im Verlauf zeigen). Nur bis zum Neustart.
+const sentCallbacks = new Map<string, () => void>()
+
+function clearSendTimer(cid: string): void {
+  const timer = sendTimers.get(cid)
+  if (timer !== undefined) clearTimeout(timer)
+  sendTimers.delete(cid)
+}
+
+function armSend(cid: string): void {
+  const d = getCompose(cid)
+  clearSendTimer(cid)
+  if (!d?.outbox || d.outbox.error) return
+  sendTimers.set(
+    cid,
+    setTimeout(() => {
+      sendTimers.delete(cid)
+      void deliver(cid)
+    }, Math.max(0, d.outbox.at - Date.now()))
+  )
+}
+
+// Mails in der Wartezeit, die älteste zuerst
+export function outboxItems(items: Record<string, ComposeDraft>): ComposeDraft[] {
+  return Object.values(items)
+    .filter((d) => d.outbox && !d.discarded)
+    .sort((a, b) => a.outbox!.at - b.outbox!.at)
+}
+
+// Ist die Wartezeit um, geht die Mail raus. Undo und Verschicken laufen in derselben Warteschlange wie das
+// Speichern: Was zuerst drankommt, gilt.
+function deliver(cid: string): Promise<void> {
+  const start = getCompose(cid)
+  if (!start?.outbox || start.outbox.error || start.discarded) return Promise.resolve()
+  // Gleich gesperrt: Ab jetzt kommt Rückgängig zu spät, auch wenn vorher noch gespeichert wird
+  patch(cid, { sending: true })
+  return queue(cid, async () => {
+    const d = getCompose(cid)
+    if (!d?.outbox || d.outbox.error || d.discarded || !d.draftId) {
+      if (d) patch(cid, { sending: false })
+      return
+    }
+    try {
+      await deliverNow(d)
+    } catch (e) {
+      // Entwurf weg: schon verschickt (App beim Verschicken beendet) oder anderswo gelöscht
+      if (isGone(e)) return drop(cid)
+      // Sonst bleibt die Mail im Postausgang mit dem Fehler: erneut versuchen oder zum Bearbeiten öffnen
+      patch(cid, { sending: false, outbox: { ...d.outbox, error: ipcErrorText(e) } })
+      return
+    }
+    const cb = sentCallbacks.get(cid)
+    sentCallbacks.delete(cid)
+    cb?.()
+  }).catch(() => undefined)
+}
+
+// Sofort verschicken, ohne die Wartezeit abzuwarten, auch nach einem Fehler
+export function sendNow(cid: string): void {
+  const d = getCompose(cid)
+  if (!d?.outbox || d.sending) return
+  clearSendTimer(cid)
+  if (d.outbox.error) patch(cid, { outbox: { ...d.outbox, error: undefined } })
+  void deliver(cid)
+}
+
+// Senden rückgängig: Die Mail kommt als Entwurf zurück ins Formular. false, wenn sie schon rausgeht.
+export function undoSend(cid: string): boolean {
+  const d = getCompose(cid)
+  if (!d?.outbox || d.sending) return false
+  clearSendTimer(cid)
+  sentCallbacks.delete(cid)
+  patch(cid, { outbox: undefined, updated: Date.now() })
+  return true
+}
+
+// Nach einem Neustart oder einer neuen Oberfläche: Wartezeiten weiterlaufen lassen, sobald das Konto verbunden
+// ist. Was beim Beenden schon fällig war, geht gleich raus.
+export function resumeOutbox(ready: (accountId: string) => boolean): void {
+  for (const d of outboxItems(useCompose.getState().items)) {
+    if (d.sending || d.outbox!.error || sendTimers.has(d.cid) || chains.has(d.cid) || !ready(d.accountId)) continue
+    armSend(d.cid)
+  }
+}
+
+// Die Oberfläche darf nicht weg, solange eine Mail wartet: Ihr Zeitgeber läuft hier
+export const outboxEmpty = (): boolean => outboxItems(useCompose.getState().items).length === 0
 
 // ---------- Wieder öffnen ----------
 
@@ -482,7 +598,7 @@ async function serverState(d: ComposeDraft): Promise<{ state: 'same' | 'changed'
 // mehrere geben, jede ist ein eigener Entwurf.
 export function repliesTo(items: Record<string, ComposeDraft>, accountId: string, sourceId: string): ComposeDraft[] {
   return Object.values(items)
-    .filter((d) => d.accountId === accountId && d.sourceId === sourceId && d.kind !== 'new' && !d.whole && d.touched && !d.discarded)
+    .filter((d) => d.accountId === accountId && d.sourceId === sourceId && d.kind !== 'new' && !d.whole && d.touched && !d.discarded && !d.outbox)
     .sort((a, b) => b.updated - a.updated)
 }
 
@@ -541,6 +657,8 @@ export function fromServer(m: MailMessage): ComposeDraft {
 // Server ist, sonst der Entwurf, wie er auf dem Server liegt
 export async function openServerDraft(accountId: string, draftId: string): Promise<string> {
   const own = Object.values(useCompose.getState().items).find((d) => d.accountId === accountId && d.draftId === draftId && !d.discarded)
+  // Wartet noch im Postausgang: Öffnen holt die Mail zurück, wie „Rückgängig“
+  if (own?.outbox && !undoSend(own.cid)) throw new Error(t('Die Mail wird gerade gesendet'))
   if (own) {
     await settled(own.cid)
     const cur = getCompose(own.cid)
@@ -569,6 +687,8 @@ export function forgetDraft(accountId: string, draftId: string): void {
   for (const d of Object.values(useCompose.getState().items)) {
     if (d.accountId !== accountId || d.draftId !== draftId) continue
     clearTimer(d.cid)
+    clearSendTimer(d.cid)
+    sentCallbacks.delete(d.cid)
     drop(d.cid)
   }
 }
@@ -577,7 +697,7 @@ export function forgetDraft(accountId: string, draftId: string): void {
 // Hat jemand den Entwurf inzwischen anderswo geändert, gilt dessen Stand.
 export function savePending(ready: (accountId: string) => boolean): void {
   for (const d of Object.values(useCompose.getState().items)) {
-    if (!d.touched || d.discarded || !ready(d.accountId) || chains.has(d.cid) || timers.has(d.cid)) continue
+    if (!d.touched || d.discarded || d.outbox || !ready(d.accountId) || chains.has(d.cid) || timers.has(d.cid)) continue
     const { body, sigFiles } = draftBody(d)
     const plan = attachmentPlan(d, sigFiles)
     const dirty = !d.draftId || JSON.stringify(body) !== d.savedBody || JSON.stringify(head(d)) !== d.savedHead || plan.add.length > 0 || plan.remove.length > 0

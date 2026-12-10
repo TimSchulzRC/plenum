@@ -161,6 +161,8 @@ test('Stand der Einstellungen: fehlende Werte als Standard der App', () => {
   assert.equal(snap.setting_agentLab, false)
   assert.equal(snap.setting_mailSwipeLeft, 'archive')
   assert.equal(snap.setting_mailSwipeRight, 'delete')
+  // Senden verzögern ist von Anfang an an, 30 Sekunden
+  assert.equal(snap.setting_mailSendDelay, 30)
   assert.equal(snap.setting_callVideoFit, 'contain')
   assert.equal(snap.setting_eventReminder, 15)
   assert.equal(snap.setting_primaryAccount, 'default')
@@ -245,4 +247,12 @@ test('Wischaktionen der Mailliste zählen als geänderte Einstellung', () => {
   const base = { theme: 'system', notifications: true, notificationSound: true, showMessagePreview: true, runAllAccounts: false, compactChatList: false } as const
   assert.deepEqual(settingsChanges(base, { ...base, mailSwipeLeft: 'archive' }), [{ event: 'setting_changed', props: { setting: 'mailSwipeLeft', value: 'archive' } }])
   assert.deepEqual(settingsChanges({ ...base, mailSwipeRight: 'flag' }, base), [{ event: 'setting_changed', props: { setting: 'mailSwipeRight', value: 'default' } }])
+})
+
+test('Senden verzögern: Sekunden als geänderte Einstellung, der Standard zählt nicht als Änderung', () => {
+  const base = { theme: 'system', notifications: true, notificationSound: true, showMessagePreview: true, runAllAccounts: false, compactChatList: false } as const
+  assert.deepEqual(settingsChanges(base, { ...base, mailSendDelay: 0 }), [{ event: 'setting_changed', props: { setting: 'mailSendDelay', value: 0 } }])
+  assert.deepEqual(settingsChanges(base, { ...base, mailSendDelay: 30 }), [])
+  // Eigene Dauer über der Grenze zählt mit dem Wert, den die App nimmt
+  assert.deepEqual(settingsChanges(base, { ...base, mailSendDelay: 5000 }), [{ event: 'setting_changed', props: { setting: 'mailSendDelay', value: 600 } }])
 })

@@ -584,6 +584,8 @@ export interface MailSendStats {
   recipients: number
   attachments: number
   signature: boolean
+  // Sekunden zwischen Senden und Verschicken, 0 ohne Verzögerung
+  delay?: number
 }
 
 // Teil einer Mail für das Sprachmodell: Zeilen ab Nummer first (1-basiert)
@@ -825,6 +827,9 @@ export interface AppSettings {
   // Fehlt: MAIL_SWIPE_DEFAULTS.
   mailSwipeLeft?: MailSwipeAction
   mailSwipeRight?: MailSwipeAction
+  // Gesendete Mails erst nach so vielen Sekunden verschicken, bis dahin lässt sich das Senden rückgängig
+  // machen (wie in Apple Mail). 0: sofort. Fehlt: DEFAULT_MAIL_SEND_DELAY.
+  mailSendDelay?: number
   // Erinnerung an Termine je Hauptkonto: Minuten vor Beginn oder false für aus.
   // Fehlt ein Konto: DEFAULT_EVENT_REMINDER.
   eventReminders?: Record<string, number | false>
@@ -847,6 +852,17 @@ export const EVENT_REMINDER_CHOICES = [0, 5, 10, 15, 30, 60]
 export function eventReminderFor(settings: Pick<AppSettings, 'eventReminders'>, accountId: string): number | false {
   const v = settings.eventReminders?.[accountId]
   return v === false || (typeof v === 'number' && v >= 0) ? v : DEFAULT_EVENT_REMINDER
+}
+
+// Wie lange eine gesendete Mail noch zurückzuholen ist, in Sekunden. Die Auswahl in den Einstellungen,
+// dazu eine eigene Dauer bis MAX_MAIL_SEND_DELAY.
+export const DEFAULT_MAIL_SEND_DELAY = 30
+export const MAIL_SEND_DELAY_CHOICES = [0, 10, 20, 30, 60, 120]
+export const MAX_MAIL_SEND_DELAY = 600
+
+export function mailSendDelayFor(settings: Pick<AppSettings, 'mailSendDelay'> | null | undefined): number {
+  const v = settings?.mailSendDelay
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(Math.round(v), MAX_MAIL_SEND_DELAY) : DEFAULT_MAIL_SEND_DELAY
 }
 
 // Dieselbe Auswahl wie in Outlook für Mac (Einstellungen › Lesen), Standard ebenso.

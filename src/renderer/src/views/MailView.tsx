@@ -58,7 +58,7 @@ import { HOVER_DELAY } from '../lib/prefetch'
 import { mailDocument, type ChatFile, type ChatOptions } from '../lib/mail-html'
 import { modelRanges, modelRequest, type SigRange } from '../lib/mail-signature'
 import { setMailUnread } from '../lib/mail-unread'
-import { useMailOpenRequest, useMailSearchRequest } from '../lib/mail-open'
+import { useComposeOpenRequest, useMailOpenRequest, useMailSearchRequest } from '../lib/mail-open'
 import { askAgentAbout, setAgentFocus, useAgent, useAgentLab, useComposeRequest } from '../lib/agent'
 import type { AgentRef } from '@shared/agent'
 import { useMailSwipe, type SwipeAction, type SwipeSide } from '../lib/mail-swipe'
@@ -632,6 +632,17 @@ export function MailView(): JSX.Element {
       .catch(() => useAgent.setState({ error: t('Die beantwortete Mail ließ sich nicht laden, der Entwurf ist nicht offen. Frag den Agenten bitte noch einmal.') }))
   }, [composeRequest])
 
+  // Zurückgeholte Mail aus dem Postausgang (Rückgängig): wieder im Formular, Antworten unter ihrer Mail
+  const composeOpen = useComposeOpenRequest((s) => s.request)
+  useEffect(() => {
+    if (!composeOpen) return
+    useComposeOpenRequest.setState({ request: null })
+    if (!getCompose(composeOpen.cid)) return
+    const request = ++draftRequest.current
+    setDraftLoading(false)
+    void showDraft(composeOpen.cid, undefined, () => request === draftRequest.current)
+  }, [composeOpen])
+
   // Suche aus der globalen Suche (⌘E): Ergebnisse zeigen, eine angeklickte Mail gleich öffnen
   const searchRequest = useMailSearchRequest((s) => s.request)
   useEffect(() => {
@@ -1069,11 +1080,9 @@ export function MailView(): JSX.Element {
               // Verworfener Entwurf aus dem Ordner: nicht zum Lesen öffnen, er ist weg
               if (open?.draft) setOpen(null)
             }}
-            onSent={(x) => {
-              setCompose(null)
-              if (open?.draft) setOpen(null)
-              refreshFolder(x.accountId, 'sentitems')
-            }}
+            // Kommt erst, wenn die Mail wirklich raus ist, nach der Wartezeit auch, wenn hier schon
+            // etwas anderes offen ist. Das Formular schließt MailCompose selbst (onClose).
+            onSent={(x) => refreshFolder(x.accountId, 'sentitems')}
           />
         ) : draftLoading ? (
           <div className="empty-state">
@@ -1841,8 +1850,7 @@ function MailReader({
           color={color}
           onClose={() => setReply((cur) => (cur === reply ? null : cur))}
           onSent={(x) => {
-            // Inzwischen ein anderer Entwurf unten: der bleibt offen
-            setReply((cur) => (cur === reply ? null : cur))
+            // Kommt erst nach der Wartezeit, wenn die Antwort raus ist. Das Formular ist dann längst zu.
             const list = [...(sentCache.get(key(target)) ?? []), x]
             sentCache.set(key(target), list)
             setSent(list)
