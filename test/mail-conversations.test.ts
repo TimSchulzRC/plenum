@@ -71,6 +71,19 @@ test('Aufgeklappt: alle anderen Mails, neueste zuerst, vom Server sonst aus der 
     conversationChildren(row, group, loaded).map((m) => m.id),
     ['s1', 'm2', 'm0']
   )
+  // Mails aus der Liste bleiben, auch wenn der Server sie weglässt (Papierkorb), mit ihrem Stand in der Liste
+  const trash = [row, mail('d1', 'c1', '09:00', { isRead: false })]
+  assert.deepEqual(
+    conversationChildren(row, trash, [row, mail('d1', 'c1', '09:00', { isRead: true }), mail('s1', 'c1', '13:00')]).map((m) => [m.id, m.isRead]),
+    [
+      ['s1', true],
+      ['d1', false]
+    ]
+  )
+  assert.deepEqual(
+    conversationChildren(row, trash, [row]).map((m) => m.id),
+    ['d1']
+  )
 })
 
 test('Server: Mails der Unterhaltung über alle Ordner, ohne Papierkorb und Junk, neueste zuerst', () => {

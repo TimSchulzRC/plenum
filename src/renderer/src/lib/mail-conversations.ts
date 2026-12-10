@@ -53,8 +53,9 @@ export function mayExpand(group: Pick<MailSummary, 'id' | 'subject' | 'repliedAt
   return !!m && (!!m.repliedAt || REPLY_SUBJECT.test(m.subject))
 }
 
-// Aufgeklappt unter der Zeile: alle anderen Mails der Unterhaltung, neueste zuerst. Solange der Server
-// noch nicht geantwortet hat, die schon geladenen aus der Liste.
-export function conversationChildren<T extends Pick<MailSummary, 'id' | 'received'>>(row: { id: string }, group: T[], loaded?: T[]): T[] {
-  return (loaded ?? group).filter((m) => m.id !== row.id).sort((a, b) => b.received - a.received)
+// Aufgeklappt unter der Zeile: alle anderen Mails der Unterhaltung, neueste zuerst. Die aus der Liste
+// bleiben immer dabei (mit ihrem Stand in der Liste), auch in Ordnern, die der Server weglässt (Papierkorb),
+// dazu die übrigen vom Server.
+export function conversationChildren<T extends Pick<MailSummary, 'id' | 'received'>>(row: { id: string }, group: T[], loaded: T[] = []): T[] {
+  return [...group, ...loaded.filter((m) => !group.some((g) => g.id === m.id))].filter((m) => m.id !== row.id).sort((a, b) => b.received - a.received)
 }

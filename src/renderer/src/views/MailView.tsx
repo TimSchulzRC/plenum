@@ -325,6 +325,8 @@ export function MailView(): JSX.Element {
   const [convFailed, setConvFailed] = useState<ReadonlySet<string>>(new Set())
   // Je Unterhaltung die Mails der Liste beim letzten Abruf: Kommt eine neue dazu, frisch holen
   const convLoads = useRef(new Map<string, string>())
+  // Nur die jüngste Anfrage je Unterhaltung zählt
+  const convRequests = useRef(new Map<string, number>())
   useEffect(() => {
     if (!conv) return
     for (const group of conv.groups.values()) {
@@ -333,6 +335,9 @@ export function MailView(): JSX.Element {
       const sig = group.map(key).join(',')
       if (convLoads.current.get(c) === sig) continue
       convLoads.current.set(c, sig)
+      const request = (convRequests.current.get(c) ?? 0) + 1
+      convRequests.current.set(c, request)
+      const latest = () => convRequests.current.get(c) === request
       const failed = (yes: boolean) =>
         setConvFailed((s) => {
           if (s.has(c) === yes) return s
@@ -343,10 +348,12 @@ export function MailView(): JSX.Element {
         })
       api.getMailConversation(group[0].accountId, group[0].conversationId!).then(
         (list) => {
+          if (!latest()) return
           setConvMails((x) => ({ ...x, [c]: list }))
           failed(false)
         },
         () => {
+          if (!latest()) return
           convLoads.current.delete(c)
           failed(true)
         }
