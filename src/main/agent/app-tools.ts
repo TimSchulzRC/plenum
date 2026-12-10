@@ -97,7 +97,7 @@ export async function readAttachments(v: unknown, roots: string[]): Promise<Agen
     const file = await realpath(full).catch(() => undefined)
     if (!file) throw new ToolError(`${p}: Datei nicht gefunden`)
     if (!allowed.some((r) => file.startsWith(r + sep)))
-      throw new ToolError(`${p}: Anhänge nur aus ${where}. Andere Dateien erst in deinen Arbeitsordner kopieren.`)
+      throw new ToolError(`${p}: Anhänge nur aus ${where}. Andere Dateien erst dorthin kopieren.`)
     const data = await readChecked(file, p)
     out.push({ name: basename(full), contentType: TYPES[extname(full).toLowerCase()] ?? 'application/octet-stream', size: data.length, data: data.toString('base64') })
   }

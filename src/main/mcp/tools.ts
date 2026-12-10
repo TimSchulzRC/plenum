@@ -1,4 +1,4 @@
-// Werkzeuge des lokalen MCP-Servers. Alle lesen nur, außer set_out_of_office. Die Daten kommen über McpAccount aus den
+// Werkzeuge des lokalen MCP-Servers. Alle lesen nur, außer set_out_of_office (draft_mail kommt aus agent/app-tools.ts). Die Daten kommen über McpAccount aus den
 // laufenden Konten (siehe source.ts). Ohne Electron-Abhängigkeiten, damit `pnpm test` die
 // Werkzeuge mit Testkonten prüfen kann.
 import type {
@@ -1515,7 +1515,7 @@ export function createTools(deps: ToolDeps): ToolDef[] {
 
 export const SERVER_INSTRUCTIONS = [
   'Lesender Zugriff auf Microsoft Teams und die zugehörigen Postfächer über die App Plenum, für alle dort angemeldeten Konten.',
-  'Nichts davon sendet oder markiert etwas als gelesen. Ändern lässt sich nur die eigene Abwesenheit (set_out_of_office).',
+  'Nichts davon sendet oder markiert etwas als gelesen. Ändern lässt sich nur die eigene Abwesenheit (set_out_of_office), dazu kommen Mail-Entwürfe.',
   'Mail-Entwürfe: draft_mail öffnet einen Entwurf (neue Mail, Antwort oder Weiterleitung) im Editor von Plenum und legt ihn unter „Entwürfe“ ab. Senden muss der Nutzer selbst.',
   'Ablauf: list_conversations (oder list_teams für Kanäle) liefert conversation_id, get_messages liest einen Chat, search_messages sucht über viele Chats.',
   'Dateien in OneDrive, SharePoint und Kanälen: search_drive (Microsoft Search, auch im Dateiinhalt) oder list_drive_locations und list_drive_folder, Inhalt über read_file mit drive_id und item_id.',

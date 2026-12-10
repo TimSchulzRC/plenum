@@ -96,7 +96,7 @@ export function McpSettings(): JSX.Element {
             </div>
           </details>
           <div className="row">
-            <div className="grow hint">{t('Wer die Adresse kennt, kann auf diesem Gerät alles lesen, was Plenum aus deinen Konten lädt, und deine Abwesenheit setzen.')}</div>
+            <div className="grow hint">{t('Wer die Adresse kennt, kann auf diesem Gerät alles lesen, was Plenum aus deinen Konten lädt, Mail-Entwürfe anlegen und deine Abwesenheit setzen.')}</div>
             <Button size="small" onClick={resetToken}>
               {t('Neuer Schlüssel')}
             </Button>
