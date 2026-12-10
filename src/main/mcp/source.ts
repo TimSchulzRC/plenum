@@ -118,6 +118,11 @@ export function mcpAccount(acct: AccountService): McpAccount {
     activity: () => acct.getActivity(),
     calendar: (start, end) => acct.getCalendar(start, end),
     searchPeople: (q) => acct.searchPeople(q),
+    findPerson(email) {
+      const e = email.trim().toLowerCase()
+      for (const p of acct.people.values()) if (p.email?.toLowerCase() === e || p.upn?.toLowerCase() === e) return p
+      return undefined
+    },
     download: (url) => download(acct, url),
     hasMail: () => acct.api.hasMailToken(),
     mailFolders: () => acct.getMailFolders(),

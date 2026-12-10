@@ -25,10 +25,10 @@ import type { InProcessServer } from './inprocess'
 
 export interface AgentServiceDeps {
   dir: string
-  // Plenums Werkzeuge, für den Kontext der Bezüge
-  tools: ToolDef[]
+  // Plenums Werkzeuge, für den Kontext der Bezüge. Eine Funktion, weil Experimente Werkzeuge an- und abschalten.
+  tools: () => ToolDef[]
   server: () => InProcessServer
-  settings(): { claudePath?: string; model?: string; permissionMode?: AgentPermissionMode }
+  settings(): { claudePath?: string; model?: string; permissionMode?: AgentPermissionMode; workLab?: boolean }
   emitStatus(s: AgentStatus): void
   emitChats(list: AgentChatSummary[]): void
   emitItem(chatId: string, item: AgentItem): void
@@ -54,6 +54,16 @@ export const AGENT_INSTRUCTIONS = [
   'You may act on the user\'s behalf: use the tools you need without asking first in text. Depending on the user\'s settings, Plenum may still ask them before a step; if they deny it, continue without it. Drafts are never sent by you, the user sends them.'
 ].join('\n')
 
+// Dazu, solange Aufgaben, Projekte und Personen an sind (Experiment workLab)
+export const AGENT_ITEM_INSTRUCTIONS = [
+  'Plenum also keeps the user\'s own tasks, projects, people and custom databases (mcp__plenum__search_items, get_item, create_item, update_item and the other item tools). They stay local in Plenum and record you as the origin of each change; the user sees who changed what.',
+  'When the user asks for a task from a mail or chat message, call create_item with source (mail_id, or conversation_id and message_id) so they can jump back. Link entries as [title](plenum://item/<id>).'
+].join('\n')
+
+export function agentInstructions(workLab: boolean | undefined): string {
+  return workLab ? `${AGENT_INSTRUCTIONS}\n${AGENT_ITEM_INSTRUCTIONS}` : AGENT_INSTRUCTIONS
+}
+
 interface Index {
   chats: AgentChatSummary[]
 }
@@ -63,6 +73,8 @@ export class AgentService {
   private signIn?: SignInProcess
   private chats = new Map<string, AgentChat>()
   private sessions = new Map<string, AgentSession>()
+  // Stand des Experiments Aufgaben beim Start einer Sitzung: Werkzeuge und Anweisungen hängen davon ab
+  private sessionLab = new Map<string, boolean>()
   private saveTimers = new Map<string, NodeJS.Timeout>()
   private checking?: Promise<AgentStatus>
 
@@ -206,6 +218,7 @@ export class AgentService {
   delete(id: string): void {
     this.sessions.get(id)?.close()
     this.sessions.delete(id)
+    this.sessionLab.delete(id)
     this.chats.delete(id)
     clearTimeout(this.saveTimers.get(id))
     this.saveTimers.delete(id)
@@ -229,6 +242,11 @@ export class AgentService {
     const resolved = await this.resolve(refs)
     const prompt = agentPrompt(text, resolved, focus)
     let session = this.sessions.get(chat.id)
+    // Experiment seitdem umgeschaltet: neue Sitzung mit den passenden Werkzeugen, sie setzt den Chat fort
+    if (session?.alive && !session.running && this.sessionLab.get(chat.id) !== !!this.d.settings().workLab) {
+      session.close()
+      session = undefined
+    }
     // Scheitert der Moduswechsel, endet die alte Sitzung und eine neue setzt den Chat fort
     if (session?.alive && !(await session.setMode(this.mode(chat)))) session = undefined
     if (!session?.alive) {
@@ -266,16 +284,17 @@ export class AgentService {
 
   private session(chat: AgentChat, cliPath: string, env: NodeJS.ProcessEnv): AgentSession {
     const s = this.d.settings()
+    this.sessionLab.set(chat.id, !!s.workLab)
     return new AgentSession({
       cliPath,
       cwd: this.cwd(),
       env,
-      systemPrompt: AGENT_INSTRUCTIONS,
+      systemPrompt: agentInstructions(s.workLab),
       server: this.d.server(),
       resume: chat.sessionId,
       model: s.model,
       permissionMode: this.mode(chat),
-      allowedTools: plenumAllowedTools(this.d.tools.map((x) => x.name)),
+      allowedTools: plenumAllowedTools(this.d.tools().map((x) => x.name)),
       onItem: (item) => this.upsert(chat, item),
       onSessionId: (id) => {
         if (chat.sessionId === id) return
@@ -320,7 +339,7 @@ export class AgentService {
   private async resolve(refs: AgentRef[]): Promise<ResolvedRef[]> {
     // fromEnd: bei Chats zählen die neuesten Nachrichten, sie stehen am Ende
     const run = async (name: string, args: Record<string, unknown>, fromEnd = false): Promise<string> => {
-      const tool = this.d.tools.find((x) => x.name === name)
+      const tool = this.d.tools().find((x) => x.name === name)
       if (!tool) throw new Error(`${name} fehlt`)
       const out = await tool.run(args)
       const text =

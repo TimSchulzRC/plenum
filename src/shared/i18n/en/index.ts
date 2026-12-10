@@ -7,6 +7,7 @@ import call from './call'
 import main from './main'
 import files from './files'
 import agent from './agent'
+import items from './items'
 
 export const en = {
   ...common,
@@ -16,5 +17,6 @@ export const en = {
   ...call,
   ...main,
   ...files,
-  ...agent
+  ...agent,
+  ...items
 }

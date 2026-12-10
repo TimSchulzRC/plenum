@@ -5,6 +5,7 @@ import type { AccountService } from './account'
 import { analytics } from './analytics'
 import { ApiError } from './engine/api'
 import { log } from './log'
+import { isExpectedError } from './mcp/protocol'
 import { usageFor, type UsageContext } from './usage-events'
 import { errorSummary, type AnalyticsProps, type UiErrorReport } from '@shared/analytics'
 import type { ApiName } from '@shared/ipc'
@@ -54,7 +55,8 @@ export function trackApiFailure(name: ApiName, err: unknown): void {
       { method: name, status, error_type: errorType, error: err instanceof ApiError ? errorSummary(err) : undefined },
       { throttle: { key: `${name}|${status ?? errorType}`, ms: API_ERROR_THROTTLE } }
     )
-    if (!(err instanceof ApiError)) analytics.captureError(err, { source: 'ipc', handled: true, props: { method: name } })
+    // Erwartete Fehler (ungültige Eingabe bei Aufgaben) nennen oft Titel oder Werte: nur zählen, nie die Meldung senden
+    if (!(err instanceof ApiError) && !isExpectedError(err)) analytics.captureError(err, { source: 'ipc', handled: true, props: { method: name } })
   } catch (e) {
     log.warn('Nutzungsdaten', (e as Error).message)
   }

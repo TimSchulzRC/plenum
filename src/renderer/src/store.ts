@@ -6,7 +6,7 @@ import { primaryAccountId } from '@shared/accounts'
 import { groupedByAccount } from '@shared/analytics'
 import { t } from '@shared/i18n'
 import { track } from './analytics'
-import { currentEntry, goBack, goForward, keepCurrent, navigateAction, openIn, type NavState, type Selection, type View } from './lib/nav'
+import { currentEntry, goBack, goForward, keepCurrent, navigateAction, openIn, withoutFocus, type NavState, type Selection, type View } from './lib/nav'
 import { requestMailOpen } from './lib/mail-open'
 
 export type { Selection, View }
@@ -29,6 +29,8 @@ interface MainState extends NavState {
   select(sel: Selection, view?: View): void
   // Etwas in einem bestimmten Konto öffnen: Konto und Auswahl in einem Schritt
   open(accountId: string, sel: Selection, view?: View): void
+  // Sprung zur Nachricht erledigt: ohne Schritt im Verlauf aus der Auswahl nehmen
+  clearFocus(accountId: string): void
   // Kalender in der Woche dieses Zeitpunkts öffnen
   showInCalendar(at: number): void
   goBack(): void
@@ -67,6 +69,11 @@ export const useStore = create<MainState>((set, get) => ({
     const s = get()
     set(openIn(s, accountId, sel, view))
     if (!s.snapshots[accountId]) loadSnapshot(accountId)
+  },
+  clearFocus: (accountId) => {
+    const sel = get().selection[accountId]
+    if (!sel?.focusMessageId && !sel?.focusThreadId) return
+    set((s) => ({ selection: { ...s.selection, [accountId]: withoutFocus(s.selection[accountId] ?? {}) } }))
   },
   showInCalendar: (at) => {
     set({ calendarAt: at })
@@ -261,7 +268,8 @@ export function applyNavigate(n: NavigateRequest): void {
   const s = useStore.getState()
   // Klick auf eine Mitteilung: die Unterhaltung zeigen, nicht das Einstellungsfenster davor
   if (n.view !== 'settings') s.closeSettings()
-  const action = navigateAction(n, s.accounts, s.snapshots[n.accountId]?.teams)
+  // Mails gibt es auch in iCloud-Konten (Mitteilung, Quelle einer Aufgabe)
+  const action = navigateAction(n, n.view === 'mail' ? [...s.accounts, ...s.icloudAccounts] : s.accounts, s.snapshots[n.accountId]?.teams)
   if (action.kind === 'settings') {
     // ⌘ , bei offener Bildansicht oder offenem Dialog: nicht dahinter öffnen, die liegen höher
     if (document.querySelector('.image-viewer, [role="dialog"][aria-modal="true"]:not(.settings-dialog)')) return

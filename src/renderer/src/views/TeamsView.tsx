@@ -14,6 +14,7 @@ import { draftKey } from '../lib/drafts'
 import { askAgentAbout, setAgentFocus, useAgentLab } from '../lib/agent'
 import type { AgentRef } from '@shared/agent'
 import { matchMentions } from '../lib/mentions'
+import { flashMessage, messageRow, useFocusMessage } from '../lib/focus-message'
 import { useStickToBottom } from '../lib/stick-to-bottom'
 import { dayLabel, listTime, sameDay } from '../lib/format'
 import { cacheKey, channelCache, fetchChannel, fetchReplies, prefetchChannel, replyCache, prefetchReplies, useHoverPrefetch } from '../lib/prefetch'
@@ -180,6 +181,13 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
   const agentLab = useAgentLab()
   const open = openId ? threads.find((t) => t.id === openId) : undefined
   const { scroller, stick, onScroll } = useStickToBottom(posts)
+  // Sprung zu einem Beitrag oder einer Antwort (Mitteilung, Aktivität, Quelle einer Aufgabe)
+  const focusId = useStore((s) => s.selection[accountId]?.focusMessageId)
+  const focusThread = useStore((s) => s.selection[accountId]?.focusThreadId)
+  // Antwort, zu der der offene Thread springt
+  const [replyFocus, setReplyFocus] = useState<string>()
+  // Die Liste kam einmal frisch vom Server, nicht nur aus dem Zwischenspeicher
+  const [loaded, setLoaded] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -194,6 +202,7 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
       setError((e as Error).message)
     } finally {
       setLoading(false)
+      setLoaded(true)
     }
   }, [accountId, team.id, channel.id])
 
@@ -216,6 +225,30 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
       clearInterval(t)
     }
   }, [accountId, channel.id, load])
+
+  // Den Beitrag zeigen, bei einer Antwort seinen Thread öffnen. Steht der Beitrag nicht in der Liste aus
+  // dem Zwischenspeicher, entscheidet die frische Liste. Ältere Beiträge lädt der Kanal nicht nach.
+  // Muss nach dem Effekt darüber stehen, der das Kleben am Ende einschaltet, sonst gewinnt der.
+  useEffect(() => {
+    if (!focusId) return
+    const thread =
+      threads.find((x) => x.id === focusId || x.root.id === focusId) ??
+      threads.find((x) => x.replies.some((r) => r.id === focusId)) ??
+      (focusThread ? threads.find((x) => x.id === focusThread) : undefined)
+    if (!thread && !loaded) return
+    if (thread && tab !== 'posts') return setTab('posts')
+    useStore.getState().clearFocus(accountId)
+    if (!thread) return
+    stick.current = false
+    const row = messageRow(scroller.current, thread.root.id)
+    const isRoot = thread.root.id === focusId
+    if (row && isRoot) flashMessage(row, false)
+    else row?.scrollIntoView({ block: 'center' })
+    if (!isRoot) {
+      setReplyFocus(focusId)
+      setOpenId(thread.id)
+    }
+  }, [focusId, focusThread, threads, loaded, tab, accountId, stick, scroller])
 
   useEffect(() => {
     if (tab !== 'posts') return
@@ -332,6 +365,8 @@ export function ChannelView({ team, channel }: { team: Team; channel: Channel })
           names={names}
           composer={threadComposer}
           mentionSearch={mentionSearch}
+          focusId={replyFocus}
+          onFocused={() => setReplyFocus(undefined)}
           onClose={() => setOpenId(undefined)}
           onChanged={() => void load()}
         />
@@ -389,15 +424,26 @@ function ThreadPane({
   names,
   composer,
   mentionSearch,
+  focusId,
+  onFocused,
   onClose,
   onChanged
-}: ThreadProps & { composer: RefObject<ComposerHandle | null>; mentionSearch: (q: string) => Promise<Person[]>; onClose: () => void }): JSX.Element {
+}: ThreadProps & {
+  composer: RefObject<ComposerHandle | null>
+  mentionSearch: (q: string) => Promise<Person[]>
+  // Zu dieser Antwort springen, danach onFocused
+  focusId?: string
+  onFocused: () => void
+  onClose: () => void
+}): JSX.Element {
   const key = cacheKey(accountId, `${channelId};${thread.id}`)
   // Alle Antworten vom Server. Die Vorschau im Beitrag enthält nur die letzten.
   const [fetched, setFetched] = useState<Message[] | undefined>(() => replyCache.peek(key))
   // Selbst gesendete Antworten, bis sie vom Server kommen
   const [sent, setSent] = useState<Message[]>([])
   const first = useRef(true)
+  // Die Antworten kamen einmal frisch vom Server
+  const [loaded, setLoaded] = useState(false)
 
   // Beim Öffnen und bei jedem neuen Stand des Kanals neu laden, damit Antworten,
   // Reaktionen und Änderungen auch außerhalb der Vorschau ankommen
@@ -408,6 +454,7 @@ function ThreadPane({
     fetchReplies(accountId, channelId, thread.id)
       .then((r) => alive && setFetched(r))
       .catch(() => alive && setFetched((f) => f ?? []))
+      .finally(() => alive && setLoaded(true))
     return () => {
       alive = false
     }
@@ -421,6 +468,7 @@ function ThreadPane({
   const count = Math.max(thread.replyCount, replies.length)
   const root = thread.root
   const { scroller, stick, onScroll } = useStickToBottom(replies)
+  useFocusMessage({ focusId, scroller, stick, content: replies, ready: loaded, done: onFocused })
 
   const rows: JSX.Element[] = []
   let prev: Message | undefined

@@ -1,7 +1,7 @@
 // Agent in der App: Zustand der Seitenleiste, Bezüge, Verlauf und was der Agent in der App auslöst
 // (Entwürfe, Öffnen). Der Verlauf liegt im Hauptprozess, hier steht nur, was gerade zu sehen ist.
 import { create } from 'zustand'
-import { DEFAULT_AGENT_PERMISSION_MODE, parseAgentLink, type AgentAction, type AgentChatSummary, type AgentFile, type AgentItem, type AgentLink, type AgentPermissionMode, type AgentRef, type AgentStatus } from '@shared/agent'
+import { DEFAULT_AGENT_PERMISSION_MODE, parseAgentLink, type AgentAction, type AgentChatSummary, type AgentFile, type AgentItem, type AgentLink, type AgentLinkChat, type AgentLinkMail, type AgentPermissionMode, type AgentRef, type AgentStatus } from '@shared/agent'
 import { t } from '@shared/i18n'
 import type { MailReplyKind } from '@shared/types'
 import { api, onEvent } from '../api'
@@ -10,6 +10,7 @@ import { applyNavigate, useStore } from '../store'
 import { draftKey, getDraft, setDraft } from './drafts'
 import { markdownToMailHtml } from './mail-markdown'
 import { pastedMailHtml } from './mail-editor'
+import { openItem } from './items'
 
 const WIDTH_KEY = 'agent.width'
 const OPEN_KEY = 'agent.open'
@@ -298,7 +299,7 @@ export function runAgentAction(a: AgentAction): void {
 }
 
 // Konto zu dem, was der Agent nennt: id, Mailadresse oder Name. Bei Chats das Konto, das ihn kennt.
-export function linkAccount(link: AgentLink): string | undefined {
+export function linkAccount(link: AgentLinkMail | AgentLinkChat): string | undefined {
   const s = useStore.getState()
   const q = link.account.toLowerCase()
   const all = [...s.accounts, ...s.icloudAccounts]
@@ -316,6 +317,12 @@ export function linkAccount(link: AgentLink): string | undefined {
 }
 
 export function openAgentLink(link: AgentLink): boolean {
+  if (link.kind === 'item') {
+    if (!openItem(link.id)) return false
+    track('agent_link_opened', { kind: 'item' })
+    keepChatVisible()
+    return true
+  }
   const accountId = linkAccount(link)
   if (!accountId) return false
   track('agent_link_opened', { kind: link.kind })

@@ -21,6 +21,8 @@ export interface AppToolDeps {
   // Arbeitsordner des Agenten. Alles andere muss der Agent erst dorthin kopieren, dann prüft Claude Code
   // den Zugriff wie bei jedem anderen Befehl.
   fileRoots?(): string[]
+  // Experiment Aufgaben an: Nur dann gibt es Einträge zum Öffnen
+  workLab?(): boolean
 }
 
 const MAX_FILES = 10
@@ -199,11 +201,11 @@ export function createAppTools(deps: AppToolDeps): ToolDef[] {
     {
       name: 'open_in_plenum',
       title: 'In Plenum öffnen',
-      description: 'Zeigt eine Mail oder einen Chat in Plenum, etwa wenn der Nutzer sie sehen will. Für Quellen in Antworten reichen Links (plenum://…).',
+      description: 'Zeigt eine Mail, einen Chat oder einen Eintrag (Aufgabe, Projekt, Person aus search_items) in Plenum, etwa wenn der Nutzer ihn sehen will. Für Quellen in Antworten reichen Links (plenum://…).',
       inputSchema: schema(
         {
-          kind: { type: 'string', enum: ['mail', 'chat'] },
-          id: { type: 'string', description: 'message_id der Mail oder conversation_id des Chats' },
+          kind: { type: 'string', enum: ['mail', 'chat', 'item'] },
+          id: { type: 'string', description: 'message_id der Mail, conversation_id des Chats oder id des Eintrags' },
           account: { type: 'string', description: 'Konto (E-Mail-Adresse oder id)' }
         },
         ['kind', 'id']
@@ -211,6 +213,11 @@ export function createAppTools(deps: AppToolDeps): ToolDef[] {
       run: async (args) => {
         const id = str(args.id)
         if (!id) throw new ToolError('id fehlt')
+        if (args.kind === 'item') {
+          if (!deps.workLab?.()) throw new ToolError('Aufgaben, Projekte und Personen sind ausgeschaltet (Einstellungen › Experimente)')
+          act({ kind: 'open', target: { kind: 'item', id: decodeURIComponent(id.replace(/^plenum:\/\/item\//, '')) } })
+          return { opened: true }
+        }
         if (args.kind === 'chat') {
           const a = accountFor(toolDeps, id, args.account)
           act({ kind: 'open', target: { kind: 'chat', account: a.id, id } })

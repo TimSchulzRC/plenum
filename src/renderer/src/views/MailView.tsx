@@ -40,7 +40,8 @@ import {
   Chat20Regular,
   DocumentText20Regular,
   Search20Regular,
-  Dismiss16Regular
+  Dismiss16Regular,
+  TaskListAdd20Regular
 } from '@fluentui/react-icons'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { MAIL_FILE_LINK, MAIL_SWIPE_DEFAULTS, type AccountInfo, type CalendarEvent, type MailAddress, type MailAttachment, type MailFolder, type MailFolderKind, type MailImages, type MailMessage, type MailReplyKind, type MailSummary } from '@shared/types'
@@ -60,6 +61,7 @@ import { modelRanges, modelRequest, type SigRange } from '../lib/mail-signature'
 import { setMailUnread } from '../lib/mail-unread'
 import { useMailOpenRequest, useMailSearchRequest } from '../lib/mail-open'
 import { askAgentAbout, setAgentFocus, useAgent, useAgentLab, useComposeRequest } from '../lib/agent'
+import { taskFromMail, useWorkLab } from '../lib/items'
 import type { AgentRef } from '@shared/agent'
 import { useMailSwipe, type SwipeAction, type SwipeSide } from '../lib/mail-swipe'
 import { arrowBelongsElsewhere, keyBelongsElsewhere, mailKeyAction, mailStep, nextAfterRemove, stepIndex, type MailKeyAction } from '@shared/mail-keys'
@@ -1447,6 +1449,7 @@ function MailReader({
   }, [agentRef])
   useEffect(() => () => setAgentFocus(null), [])
   const agentLab = useAgentLab()
+  const workLab = useWorkLab()
   const [error, setError] = useState<string>()
   const [remote, setRemote] = useState(false)
   // Ohne das Experiment gelten die gespeicherten Schalter nicht, die Mail steht unverändert da
@@ -1735,6 +1738,11 @@ function MailReader({
           </>
         )}
         <div style={{ flex: 1 }} />
+        {workLab && !m.isDraft && (
+          <Tooltip content={t('Aufgabe aus dieser Mail erstellen')} relationship="label">
+            <Button size="small" appearance="subtle" icon={<TaskListAdd20Regular />} onClick={() => taskFromMail(m, account?.upn)} />
+          </Tooltip>
+        )}
         {agentLab && agentRef && (
           <Tooltip content={t('Agent zu dieser Mail fragen')} relationship="label">
             <Button size="small" appearance="subtle" icon={<Sparkle20Regular />} onClick={() => askAgentAbout(agentRef)} />

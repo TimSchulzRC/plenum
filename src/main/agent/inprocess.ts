@@ -24,7 +24,7 @@ export function inProcessServer(protocol: McpProtocol): InProcessServer {
       current = transport
       transport.onmessage = (message) => {
         void protocol
-          .handle(message)
+          .handle(message, { inApp: true })
           .then((res) => (res ? transport.send(res) : undefined))
           .catch((e: Error) => transport.onerror?.(e))
       }

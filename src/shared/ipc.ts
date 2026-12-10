@@ -59,6 +59,8 @@ import type { Locale } from './i18n'
 import type { AnalyticsProps, FeedbackKind, UiErrorReport } from './analytics'
 import type { MediaCommand, MediaHostMessage } from './calling/media-host'
 import type { TeamsSound } from './teams-sounds'
+import type { Change, Item, ItemPatch, ItemsSnapshot, ItemsUpdate, LastContact, NewItem, PersonActivity, TypeDef } from './items/model'
+import type { TypeOp } from './items/ops'
 
 // Methoden, die die Oberfläche über ipcRenderer.invoke('api', name, ...args) aufruft.
 export interface ApiMethods {
@@ -269,6 +271,20 @@ export interface ApiMethods {
   setAgentChatPermissionMode(chatId: string, mode: AgentPermissionMode | null): void
   answerAgentPermission(chatId: string, itemId: string, answer: AgentPermissionAnswer): void
 
+  // Aufgaben, Projekte, Personen und eigene Datenbanken (Experiment workLab). Änderungen von hier tragen
+  // den Nutzer als Herkunft. createPeople: unbekannte Mailadressen in Personenfeldern als Person anlegen.
+  getItems(): ItemsSnapshot
+  createItem(input: NewItem, opts?: { createPeople?: boolean }): Item
+  updateItem(id: string, patch: ItemPatch, opts?: { createPeople?: boolean }): Item
+  deleteItem(id: string): Item
+  restoreItem(id: string): Item
+  itemHistory(id: string): Change[]
+  itemTypeOp(op: TypeOp): TypeDef[]
+  // Letzte Mails, Chats und Termine mit einer Person oder den Personen einer Firma aus allen Konten (liest nur)
+  itemActivity(id: string): PersonActivity
+  // Letzten Kontakt bei Personen nachsehen, deren Stand älter ist. Neue Stände kommen als 'item-contacts'.
+  refreshLastContacts(): void
+
   // Nutzungsdaten und Feedback (PostHog). available: die App wurde mit Projektschlüssel gebaut.
   getAnalyticsInfo(): { available: boolean; installId?: string }
   sendFeedback(kind: FeedbackKind, message: string): void
@@ -306,6 +322,10 @@ export interface EventMap {
   'agent-item': { chatId: string; item: AgentItem }
   // Entwurf öffnen oder etwas zeigen, ausgelöst vom Agenten
   'agent-action': AgentAction
+  // Geänderte Einträge und Typen (Experiment workLab), von Hand, vom Agenten oder über MCP
+  items: ItemsUpdate
+  // Neuer Letzter Kontakt je Person
+  'item-contacts': Record<string, LastContact>
   // Klick auf einen Anhang in der Chat-Ansicht einer Mail (MAIL_FILE_LINK)
   'mail-file-link': string
   // Entfernen oder Backspace, während der Fokus im Mailtext (iframe) steht

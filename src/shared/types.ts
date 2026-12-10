@@ -813,6 +813,9 @@ export interface AppSettings {
   mailChatLab?: boolean
   // Experiment: Agent in der Seitenleiste (⌘J) über Claude Code. Fehlt: aus, kein Knopf, keine Leiste.
   agentLab?: boolean
+  // Experiment: Aufgaben, Projekte, Personen und eigene Datenbanken (⌘8), lokal im Datenordner, mit
+  // Werkzeugen für Agent und MCP. Fehlt: aus, kein Eintrag in der Leiste, keine Werkzeuge.
+  workLab?: boolean
   // Signaturen in Mails zusätzlich mit Apple Intelligence (auf dem Gerät) suchen, nur mit mailChatLab.
   // Fehlt: an.
   mailSignatureModel?: boolean
@@ -880,6 +883,8 @@ export interface NavigateRequest {
   conversationId?: string
   teamId?: string
   messageId?: string
+  // Antwort im Kanal: der Beitrag, dessen Thread aufgeht
+  threadId?: string
   // Mit view 'mail': diese Mail im Posteingang öffnen
   mailId?: string
 }
@@ -887,7 +892,7 @@ export interface NavigateRequest {
 // Was im Hauptfenster offen war. Der Hauptprozess hebt es auf, wenn er ein verstecktes Hauptfenster
 // freigibt (src/main/main-window.ts), und die neue Oberfläche macht dort weiter.
 export interface SavedNav {
-  view: 'activity' | 'chat' | 'teams' | 'mail' | 'calendar' | 'calls' | 'files' | 'agent'
+  view: 'activity' | 'chat' | 'teams' | 'mail' | 'calendar' | 'calls' | 'files' | 'agent' | 'work'
   currentAccountId?: string
   selection: Record<string, { chatId?: string; newChat?: boolean; teamId?: string; channelId?: string; activityId?: string }>
 }

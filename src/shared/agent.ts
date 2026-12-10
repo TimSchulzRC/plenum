@@ -165,7 +165,12 @@ export interface AgentLinkChat {
   account: string
   id: string
 }
-export type AgentLink = AgentLinkMail | AgentLinkChat
+// Aufgabe, Projekt, Person oder Eintrag einer eigenen Datenbank (Experiment workLab)
+export interface AgentLinkItem {
+  kind: 'item'
+  id: string
+}
+export type AgentLink = AgentLinkMail | AgentLinkChat | AgentLinkItem
 
 // Name, unter dem Plenums Werkzeuge beim Agenten hängen (mcp__plenum__get_mail …)
 // Claude Code installieren, wie es Anthropic für das Betriebssystem beschreibt. Das erste ist der Weg,
@@ -192,12 +197,22 @@ export const AGENT_SERVER = 'plenum'
 // ---------- Links ----------
 
 // plenum://mail/<konto>/<id> und plenum://chat/<konto>/<id>. Der Agent setzt sie als Quellen in seine
-// Antworten, ein Klick öffnet die Mail oder den Chat in der App.
+// Antworten, ein Klick öffnet die Mail oder den Chat in der App. Einträge: plenum://item/<id>.
 export function agentLink(link: AgentLink): string {
+  if (link.kind === 'item') return `plenum://item/${encodeURIComponent(link.id)}`
   return `plenum://${link.kind}/${encodeURIComponent(link.account)}/${encodeURIComponent(link.id)}`
 }
 
 export function parseAgentLink(href: string): AgentLink | null {
+  const item = href.trim().match(/^plenum:\/\/item\/([^/?#]+)$/i)
+  if (item) {
+    try {
+      const id = decodeURIComponent(item[1])
+      return id ? { kind: 'item', id } : null
+    } catch {
+      return null
+    }
+  }
   const m = href.trim().match(/^plenum:\/\/(mail|chat)\/([^/?#]+)\/([^?#]+)$/i)
   if (!m) return null
   try {
@@ -278,6 +293,10 @@ const SAFE_BUILTIN = new Set([
 
 // Plenums Werkzeuge, die etwas ändern. Alle anderen lesen nur oder öffnen einen Entwurf in der App.
 const PLENUM_WRITES = new Set(['set_out_of_office'])
+// Plenums Werkzeuge, die nur Plenums eigene Daten ändern (Aufgaben, Projekte, Personen, Datenbanken).
+// Nichts geht nach außen und alles lässt sich zurückholen, trotzdem laufen sie nicht ungefragt: Im Modus
+// auto prüft sie der Klassifikator von Claude Code, im Modus ask fragt Plenum.
+export const PLENUM_LOCAL_WRITES = new Set(['create_item', 'update_item', 'delete_item', 'restore_item', 'create_database', 'update_database'])
 
 export interface ToolName {
   // undefined: eingebautes Werkzeug von Claude Code
@@ -288,7 +307,7 @@ export interface ToolName {
 // Plenums Werkzeuge, die in jedem Modus ohne Rückfrage und ohne Klassifikator laufen: Sie lesen nur oder
 // öffnen einen Entwurf, den der Nutzer selbst sendet
 export function plenumAllowedTools(names: readonly string[]): string[] {
-  return names.filter((n) => !PLENUM_WRITES.has(n)).map((n) => `mcp__${AGENT_SERVER}__${n}`)
+  return names.filter((n) => !PLENUM_WRITES.has(n) && !PLENUM_LOCAL_WRITES.has(n)).map((n) => `mcp__${AGENT_SERVER}__${n}`)
 }
 
 export function splitToolName(tool: string): ToolName {
@@ -300,7 +319,7 @@ export function splitToolName(tool: string): ToolName {
 export function toolNeedsPermission(tool: string): boolean {
   const { server, name } = splitToolName(tool)
   if (!server) return !SAFE_BUILTIN.has(name)
-  if (server === AGENT_SERVER) return PLENUM_WRITES.has(name)
+  if (server === AGENT_SERVER) return PLENUM_WRITES.has(name) || PLENUM_LOCAL_WRITES.has(name)
   return true
 }
 
@@ -325,7 +344,17 @@ const PLENUM_LABELS: Record<string, () => string> = {
   set_out_of_office: () => t('Abwesenheit ändern'),
   draft_mail: () => t('Mail-Entwurf geöffnet'),
   draft_chat_message: () => t('Chat-Entwurf geöffnet'),
-  open_in_plenum: () => t('In Plenum geöffnet')
+  open_in_plenum: () => t('In Plenum geöffnet'),
+  list_databases: () => t('Datenbanken abgefragt'),
+  search_items: () => t('Einträge gesucht'),
+  get_item: () => t('Eintrag gelesen'),
+  create_item: () => t('Eintrag anlegen'),
+  update_item: () => t('Eintrag ändern'),
+  delete_item: () => t('Eintrag löschen'),
+  restore_item: () => t('Eintrag wiederherstellen'),
+  create_database: () => t('Datenbank anlegen'),
+  update_database: () => t('Datenbank ändern'),
+  get_changes: () => t('Änderungen abgefragt')
 }
 
 const BUILTIN_LABELS: Record<string, () => string> = {

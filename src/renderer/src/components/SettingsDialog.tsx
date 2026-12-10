@@ -524,6 +524,15 @@ function LabsPage(): JSX.Element | null {
         <Switch checked={!!settings.agentLab} onChange={(_e, d) => set({ agentLab: d.checked })} />
       </div>
       {settings.agentLab && <AgentLabStatus />}
+      <div className="row">
+        <div className="grow">
+          {t('Aufgaben, Projekte und Personen')}
+          <div className="hint">
+            {t('Eigene Aufgaben mit Heute-Ansicht, Projekte, Personen und eigene Datenbanken, auch aus Mails und Chats. Alles bleibt auf diesem Rechner. Agent und MCP können sie lesen und ändern.')}
+          </div>
+        </div>
+        <Switch checked={!!settings.workLab} onChange={(_e, d) => set({ workLab: d.checked })} />
+      </div>
     </section>
   )
 }

@@ -22,6 +22,8 @@ import { CalendarView } from './views/CalendarView'
 import { CallsView } from './views/CallsView'
 import { FilesView } from './views/FilesView'
 import { AgentView } from './views/AgentView'
+import { WorkOverlays, WorkView } from './views/WorkView'
+import { initItems, useWorkLab } from './lib/items'
 import { MailView } from './views/MailView'
 import { ChatView } from './views/ChatView'
 import { TeamsView } from './views/TeamsView'
@@ -31,8 +33,15 @@ import { initAgent, toggleAgent, useAgentLab } from './lib/agent'
 
 initStore()
 initAgent()
+initItems()
 
-const KEYS: Record<string, View> = { '1': 'activity', '2': 'chat', '3': 'mail', '4': 'calendar', '5': 'calls', '6': 'files', '7': 'agent' }
+const KEYS: Record<string, View> = { '1': 'activity', '2': 'chat', '3': 'mail', '4': 'calendar', '5': 'calls', '6': 'files', '7': 'agent', '8': 'work' }
+
+// Seiten, die es nur mit einem Experiment gibt
+function labOff(view: View): boolean {
+  const s = useStore.getState().settings
+  return (view === 'agent' && !s?.agentLab) || (view === 'work' && !s?.workLab)
+}
 
 // Der iCloud-Dialog steht außerhalb, damit er offen bleibt, wenn der Willkommensbildschirm mit dem
 // ersten Konto der normalen Ansicht weicht
@@ -49,8 +58,9 @@ function MainContent(): JSX.Element {
   const accounts = useStore((s) => s.accounts)
   const icloud = useStore((s) => s.icloudAccounts)
   const agentLab = useAgentLab()
-  // Ohne das Experiment gibt es die Seite des Agenten nicht, etwa nach dem Ausschalten auf dieser Seite
-  const view = useStore((s) => (s.view === 'agent' && !s.settings?.agentLab ? 'chat' : s.view))
+  const workLab = useWorkLab()
+  // Ohne das Experiment gibt es die Seite nicht, etwa nach dem Ausschalten auf dieser Seite
+  const view = useStore((s) => ((s.view === 'agent' && !s.settings?.agentLab) || (s.view === 'work' && !s.settings?.workLab) ? 'chat' : s.view))
   const settingsLoaded = useStore((s) => !!s.settings)
   const { snapshot } = useCurrent()
   const current = useStore((s) => s.currentAccountId)
@@ -58,7 +68,7 @@ function MainContent(): JSX.Element {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (!mod(e)) return
-      if (KEYS[e.key] && !e.shiftKey && (KEYS[e.key] !== 'agent' || useStore.getState().settings?.agentLab)) {
+      if (KEYS[e.key] && !e.shiftKey && !labOff(KEYS[e.key])) {
         e.preventDefault()
         useStore.getState().setView(KEYS[e.key])
         track('keyboard_shortcut', { shortcut: `cmd+${e.key}` })
@@ -87,9 +97,10 @@ function MainContent(): JSX.Element {
   }, [])
 
   const onAgentPage = useStore((s) => s.view === 'agent')
+  const onWorkPage = useStore((s) => s.view === 'work')
   useEffect(() => {
-    if (settingsLoaded && onAgentPage && !agentLab) useStore.setState({ view: 'chat' })
-  }, [settingsLoaded, onAgentPage, agentLab])
+    if (settingsLoaded && ((onAgentPage && !agentLab) || (onWorkPage && !workLab))) useStore.setState({ view: 'chat' })
+  }, [settingsLoaded, onAgentPage, agentLab, onWorkPage, workLab])
 
   if (!settingsLoaded) return <div className="app" />
 
@@ -101,6 +112,7 @@ function MainContent(): JSX.Element {
   let content: JSX.Element
   if (view === 'mail') content = <MailView />
   else if (view === 'agent') content = <AgentView />
+  else if (view === 'work') content = <WorkView />
   else if (view === 'calendar' && allAccounts) content = <CalendarView />
   // Nur iCloud: Chats, Teams, Dateien, Aktivität und Anrufe gibt es dort nicht
   else if (accounts.length === 0) content = <NoMicrosoft />
@@ -140,6 +152,7 @@ function MainContent(): JSX.Element {
       <ImageViewer />
       <FileViewer />
       <SettingsDialog />
+      {workLab && <WorkOverlays />}
     </div>
   )
 }

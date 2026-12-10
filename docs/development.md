@@ -52,6 +52,7 @@ node scripts/readme-screenshots.mjs
 - **Calls** (`src/main/calls.ts`, `src/main/calling/`): signalling and media run in the app, without a Teams web app. Notes on the protocol are in [research/teams-calls.md](research/teams-calls.md).
 - **Interface** (`src/renderer/`): React with Fluent UI. Main window, call window, pop-out windows for single videos, ringing window.
 - **MCP server** (`src/main/mcp/`): HTTP server on 127.0.0.1 with JSON-RPC following MCP (Streamable HTTP, without SSE). `tools.ts` has the read-only tools, `source.ts` connects them to the accounts. Settings and the key are in `mcp.json` in the data folder. In dev the server uses port 47312.
+- **Tasks, projects, people and companies** (`src/shared/items/`, `src/main/items/`, `src/renderer/src/components/work/`): the model, value checks and changes are pure functions in `shared/items` (`ops.ts`, `values.ts`, `query.ts`, `companies.ts` for matching people to companies by domain). `main/items/service.ts` applies them and logs each change, `store.ts` writes `items/` in the data folder, `tools.ts` has the agent and MCP tools. See [tasks.md](tasks.md).
 - **Translations** (`src/shared/i18n/`): the German text in the source is the key, English lives in `en/`. A missing translation is a type error.
 
 ## More

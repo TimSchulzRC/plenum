@@ -11,7 +11,8 @@ import {
   Important16Filled,
   TextQuote20Regular,
   EmojiAdd20Regular,
-  ChatMultiple20Regular
+  ChatMultiple20Regular,
+  TaskListAdd20Regular
 } from '@fluentui/react-icons'
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { intlLocale, t, uses12Hours } from '@shared/i18n'
@@ -25,6 +26,8 @@ import { ReactionPicker } from './EmojiPicker'
 import { FileIcon } from './FileIcon'
 import { openAttachment, openLink } from './FileViewer'
 import { openImage } from './ImageViewer'
+import { chatContext, taskFromMessage, useWorkLab } from '../lib/items'
+import { flashMessage, messageRow } from '../lib/focus-message'
 
 interface Props {
   msg: Message
@@ -152,14 +155,8 @@ export function startsGroup(prev: Message | undefined, m: Message): boolean {
 
 // Zur zitierten Nachricht springen und sie kurz hervorheben
 function jumpToMessage(id: string): void {
-  if (!id) return
-  const row = document.querySelector<HTMLElement>(`.msg-row[data-mid="${CSS.escape(id)}"]`)
-  if (!row) return
-  row.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  row.classList.remove('flash')
-  void row.offsetWidth
-  row.classList.add('flash')
-  setTimeout(() => row.classList.remove('flash'), 1600)
+  const row = id ? messageRow(document, id) : null
+  if (row) flashMessage(row)
 }
 
 // Leiste über der Nachricht. Wird so verschoben, dass sie im sichtbaren Chatbereich bleibt:
@@ -209,6 +206,7 @@ export const MessageItem = memo(function MessageItem({ msg, accountId, myMri, my
   const [hover, setHover] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const workLab = useWorkLab()
   if (msg.kind === 'system') {
     return msg.systemText ? <div className="msg-system">{msg.systemText}</div> : null
   }
@@ -358,6 +356,11 @@ export const MessageItem = memo(function MessageItem({ msg, accountId, myMri, my
                     <MenuItem icon={<Copy20Regular />} onClick={() => void navigator.clipboard.writeText(msg.text)}>
                       {t('Text kopieren')}
                     </MenuItem>
+                    {workLab && (
+                      <MenuItem icon={<TaskListAdd20Regular />} onClick={() => taskFromMessage(accountId, msg, chatContext(accountId, msg.conversationId))}>
+                        {t('Aufgabe erstellen')}
+                      </MenuItem>
+                    )}
                     {canEdit && (
                       <MenuItem icon={<Edit20Regular />} onClick={() => onEdit(msg)}>
                         {t('Bearbeiten')}

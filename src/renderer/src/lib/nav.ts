@@ -3,8 +3,9 @@
 // (shared/accounts primaryAccountId).
 import type { NavigateRequest, Team } from '@shared/types'
 
-// agent: eigene Seite des Agenten, nur mit dem Experiment agentLab
-export type View = 'activity' | 'chat' | 'teams' | 'mail' | 'calendar' | 'calls' | 'files' | 'agent'
+// agent: eigene Seite des Agenten, nur mit dem Experiment agentLab. work: Aufgaben, Projekte und Personen,
+// nur mit dem Experiment workLab.
+export type View = 'activity' | 'chat' | 'teams' | 'mail' | 'calendar' | 'calls' | 'files' | 'agent' | 'work'
 
 export interface Selection {
   chatId?: string
@@ -12,7 +13,10 @@ export interface Selection {
   teamId?: string
   channelId?: string
   activityId?: string
+  // Einmal zu dieser Nachricht springen (Mitteilung, Aktivität, Quelle einer Aufgabe). Bei einer
+  // Antwort im Kanal geht der Thread focusThreadId auf, falls die Antwort nicht in der Vorschau steht.
   focusMessageId?: string
+  focusThreadId?: string
 }
 
 export interface NavEntry {
@@ -40,11 +44,19 @@ export function currentEntry(s: NavState): NavEntry {
 export function openIn(s: NavState, accountId: string, sel: Selection, view?: View): Partial<NavState> {
   return {
     currentAccountId: accountId,
-    selection: { ...s.selection, [accountId]: { ...(s.selection[accountId] ?? {}), ...sel } },
+    // Der Sprung zu einer Nachricht gilt nur für das Öffnen, das ihn mitbringt
+    selection: { ...s.selection, [accountId]: { ...withoutFocus(s.selection[accountId] ?? {}), ...sel } },
     view: view ?? s.view,
     back: [...s.back.slice(-HISTORY), currentEntry(s)],
     forward: []
   }
+}
+
+export function withoutFocus(sel: Selection): Selection {
+  const out = { ...sel }
+  delete out.focusMessageId
+  delete out.focusThreadId
+  return out
 }
 
 export function goBack(s: NavState): Partial<NavState> | null {
@@ -89,7 +101,7 @@ export function navigateAction(n: NavigateRequest, accounts: { id: string }[], t
     return {
       kind: 'open',
       accountId: n.accountId,
-      sel: { chatId: undefined, newChat: false, teamId: team?.id ?? n.teamId, channelId: n.conversationId, focusMessageId: n.messageId },
+      sel: { chatId: undefined, newChat: false, teamId: team?.id ?? n.teamId, channelId: n.conversationId, focusMessageId: n.messageId, focusThreadId: n.threadId },
       view: 'chat'
     }
   }

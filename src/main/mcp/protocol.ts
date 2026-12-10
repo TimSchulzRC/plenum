@@ -10,14 +10,23 @@ export interface ToolResult {
   isError?: boolean
 }
 
+// Wer ein Werkzeug aufruft: der Agent in der App (inApp) oder ein Client über HTTP mit dem Namen aus
+// seiner Anmeldung (clientInfo.name in initialize, über die Mcp-Session-Id zugeordnet)
+export interface CallContext {
+  client?: string
+  inApp?: boolean
+}
+
 export interface ToolDef {
   name: string
   title: string
   description: string
   inputSchema: Record<string, unknown>
-  // Ändert etwas (die Abwesenheit). Alle anderen Werkzeuge lesen nur.
+  // Ändert etwas: nach außen (die Abwesenheit) oder nur in Plenums eigenen Daten (local). Alle anderen lesen nur.
   writes?: boolean
-  run(args: Record<string, unknown>): Promise<ToolResult | unknown>
+  // Schreibt nur lokal und lässt sich rückgängig machen (Aufgaben, Projekte, Personen)
+  local?: boolean
+  run(args: Record<string, unknown>, ctx?: CallContext): Promise<ToolResult | unknown>
 }
 
 // Fehler mit einer Meldung, die so an den Agenten geht (z. B. „Konto nicht gefunden“), ohne Log-Eintrag.
@@ -39,7 +48,8 @@ export interface ServerMeta {
   name: string
   title: string
   version: string
-  instructions: string
+  // Kann sich zur Laufzeit ändern (Werkzeuge hinter einem Experiment)
+  instructions: string | (() => string)
 }
 
 function isToolResult(v: unknown): v is ToolResult {
@@ -48,30 +58,31 @@ function isToolResult(v: unknown): v is ToolResult {
 
 export class McpProtocol {
   private readonly meta: ServerMeta
-  private readonly tools: ToolDef[]
+  private readonly tools: () => ToolDef[]
   private readonly onError: (tool: string, err: Error) => void
 
-  constructor(meta: ServerMeta, tools: ToolDef[], onError: (tool: string, err: Error) => void = () => undefined) {
+  // tools als Funktion: Die Liste kann sich ändern (Experimente an oder aus)
+  constructor(meta: ServerMeta, tools: ToolDef[] | (() => ToolDef[]), onError: (tool: string, err: Error) => void = () => undefined) {
     this.meta = meta
-    this.tools = tools
+    this.tools = typeof tools === 'function' ? tools : () => tools
     this.onError = onError
   }
 
   // Verarbeitet den Inhalt eines POST. null heißt: nur Benachrichtigungen, Antwort 202 ohne Inhalt.
-  async handle(body: unknown): Promise<RpcResponse | RpcResponse[] | null> {
+  async handle(body: unknown, ctx: CallContext = {}): Promise<RpcResponse | RpcResponse[] | null> {
     if (Array.isArray(body)) {
       if (body.length === 0) return this.error(null, -32600, 'Leere Anfrage')
-      const out = (await Promise.all(body.map((b) => this.one(b)))).filter((r): r is RpcResponse => r !== null)
+      const out = (await Promise.all(body.map((b) => this.one(b, ctx)))).filter((r): r is RpcResponse => r !== null)
       return out.length ? out : null
     }
-    return this.one(body)
+    return this.one(body, ctx)
   }
 
   private error(id: RpcResponse['id'], code: number, message: string): RpcResponse {
     return { jsonrpc: '2.0', id, error: { code, message } }
   }
 
-  private async one(raw: unknown): Promise<RpcResponse | null> {
+  private async one(raw: unknown, ctx: CallContext): Promise<RpcResponse | null> {
     if (!raw || typeof raw !== 'object') return this.error(null, -32600, 'Ungültige Anfrage')
     const req = raw as RpcRequest
     // Antworten des Clients auf Anfragen des Servers gibt es hier nicht, sie werden ignoriert.
@@ -80,14 +91,14 @@ export class McpProtocol {
     if (req.id === undefined) return null
     const id = req.id
     try {
-      return { jsonrpc: '2.0', id, result: await this.dispatch(req.method, req.params ?? {}) }
+      return { jsonrpc: '2.0', id, result: await this.dispatch(req.method, req.params ?? {}, ctx) }
     } catch (e) {
       if (e instanceof RpcError) return this.error(id, e.code, e.message)
       return this.error(id, -32603, (e as Error).message || 'Interner Fehler')
     }
   }
 
-  private async dispatch(method: string, params: Record<string, unknown>): Promise<unknown> {
+  private async dispatch(method: string, params: Record<string, unknown>, ctx: CallContext): Promise<unknown> {
     switch (method) {
       case 'initialize': {
         const asked = String(params.protocolVersion ?? '')
@@ -95,29 +106,30 @@ export class McpProtocol {
           protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: this.meta.name, title: this.meta.title, version: this.meta.version },
-          instructions: this.meta.instructions
+          instructions: typeof this.meta.instructions === 'function' ? this.meta.instructions() : this.meta.instructions
         }
       }
       case 'ping':
         return {}
       case 'tools/list':
         return {
-          tools: this.tools.map((t) => ({
+          tools: this.tools().map((t) => ({
             name: t.name,
             title: t.title,
             description: t.description,
             inputSchema: t.inputSchema,
-            // Fast alle Werkzeuge lesen nur. Das schreibende (Abwesenheit) ersetzt gespeicherte Antworttexte.
-            annotations: { title: t.title, readOnlyHint: !t.writes, destructiveHint: !!t.writes, idempotentHint: !t.writes, openWorldHint: true }
+            // Die meisten Werkzeuge lesen nur. Die Abwesenheit ersetzt gespeicherte Antworttexte. Lokale Änderungen
+            // (Aufgaben & Co.) bleiben in Plenum und lassen sich wiederherstellen.
+            annotations: { title: t.title, readOnlyHint: !t.writes, destructiveHint: !!t.writes && !t.local, idempotentHint: !t.writes, openWorldHint: !t.local }
           }))
         }
       case 'tools/call': {
         const name = String(params.name ?? '')
-        const tool = this.tools.find((t) => t.name === name)
+        const tool = this.tools().find((t) => t.name === name)
         if (!tool) throw new RpcError(-32602, `Unbekanntes Werkzeug: ${name}`)
         const args = params.arguments && typeof params.arguments === 'object' ? (params.arguments as Record<string, unknown>) : {}
         try {
-          const out = await tool.run(args)
+          const out = await tool.run(args, ctx)
           return isToolResult(out) ? out : { content: [{ type: 'text', text: JSON.stringify(out) }] }
         } catch (e) {
           if (!isExpectedError(e)) this.onError(name, e as Error)

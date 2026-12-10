@@ -14,7 +14,9 @@ import {
   Settings24Regular,
   Settings24Filled,
   Sparkle24Filled,
-  Sparkle24Regular
+  Sparkle24Regular,
+  TaskListSquareLtr24Filled,
+  TaskListSquareLtr24Regular
 } from '@fluentui/react-icons'
 import { Tooltip } from '@fluentui/react-components'
 import { useEffect, useMemo, type ComponentType } from 'react'
@@ -28,6 +30,7 @@ import { hoverIntent } from '../lib/cache'
 import { HOVER_DELAY } from '../lib/prefetch'
 import { shortcut } from '../lib/platform'
 import { useAgentLab } from '../lib/agent'
+import { useWorkLab } from '../lib/items'
 
 interface Item {
   view: View
@@ -45,7 +48,9 @@ const ITEMS: Item[] = [
   { view: 'calls', label: msg('Anrufe'), shortcut: '5', icon: Call24Regular, active: Call24Filled },
   { view: 'files', label: msg('Dateien'), shortcut: '6', icon: Folder24Regular, active: Folder24Filled },
   // Nur mit dem Experiment agentLab
-  { view: 'agent', label: msg('Agent'), shortcut: '7', icon: Sparkle24Regular, active: Sparkle24Filled }
+  { view: 'agent', label: msg('Agent'), shortcut: '7', icon: Sparkle24Regular, active: Sparkle24Filled },
+  // Nur mit dem Experiment workLab
+  { view: 'work', label: msg('Aufgaben'), shortcut: '8', icon: TaskListSquareLtr24Regular, active: TaskListSquareLtr24Filled }
 ]
 
 export function Rail(): JSX.Element {
@@ -53,6 +58,7 @@ export function Rail(): JSX.Element {
   const settingsOpen = useStore((s) => s.settingsPage !== null)
   const accounts = useStore((s) => s.accounts)
   const agentLab = useAgentLab()
+  const workLab = useWorkLab()
   useMailUnreadPolling()
   const mail = useMailUnread((s) => Object.values(s.counts).reduce((n, c) => n + c, 0))
   // Chatliste und Aktivität zeigen alle Konten, also zählen ihre Knöpfe auch alle
@@ -69,7 +75,7 @@ export function Rail(): JSX.Element {
   useEffect(() => warmOnHover.cancel, [warmOnHover])
   return (
     <nav className="rail">
-      {ITEMS.filter((it) => it.view !== 'agent' || agentLab).map((it) => {
+      {ITEMS.filter((it) => (it.view !== 'agent' || agentLab) && (it.view !== 'work' || workLab)).map((it) => {
         const active = view === it.view && !settingsOpen
         const Icon = active ? it.active : it.icon
         const badge = badges[it.view] ?? 0
