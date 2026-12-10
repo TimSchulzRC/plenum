@@ -524,7 +524,7 @@ export function MailView(): JSX.Element {
     if (!owner || !byId(owner)) return
     useComposeRequest.setState({ request: null })
     const r = composeRequest
-    const prefill = { to: r.to, cc: r.cc, subject: r.subject, html: r.html, text: r.text }
+    const prefill = { to: r.to, cc: r.cc, subject: r.subject, html: r.html, text: r.text, files: r.files }
     // Ersetzt ein offenes Formular. Dessen Entwurf bleibt unter „Entwürfe“.
     const show = (cid: string) => {
       ++draftRequest.current

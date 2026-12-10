@@ -1,8 +1,13 @@
 // Werkzeuge, die nur der Agent in der App hat: Entwürfe im Mail- oder Chat-Editor öffnen und Mails oder
 // Chats in der App zeigen. Gesendet wird nichts, der Nutzer prüft den Entwurf und schickt ihn selbst.
 // Ohne Electron-Abhängigkeiten, damit `pnpm test` sie prüft.
-import type { AgentAction } from '@shared/agent'
+import { constants } from 'node:fs'
+import { lstat, open, realpath } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { basename, extname, isAbsolute, join, sep } from 'node:path'
+import type { AgentAction, AgentFile } from '@shared/agent'
 import type { MailReplyKind } from '@shared/types'
+import { MAX_ATTACHMENT_BYTES } from '../engine/mail'
 import type { ToolDef } from '../mcp/protocol'
 import { accountFor, findMail, label, mailAccounts, ToolError, type McpAccount, type ToolDeps } from '../mcp/tools'
 
@@ -12,6 +17,90 @@ export interface AppToolDeps {
   primary?(): string | undefined
   // false: Es gibt kein Fenster, das den Entwurf zeigen könnte
   act(action: AgentAction): boolean
+  // Ordner, aus denen Anhänge kommen dürfen: Plenums Ablage für read_file und read_mail_attachment und der
+  // Arbeitsordner des Agenten. Alles andere muss der Agent erst dorthin kopieren, dann prüft Claude Code
+  // den Zugriff wie bei jedem anderen Befehl.
+  fileRoots?(): string[]
+}
+
+const MAX_FILES = 10
+
+const TYPES: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.txt': 'text/plain',
+  '.md': 'text/markdown',
+  '.csv': 'text/csv',
+  '.html': 'text/html',
+  '.json': 'application/json',
+  '.xml': 'application/xml',
+  '.zip': 'application/zip',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.ics': 'text/calendar',
+  '.eml': 'message/rfc822',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xls': 'application/vnd.ms-excel',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.ppt': 'application/vnd.ms-powerpoint',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+}
+
+// Echter Pfad einer erlaubten Wurzel. Nicht, wenn sie selbst ein Link ist oder jemand anderem gehört (etwa ein
+// vorab angelegter Ordner im geteilten /tmp), sonst wäre über sie alles Mögliche erlaubt.
+async function root(path: string): Promise<string | undefined> {
+  const st = await lstat(path).catch(() => undefined)
+  if (!st?.isDirectory() || (process.getuid && st.uid !== process.getuid())) return undefined
+  return realpath(path).catch(() => undefined)
+}
+
+// Liest höchstens MAX_ATTACHMENT_BYTES aus der schon geprüften Datei, ohne Links zu folgen und ohne an einer
+// Pipe zu hängen. Typ und Größe
+// am offenen Handle, damit ein Tausch oder Wachsen nach der Prüfung nichts ändert.
+async function readChecked(file: string, p: string): Promise<Buffer> {
+  const h = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)).catch(() => {
+    throw new ToolError(`${p}: nicht lesbar`)
+  })
+  try {
+    const info = await h.stat()
+    if (!info.isFile()) throw new ToolError(`${p}: keine Datei`)
+    const buf = Buffer.alloc(MAX_ATTACHMENT_BYTES + 1)
+    let n = 0
+    for (let r; n < buf.length && (r = await h.read(buf, n, buf.length - n, n)).bytesRead > 0; ) n += r.bytesRead
+    if (n > MAX_ATTACHMENT_BYTES) throw new ToolError(`${p}: größer als 3 MB, das kann Plenum nicht anhängen`)
+    if (!n) throw new ToolError(`${p}: Datei ist leer`)
+    return buf.subarray(0, n)
+  } finally {
+    await h.close()
+  }
+}
+
+// Liest die Anhänge für einen Entwurf. Nur aus den erlaubten Ordnern, Links aufgelöst, damit kein Umweg hinausführt.
+export async function readAttachments(v: unknown, roots: string[]): Promise<AgentFile[] | undefined> {
+  if (v == null) return undefined
+  const raw = Array.isArray(v) ? v : typeof v === 'string' ? [v] : null
+  if (!raw || raw.some((x) => typeof x !== 'string')) throw new ToolError('attachments muss eine Liste von Dateipfaden sein')
+  const paths = (raw as string[]).filter((x) => x.trim())
+  if (!paths.length) return undefined
+  if (paths.length > MAX_FILES) throw new ToolError(`Höchstens ${MAX_FILES} Anhänge je Entwurf`)
+  const allowed = (await Promise.all(roots.map(root))).filter((r): r is string => !!r)
+  const where = roots.join(' oder ')
+  const out: AgentFile[] = []
+  for (const p of paths) {
+    const full = p === '~' || p.startsWith('~/') ? join(homedir(), p.slice(1)) : p
+    if (!isAbsolute(full)) throw new ToolError(`${p}: bitte einen absoluten Pfad angeben`)
+    const file = await realpath(full).catch(() => undefined)
+    if (!file) throw new ToolError(`${p}: Datei nicht gefunden`)
+    if (!allowed.some((r) => file.startsWith(r + sep)))
+      throw new ToolError(`${p}: Anhänge nur aus ${where}. Andere Dateien erst in deinen Arbeitsordner kopieren.`)
+    const data = await readChecked(file, p)
+    out.push({ name: basename(full), contentType: TYPES[extname(full).toLowerCase()] ?? 'application/octet-stream', size: data.length, data: data.toString('base64') })
+  }
+  return out
 }
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
@@ -43,7 +132,7 @@ export function createAppTools(deps: AppToolDeps): ToolDef[] {
       name: 'draft_mail',
       title: 'Mail-Entwurf öffnen',
       description:
-        'Öffnet einen Mail-Entwurf im Editor von Plenum, im richtigen Konto. Für Antworten reply_to_message_id angeben (message_id aus get_mail, list_mail oder dem Kontext), dann setzt Plenum Empfänger, Betreff und den zitierten Verlauf wie beim Klick auf Antworten. Der Nutzer prüft und sendet selbst, das Werkzeug sendet nichts. Den Text als Markdown ohne Anrede-Platzhalter, ohne Signatur (die setzt Plenum) und ohne zitierten Verlauf schreiben.',
+        'Öffnet einen Mail-Entwurf im Editor von Plenum, im richtigen Konto. Für Antworten reply_to_message_id angeben (message_id aus get_mail, list_mail oder dem Kontext), dann setzt Plenum Empfänger, Betreff und den zitierten Verlauf wie beim Klick auf Antworten. Der Nutzer prüft und sendet selbst, das Werkzeug sendet nichts. Den Text als Markdown ohne Anrede-Platzhalter, ohne Signatur (die setzt Plenum) und ohne zitierten Verlauf schreiben. Anhänge als lokale Dateipfade in attachments: saved_to aus read_mail_attachment oder read_file, oder Dateien in deinem Arbeitsordner. Je Datei höchstens 3 MB.',
       inputSchema: schema(
         {
           body: { type: 'string', description: 'Text der Mail als Markdown (Absätze, Listen, **fett**)' },
@@ -52,7 +141,12 @@ export function createAppTools(deps: AppToolDeps): ToolDef[] {
           account: { type: 'string', description: 'Absenderkonto (E-Mail-Adresse oder id). Bei Antworten das Konto der Mail.' },
           to: { type: 'array', items: { type: 'string' }, description: 'Empfänger als E-Mail-Adressen. Bei Antworten nur angeben, um die Vorgabe zu ersetzen.' },
           cc: { type: 'array', items: { type: 'string' }, description: 'Cc als E-Mail-Adressen. Bei Antworten nur angeben, um die Vorgabe zu ersetzen.' },
-          subject: { type: 'string', description: 'Betreff einer neuen Mail. Antworten behalten den Betreff der Mail.' }
+          subject: { type: 'string', description: 'Betreff einer neuen Mail. Antworten behalten den Betreff der Mail.' },
+          attachments: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Absolute Pfade der Dateien, die an den Entwurf sollen: saved_to aus read_mail_attachment oder read_file, oder Dateien in deinem Arbeitsordner. Andere Dateien erst dorthin kopieren.'
+          }
         },
         ['body']
       ),
@@ -62,19 +156,21 @@ export function createAppTools(deps: AppToolDeps): ToolDef[] {
         const to = list(args.to, 'to')
         const cc = list(args.cc, 'cc')
         const replyId = str(args.reply_to_message_id)
+        if (!replyId && !to?.length && !cc?.length) throw new ToolError('Eine neue Mail braucht to oder cc')
+        const files = await readAttachments(args.attachments, deps.fileRoots?.() ?? [])
+        const attached = files?.length ? { attachments: files.map((f) => f.name) } : {}
         if (replyId) {
           const kind = KINDS.includes(args.reply_kind as MailReplyKind) ? (args.reply_kind as MailReplyKind) : 'reply'
           const { a, value: m } = await findMail(toolDeps, args.account, (x) => x.mail(replyId))
-          act({ kind: 'mail-draft', accountId: a.id, reply: { mailId: m.id, kind }, to, cc, markdown: body })
-          return { opened: true, account: label(a), reply_kind: kind, subject: m.subject, note: 'Der Entwurf ist in Plenum offen. Der Nutzer prüft und sendet ihn selbst.' }
+          act({ kind: 'mail-draft', accountId: a.id, reply: { mailId: m.id, kind }, to, cc, markdown: body, ...(files ? { files } : {}) })
+          return { opened: true, account: label(a), reply_kind: kind, subject: m.subject, ...attached, note: 'Der Entwurf ist in Plenum offen. Der Nutzer prüft und sendet ihn selbst.' }
         }
-        if (!to?.length && !cc?.length) throw new ToolError('Eine neue Mail braucht to oder cc')
         const { ready } = mailAccounts(toolDeps, args.account)
         // Ohne Angabe das Hauptkonto wie beim Verfassen von Hand, sonst das erste ohne übergeordnetes Konto
         const primary = deps.primary?.()
         const a = str(args.account) ? ready[0] : (ready.find((x) => x.id === primary) ?? ready.find((x) => !x.info().parentId) ?? ready[0])
-        act({ kind: 'mail-draft', accountId: a.id, to, cc, subject: str(args.subject), markdown: body })
-        return { opened: true, account: label(a), note: 'Der Entwurf ist in Plenum offen. Der Nutzer prüft und sendet ihn selbst.' }
+        act({ kind: 'mail-draft', accountId: a.id, to, cc, subject: str(args.subject), markdown: body, ...(files ? { files } : {}) })
+        return { opened: true, account: label(a), ...attached, note: 'Der Entwurf ist in Plenum offen. Der Nutzer prüft und sendet ihn selbst.' }
       }
     },
     {

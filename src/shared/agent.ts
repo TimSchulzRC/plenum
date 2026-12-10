@@ -129,6 +129,14 @@ export interface AgentChat extends AgentChatSummary {
 
 export type AgentPermissionAnswer = 'allow' | 'deny'
 
+// Datei für einen Entwurf, der Inhalt als Base64
+export interface AgentFile {
+  name: string
+  contentType: string
+  size: number
+  data: string
+}
+
 // Was der Agent in der App auslöst. Nichts davon sendet: Der Nutzer prüft den Entwurf und schickt ihn selbst.
 export type AgentAction =
   | {
@@ -140,6 +148,8 @@ export type AgentAction =
       subject?: string
       // Text als Markdown, die Oberfläche macht daraus die Formatierung des Editors
       markdown: string
+      // Anhänge, schon gelesen und geprüft
+      files?: AgentFile[]
     }
   | { kind: 'chat-draft'; accountId: string; conversationId: string; markdown: string }
   | { kind: 'open'; target: AgentLink }

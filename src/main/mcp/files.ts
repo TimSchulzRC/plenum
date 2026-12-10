@@ -4,9 +4,11 @@ import { join } from 'node:path'
 
 // Dateien, die read_file lädt, landen im Temp-Ordner des Systems, je Abruf in einem eigenen Unterordner.
 // So kann der Agent sie mit seinen eigenen Werkzeugen lesen (PDF, Office, Bilder).
+export const mcpFilesDir = (): string => join(app.getPath('temp'), 'Plenum MCP')
+
 export async function saveMcpFile(name: string, data: Uint8Array): Promise<string> {
   const safe = name.replace(/[^\p{L}\p{N} ._()-]/gu, '_').replace(/^\.+/, '').slice(0, 150) || 'datei'
-  const base = join(app.getPath('temp'), 'Plenum MCP')
+  const base = mcpFilesDir()
   await mkdir(base, { recursive: true, mode: 0o700 })
   const dir = await mkdtemp(join(base, 'datei-'))
   const path = join(dir, safe)

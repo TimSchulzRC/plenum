@@ -141,3 +141,12 @@ test('Entwurf des Agenten: Vorgaben ersetzen Empfänger, die Antwort behält Bet
   assert.equal(fresh.subject, 'Neu')
   assert.equal(getCompose(startCompose({ kind: 'new', accountId: 'a' }))!.touched, false)
 })
+
+test('Entwurf des Agenten mit Anhängen: Die Dateien gehen beim ersten Speichern an den Entwurf', () => {
+  const file = { name: 'Angebot.pdf', contentType: 'application/pdf', size: 3, data: 'JVBE' }
+  const d = getCompose(startCompose({ kind: 'new', accountId: 'a', prefill: { to: ['kim@fabrikam.example'], html: '<p>Anbei.</p>', text: 'Anbei.', files: [file] } }))!
+  assert.equal(d.files.length, 1)
+  assert.equal(d.files[0].name, 'Angebot.pdf')
+  assert.ok(d.files[0].key)
+  assert.deepEqual(attachmentPlan(d, []).add, [{ key: d.files[0].key, name: 'Angebot.pdf', contentType: 'application/pdf', data: 'JVBE' }])
+})
