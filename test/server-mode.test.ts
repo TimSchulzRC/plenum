@@ -56,7 +56,7 @@ function fakeDeps() {
     removeAccount: async (id) => void calls.push(`remove ${id}`),
     abandonSignIn: (id) => {
       calls.push(`abandon ${id}`)
-      return true
+      return 'removed'
     },
     tenants: async () => [
       { tenantId: '22222222-2222-2222-2222-222222222222', tenantName: 'Partner GmbH', guest: true, current: false, hidden: false },

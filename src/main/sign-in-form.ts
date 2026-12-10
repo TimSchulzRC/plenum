@@ -18,7 +18,7 @@ const MAX_ITEMS = 30
 // Seite wohl auf eine Eingabe und erscheint trotzdem.
 const PENDING_MAX = 4000
 // Nach Enter: so oft nachsehen, ob der Wächter die Taste durchgelassen hat
-const ENTER_POLLS = 10
+const ENTER_WAIT = 1000
 const ENTER_POLL = 100
 // So lange bleibt der Wächter für Enter höchstens
 const GUARD_MAX = 10_000
@@ -128,8 +128,8 @@ type FieldRef = { ref: string; label: string; secret: boolean }
 // Trägt die Werte ein und drückt den Knopf, in einem Aufruf. Feld für Feld wie beim Tippen: Wert über den Setter
 // des Prototyps, dann input/change, damit Knockout und React ihn übernehmen. Die Ereignisse lassen Code der Seite
 // laufen, deshalb prüft das Skript Dokument, Element, Beschriftung und Typ vor jedem Feld und den Knopf direkt vor
-// dem Klick. Leert die Seite dabei einen eingetragenen Wert, bekommt das Feld ihn noch einmal. Bleibt er leer, oder
-// leert sie ein Feld, dessen Wert die Antwort behalten wollte (keep), schickt das Skript nichts ab. Ohne Knopf
+// dem Klick. Leert oder ersetzt die Seite dabei einen eingetragenen Wert, bekommt das Feld ihn noch einmal. Stimmt er
+// dann nicht, oder leert sie ein Feld, dessen Wert die Antwort behalten wollte (keep), schickt das Skript nichts ab. Ohne Knopf
 // bekommt das Feld enter den Fokus für Enter, und S.verify prüft alle Werte noch einmal, wenn die Taste ankommt.
 export const fillScript = (doc: string, fields: FillField[], keep: FieldRef[], action?: Target, enter?: Target): string => `((doc, fields, keep, action, enter) => {${COMMON}
   if (S.doc !== doc) return 'stale'
@@ -158,13 +158,16 @@ export const fillScript = (doc: string, fields: FillField[], keep: FieldRef[], a
     el.dispatchEvent(new Event('change', { bubbles: true }))
   }
   const same = (i) => field(fields[i]) === targets[i]
-  const kept = (i) => fields[i].value === '' || targets[i].value !== ''
+  // Die Seite darf den Wert umformatieren (Leerzeichen, Bindestriche, Klammern, Groß- und Kleinschreibung), aber
+  // nicht leeren oder durch einen anderen ersetzen
+  const norm = (v) => String(v).replace(/[\\s\\-().]/g, '').toLowerCase()
+  const holds = (i) => norm(targets[i].value) === norm(fields[i].value)
   for (let i = 0; i < targets.length; i++) {
     if (!same(i)) return 'stale'
     put(i)
   }
-  for (let i = 0; i < targets.length; i++) if (same(i) && !kept(i)) put(i)
-  const verify = () => targets.every((_, i) => same(i) && kept(i)) && keep.every((k, i) => field(k) === held[i] && held[i].value !== '')
+  for (let i = 0; i < targets.length; i++) if (same(i) && !holds(i)) put(i)
+  const verify = () => targets.every((_, i) => same(i) && holds(i)) && keep.every((k, i) => field(k) === held[i] && held[i].value !== '')
   if (action) {
     const el = button()
     if (!el || !verify()) return 'stale'
@@ -183,7 +186,8 @@ export const fillScript = (doc: string, fields: FillField[], keep: FieldRef[], a
 // durch, bei keydown und bei keypress (damit schickt Chromium ab), und nur, solange die eingetragenen und
 // behaltenen Werte noch stehen (S.verify aus fillScript). Sonst schluckt er sie, statt einen anderen Knopf oder
 // Link auszulösen oder leere Felder abzuschicken. Er läuft vor den Handlern der Seite an Elementen und am Dokument.
-// S.enter sagt danach, ob die Taste durchging. Kommt sie nicht rechtzeitig, schluckt er sie auch später (expired).
+// S.enter sagt danach, ob die Taste durchging: armed, down (keydown durch), passed (keypress durch oder ohne keypress
+// losgelassen), blocked. Kommt sie nicht rechtzeitig, schluckt er sie auch später (expired).
 export const enterGuardScript = (doc: string, target: string): string => `((doc, target) => {${COMMON}
   const el = S.refs.get(target)
   if (S.doc !== doc || !el || document.activeElement !== el) return false
@@ -195,14 +199,15 @@ export const enterGuardScript = (doc: string, target: string): string => `((doc,
   const types = ['keydown', 'keypress', 'keyup']
   const guard = (e) => {
     if (e.key !== 'Enter') return
-    // Die Werte nur bei keydown: Danach reagiert schon die Seite selbst auf die Taste
-    const ok = e.target === el && document.activeElement === el && el.isConnected && (e.type !== 'keydown' || !verify || verify())
+    // Auch bei keypress: Ein keydown-Handler der Seite kann den Fokus verschieben oder Werte leeren
+    const ok = e.target === el && document.activeElement === el && el.isConnected && (!verify || verify())
     if (S.enter === 'expired' || (e.type !== 'keyup' && !ok)) blocked = true
     if (blocked) {
       S.enter = 'blocked'
       e.preventDefault()
       e.stopImmediatePropagation()
-    } else if (e.type === 'keydown') S.enter = 'passed'
+    } else if (e.type === 'keydown') S.enter = 'down'
+    else S.enter = 'passed'
     if (e.type === 'keyup') off()
   }
   const off = () => {
@@ -216,11 +221,11 @@ export const enterGuardScript = (doc: string, target: string): string => `((doc,
   return true
 })(${JSON.stringify(doc)}, ${JSON.stringify(target)})`
 
-// Was der Wächter mit der Taste gemacht hat: armed (noch nicht da), passed, blocked, gone (anderes Dokument).
-// expire: Ist sie noch nicht da, gilt sie als verworfen, und der Wächter schluckt sie, falls sie noch kommt.
+// Was der Wächter mit der Taste gemacht hat (S.enter) oder gone (anderes Dokument). expire: Ist sie noch nicht
+// ganz durch, gilt sie als verworfen, und der Wächter schluckt sie, falls sie noch kommt.
 const enterResultScript = (doc: string, expire = false): string => `((doc, expire) => {${COMMON}
   if (S.doc !== doc) return 'gone'
-  if (expire && S.enter === 'armed') S.enter = 'expired'
+  if (expire && (S.enter === 'armed' || S.enter === 'down')) S.enter = 'expired'
   return S.enter
 })(${JSON.stringify(doc)}, ${expire})`
 
@@ -328,13 +333,16 @@ export async function fillSignInForm(win: BrowserWindow, s: FormSubmit): Promise
   // gälte der Wächter dort nicht.
   if ((await run(wc, enterGuardScript(st.doc, last.ref))) !== true || win.isDestroyed() || wc.isLoading()) return 'stale'
   sendScreenInput(win, { type: 'key', key: 'Enter' })
-  for (let i = 0; i < ENTER_POLLS; i++) {
+  // Abgeschickt nur mit Antwort des Wächters (passed) oder einem neuen Dokument. Ohne Antwort zählt eine Seite, die
+  // gerade lädt, sonst nicht.
+  const end = Date.now() + ENTER_WAIT
+  for (;;) {
     await new Promise((r) => setTimeout(r, ENTER_POLL))
     if (win.isDestroyed()) return 'ok'
-    const r = await run(wc, enterResultScript(st.doc, i === ENTER_POLLS - 1))
-    // passed, gone (neues Dokument) oder keine Antwort, weil die Seite gerade navigiert: abgeschickt
+    const last = Date.now() >= end
+    const r = await run(wc, enterResultScript(st.doc, last))
+    if (win.isDestroyed() || r === 'passed' || r === 'gone') return 'ok'
     if (r === 'blocked' || r === 'expired') return 'stale'
-    if (r !== 'armed') return 'ok'
+    if (last) return r === undefined && wc.isLoading() ? 'ok' : 'stale'
   }
-  return 'stale'
 }

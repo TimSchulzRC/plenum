@@ -82,6 +82,8 @@ export interface FormSubmit {
 // stale: Die Seite hat sich seit seq geändert oder hat Werte wieder geleert, nichts wurde abgeschickt
 export type FormResult = 'ok' | 'stale' | 'gone'
 
+export type AbandonResult = 'removed' | 'signed-in' | 'unknown'
+
 export interface ServerPageDeps {
   accounts(): ServerAccount[]
   addAccount(): string
@@ -89,8 +91,8 @@ export interface ServerPageDeps {
   cancelSignIn(id: string): void
   removeAccount(id: string): Promise<void> | void
   // Abgebrochene Anmeldung eines neuen Kontos: Fenster schließen und das Konto entfernen, außer Microsoft hat es
-  // schon angemeldet. true: entfernt.
-  abandonSignIn(id: string): Promise<boolean> | boolean
+  // schon angemeldet (signed-in) oder Plenum weiß das nicht mehr, weil es seitdem neu gestartet ist (unknown)
+  abandonSignIn(id: string): Promise<AbandonResult> | AbandonResult
   tenants(id: string): Promise<TenantInfo[]> | TenantInfo[]
   addTenant(id: string, tenantId: string, tenantName?: string): Promise<string> | string
   // Aktuelles Bild des Anmeldefensters als JPEG
@@ -244,7 +246,7 @@ export async function handleServerPage(req: IncomingMessage, res: ServerResponse
         await deps.removeAccount(known(id))
         return send(200, {})
       case 'abandon':
-        return send(200, { removed: await deps.abandonSignIn(known(id)) })
+        return send(200, { result: await deps.abandonSignIn(known(id)) })
       case 'tenant': {
         const tenantId = body.tenantId
         if (typeof tenantId !== 'string' || !/^[0-9a-f-]{36}$/i.test(tenantId)) throw new HttpError(400, 'Ungültiger Mandant')

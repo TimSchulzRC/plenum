@@ -57,7 +57,8 @@ main() {
     esac
   done
 
-  # Not while install-server.sh installs or updates: it would put files back that this removes
+  # Not while install-server.sh installs or updates: it would put files back that this removes. The lock file
+  # goes last, after the question about the data: until then, a new install waits or stops.
   ours=0
   if [ -f "$APP_HOME/.plenum-server" ] && [ "$(head -n 1 "$APP_HOME/.plenum-server" 2>/dev/null)" = "$MARK_HOME" ]; then ours=1; fi
   if [ "$ours" = 1 ] && command -v flock >/dev/null 2>&1; then
@@ -84,8 +85,7 @@ main() {
   # Only a folder install-server.sh created, and in it only what the script put there
   if [ -d "$APP_HOME" ]; then
     if [ "$ours" = 1 ]; then
-      rm -rf "$APP_HOME/app" "$APP_HOME/app.old" "$APP_HOME/.new" "$APP_HOME/uninstall.sh" "$APP_HOME/.lock" "$APP_HOME/.install.lock" "$APP_HOME/.plenum-server"
-      rmdir "$APP_HOME" 2>/dev/null || true
+      rm -rf "$APP_HOME/app" "$APP_HOME/app.old" "$APP_HOME/.new" "$APP_HOME/uninstall.sh" "$APP_HOME/.lock" "$APP_HOME/.plenum-server"
       say "App entfernt ($APP_HOME)." "Removed the app ($APP_HOME)."
     else
       say "$APP_HOME bleibt: Der Ordner stammt nicht von install-server.sh." "$APP_HOME stays: install-server.sh did not create it."
@@ -108,6 +108,11 @@ main() {
     else
       say "Konten und Anmeldungen bleiben in $DATA_DIR." "Accounts and sign-ins stay in $DATA_DIR."
     fi
+  fi
+
+  if [ "$ours" = 1 ]; then
+    rm -f "$APP_HOME/.install.lock"
+    rmdir "$APP_HOME" 2>/dev/null || true
   fi
 
   if command -v claude >/dev/null 2>&1; then

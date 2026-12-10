@@ -292,6 +292,8 @@ export default {
   'Agenten erreichen Plenum über den MCP-Server, „plenum mcp“ zeigt die Befehle dafür.': 'Agents reach Plenum through the MCP server. "plenum mcp" shows the commands to add it.',
   'Microsoft hat das Konto schon angemeldet, deshalb bleibt es. „plenum status“ zeigt den Stand, „plenum logout“ entfernt es.':
     'Microsoft has already signed in the account, so it stays. "plenum status" shows its state, "plenum logout" removes it.',
+  'Plenum ist inzwischen neu gestartet und weiß nicht, ob Microsoft das Konto schon angemeldet hat. Es bleibt deshalb. „plenum status“ zeigt den Stand, „plenum logout“ entfernt es.':
+    'Plenum has restarted since and cannot tell whether Microsoft already signed in the account, so it stays. "plenum status" shows its state, "plenum logout" removes it.',
   'Gastmandanten von {name}:': 'Guest organizations of {name}:',
   'Welche hinzufügen? Nummern mit Komma, „a“ für alle, Enter für keine: ': 'Which ones to add? Numbers separated by commas, "a" for all, Enter for none: ',
   '{name} hinzugefügt.': '{name} added.',

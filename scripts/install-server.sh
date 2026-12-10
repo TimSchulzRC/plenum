@@ -274,11 +274,16 @@ restore_previous() {
 # hangs must not stretch the wait.
 wait_for_server() {
   end=$(($(date +%s) + 60))
-  while [ "$(date +%s)" -lt "$end" ]; do
-    if timeout 5 "$BIN_DIR/plenum" status >/dev/null 2>&1; then return 0; fi
+  while left=$((end - $(date +%s))) && [ "$left" -gt 0 ]; do
+    if timeout -k 2 "$(cap5 "$left")" "$BIN_DIR/plenum" status >/dev/null 2>&1; then return 0; fi
     sleep 1
   done
   return 1
+}
+
+# The time left, but at most 5 seconds
+cap5() {
+  if [ "$1" -gt 5 ]; then echo 5; else echo "$1"; fi
 }
 
 # A process that has not ended. kill -0 also reaches one that has ended but was not waited for.
@@ -292,15 +297,16 @@ alive() {
 # socket in it may not be longer than about 100 characters. Usage data stays off, whatever the installed
 # Plenum has set.
 probe_server() {
+  # Called in an || list, where set -e does not apply: each step returns on its own
   PROBE_DIR=$(mktemp -d /tmp/plenum-probe.XXXXXX) || return 1
-  printf '{"port": %s}\n' $((40000 + $$ % 20000)) >"$PROBE_DIR/mcp.json"
-  printf '{"usageData": false}\n' >"$PROBE_DIR/settings.json"
+  printf '{"port": %s}\n' $((40000 + $$ % 20000)) >"$PROBE_DIR/mcp.json" || return 1
+  printf '{"usageData": false}\n' >"$PROBE_DIR/settings.json" || return 1
   PLENUM_USER_DATA_DIR="$PROBE_DIR" "$new/AppRun" --server --ozone-platform=headless 9>&- >"$STAGE/probe.log" 2>&1 &
   PROBE=$!
   started=1
   end=$(($(date +%s) + 60))
-  while [ "$(date +%s)" -lt "$end" ] && alive "$PROBE"; do
-    if PLENUM_USER_DATA_DIR="$PROBE_DIR" ELECTRON_RUN_AS_NODE=1 timeout 5 "$new/plenum" "$new/resources/app.asar/out/cli/cli.js" status >/dev/null 2>&1; then
+  while left=$((end - $(date +%s))) && [ "$left" -gt 0 ] && alive "$PROBE"; do
+    if PLENUM_USER_DATA_DIR="$PROBE_DIR" ELECTRON_RUN_AS_NODE=1 timeout -k 2 "$(cap5 "$left")" "$new/plenum" "$new/resources/app.asar/out/cli/cli.js" status >/dev/null 2>&1; then
       started=0
       break
     fi
@@ -406,8 +412,8 @@ main() {
     fi
   fi
   mkdir -p "$APP_HOME"
-  printf '%s\n' "$MARK_HOME" >"$APP_HOME/.plenum-server"
   take_lock
+  printf '%s\n' "$MARK_HOME" >"$APP_HOME/.plenum-server"
   trap cleanup EXIT
   trap 'exit 130' INT TERM HUP
 

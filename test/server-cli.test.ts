@@ -179,9 +179,9 @@ function signInFlow(pages: SignInPage[] = MS_PAGES, end: 'ready' | 'error' | 're
     abandonSignIn: (id) => {
       calls.push(`cancel ${id}`)
       const a = accounts.find((x) => x.id === id)
-      if (signed || a?.signingIn || a?.status === 'ready') return false
+      if (signed || a?.signingIn || a?.status === 'ready') return 'signed-in'
       calls.push(`remove ${id}`)
-      return true
+      return 'removed'
     },
     tenants: () => [
       { tenantId: '22222222-2222-2222-2222-222222222222', tenantName: 'Partner GmbH', guest: true, current: false, hidden: false },
@@ -466,6 +466,21 @@ test('plenum login: Ein von Microsoft angemeldetes Konto bleibt, auch wenn es si
     assert.match(s.output.text, /Microsoft hat das Konto schon angemeldet, deshalb bleibt es\./)
     // Fenster zu, aber nicht entfernt
     assert.deepEqual(calls, ['add', 'cancel n1'])
+  })
+})
+
+test('plenum login: nach einem Neustart von Plenum bleibt das Konto beim Abbruch', async () => {
+  const { deps, calls } = signInFlow([MS_PAGES[0]], 'error')
+  deps.abandonSignIn = (id) => {
+    calls.push(`abandon ${id}`)
+    return 'unknown'
+  }
+  await withServer(deps, async (cliDir) => {
+    const s = loginSession(cliDir)
+    await s.answer('E-Mail: ', 'anna@example.com')
+    assert.equal(await s.done, 1)
+    assert.match(s.output.text, /Plenum ist inzwischen neu gestartet und weiß nicht, ob Microsoft das Konto schon angemeldet hat\./)
+    assert.deepEqual(calls, ['add', 'abandon n1'])
   })
 })
 

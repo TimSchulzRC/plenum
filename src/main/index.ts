@@ -1004,10 +1004,11 @@ const serverPageDeps: ServerPageDeps = {
   abandonSignIn: async (id) => {
     const a = get(id)
     a.cancelSignIn()
-    if (!serverAdded.has(id) || a.signingIn || a.signedIn || a.info().status === 'ready') return false
+    if (!serverAdded.has(id)) return 'unknown'
+    if (a.signingIn || a.signedIn || a.info().status === 'ready') return 'signed-in'
     serverAdded.delete(id)
     await removeAccount(id)
-    return true
+    return 'removed'
   },
   tenants: (id) => get(id).listTenants(),
   addTenant,

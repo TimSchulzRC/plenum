@@ -12,7 +12,7 @@ import { resolveLocale, setLocale, t } from '@shared/i18n'
 import { mcpCommand } from '@shared/mcp'
 import type { AccountStatus, TenantInfo } from '@shared/types'
 import { cliSocketPath, MAX_SOCKET_PATH } from './cli-socket'
-import type { ServerAccount, SignInPage } from './server-page'
+import type { AbandonResult, ServerAccount, SignInPage } from './server-page'
 import { dataName, type AppVariant } from './variant'
 
 const POLL = 350
@@ -602,9 +602,9 @@ async function cmdLogin(term: Terminal, client: ServerClient, query: string | un
       return
     }
     const res = await client.call('POST', `/abandon/${accountId}`, {}).catch(() => undefined)
-    if (res?.status === 200 && (res.body as { removed?: boolean }).removed === false) {
-      term.print(t('Microsoft hat das Konto schon angemeldet, deshalb bleibt es. „plenum status“ zeigt den Stand, „plenum logout“ entfernt es.'))
-    }
+    const result = res?.status === 200 ? (res.body as { result?: AbandonResult }).result : undefined
+    if (result === 'signed-in') term.print(t('Microsoft hat das Konto schon angemeldet, deshalb bleibt es. „plenum status“ zeigt den Stand, „plenum logout“ entfernt es.'))
+    if (result === 'unknown') term.print(t('Plenum ist inzwischen neu gestartet und weiß nicht, ob Microsoft das Konto schon angemeldet hat. Es bleibt deshalb. „plenum status“ zeigt den Stand, „plenum logout“ entfernt es.'))
   }
   let interrupted = false
   term.onInterrupt = () => {
