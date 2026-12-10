@@ -41,21 +41,26 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
           WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
         run: |
           set -euo pipefail
 
+          # Die Funktionen laufen mit ||, dort greift set -e nicht. Ein API-Fehler führt deshalb
+          # ausdrücklich zu return 1, also zu keinem Neustart.
           # Erfolg (0), wenn der Versuch nur an fehlenden Mac-Runnern gescheitert ist.
           runner_missing() {
             local failed job messages
             failed="$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$1/jobs" --paginate \
-              --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .id')"
+              --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .id')" \
+              || { echo "Versuch $1: Jobs nicht lesbar."; return 1; }
             if [[ -z "$failed" ]]; then
               echo "Versuch $1: kein fehlgeschlagener Job."
               return 1
             fi
             for job in $failed; do
-              messages="$(gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message')"
+              messages="$(gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message')" \
+                || { echo "Versuch $1: Annotationen von Job $job nicht lesbar."; return 1; }
               if [[ "$messages" != *"was not acquired by Runner"* ]]; then
                 echo "Versuch $1: Job $job ist aus einem anderen Grund gescheitert."
                 return 1
@@ -63,11 +68,14 @@ jobs:
             done
           }
 
-          # Erfolg (0), wenn dieser Lauf noch der neueste PR-Build des Branches ist.
+          # Erfolg (0), wenn dieser Lauf noch der neueste PR-Build des Branches ist. Forks können
+          # gleich benannte Branches haben, darum zählt auch das Repo des Branches.
           still_newest() {
             local newest
             newest="$(gh api -X GET "repos/$REPO/actions/workflows/$WORKFLOW_ID/runs" \
-              -f branch="$BRANCH" -f event=pull_request -f per_page=1 --jq '.workflow_runs[0].id')"
+              -f branch="$BRANCH" -f event=pull_request -f per_page=100 \
+              --jq "[.workflow_runs[] | select(.head_repository.full_name == \"$HEAD_REPO\")][0].id")" \
+              || { echo "PR-Builds des Branches nicht lesbar."; return 1; }
             if [[ "$newest" != "$RUN_ID" ]]; then
               echo "Lauf $newest ist neuer als $RUN_ID."
               return 1
@@ -93,4 +101,6 @@ jobs:
             echo "Versuch $attempt: $conclusion"
             [[ "$conclusion" == "failure" ]] || exit 0
           done
-          echo "::warning::Auch nach drei Neustarts kein Mac-Runner. Den PR-Build später von Hand neu starten."
+          if runner_missing "$attempt"; then
+            echo "::warning::Auch nach drei Neustarts kein Mac-Runner. Den PR-Build später von Hand neu starten."
+          fi
