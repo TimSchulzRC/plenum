@@ -66,6 +66,8 @@ export class AgentService {
   private signIn?: SignInProcess
   private chats = new Map<string, AgentChat>()
   private sessions = new Map<string, AgentSession>()
+  // Laufende Anfragen an das Titelmodell, shutdown() bricht sie ab
+  private titleRequests = new Set<AbortController>()
   private saveTimers = new Map<string, NodeJS.Timeout>()
   private checking?: Promise<AgentStatus>
 
@@ -225,8 +227,6 @@ export class AgentService {
     if (!st.cli.found || !st.cli.path) throw new Error('Claude Code ist nicht installiert')
     const existing = chatId ? this.load(chatId) : null
     const chat = existing || this.create(text, refs)
-    // Neuer Chat: Das Titelmodell benennt ihn, während der Agent schon arbeitet
-    if (!existing) void this.nameChat(chat, text, refs, st.cli.path)
     const user: AgentItem = { kind: 'user', id: `u-${randomUUID()}`, text, refs }
     this.upsert(chat, user)
     // Eine neue Frage öffnet einen erledigten Chat wieder, die eigene Frage ist gelesen
@@ -245,6 +245,9 @@ export class AgentService {
       session.start()
     } else if (epoch !== this.epoch) throw new Error('Der Agent wurde beendet')
     session.send(prompt)
+    // Neuer Chat: Das Titelmodell benennt ihn, während der Agent schon arbeitet. Ohne Text bleibt der
+    // Titel des angehängten Elements.
+    if (!existing && text.trim()) void this.nameChat(chat, text, refs, st.cli.path)
     this.d.emitChats(this.list())
     return chat.id
   }
@@ -264,6 +267,8 @@ export class AgentService {
     this.epoch++
     this.signIn?.cancel()
     for (const s of this.sessions.values()) s.close()
+    for (const a of this.titleRequests) a.abort()
+    this.titleRequests.clear()
     for (const [id, timer] of this.saveTimers) {
       clearTimeout(timer)
       this.save(id)
@@ -315,15 +320,19 @@ export class AgentService {
   private async nameChat(chat: AgentChat, text: string, refs: AgentRef[], cliPath: string): Promise<void> {
     const provisional = chat.title
     const model = this.d.settings().titleModel || DEFAULT_AGENT_TITLE_MODEL
+    const abort = new AbortController()
+    this.titleRequests.add(abort)
     try {
-      const title = await generateTitle({ cliPath, cwd: this.cwd(), env: await agentEnv(), model, prompt: titlePrompt(text, refs) })
-      // Gelöscht oder anders benannt, während das Modell lief
-      if (!title || this.chats.get(chat.id) !== chat || chat.title !== provisional) return
+      const title = await generateTitle({ cliPath, cwd: this.cwd(), env: await agentEnv(), model, prompt: titlePrompt(text, refs), abort })
+      // Abgebrochen, gelöscht oder anders benannt, während das Modell lief
+      if (!title || abort.signal.aborted || this.chats.get(chat.id) !== chat || chat.title !== provisional) return
       chat.title = title
       this.scheduleSave(chat.id)
       this.d.emitChats(this.list())
     } catch (e) {
-      this.d.log('warn', `[agent] Kein Titel (${model}): ${(e as Error).message}`)
+      if (!abort.signal.aborted) this.d.log('warn', `[agent] Kein Titel (${model}): ${(e as Error).message}`)
+    } finally {
+      this.titleRequests.delete(abort)
     }
   }
 

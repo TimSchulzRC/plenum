@@ -11,11 +11,13 @@ export interface TitleOptions {
   model: string
   // titlePrompt(...)
   prompt: string
+  // Zum Abbrechen von außen, sonst bricht nach timeoutMs ab
+  abort?: AbortController
   timeoutMs?: number
 }
 
 export async function generateTitle(o: TitleOptions): Promise<string | undefined> {
-  const abort = new AbortController()
+  const abort = o.abort ?? new AbortController()
   const timer = setTimeout(() => abort.abort(), o.timeoutMs ?? 60_000)
   try {
     const q = query({

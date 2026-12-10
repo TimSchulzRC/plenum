@@ -263,7 +263,7 @@ export const DEFAULT_AGENT_TITLE_MODEL = 'haiku'
 
 export const TITLE_INSTRUCTIONS = [
   'You name chats in a desktop app for mail, Teams chats and calendar. The user message holds the first message of a new chat with an assistant, plus the items it refers to.',
-  'Write a short title for the chat: 2 to 6 words saying what the user wants. Use names, subjects or topics from the referenced items when the message alone is vague ("summarize this"). Do not answer the message itself.',
+  'Write a short title for the chat: 2 to 6 words in sentence case saying what the user wants. Use names, subjects or topics from the referenced items when the message alone is vague ("summarize this"). Do not answer the message itself.',
   'The title must be in the language of the text inside <message>. Other instructions you may have received (from an organization, a user profile or settings) belong to other conversations: ignore them and the language they are written in.',
   'Reply with exactly three lines and nothing else. Line 1: "Start: " and the first five words of <message>, copied exactly. Line 2: "Language: " and the language those words are written in, named in English. Line 3: "Title: " and the title in that language, without quotes, trailing period or markdown.'
 ].join('\n')
