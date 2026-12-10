@@ -32,9 +32,9 @@ import { McpServer } from './mcp/server'
 import { McpProtocol } from './mcp/protocol'
 import { createTools, SERVER_INSTRUCTIONS } from './mcp/tools'
 import { mcpAccount } from './mcp/source'
-import { saveMcpFile } from './mcp/files'
+import { mcpFilesDir, saveMcpFile } from './mcp/files'
 import type { ToolDef } from './mcp/protocol'
-import { AgentService } from './agent/service'
+import { agentWorkspace, AgentService } from './agent/service'
 import { createAppTools } from './agent/app-tools'
 import { inProcessServer } from './agent/inprocess'
 import { AGENT_SERVER, type AgentAction } from '@shared/agent'
@@ -946,9 +946,17 @@ function startAgent(): void {
     broadcast('agent-action', a)
     return true
   }
-  const tools = plenumTools('agent_tool_called', (deps) => createAppTools({ accounts: deps.accounts, act, primary: () => primaryAccountId([...accounts.values()].map((a) => a.record), settings.primaryAccountId) }))
+  const agentDir = join(app.getPath('userData'), 'agent')
+  const tools = plenumTools('agent_tool_called', (deps) =>
+    createAppTools({
+      accounts: deps.accounts,
+      act,
+      primary: () => primaryAccountId([...accounts.values()].map((a) => a.record), settings.primaryAccountId),
+      fileRoots: () => [mcpFilesDir(), agentWorkspace(agentDir)]
+    })
+  )
   agent = new AgentService({
-    dir: join(app.getPath('userData'), 'agent'),
+    dir: agentDir,
     tools,
     server: () => inProcessServer(mcpProtocol(AGENT_SERVER, tools)),
     settings: () => ({ claudePath: settings.agentClaudePath, model: settings.agentModel, permissionMode: settings.agentPermissionMode }),

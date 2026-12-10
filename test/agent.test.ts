@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import {
   agentLink,
@@ -152,9 +155,9 @@ function account(id: string, upn: string, o: { parentId?: string; chats?: string
   } as unknown as McpAccount
 }
 
-function tools(accounts: McpAccount[], window = true, primary?: string) {
+function tools(accounts: McpAccount[], window = true, primary?: string, roots: string[] = []) {
   const actions: AgentAction[] = []
-  const list = createAppTools({ accounts: () => accounts, act: (a) => (window ? (actions.push(a), true) : false), primary: () => primary })
+  const list = createAppTools({ accounts: () => accounts, act: (a) => (window ? (actions.push(a), true) : false), primary: () => primary, fileRoots: () => roots })
   const run = (name: string, args: Record<string, unknown>) => list.find((t) => t.name === name)!.run(args)
   return { run, actions }
 }
@@ -178,6 +181,37 @@ test('draft_mail for a new mail prefers the main account from the settings', asy
   const { run, actions } = tools([account('a1', 'tim@firma.de', { mails: [] }), account('a2', 'tim@privat.de', { mails: [] })], true, 'a2')
   await run('draft_mail', { body: 'Hallo', to: ['kim@beispiel.de'] })
   assert.equal((actions[0] as { accountId: string }).accountId, 'a2')
+})
+
+test('draft_mail attaches files from the allowed folders only', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'plenum-attach-'))
+  try {
+    const work = join(base, 'workspace')
+    const other = join(base, 'other')
+    mkdirSync(work)
+    mkdirSync(other)
+    mkdirSync(join(work, 'ordner'))
+    writeFileSync(join(work, 'Angebot.pdf'), '%PDF-1')
+    writeFileSync(join(other, 'geheim.txt'), 'x')
+    symlinkSync(join(other, 'geheim.txt'), join(work, 'link.txt'))
+    writeFileSync(join(work, 'gross.bin'), Buffer.alloc(3_000_001))
+    const { run, actions } = tools([account('a1', 'tim@firma.de', { mails: ['m1'] })], true, undefined, [work])
+    const res = (await run('draft_mail', { body: 'Anbei das Angebot.', reply_to_message_id: 'm1', attachments: [join(work, 'Angebot.pdf')] })) as Record<string, unknown>
+    assert.deepEqual(res.attachments, ['Angebot.pdf'])
+    const a = actions[0] as Extract<AgentAction, { kind: 'mail-draft' }>
+    assert.deepEqual(a.files, [{ name: 'Angebot.pdf', contentType: 'application/pdf', size: 6, data: Buffer.from('%PDF-1').toString('base64') }])
+    // Außerhalb, auch über einen Link oder .., zu groß, relativ oder fehlend: kein Entwurf
+    await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(other, 'geheim.txt')] }), /Anhänge nur aus/)
+    await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(work, 'link.txt')] }), /Anhänge nur aus/)
+    await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(work, '..', 'other', 'geheim.txt')] }), /Anhänge nur aus/)
+    await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(work, 'gross.bin')] }), /größer als 3 MB/)
+    await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: ['Angebot.pdf'] }), /absoluten Pfad/)
+    await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(work, 'fehlt.pdf')] }), /nicht gefunden/)
+    await assert.rejects(run('draft_mail', { body: 'x', to: ['kim@beispiel.de'], attachments: [join(work, 'ordner')] }), /keine Datei/)
+    assert.equal(actions.length, 1)
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
 })
 
 test('draft_chat_message picks the account that knows the chat', async () => {

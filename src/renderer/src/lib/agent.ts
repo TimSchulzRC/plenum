@@ -1,7 +1,7 @@
 // Agent in der App: Zustand der Seitenleiste, Bezüge, Verlauf und was der Agent in der App auslöst
 // (Entwürfe, Öffnen). Der Verlauf liegt im Hauptprozess, hier steht nur, was gerade zu sehen ist.
 import { create } from 'zustand'
-import { DEFAULT_AGENT_PERMISSION_MODE, parseAgentLink, type AgentAction, type AgentChatSummary, type AgentItem, type AgentLink, type AgentPermissionMode, type AgentRef, type AgentStatus } from '@shared/agent'
+import { DEFAULT_AGENT_PERMISSION_MODE, parseAgentLink, type AgentAction, type AgentChatSummary, type AgentFile, type AgentItem, type AgentLink, type AgentPermissionMode, type AgentRef, type AgentStatus } from '@shared/agent'
 import { t } from '@shared/i18n'
 import type { MailReplyKind } from '@shared/types'
 import { api, onEvent } from '../api'
@@ -241,6 +241,7 @@ export interface ComposeRequest {
   html: string
   // Klartext des Entwurfs, der Markdown des Agenten
   text: string
+  files?: AgentFile[]
 }
 export const useComposeRequest = create<{ request: ComposeRequest | null }>(() => ({ request: null }))
 
@@ -268,7 +269,7 @@ export function runAgentAction(a: AgentAction): void {
   s.closeSettings()
   keepChatVisible()
   if (a.kind === 'mail-draft') {
-    useComposeRequest.setState({ request: { accountId: a.accountId, reply: a.reply, to: a.to, cc: a.cc, subject: a.subject, html: markdownHtml(a.markdown), text: a.markdown } })
+    useComposeRequest.setState({ request: { accountId: a.accountId, reply: a.reply, to: a.to, cc: a.cc, subject: a.subject, html: markdownHtml(a.markdown), text: a.markdown, files: a.files } })
     s.setView('mail')
     return
   }

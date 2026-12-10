@@ -36,6 +36,9 @@ export interface AgentServiceDeps {
   log(level: 'info' | 'warn', msg: string): void
 }
 
+// Arbeitsordner des Agenten (cwd von Claude Code)
+export const agentWorkspace = (dir: string): string => join(dir, 'workspace')
+
 const MAX_CHATS = 100
 const MAX_CONTEXT = 16_000
 
@@ -44,6 +47,7 @@ export const AGENT_INSTRUCTIONS = [
   'Plenum gives you its data through the mcp__plenum__* tools (accounts, chats, channels, mail, attachments, calendar, calls, activity). The user may also have other MCP servers and skills configured (for example a task or knowledge system); use them when the request calls for it.',
   'A user message can start with a <plenum_context> block that Plenum adds. It holds the items the user referenced with @ or has open in the app (open_in_app="true"), usually with their content. "This mail" or "this chat" means the open item. Do not repeat the block back.',
   'Drafts: never paste a mail or chat message as text for the user to copy. Call mcp__plenum__draft_mail (use reply_to_message_id for replies, so the right account, recipients and quoted thread are set) or mcp__plenum__draft_chat_message. Plenum opens the draft in its editor and the user sends it. Do not add a signature. After drafting, say in one sentence what you drafted; do not repeat the draft.',
+  'Attachments: pass local file paths in the attachments field of draft_mail. Use saved_to from read_mail_attachment or read_file for files from mails, Teams, OneDrive or SharePoint. A file you create goes in your working directory. Copy any other local file into your working directory first. Each file can be at most 3 MB.',
   'Write drafts in the language of the thread and in the user\'s style from earlier messages: short, direct, no filler.',
   'Sources: when an answer relies on a mail or chat, link it as markdown, [subject or chat title](plenum://mail/<account>/<message_id>) or [title](plenum://chat/<account>/<conversation_id>), with the account as the tools return it. The user clicks the link to open it in Plenum.',
   'Answer in the user\'s language. Keep answers short and concrete: lead with what matters, use a list only for several separate items, and quote the exact wording or date from the source when the user may check it.',
@@ -342,7 +346,7 @@ export class AgentService {
   // ---------- Dateien ----------
 
   private cwd(): string {
-    return join(this.d.dir, 'workspace')
+    return agentWorkspace(this.d.dir)
   }
 
   private chatDir(): string {

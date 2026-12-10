@@ -201,6 +201,8 @@ export interface ComposePrefill {
   subject?: string
   html: string
   text: string
+  // Anhänge mit Inhalt (Base64), gehen beim ersten Speichern an den Entwurf
+  files?: Omit<ComposeFile, 'key'>[]
 }
 
 // Neue Mail, oder Antwort mit den Empfängern und dem Betreff, die Outlook vorschlägt. me: eigene Adressen.
@@ -231,6 +233,7 @@ export function startCompose(
     if (o.kind === 'new' && p.subject) d.subject = p.subject
     // Ein vorbereiteter Text ist schon eine Änderung: gleich als Entwurf speichern
     Object.assign(d, { html: p.html, text: p.text, touched: true })
+    if (p.files?.length) d.files = p.files.map((f) => ({ ...f, key: newId() }))
   }
   put(d)
   if (p) schedule(d.cid)
