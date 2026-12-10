@@ -108,6 +108,20 @@ export function duration(sec: number): string {
   return h ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`
 }
 
+// Gesprächsdauer im Anrufverlauf, auf Minuten gerundet wie für die Zeiterfassung: „42 Sek.“, „44 Min.“, „1 Std. 4 Min.“
+export function callLength(sec: number): string {
+  if (sec < 60) return t('{n} Sek.', { n: Math.round(sec) })
+  const min = Math.round(sec / 60)
+  const h = Math.floor(min / 60)
+  if (!h) return t('{n} Min.', { n: min })
+  return min % 60 ? t('{h} Std. {m} Min.', { h, m: min % 60 }) : t('{h} Std.', { h })
+}
+
+// Kurzer Tag für Listen, die die Uhrzeit getrennt zeigen: „Heute“, „Gestern“, „Montag“, „3.12.“
+export function shortDay(ms: number): string {
+  return isToday(new Date(ms)) ? t('Heute') : listTime(ms)
+}
+
 export function initials(name: string): string {
   const parts = name.replace(/\(.*?\)/g, '').trim().split(/[\s,]+/).filter(Boolean)
   if (parts.length === 0) return '?'

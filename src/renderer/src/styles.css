@@ -4159,6 +4159,19 @@ button {
   justify-content: flex-end;
   min-width: 0;
 }
+/* Uhrzeit von–bis über dem Tag, rechtsbündig mit gleich breiten Ziffern */
+.call-when {
+  flex: 0 0 auto;
+  min-width: 90px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--fg-3);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.call-when .call-span {
+  color: var(--fg-2);
+}
 /* Kontoköpfe im Inhaltsbereich: auf dessen Hintergrund abgestimmt */
 .main-pane .acct-head {
   background: color-mix(in srgb, var(--content), var(--fg) 6%);

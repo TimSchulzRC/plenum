@@ -10,7 +10,7 @@ import { PersonAvatar } from '../components/Avatars'
 import { PaneResizer } from '../components/PaneResizer'
 import { COLUMNS } from '../lib/pane-width'
 import { ipcErrorText } from '../lib/calendar'
-import { duration, listTime, clock } from '../lib/format'
+import { callLength, clock, shortDay } from '../lib/format'
 
 type Loaded = { items?: CallLogEntry[]; error?: string }
 type Entry = FromAccount<CallLogEntry>
@@ -163,13 +163,15 @@ function CallRow({ entry, tag }: { entry: Entry; tag?: JSX.Element }): JSX.Eleme
         <div className="p-sub" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           {missed ? <CallMissed16Regular /> : h.direction === 'incoming' ? <CallInbound16Regular /> : <CallOutbound16Regular />}
           {missed ? t('Verpasst') : h.direction === 'incoming' ? t('Eingehend') : t('Ausgehend')}
-          {h.durationSec ? ` · ${duration(h.durationSec)}` : ''}
+          {h.durationSec ? ` · ${callLength(h.durationSec)}` : ''}
         </div>
       </div>
       {tag && <span className="call-acct">{tag}</span>}
-      <span style={{ fontSize: 12, color: 'var(--fg-3)', width: 90, textAlign: 'right' }}>
-        {listTime(h.time)} {listTime(h.time).includes(':') ? '' : clock(h.time)}
-      </span>
+      {/* Gespräch von der Annahme bis zum Auflegen, für die Zeiterfassung; ohne Gespräch nur der Beginn */}
+      <div className="call-when">
+        <div className="call-span">{h.connectedAt && h.endedAt ? `${clock(h.connectedAt)}–${clock(h.endedAt)}` : clock(h.time)}</div>
+        <div>{shortDay(h.time)}</div>
+      </div>
       {h.peerMri && (
         <>
           <button className="icon-btn" title={t('Videoanruf')} onClick={() => call(accountId, h.peerMri!, true)}>

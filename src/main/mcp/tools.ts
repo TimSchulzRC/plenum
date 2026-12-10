@@ -1122,16 +1122,19 @@ export function createTools(deps: ToolDeps): ToolDef[] {
     {
       name: 'get_call_history',
       title: 'Anrufverlauf',
-      description: 'Liest den Anrufverlauf (eingehend, ausgehend, verpasst) mit Gesprächspartner, Zeit und Dauer, die neuesten zuerst.',
+      description:
+        'Liest den Anrufverlauf (eingehend, ausgehend, verpasst) mit Gesprächspartner, die neuesten zuerst. time ist der Beginn mit Klingeln, from und to das Gespräch von der Annahme bis zum Auflegen, duration_sec dessen Dauer. Für einen bestimmten Tag since und until setzen.',
       inputSchema: schema({
         account: ACCOUNT_PROP,
         missed_only: { type: 'boolean', description: 'Nur verpasste Anrufe' },
         since: { type: 'string', description: 'Ab diesem Datum (ISO 8601)' },
+        until: { type: 'string', description: 'Vor diesem Zeitpunkt (ISO 8601)' },
         limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Standard 50' }
       }),
       run: async (args) => {
         const { ready, warnings } = readyAccounts(deps, args.account)
         const since = parseTime(args.since, 'since')
+        const until = parseTime(args.until, 'until')
         const limit = int(args.limit, 50, 1, 500)
         const errors: string[] = []
         const all = await pool(ready, 2, async (a) => {
@@ -1139,10 +1142,11 @@ export function createTools(deps: ToolDeps): ToolDef[] {
           let older: string | undefined
           try {
             for (let page = 0; page < 10 && out.length < limit; page++) {
-              const res = await a.callLog(Math.min(100, limit), older)
+              const res = await a.callLog(until ? 100 : Math.min(100, limit), older)
               let reached = false
               for (const e of res.items) {
                 if (since && e.time < since) reached = true
+                else if (until && e.time >= until) continue
                 else if (!args.missed_only || e.state === 'missed') out.push(e)
               }
               older = res.older
@@ -1162,6 +1166,8 @@ export function createTools(deps: ToolDeps): ToolDef[] {
             time: localIso(e.time),
             direction: e.direction,
             state: e.state,
+            from: localIso(e.connectedAt),
+            to: localIso(e.endedAt),
             duration_sec: e.durationSec,
             peer: e.peerName || (e.peerMri ? a.name(e.peerMri) : undefined) || e.peerMri,
             peer_id: e.peerMri,

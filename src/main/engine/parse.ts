@@ -514,6 +514,8 @@ export function mapCallLog(raw: any, myMri: string): CallLogEntry | null {
     time: start || toMs(raw.originalarrivaltime ?? raw.originalArrivalTime),
     direction: dir,
     state,
+    connectedAt: connect && end ? connect : undefined,
+    endedAt: connect && end ? end : undefined,
     durationSec: connect && end ? Math.round((end - connect) / 1000) : undefined,
     peerMri: peer?.id && peer.id !== myMri ? peer.id : undefined,
     peerName: peer?.displayName,

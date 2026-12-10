@@ -229,7 +229,7 @@ function setup() {
     ],
     calls: [
       { id: 'c1', time: NOW - 3 * H, direction: 'incoming', state: 'missed', peerMri: '8:orgid:anna' },
-      { id: 'c2', time: NOW - 5 * H, direction: 'outgoing', state: 'accepted', durationSec: 120, peerMri: '8:orgid:bernd' }
+      { id: 'c2', time: NOW - 5 * H, direction: 'outgoing', state: 'accepted', connectedAt: NOW - 5 * H + 5000, endedAt: NOW - 5 * H + 125_000, durationSec: 120, peerMri: '8:orgid:bernd' }
     ]
   }, log)
   const priv = fakeAccount({
@@ -412,6 +412,22 @@ test('get_call_history: alle Konten zusammen, neueste zuerst, nur verpasste', as
   assert.deepEqual(r.calls.map((c: { peer: string }) => c.peer), ['Anna Berg', 'Kassenwart', 'Bernd Klein'])
   const missed = await json('get_call_history', { missed_only: true })
   assert.deepEqual(missed.calls.map((c: { account: string }) => c.account), ['tim@firma.de', 'tim@verein.org'])
+  cleanup()
+})
+
+test('get_call_history: Gespräch von bis und Zeitraum für die Zeiterfassung', async () => {
+  const { json, cleanup } = setup()
+  const r = await json('get_call_history', { since: new Date(NOW - 6 * H).toISOString(), until: new Date(NOW - 4.5 * H).toISOString() })
+  assert.equal(r.calls.length, 1)
+  const [c] = r.calls
+  assert.equal(c.peer, 'Bernd Klein')
+  assert.equal(c.from, localIsoOf(NOW - 5 * H + 5000))
+  assert.equal(c.to, localIsoOf(NOW - 5 * H + 125_000))
+  assert.equal(c.duration_sec, 120)
+  // Verpasste Anrufe haben kein Gespräch
+  const missed = await json('get_call_history', { missed_only: true })
+  assert.equal(missed.calls[0].from, undefined)
+  assert.equal(missed.calls[0].to, undefined)
   cleanup()
 })
 

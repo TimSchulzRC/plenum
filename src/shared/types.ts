@@ -624,6 +624,9 @@ export interface CallLogEntry {
   time: number
   direction: 'incoming' | 'outgoing'
   state: 'accepted' | 'missed' | 'declined' | 'unknown'
+  // Gesprächsbeginn (angenommen) und Ende, beides nur bei zustande gekommenen Anrufen
+  connectedAt?: number
+  endedAt?: number
   durationSec?: number
   peerMri?: string
   peerName?: string
