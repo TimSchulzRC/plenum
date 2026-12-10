@@ -1,6 +1,5 @@
-import { Button } from '@fluentui/react-components'
-import { Send20Regular, Warning20Regular } from '@fluentui/react-icons'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
+import { Toaster, toast } from 'sonner'
 import { t } from '@shared/i18n'
 import { track } from '../analytics'
 import { outboxEmpty, outboxItems, recipients, resumeOutbox, sendNow, undoSend, useCompose, type ComposeDraft } from '../lib/mail-compose'
@@ -10,14 +9,26 @@ import { releaseGuards, useStore } from '../store'
 // Solange eine Mail wartet, läuft ihr Zeitgeber in dieser Oberfläche: nicht freigeben
 releaseGuards.push(outboxEmpty)
 
-// Gesendete Mails in der Wartezeit (Einstellungen › Mail), wie „Senden widerrufen“ in Apple Mail: unten
-// in jeder Ansicht, mit Rückgängig und Jetzt senden. Gescheiterte bleiben mit dem Fehler stehen.
-export function OutboxBar(): JSX.Element | null {
+// Farben und Maße aus den Variablen der App, so folgt der Toast hell, dunkel und dem neuen Design
+const TOASTER_STYLE = {
+  '--normal-bg': 'var(--elevated)',
+  '--normal-border': 'var(--border)',
+  '--normal-text': 'var(--fg)',
+  '--border-radius': 'var(--radius)',
+  '--width': '380px'
+} as CSSProperties
+
+// Gesendete Mails in der Wartezeit (Einstellungen › Mail), wie „Senden widerrufen“ in Apple Mail: ein
+// schlichter Toast (sonner) unten links in jeder Ansicht, mit Rückgängig und Jetzt senden als Textknöpfe.
+// Gescheiterte bleiben mit dem Fehler stehen. Die Toasts spiegeln den Postausgang, schließen lässt sich
+// keiner von Hand: Eine Mail verschwindet erst, wenn sie raus oder zurückgeholt ist.
+export function OutboxBar(): JSX.Element {
   const items = useCompose((s) => s.items)
   const accounts = useStore((s) => s.accounts)
   const list = outboxItems(items)
   const [now, setNow] = useState(Date.now())
   const waiting = list.length > 0
+  const shown = useRef(new Set<string>())
 
   // Wartezeiten nach einem Neustart weiterlaufen lassen, sobald das Konto verbunden ist
   useEffect(() => {
@@ -27,21 +38,27 @@ export function OutboxBar(): JSX.Element | null {
   useEffect(() => {
     if (!waiting) return
     setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), 250)
+    const timer = setInterval(() => setNow(Date.now()), 500)
     return () => clearInterval(timer)
   }, [waiting])
 
-  if (!waiting) return null
-  return (
-    <div className="outbox" role="status" aria-live="polite">
-      {list.map((d) => (
-        <OutboxItem key={d.cid} d={d} now={now} />
-      ))}
-    </div>
-  )
+  useEffect(() => {
+    const ids = new Set(list.map((d) => d.cid))
+    for (const d of list) show(d, now)
+    for (const id of shown.current) if (!ids.has(id)) toast.dismiss(id)
+    shown.current = ids
+  })
+
+  return <Toaster position="bottom-left" offset={{ left: 68, bottom: 16 }} hotkey={[]} gap={8} style={TOASTER_STYLE} toastOptions={{ className: 'outbox-toast' }} />
 }
 
-function OutboxItem({ d, now }: { d: ComposeDraft; now: number }): JSX.Element {
+// Knopf im Toast: Das Schließen übernimmt der Abgleich mit dem Postausgang, nicht sonner
+const keep = (fn: () => void) => (e: MouseEvent<HTMLButtonElement>) => {
+  e.preventDefault()
+  fn()
+}
+
+function show(d: ComposeDraft, now: number): void {
   const box = d.outbox!
   const left = Math.max(0, Math.ceil((box.at - now) / 1000))
   const { to, cc } = recipients(d)
@@ -62,50 +79,33 @@ function OutboxItem({ d, now }: { d: ComposeDraft; now: number }): JSX.Element {
   const title = box.gone
     ? t('Vielleicht schon gesendet')
     : box.error
-    ? t('Nicht gesendet')
-    : d.sending || left === 0
-      ? t('Wird gesendet …')
-      : t('Wird in {n} s gesendet', { n: left })
+      ? t('Nicht gesendet')
+      : d.sending || left === 0
+        ? t('Wird gesendet …')
+        : t('Wird in {n} s gesendet', { n: left })
+  const busy = !box.error && (d.sending || left === 0)
 
-  return (
-    <div className={`outbox-item${box.error ? ' error' : ''}`}>
-      <span className="outbox-icon">{box.error ? <Warning20Regular /> : <Send20Regular />}</span>
-      <div className="outbox-text">
-        <div className="outbox-title">{title}</div>
-        <div className="outbox-hint" title={box.error}>
-          {box.error ?? (who.length ? t('{subject} an {names}', { subject: what, names: who.join(', ') }) : what)}
-        </div>
-      </div>
-      {box.error ? (
-        <>
-          <Button size="small" onClick={undo}>
-            {t('Bearbeiten')}
-          </Button>
-          {!box.gone && (
-            <Button size="small" appearance="primary" onClick={() => sendNow(d.cid)}>
-              {t('Erneut senden')}
-            </Button>
-          )}
-        </>
-      ) : (
-        <>
-          <Button size="small" appearance="primary" disabled={d.sending} onClick={undo}>
-            {t('Rückgängig')}
-          </Button>
-          <Button
-            size="small"
-            appearance="subtle"
-            disabled={d.sending || left === 0}
-            onClick={() => {
-              track('mail_send_now')
-              sendNow(d.cid)
-            }}
-          >
-            {t('Jetzt senden')}
-          </Button>
-        </>
-      )}
-      {!box.error && <span className="outbox-progress" style={{ width: `${Math.min(100, (Math.max(0, box.at - now) / box.delay) * 100)}%` }} />}
-    </div>
-  )
+  toast(title, {
+    id: d.cid,
+    duration: Infinity,
+    dismissible: false,
+    className: `outbox-toast${box.error ? ' error' : ''}`,
+    description: box.error ?? (who.length ? t('{subject} an {names}', { subject: what, names: who.join(', ') }) : what),
+    action: busy ? undefined : { label: box.error ? t('Bearbeiten') : t('Rückgängig'), onClick: keep(undo) },
+    // Als eigener Knopf: Den eingebauten Abbrechen-Knopf schaltet sonner bei nicht wegwischbaren Toasts ab
+    cancel:
+      busy || box.gone ? undefined : (
+        <button
+          type="button"
+          data-button=""
+          data-cancel=""
+          onClick={() => {
+            if (!box.error) track('mail_send_now')
+            sendNow(d.cid)
+          }}
+        >
+          {box.error ? t('Erneut senden') : t('Jetzt senden')}
+        </button>
+      )
+  })
 }

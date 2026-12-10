@@ -6230,65 +6230,49 @@ button.tree-twisty:hover {
   z-index: 5;
 }
 
-/* Postausgang: gesendete Mails in der Wartezeit, unten links neben der Leiste über jeder Ansicht. Dort
-   verdeckt sie Ordner und Liste, nicht das Antwortfeld unter der Mail. */
-.outbox {
-  position: fixed;
-  left: 68px;
-  bottom: 16px;
-  z-index: 900;
-  display: flex;
-  flex-direction: column;
+/* Postausgang: gesendete Mails in der Wartezeit als schlichter Toast (sonner, OutboxBar.tsx). Dezent:
+   kleiner Schatten, Knöpfe nur als Text, Rückgängig im Akzent, Jetzt senden grau. */
+[data-sonner-toaster] [data-sonner-toast].outbox-toast {
+  padding: 10px 10px 10px 14px;
   gap: 8px;
-  width: min(440px, calc(100vw - 84px));
+  font-family: var(--font);
+  box-shadow: var(--shadow);
 }
-.outbox-item {
-  position: relative;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-lg);
-  background: var(--elevated);
-  color: var(--fg);
-  box-shadow: var(--shadow-lg);
-}
-.outbox-icon {
-  display: flex;
-  color: var(--brand-fg);
-}
-.outbox-item.error .outbox-icon {
-  color: var(--danger-fg);
-}
-.outbox-text {
+[data-sonner-toaster] [data-sonner-toast].outbox-toast [data-content] {
   flex: 1;
   min-width: 0;
 }
-.outbox-title {
-  font-weight: 600;
-  font-size: 13px;
+[data-sonner-toaster] [data-sonner-toast].outbox-toast [data-title] {
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.outbox-hint {
-  font-size: 12px;
+[data-sonner-toaster] [data-sonner-toast].outbox-toast [data-description] {
   color: var(--fg-3);
+  font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.outbox-item.error .outbox-hint {
+[data-sonner-toaster] [data-sonner-toast].outbox-toast.error [data-description] {
   color: var(--danger-fg);
   white-space: normal;
 }
-/* Restzeit als dünner Balken am unteren Rand */
-.outbox-progress {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: 3px;
-  background: var(--brand);
-  transition: width 0.25s linear;
+[data-sonner-toaster] [data-sonner-toast].outbox-toast [data-button] {
+  margin: 0;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--brand-fg);
+  font-weight: 600;
+}
+[data-sonner-toaster] [data-sonner-toast].outbox-toast [data-cancel] {
+  background: transparent;
+  color: var(--fg-3);
+  font-weight: 500;
+}
+[data-sonner-toaster] [data-sonner-toast].outbox-toast [data-button]:hover {
+  background: var(--hover);
 }
 .send-delay-input {
   width: 96px;
