@@ -322,10 +322,13 @@ export class CallManager {
   private compact = false
   // Ton im Anruf. Die Lautstärke bleibt für den nächsten Anruf, stumm nur bis zum Auflegen.
   private sound = { muted: false, volume: 100 }
-  // Geräte, die im Anruf gewählt wurden, für den nächsten Anruf
+  // Geräte, die im Anruf gewählt wurden, für den nächsten Anruf. Ändert sich der Standard in den
+  // Einstellungen, gilt wieder er.
   private devices: { mic?: string; camera?: string; speaker?: string } = {}
   // Geräte aus den Einstellungen (Namen)
   private preferred: { mic?: string; camera?: string; speaker?: string } = {}
+  // Ein Wechsel im Anruf: Name des Geräts, undefined für das Standardgerät des Systems
+  onDevicePicked?: (kind: 'mic' | 'camera' | 'speaker', label: string | undefined) => void
   // Rauschunterdrückung, gilt auch für die zweite Verbindung beim Umzug und den nächsten Anruf
   private noiseSuppression = true
   private normalBounds?: Electron.Rectangle
@@ -1799,9 +1802,16 @@ export class CallManager {
     }
     if (this.media.wcId) await this.media.cmd({ op: 'device', kind, id })
     this.devices[kind] = id
+    if (id === 'default') return this.onDevicePicked?.(kind, undefined)
+    const all = await this.getDevices().catch(() => null)
+    const list = all && (kind === 'mic' ? all.mics : kind === 'camera' ? all.cameras : all.speakers)
+    const label = list?.find((d) => d.id === id)?.label
+    // Ohne Freigabe hat das Gerät keinen Namen, die Liste zeigt dann „audioinput 2“ o. ä.
+    if (label && !/^(audioinput|videoinput|audiooutput) \d+$/.test(label)) this.onDevicePicked?.(kind, label)
   }
 
   setPreferredDevices(p: { mic?: string; camera?: string; speaker?: string }): void {
+    for (const kind of ['mic', 'camera', 'speaker'] as const) if (p[kind] !== this.preferred[kind]) delete this.devices[kind]
     this.preferred = { ...p }
   }
 

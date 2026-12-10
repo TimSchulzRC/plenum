@@ -61,7 +61,12 @@ const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
   {
     label: msg('Anrufe'),
     pages: [
-      { id: 'devices', label: msg('Geräte'), icon: Headset20Regular },
+      {
+        id: 'devices',
+        label: msg('Geräte'),
+        icon: Headset20Regular,
+        intro: msg('Diese Geräte nimmt die App in jedem Anruf. Wechselst du im Anruf ein Gerät, wird es hier der neue Standard.')
+      },
       { id: 'permissions', label: msg('Berechtigungen'), icon: ShieldCheckmark20Regular }
     ]
   },
