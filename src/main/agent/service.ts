@@ -60,9 +60,6 @@ export const agentChatFolder = (dir: string, chatId: string): string => join(age
 
 const safeId = (id: string): string => id.replace(/[^\w-]/g, '')
 
-// So lange wartet das Löschen höchstens auf das Ende des Prozesses. Abgebrochen ist er nach wenigen Sekunden
-// beendet, die Frist greift nur, wenn er nie gestartet ist.
-const SESSION_END_WAIT_MS = 30_000
 
 const MAX_CHATS = 100
 const MAX_CONTEXT = 16_000
@@ -101,6 +98,8 @@ export class AgentService {
   private saveTimers = new Map<string, NodeJS.Timeout>()
   // Ende des letzten Prozesses je Chat. Ein neuer startet erst danach, Löschen wartet darauf.
   private exits = new Map<string, Promise<void>>()
+  // Vorab vergebene ID einer neuen Sitzung, bis Claude Code sie bestätigt (chat.sessionId)
+  private plannedSessions = new Map<string, string>()
   private checking?: Promise<AgentStatus>
 
   private readonly d: AgentServiceDeps
@@ -257,8 +256,9 @@ export class AgentService {
     this.d.emitChats(this.list())
     // Bis die Dateien weg sind, steht der Chat in deleted.json. Beendet sich Plenum vorher, geht es beim
     // nächsten Start weiter.
-    this.writePendingDeletes([...this.readPendingDeletes().filter((p) => p.id !== id), { id, sessionId: chat?.sessionId }])
-    void this.forgetFiles(id, () => chat?.sessionId)
+    const sessionId = () => chat?.sessionId ?? this.plannedSessions.get(id)
+    this.writePendingDeletes([...this.readPendingDeletes().filter((p) => p.id !== id), { id, sessionId: sessionId() }])
+    void this.forgetFiles(id, sessionId)
   }
 
   // Ordner des Chats, angelegt, falls er noch fehlt. null: Den Chat gibt es nicht.
@@ -273,7 +273,9 @@ export class AgentService {
   // entfernen. Erst wenn der Prozess beendet ist, sonst legt er beides beim Beenden wieder an. Die sessionId
   // kann bis dahin noch nachkommen.
   private async forgetFiles(id: string, sessionId: (() => string | undefined) | string | undefined): Promise<void> {
-    if (this.exits.has(id)) await this.exited(id)
+    // Ohne Prozess gleich, damit der Ordner sofort weg ist
+    const exit = this.exits.get(id)
+    if (exit) await exit
     this.exits.delete(id)
     try {
       if (safeId(id)) {
@@ -282,16 +284,12 @@ export class AgentService {
         rmSync(join(this.cwd(), 'uploads', safeId(id)), { recursive: true, force: true })
       }
       const sid = typeof sessionId === 'function' ? sessionId() : sessionId
+      this.plannedSessions.delete(id)
       if (sid) await deleteSession(sid, { dir: this.cwd() }).catch((e: Error) => this.d.log('info', `[agent] Sitzung ${sid} nicht gelöscht: ${e.message}`))
       this.writePendingDeletes(this.readPendingDeletes().filter((p) => p.id !== id))
     } catch (e) {
       this.d.log('warn', `[agent] Dateien des Chats ${id} nicht gelöscht: ${(e as Error).message}`)
     }
-  }
-
-  // Wartet, bis der letzte Prozess des Chats beendet ist
-  private exited(id: string): Promise<unknown> {
-    return Promise.race([this.exits.get(id), new Promise((r) => setTimeout(r, SESSION_END_WAIT_MS).unref?.())])
   }
 
   private readPendingDeletes(): { id: string; sessionId?: string }[] {
@@ -335,7 +333,7 @@ export class AgentService {
     if (session?.alive && !(await session.setMode(this.mode(chat)))) session = undefined
     if (!session?.alive) {
       // Der vorige Prozess schreibt beim Beenden noch in die Sitzung, zwei auf einmal dürfen es nicht
-      if (this.exits.has(chat.id)) await this.exited(chat.id)
+      await this.exits.get(chat.id)
       const env = await agentEnv()
       if (epoch !== this.epoch) throw new Error('Der Agent wurde beendet')
       this.checkExists(chat)
@@ -351,6 +349,14 @@ export class AgentService {
     if (!existing && text.trim()) void this.nameChat(chat, text, refs, st.cli.path, files)
     this.d.emitChats(this.list())
     return chat.id
+  }
+
+  // Neue Sitzung: ID schon jetzt, damit Löschen sie kennt, bevor Claude Code die erste Antwort meldet. Erst
+  // dann gilt sie für resume, vorher gibt es dazu vielleicht noch nichts auf der Platte.
+  private planSession(chatId: string): string {
+    const id = randomUUID()
+    this.plannedSessions.set(chatId, id)
+    return id
   }
 
   // Gelöscht, während send noch lud: keine Sitzung mehr starten
@@ -390,11 +396,13 @@ export class AgentService {
       systemPrompt: `${AGENT_INSTRUCTIONS}\n${chatFolderInstruction(this.folder(chat.id) ?? this.folderPath(chat.id))}`,
       server: this.d.server(),
       resume: chat.sessionId,
+      sessionId: chat.sessionId ? undefined : this.planSession(chat.id),
       model: s.model,
       permissionMode: this.mode(chat),
       allowedTools: plenumAllowedTools(this.d.tools.map((x) => x.name)),
       onItem: (item) => this.upsert(chat, item),
       onSessionId: (id) => {
+        this.plannedSessions.delete(chat.id)
         if (chat.sessionId === id) return
         chat.sessionId = id
         this.scheduleSave(chat.id)

@@ -501,8 +501,8 @@ test('each chat has its own folder; delete removes it, old uploads and the Claud
     assert.equal(existsSync(f1), false)
     assert.equal(existsSync(join(agentWorkspace(dir), 'uploads', 'c1')), false)
     assert.equal(readFileSync(join(f2, 'Angebot.txt'), 'utf8'), 'zwei')
-    // Die Sitzung verschwindet asynchron, die des anderen Chats bleibt
-    for (let i = 0; i < 50 && existsSync(join(project, `${s1}.jsonl`)); i++) await new Promise((r) => setTimeout(r, 20))
+    // Die Sitzung verschwindet asynchron, die des anderen Chats bleibt. deleted.json geht erst danach weg.
+    for (let i = 0; i < 100 && existsSync(join(dir, 'deleted.json')); i++) await new Promise((r) => setTimeout(r, 20))
     assert.equal(existsSync(join(project, `${s1}.jsonl`)), false)
     assert.equal(existsSync(join(project, s1)), false)
     assert.equal(existsSync(join(project, `${s2}.jsonl`)), true)
@@ -516,7 +516,7 @@ test('each chat has its own folder; delete removes it, old uploads and the Claud
     writeFileSync(join(project, `${s3}.jsonl`), line(s3))
     writeFileSync(join(dir, 'deleted.json'), JSON.stringify([{ id: 'c3', sessionId: s3 }]))
     const next = new AgentService({ dir, tools: [], server: () => { throw new Error('kein Server im Test') }, settings: () => ({}), emitStatus: () => undefined, emitChats: () => undefined, emitItem: () => undefined, openExternal: () => undefined, log: () => undefined })
-    for (let i = 0; i < 50 && existsSync(join(project, `${s3}.jsonl`)); i++) await new Promise((r) => setTimeout(r, 20))
+    for (let i = 0; i < 100 && existsSync(join(dir, 'deleted.json')); i++) await new Promise((r) => setTimeout(r, 20))
     assert.equal(existsSync(f3), false)
     assert.equal(existsSync(join(project, `${s3}.jsonl`)), false)
     assert.equal(existsSync(f2), true)
