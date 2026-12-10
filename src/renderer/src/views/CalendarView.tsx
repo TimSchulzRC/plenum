@@ -1092,6 +1092,8 @@ function EventActions({
       }
     })
   )
+  // Was die Rückfrage gerade zeigt: Verschwindet die Wahl (Häkchen bei einer Kopie ohne Serie), gilt nur der Termin
+  const allOfSeries = series && seriesChoice
   const remove = async () => {
     setBusy(true)
     setError(undefined)
@@ -1099,7 +1101,7 @@ function EventActions({
     const errors: string[] = []
     // Nacheinander: Exchange drosselt gleichzeitige Anfragen je Postfach
     for (const s of chosen) {
-      const sid = series ? seriesOf(s) : undefined
+      const sid = allOfSeries ? seriesOf(s) : undefined
       try {
         await api.deleteEvent(s.accountId, sid ?? s.event.id, !!sid)
         done.push({ accountId: s.accountId, id: s.event.id })
@@ -1112,7 +1114,6 @@ function EventActions({
     if (errors.length) setError(errors.join('\n'))
     if (done.length) onDeleted(done, !errors.length)
   }
-  const allOfSeries = series && seriesChoice
   const title = allOfSeries ? t('Serie löschen?') : t('Termin löschen?')
   return (
     <div className="ev-confirm" role="alertdialog" aria-label={title}>
