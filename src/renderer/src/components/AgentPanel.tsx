@@ -12,6 +12,7 @@ import {
   Dismiss12Regular,
   Dismiss20Regular,
   DismissCircle12Regular,
+  FolderOpen20Regular,
   History20Regular,
   MoreHorizontal20Regular,
   ShieldKeyhole16Regular,
@@ -33,7 +34,7 @@ import type { MailSummary, Person } from '@shared/types'
 import { api } from '../api'
 import { listTime } from '../lib/format'
 import { addressLabel, fileSize } from '../lib/mail'
-import { shortcut } from '../lib/platform'
+import { isMac, shortcut } from '../lib/platform'
 import { ClaudeInstall } from './ClaudeInstall'
 import { AgentChatList } from './AgentChatList'
 import { clipboardFiles } from '../lib/clipboard'
@@ -46,6 +47,7 @@ import {
   pendingRefs,
   permissionModeLabel,
   retitleChat,
+  openChatFolder,
   setChatPermissionMode,
   useGlobalPermissionMode,
   refreshStatus,
@@ -198,7 +200,7 @@ export function RetitleSpinner({ chatId }: { chatId: string }): JSX.Element | nu
   return busy ? <Spinner size="extra-tiny" title={t('Titel wird neu erzeugt …')} /> : null
 }
 
-// Selten gebraucht, deshalb im Menü: Titel neu erzeugen, Rechte nur für diesen Chat und Löschen
+// Selten gebraucht, deshalb im Menü: Titel neu erzeugen, Ordner des Chats, Rechte nur für diesen Chat und Löschen
 export function ChatMenu({ chatId }: { chatId: string }): JSX.Element {
   const own = useAgent((s) => s.chats.find((c) => c.id === chatId)?.permissionMode)
   const retitling = useAgent((s) => s.retitling.includes(chatId))
@@ -214,6 +216,9 @@ export function ChatMenu({ chatId }: { chatId: string }): JSX.Element {
         <MenuList>
           <MenuItem icon={<ArrowSync20Regular />} disabled={retitling} onClick={() => void retitleChat(chatId)}>
             {t('Titel neu erzeugen')}
+          </MenuItem>
+          <MenuItem icon={<FolderOpen20Regular />} onClick={() => void openChatFolder(chatId)}>
+            {isMac ? t('Ordner im Finder zeigen') : t('Ordner öffnen')}
           </MenuItem>
           <Menu>
             <MenuTrigger disableButtonEnhancement>

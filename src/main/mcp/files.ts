@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { pruneOld } from './prune'
 
 // Dateien, die read_file lädt, landen im Temp-Ordner des Systems, je Abruf in einem eigenen Unterordner.
 // So kann der Agent sie mit seinen eigenen Werkzeugen lesen (PDF, Office, Bilder).
@@ -14,4 +15,12 @@ export async function saveMcpFile(name: string, data: Uint8Array): Promise<strin
   const path = join(dir, safe)
   await writeFile(path, data, { mode: 0o600 })
   return path
+}
+
+// So lange bleiben geladene Dateien liegen. Danach hat der Agent sie längst gelesen oder angehängt.
+const MCP_FILES_MAX_AGE_MS = 7 * 24 * 60 * 60_000
+
+// Beim Start: alte Abrufe weg, damit der Ordner nicht nur mit dem Aufräumen des Systems schrumpft
+export function pruneMcpFiles(): Promise<string[]> {
+  return pruneOld(mcpFilesDir(), MCP_FILES_MAX_AGE_MS)
 }

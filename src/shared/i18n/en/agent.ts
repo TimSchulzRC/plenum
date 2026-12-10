@@ -159,6 +159,10 @@ export default {
   'Titel neu erzeugen': 'Regenerate title',
   'Titel wird neu erzeugt …': 'Regenerating title …',
   'Der Titel ließ sich nicht neu erzeugen.': 'Could not regenerate the title.',
+  // Ordner des Chats im Menü des Chats
+  'Ordner im Finder zeigen': 'Show folder in Finder',
+  'Ordner öffnen': 'Open folder',
+  'Der Ordner ließ sich nicht öffnen.': 'Could not open the folder.',
   'Dateien anhängen': 'Attach files',
   'Dateien anhängen (auch per Einfügen oder Hereinziehen)': 'Attach files (or paste or drop them)',
   'Zum Anhängen ablegen': 'Drop to attach',

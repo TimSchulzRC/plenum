@@ -2,6 +2,7 @@
 // offen (Eingaben über eine Warteschlange), nach einer Weile Ruhe geht er zu und setzt beim nächsten Mal
 // mit resume fort. Übersetzt die Nachrichten des SDK in Einträge für den Verlauf (AgentItem).
 import { query, type CanUseTool, type PermissionResult, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { AGENT_SERVER, sdkPermissionMode, toolLabel, toolNeedsPermission, type AgentItem, type AgentPermissionAnswer, type AgentPermissionMode } from '@shared/agent'
 import { t } from '@shared/i18n'
@@ -14,6 +15,8 @@ export interface SessionOptions {
   systemPrompt: string
   server: InProcessServer
   resume?: string
+  // ID für eine neue Sitzung (ohne resume), damit sie schon vor der ersten Antwort feststeht
+  sessionId?: string
   model?: string
   // Modus beim Start, später per setMode
   permissionMode: AgentPermissionMode
@@ -58,6 +61,11 @@ export class AgentSession {
   private permissions = new Map<string, { item: Extract<AgentItem, { kind: 'permission' }>; resolve: (r: PermissionResult) => void }>()
   private reportedServers = false
   private mode: AgentPermissionMode
+  private child?: ChildProcess
+  private exited!: () => void
+  // Erfüllt, sobald der Prozess von Claude Code beendet ist und nichts mehr schreibt. Das SDK meldet das Ende
+  // der Nachrichten schon vorher, nach einem Abbruch läuft der Prozess noch kurz weiter.
+  readonly finished = new Promise<void>((resolve) => (this.exited = resolve))
 
   private readonly o: SessionOptions
 
@@ -80,6 +88,17 @@ export class AgentSession {
   }
 
   start(): void {
+    try {
+      this.begin()
+    } catch (e) {
+      // Scheitert schon der Start, gibt es keinen Prozess und keine Schleife, die das Ende meldet
+      this.closed = true
+      if (!this.child) this.exited()
+      throw e
+    }
+  }
+
+  private begin(): void {
     const input = this.input()
     this.q = query({
       prompt: input,
@@ -88,7 +107,7 @@ export class AgentSession {
         cwd: this.o.cwd,
         env: this.o.env as Record<string, string>,
         abortController: this.abort,
-        resume: this.o.resume,
+        ...(this.o.resume ? { resume: this.o.resume } : { sessionId: this.o.sessionId }),
         model: this.o.model || undefined,
         includePartialMessages: true,
         // Einstellungen, MCP-Server, Skills und CLAUDE.md des Nutzers wie in Claude Code
@@ -102,9 +121,20 @@ export class AgentSession {
         canUseTool: this.canUseTool,
         // Rückfragen stellt der Agent als Text, Planungsmodus gibt es hier nicht
         disallowedTools: ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode'],
-        stderr: (d) => {
-          const line = d.trim()
-          if (line) this.o.log('warn', `[agent] ${line.slice(0, 500)}`)
+        // Selbst gestartet, um das echte Ende des Prozesses zu sehen (finished)
+        spawnClaudeCodeProcess: (o) => {
+          const child = spawn(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+          child.stderr.on('data', (d: Buffer) => {
+            const line = d.toString().trim()
+            if (line) this.o.log('warn', `[agent] ${line.slice(0, 500)}`)
+          })
+          this.child = child
+          child.on('exit', () => this.exited())
+          // Startet er gar nicht, kommt kein exit
+          child.on('error', () => {
+            if (child.exitCode === null && child.pid === undefined) this.exited()
+          })
+          return child
         }
       }
     })
@@ -159,7 +189,7 @@ export class AgentSession {
         this.o.log('warn', `[agent] Modus nicht gewechselt: ${(e as Error).message}`)
         // Sofort beenden, nicht erst nach der Frist von close(): Nichts soll im alten Modus weiterlaufen
         this.close()
-        this.abort.abort()
+        this.stop()
         return false
       }
     })()
@@ -184,10 +214,20 @@ export class AgentSession {
     p.resolve(answer === 'deny' ? { behavior: 'deny', message: 'Der Nutzer hat das nicht erlaubt.' } : { behavior: 'allow' })
   }
 
-  close(): void {
+  // now: nicht erst die laufende Antwort zu Ende bringen (der Chat wird gelöscht)
+  close(now = false): void {
     if (this.closed) return
     this.push(null)
-    setTimeout(() => this.abort.abort(), 5000).unref?.()
+    if (now) this.stop()
+    else setTimeout(() => this.stop(), 5000).unref?.()
+  }
+
+  // Abbrechen. Ist der Prozess danach nicht beendet, hart, damit finished sicher eintritt.
+  private stop(): void {
+    this.abort.abort()
+    setTimeout(() => {
+      if (this.child && this.child.exitCode === null && this.child.signalCode === null) this.child.kill('SIGKILL')
+    }, 5000).unref?.()
   }
 
   private push(m: SDKUserMessage | null): void {
@@ -238,6 +278,8 @@ export class AgentSession {
     this.finishTurn()
     for (const p of this.permissions.values()) p.resolve({ behavior: 'deny', message: 'Sitzung beendet' })
     this.permissions.clear()
+    // Nie gestartet: Es gibt keinen Prozess, auf dessen Ende jemand warten müsste
+    if (!this.child) this.exited()
     this.o.onClose(error)
   }
 
