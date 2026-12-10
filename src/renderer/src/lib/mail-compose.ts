@@ -497,6 +497,8 @@ export async function resumeReplies(accountId: string, sourceId: string): Promis
       if (!cur || cur.discarded) return undefined
       const { state } = await serverState(cur)
       if (state === 'same' || state === 'offline') return cur.cid
+      // Während der Prüfung weitergeschrieben (Zeile schon angeklickt): Das Getippte bleibt
+      if ((getCompose(cur.cid)?.rev ?? cur.rev) !== cur.rev) return cur.cid
       drop(cur.cid)
       return undefined
     })

@@ -97,8 +97,6 @@ const ICONS: Record<MailFolderKind, JSX.Element> = {
 }
 
 const key = (m: { accountId: string; id: string }) => `${m.accountId}|${m.id}`
-// Zeile der Liste, die zur offenen Mail gehört
-const rowKey = (o: Open) => key({ accountId: o.accountId, id: o.row ?? o.id })
 // Offene Mail und Formular, damit sie nach einem Wechsel in eine andere Ansicht wieder dastehen
 const kept: { open?: Open | null; compose?: string | null } = {}
 // Den Posteingang über seinen festen Namen laden, wie „Alle Posteingänge“ und das Vorladen: eine Liste im Speicher
@@ -473,6 +471,11 @@ export function MailView(): JSX.Element {
     return settle
   }
 
+  // Zeile der Liste zur offenen Mail. Aus „Entwürfe“ geöffnet: der Entwurf, der unten offen ist, sobald er
+  // gespeichert ist, sonst der angeklickte
+  const dockedDraftId = useCompose((st) => (open?.row && open.reply ? st.items[open.reply]?.draftId : undefined))
+  const openRow = open ? key({ accountId: open.accountId, id: (open.row && dockedDraftId) || open.row || open.id }) : null
+
   // Antwort oder Weiterleitung unten unter der Mail, auf die sie sich bezieht, wie nach Klick auf Antworten.
   // Sonst (neue Mail, Entwurf aus Outlook, Mail nicht mehr da) steht das Formular allein im Lesebereich.
   // row: Zeile der Liste, die markiert bleibt. current: false, wenn inzwischen etwas anderes geöffnet wurde.
@@ -485,7 +488,8 @@ export function MailView(): JSX.Element {
       setCompose(null)
       setOpen({ accountId: d.accountId, id: source.id, conversationId: source.conversationId, reply: cid, row })
     } else {
-      setOpen(null)
+      // Aus der Liste geöffnet, bleibt die Zeile markiert
+      if (!row) setOpen(null)
       setCompose(cid)
     }
   }
@@ -556,8 +560,7 @@ export function MailView(): JSX.Element {
     if (!r.reply) return show(startCompose({ kind: 'new', accountId: owner, prefill }))
     const reply = r.reply
     const me = byId(owner)?.upn
-    void api
-      .getMail(owner, reply.mailId)
+    void loadMail(owner, reply.mailId)
       .then((source) => show(startCompose({ kind: reply.kind, accountId: owner, source, me: me ? [me] : [], prefill })))
       // Keine neue Mail an ihrer Stelle: Ohne die beantwortete Mail fehlten Betreff, Verlauf und Empfänger
       .catch(() => useAgent.setState({ error: t('Die beantwortete Mail ließ sich nicht laden, der Entwurf ist nicht offen. Frag den Agenten bitte noch einmal.') }))
@@ -578,7 +581,7 @@ export function MailView(): JSX.Element {
   const toggleRead = (m: MailSummary) => {
     const isRead = !m.isRead
     // Wie „Als ungelesen markieren“ im Lesebereich: Die Mail schließt, sonst wäre sie gleich wieder gelesen
-    if (!isRead && open && rowKey(open) === key(m)) setOpen(null)
+    if (!isRead && openRow === key(m)) setOpen(null)
     const done = [patchItem(m, { isRead }, true), bumpUnread(m, isRead ? -1 : 1, true)]
     void api
       .setMailRead(m.accountId, m.id, isRead)
@@ -614,7 +617,7 @@ export function MailView(): JSX.Element {
         return n
       })
     show(true)
-    if (open && rowKey(open) === k) setOpen(null)
+    if (openRow === k) setOpen(null)
     void (action === 'delete' ? api.deleteMail(m.accountId, m.id) : api.archiveMail(m.accountId, m.id))
       .then(() => {
         removeItem(m)
@@ -638,7 +641,10 @@ export function MailView(): JSX.Element {
   // Nicht, solange eine Antwort offen ist, auch unten im Lesebereich: Sie ginge mit der Mail verloren.
   const keyAction = (action: MailKeyAction) => {
     if (!open || compose || document.querySelector('.mail-compose')) return false
-    const m = items.find((x) => key(x) === key(open)) ?? { ...open, isRead: true }
+    const row = items.find((x) => key(x) === openRow)
+    // Aus „Entwürfe“ geöffnet, der Entwurf ist weg (gesendet, verworfen): nicht die beantwortete Mail löschen
+    if (open.row && !row) return false
+    const m = row ?? { ...open, isRead: true }
     track('keyboard_shortcut', { shortcut: action === 'delete' ? 'delete' : 'backspace' })
     removeMail(m, action)
     return true
@@ -839,7 +845,7 @@ export function MailView(): JSX.Element {
             </div>
           )}
           {items.map((m, i) => {
-            const selected = !!open && rowKey(open) === key(m)
+            const selected = openRow === key(m)
             const toRow = showTo(m)
             const who = toRow ? m.to.map(addressLabel).join(', ') || t('(Keine Empfänger)') : addressLabel(m.from) || t('(Unbekannt)')
             const folder = sel.kind === 'search' ? folderOf(m) : undefined
@@ -941,10 +947,7 @@ export function MailView(): JSX.Element {
               refreshFolder(m.accountId, 'deleteditems')
               setOpen(null)
             }}
-            onReply={(cid) =>
-              // Aus „Entwürfe“ geöffnet: Die Zeile des Entwurfs, der unten offen ist, bleibt markiert
-              setOpen((o) => (o && key(o) === key(open) && o.reply !== (cid ?? undefined) ? { ...o, reply: cid ?? undefined, row: o.row && cid ? (getCompose(cid)?.draftId ?? o.row) : o.row } : o))
-            }
+            onReply={(cid) => setOpen((o) => (o && key(o) === key(open) && o.reply !== (cid ?? undefined) ? { ...o, reply: cid ?? undefined } : o))}
           />
         ) : (
           <div className="empty-state">
@@ -1628,10 +1631,11 @@ function MailReader({
           docked
           accounts={senders}
           color={color}
-          onClose={() => setReply(null)}
+          onClose={() => setReply((cur) => (cur === reply ? null : cur))}
           onSent={(x) => {
-            setReply(null)
-            const list = [...sent, x]
+            // Inzwischen ein anderer Entwurf unten: der bleibt offen
+            setReply((cur) => (cur === reply ? null : cur))
+            const list = [...(sentCache.get(key(target)) ?? []), x]
             sentCache.set(key(target), list)
             setSent(list)
             reloadThreadSoon()
