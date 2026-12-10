@@ -1,0 +1,96 @@
+name: PR-Build wiederholen
+
+# GitHub hat zu wenige Mac-Runner mit Apple Silicon. Ein Mac-Job wartet dann in Schritten von
+# 5 Minuten auf einen Runner und bricht nach 15 Minuten ohne einen einzigen Schritt ab: „The job
+# was not acquired by Runner of type hosted even after multiple attempts“. Der Lauf steht dann
+# auf rot, obwohl am Code nichts falsch ist. Dieser Workflow startet die abgebrochenen Jobs eines
+# solchen PR-Builds neu und wartet auf das Ergebnis, bis zu drei Neustarts.
+#
+# Er wiederholt nur, wenn jeder fehlgeschlagene Job an diesem Runner-Mangel gescheitert ist. Ein
+# echter Fehler im Build bleibt rot. Er wiederholt auch nur den neuesten PR-Build des Branches:
+# Die Concurrency-Gruppe von pr-build.yml würde sonst den Build eines neueren Pushs abbrechen.
+#
+# Die Schleife läuft in diesem einen Job. Ob ein Neustart per GITHUB_TOKEN wieder workflow_run
+# auslöst, ist nicht verlässlich, darum reagiert der Workflow nur auf den ersten Versuch.
+#
+# Release.yml wiederholt er nicht. Den nächsten Versuch startet dort der stündliche Cron.
+#
+# workflow_run läuft im Kontext von main, auch für PRs aus Forks. Der Workflow checkt keinen Code
+# aus und liest nur Job-IDs, Annotationen und Lauf-IDs über die API.
+
+on:
+  workflow_run:
+    workflows: [PR-Build]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    name: Mac-Build nach Runner-Mangel neu starten
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    # Drei Neustarts mit je bis zu 15 Minuten Warten auf einen Runner plus Build.
+    timeout-minutes: 90
+    steps:
+      - name: Prüfen und neu starten
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+        run: |
+          set -euo pipefail
+
+          # Erfolg (0), wenn der Versuch nur an fehlenden Mac-Runnern gescheitert ist.
+          runner_missing() {
+            local failed job messages
+            failed="$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$1/jobs" --paginate \
+              --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .id')"
+            if [[ -z "$failed" ]]; then
+              echo "Versuch $1: kein fehlgeschlagener Job."
+              return 1
+            fi
+            for job in $failed; do
+              messages="$(gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message')"
+              if [[ "$messages" != *"was not acquired by Runner"* ]]; then
+                echo "Versuch $1: Job $job ist aus einem anderen Grund gescheitert."
+                return 1
+              fi
+            done
+          }
+
+          # Erfolg (0), wenn dieser Lauf noch der neueste PR-Build des Branches ist.
+          still_newest() {
+            local newest
+            newest="$(gh api -X GET "repos/$REPO/actions/workflows/$WORKFLOW_ID/runs" \
+              -f branch="$BRANCH" -f event=pull_request -f per_page=1 --jq '.workflow_runs[0].id')"
+            if [[ "$newest" != "$RUN_ID" ]]; then
+              echo "Lauf $newest ist neuer als $RUN_ID."
+              return 1
+            fi
+          }
+
+          attempt=1
+          while (( attempt <= 3 )); do
+            runner_missing "$attempt" || { echo "Kein Neustart."; exit 0; }
+            still_newest || { echo "Kein Neustart."; exit 0; }
+
+            echo "Versuch $attempt bekam keinen Mac-Runner, starte die fehlgeschlagenen Jobs neu."
+            gh run rerun "$RUN_ID" --failed --repo "$REPO"
+            attempt=$(( attempt + 1 ))
+
+            # Warten, bis der neue Versuch fertig ist. Startet jemand den Lauf zusätzlich von Hand neu, zählt dessen Versuch.
+            until [[ "$(gh api "repos/$REPO/actions/runs/$RUN_ID" \
+              --jq "(.run_attempt >= $attempt) and .status == \"completed\"")" == true ]]; do
+              sleep 30
+            done
+            attempt="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .run_attempt)"
+            conclusion="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .conclusion)"
+            echo "Versuch $attempt: $conclusion"
+            [[ "$conclusion" == "failure" ]] || exit 0
+          done
+          echo "::warning::Auch nach drei Neustarts kein Mac-Runner. Den PR-Build später von Hand neu starten."

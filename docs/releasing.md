@@ -78,6 +78,8 @@ xattr -dr com.apple.quarantine "/Applications/Plenum (dev).app"
 
 Pull Requests aus Forks und von Dependabot bekommen den Build als Artefakt am Workflow-Lauf, aber keinen Kommentar, weil ihr Token keine Schreibrechte hat.
 
+GitHub hat oft zu wenige Mac-Runner mit Apple Silicon. Der Mac-Job wartet dann bis zu 15 Minuten auf einen Runner und bricht ohne einen einzigen Schritt ab („The job was not acquired by Runner of type hosted even after multiple attempts“). [.github/workflows/retry-pr-build.yml](../.github/workflows/retry-pr-build.yml) erkennt das an der Annotation des Jobs und startet die fehlgeschlagenen Jobs bis zu dreimal neu. Einen echten Build-Fehler wiederholt er nicht, und auch keinen Lauf, den ein neuerer Push schon ersetzt hat. Der Workflow greift erst, wenn er auf main liegt, weil GitHub `workflow_run` nur von dort startet.
+
 ## Linux
 
 Der Job „Linux-Build“ baut mit `pnpm run dist:linux:release` vier Dateien:
