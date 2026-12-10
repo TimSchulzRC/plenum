@@ -427,21 +427,31 @@ test('Firmen über die Werkzeuge: Beziehung, Zuordnung per Maildomain, Kunde und
   cleanup()
 })
 
-test('Firmenseite: alle Personen bis 25 gefragt, nächste und letzte Termine getrennt gekürzt', async () => {
-  const people = Array.from({ length: 8 }, (_, i) => ({ id: `p${i}`, type: PERSON, title: `P${i}`, body: '', values: { [F.emails]: [`p${i}@muster.example`] }, createdAt: 0, createdBy: 'user', updatedAt: 0, updatedBy: 'user' }) as Item)
-  const ev = (id: string, start: number) => ({ id, subject: id, start, end: start + H, attendees: [{ email: 'p0@muster.example' }] }) as unknown as CalendarEvent
+test('Firmenseite: Mails von bis zu 25 Personen, Termine von allen, nächste und letzte getrennt gekürzt', async () => {
+  const people = Array.from({ length: 27 }, (_, i) => ({ id: `p${i}`, type: PERSON, title: `P${i}`, body: '', values: { [F.emails]: [`p${i}@muster.example`] }, createdAt: 0, createdBy: 'user', updatedAt: 0, updatedBy: 'user' }) as Item)
+  const ev = (id: string, start: number, who = 'p0') => ({ id, subject: id, start, end: start + H, attendees: [{ email: `${who}@muster.example` }] }) as unknown as CalendarEvent
+  const searched: string[] = []
   const account = {
     ...fakeAccount(),
     chats: () => [],
-    calendar: async () => [...Array.from({ length: 14 }, (_, i) => ev(`next${i}`, NOW + (i + 1) * 24 * H)), ev('gestern', NOW - 24 * H)],
+    // Viele künftige Termine mit p0, ein vergangener mit p0 und einer mit der letzten Person
+    calendar: async () => [...Array.from({ length: 14 }, (_, i) => ev(`next${i}`, NOW + (i + 1) * 24 * H)), ev('gestern', NOW - 24 * H), ev('vorgestern', NOW - 48 * H, 'p26')],
     // Nur die achte Person hat eine Mail
-    mailQuery: async (q: { search?: string }) => ({ items: q.search === 'participants:p7@muster.example' ? [MAIL as MailSummary] : [] }),
+    mailQuery: async (q: { search?: string }) => {
+      searched.push(q.search ?? '')
+      return { items: q.search === 'participants:p7@muster.example' ? [MAIL as MailSummary] : [] }
+    },
     findPerson: () => undefined
   } as unknown as McpAccount
   const contacts = new PersonContacts({ accounts: () => [account], now: () => NOW })
   const a = await contacts.companyActivity(people)
   assert.deepEqual(a.mails.map((m) => m.id), [MAIL.id])
+  assert.equal(searched.length, 25)
   assert.ok(a.events.some((e) => e.id === 'gestern'))
+  assert.ok(a.events.some((e) => e.id === 'vorgestern'))
   assert.equal(a.events.filter((e) => e.start > NOW).length, 6)
-  assert.equal(a.events.find((e) => e.start > NOW && e.id === 'next0') !== undefined, true)
+  assert.ok(a.events.some((e) => e.id === 'next0'))
+  // Ohne Mailsuche merkt sich Plenum keinen Letzten Kontakt
+  assert.equal(contacts.get('p26'), undefined)
+  assert.ok(contacts.get('p7'))
 })

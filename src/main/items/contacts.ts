@@ -18,7 +18,8 @@ const MAX_ATTENDEES = 12
 const FRESH = 6 * 60 * 60_000
 // Höchstens so viele Personen je Durchlauf nachsehen
 const PER_RUN = 25
-// Auf der Firmenseite so viele ihrer Personen fragen, die mit dem jüngsten Kontakt zuerst, je 4 gleichzeitig
+// Auf der Firmenseite die Mails von so vielen ihrer Personen suchen, die mit dem jüngsten Kontakt zuerst,
+// je 4 gleichzeitig. Chats und Termine kommen von allen, sie liegen schon vor.
 const PER_COMPANY = 25
 const PARALLEL = 4
 
@@ -87,7 +88,10 @@ export class PersonContacts {
     return events
   }
 
-  async activity(person: Item): Promise<PersonActivity> {
+  // mail false: nur Chats und Kalender, beides liegt schon vor. Ohne Mails ist der Letzte Kontakt
+  // unvollständig und wird nicht gemerkt.
+  async activity(person: Item, opts: { mail?: boolean } = {}): Promise<PersonActivity> {
+    const withMail = opts.mail !== false
     const now = this.now()
     const emails = personEmails(person)
     const ms = asMicrosoft(person.values[F.microsoft])
@@ -108,7 +112,7 @@ export class PersonContacts {
           return
         }
         // Mails, in denen die Person Absender oder Empfänger ist
-        if (emails.length && a.hasMail()) {
+        if (withMail && emails.length && a.hasMail()) {
           try {
             for (const email of emails.slice(0, 3)) {
               if (off()) break
@@ -156,7 +160,7 @@ export class PersonContacts {
     out.lastContact = lastContactOf(out, now, small)
     out.events = trimEvents(out.events, now)
     if (errors.length) out.errors = errors
-    if (!off()) this.remember(person.id, out.lastContact ?? { at: 0, kind: 'mail', checkedAt: now })
+    if (withMail && !off()) this.remember(person.id, out.lastContact ?? { at: 0, kind: 'mail', checkedAt: now })
     return out
   }
 
@@ -165,9 +169,8 @@ export class PersonContacts {
     const ask = people
       .filter((p) => personEmails(p).length || asMicrosoft(p.values[F.microsoft])?.mri)
       .sort((x, y) => (this.cache.get(y.id)?.at ?? 0) - (this.cache.get(x.id)?.at ?? 0))
-      .slice(0, PER_COMPANY)
     const all: PersonActivity[] = []
-    for (let i = 0; i < ask.length; i += PARALLEL) all.push(...(await Promise.all(ask.slice(i, i + PARALLEL).map((p) => this.activity(p)))))
+    for (let i = 0; i < ask.length; i += PARALLEL) all.push(...(await Promise.all(ask.slice(i, i + PARALLEL).map((p, j) => this.activity(p, { mail: i + j < PER_COMPANY })))))
     const out: PersonActivity = { mails: [], chats: [], events: [] }
     const errors = new Set<string>()
     for (const a of all) {

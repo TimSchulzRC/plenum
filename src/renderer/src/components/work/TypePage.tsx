@@ -219,7 +219,10 @@ function Board({ src, type, field, items, selected, readOnly }: { src: ItemSourc
     const id = e.dataTransfer.getData('application/x-plenum-item')
     const item = id ? src.item(id) : undefined
     if (!item || g.value === undefined) return
-    const value = dropValue(field, item.values[field.id], e.dataTransfer.getData('application/x-plenum-from'), g.value)
+    const from = e.dataTransfer.getData('application/x-plenum-from')
+    // In die eigene Spalte zurück: nichts ändern
+    if (from === g.key) return
+    const value = dropValue(field, item.values[field.id], from, g.value)
     void updateItem(item.id, { values: { [field.id]: value } }).catch(() => undefined)
     track('item_moved_on_board', { kind: field.kind })
   }

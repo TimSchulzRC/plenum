@@ -127,7 +127,9 @@ test('Neue Person bekommt die Firma über ihre Maildomain, Freemail und Mehrdeut
     assert.equal(ole.values[F.company], undefined)
     // Freemail sagt nichts über die Firma, auch wenn eine ihrer Personen so eine Adresse hat
     s.create({ type: PERSON, title: 'Privat', values: { [F.emails]: ['privat@gmail.com', 'privat@gmx.com'], [F.company]: [firm.id] } }, USER)
-    for (const mail of ['max@gmail.com', 'max@GMX.com']) {
+    assert.equal(emailDomain('a@gmail.com.'), undefined)
+    s.create({ type: PERSON, title: 'Privat 2', values: { [F.emails]: ['privat2@gmail.com.'], [F.company]: [firm.id] } }, USER)
+    for (const mail of ['max@gmail.com', 'max@GMX.com', 'max@gmail.com.']) {
       const other = s.create({ type: PERSON, title: 'Max Gast', values: { [F.emails]: [mail] } }, USER)
       assert.equal(other.values[F.company], undefined)
       assert.equal(unassignedPeople(src(s), s.item(firm.id)!).some((x) => x.id === other.id), false)

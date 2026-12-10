@@ -325,6 +325,8 @@ function Activity({ id, deps, empty }: { id: string; deps: string; empty?: strin
   const [loading, setLoading] = useState(true)
   useEffect(() => {
     let alive = true
+    // Andere Personen oder Adressen: Das Alte gilt nicht mehr, auch nicht, wenn das Neuladen scheitert
+    setActivity(null)
     setLoading(true)
     setError(null)
     api
