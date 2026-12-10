@@ -1,8 +1,11 @@
-// Seite des Servermodus (server-mode.ts) unter /server/<schlüssel> am MCP-Server: Konten mit Status,
-// Konto oder Gastmandant hinzufügen und anmelden. Das Anmeldefenster läuft auf dem Server ohne Bildschirm.
-// Der Befehl „plenum login“ (server-cli.ts) liest es über /form als Text und füllt es aus (sign-in-form.ts).
-// Als Rückfall zeigt die Seite es als Bild und schickt Klicks und Tasten zurück (remote-screen.ts), vom eigenen
-// Rechner aus per SSH-Tunnel. Erreichbar wie der MCP-Server nur über 127.0.0.1.
+// Seite des Servermodus (server-mode.ts): Konten mit Status, Konto oder Gastmandant hinzufügen und anmelden.
+// Das Anmeldefenster läuft auf dem Server ohne Bildschirm. Zwei Wege führen hierher:
+// - Der Befehl „plenum“ (server-cli.ts) über einen Unix-Socket im Datenordner (cli-socket.ts), nur für den
+//   Benutzer lesbar, ohne Schlüssel. „plenum login“ liest das Anmeldefenster über /form als Text und füllt es
+//   aus (sign-in-form.ts).
+// - Als Rückfall der Browser unter /server/<schlüssel> am MCP-Server, nur über 127.0.0.1, vom eigenen Rechner aus
+//   per SSH-Tunnel. Die Seite zeigt das Anmeldefenster als Bild und schickt Klicks und Tasten zurück
+//   (remote-screen.ts).
 //
 // Ohne Electron-Abhängigkeiten, damit `pnpm test` die Seite mit erfundenen Konten prüfen kann.
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -41,9 +44,10 @@ export interface ServerAccount {
 export interface SignInField {
   ref: string
   label: string
-  // Passwortfeld: Eingabe verdeckt, Wert nie zurückgeben
+  // Passwort oder Einmalcode: Eingabe verdeckt
   secret: boolean
-  value: string
+  // Feld hat schon einen Wert. Den Wert selbst gibt die Seite nicht zurück.
+  filled: boolean
 }
 
 export interface SignInAction {

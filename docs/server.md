@@ -27,7 +27,9 @@ The script installs the newest Linux build from the [releases](https://github.co
 
 On Debian and Ubuntu it installs missing libraries with `apt-get`, which asks for `sudo` once. If your user may not keep services running without a login, it also runs `sudo loginctl enable-linger` once. Without systemd, start Plenum yourself with `plenum serve`.
 
-`PLENUM_APPIMAGE=<file or URL>` installs a specific AppImage instead, for example a build from a pull request.
+`PLENUM_APPIMAGE=<file or URL>` installs a specific AppImage instead, for example a build from a pull request. `PLENUM_HOME` and `PLENUM_BIN` choose other folders for the app and the command. `PLENUM_HOME` has to be a folder of its own, because uninstalling deletes it.
+
+`plenum update` runs the script again. The new version has to start before it replaces the old one: if it does not, the previous version stays or comes back.
 
 ## Sign in
 
@@ -35,7 +37,7 @@ On Debian and Ubuntu it installs missing libraries with `apt-get`, which asks fo
 plenum login
 ```
 
-Sign in right in the terminal: Plenum opens the Microsoft sign-in on the server and shows each page as text, with its fields and buttons. You type your email address, your password (hidden as you type) and the code, or you confirm the sign-in in the Authenticator app. Leave a field empty to see the other options on the page, such as "Sign-in options" or "Can't access your account?". When the sign-in is done, Plenum lists the account's guest organizations, and you pick the ones to add. They sign in through the main account, without another sign-in.
+Sign in right in the terminal: Plenum opens the Microsoft sign-in on the server and shows each page as text, with its fields and buttons. You type your email address, your password (hidden as you type) and the code, or you confirm the sign-in in the Authenticator app. Leave a field empty to see the other options on the page, such as "Sign-in options" or "Can't access your account?". A field that is already filled in keeps its value when you press Enter. If a page has no clear button to submit, Plenum lists its buttons after the fields. When the sign-in is done, Plenum lists the account's guest organizations, and you pick the ones to add. They sign in through the main account, without another sign-in.
 
 When Microsoft asks for a new sign-in later (for example after a password change), `plenum status` shows "Sign-in required" and `plenum login` offers to sign in again.
 
@@ -53,7 +55,7 @@ shows the MCP server's address and the commands that add it to Claude Code and C
 
 | Command | |
 | --- | --- |
-| `plenum status` | Service, accounts with their state, MCP address |
+| `plenum status` | Service, accounts with their state, port of the MCP server |
 | `plenum login [account]` | Add a Microsoft account, or sign in again |
 | `plenum tenants [account]` | Add guest organizations of an account |
 | `plenum logout [account]` | Remove an account and its sign-in from the server |
@@ -70,7 +72,7 @@ The service writes its log to the journal: `journalctl --user -u plenum`.
 plenum uninstall
 ```
 
-stops and removes the service, the app and the command. It asks before it deletes `~/.config/Plenum` with your accounts, sign-ins and the MCP key. The same script also runs without Plenum installed:
+stops and removes the service, the app and the command. It removes only what the install script wrote: a service or a `plenum` command from elsewhere stays. It asks before it deletes `~/.config/Plenum` with your accounts, sign-ins and the MCP key. The same script also runs without Plenum installed:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/TimSchulzRC/plenum/main/scripts/uninstall-server.sh | sh
@@ -89,6 +91,7 @@ Then open `http://127.0.0.1:47311/server/<token>/` with the token from `mcp.json
 ## Security
 
 - The sign-in cookies live in the data folder, as on the desktop, protected by the file permissions of your user.
-- Anyone who can read `mcp.json` has the key and can read your Teams data through the MCP server. Run Plenum under your own user and do not share that user.
-- What you type during the sign-in, including your password, goes to Plenum on the same machine, which types it into Microsoft's page. Plenum neither stores nor logs it. Input goes only into the page you saw: if the page has changed in the meantime, Plenum types nothing and shows the new page.
+- Anyone who can read `mcp.json` has the key and can read your Teams data through the MCP server. Run Plenum under your own user and do not share that user. `plenum status` does not show the key, only `plenum mcp` does.
+- The `plenum` command talks to the server through a socket in the data folder (`plenum.sock`) that only your user can open. It needs no key for that, so it never sends one to whatever listens on the MCP port.
+- What you type during the sign-in, including your password, goes to Plenum on the same machine, which types it into Microsoft's page. Plenum neither stores nor logs it. Input goes only into the field you saw: Plenum checks the page, the field and its label in the same step as it types. If anything has changed, it types nothing and shows the new page. What you type after a page changed is thrown away.
 - The MCP server and the sign-in accept requests only for `127.0.0.1` and `localhost`, and refuse calls from other websites. To change the key, stop Plenum (`systemctl --user stop plenum`), delete `token` from `mcp.json` and start it again.

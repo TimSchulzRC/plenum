@@ -4,9 +4,9 @@
 #   plenum uninstall
 #   curl -fsSL https://raw.githubusercontent.com/TimSchulzRC/plenum/main/scripts/uninstall-server.sh | sh
 #
-# Stops and removes the service, the app and the command. Asks before it deletes accounts and sign-ins
-# (~/.config/Plenum). PLENUM_PURGE=1 deletes them without asking, PLENUM_PURGE=0 keeps them.
-# Same variables as install-server.sh: PLENUM_HOME, PLENUM_BIN.
+# Stops and removes the service, the app and the command, but only what install-server.sh wrote: the files
+# carry its mark. Asks before it deletes accounts and sign-ins (~/.config/Plenum). PLENUM_PURGE=1 deletes
+# them without asking, PLENUM_PURGE=0 keeps them. Same variables as install-server.sh: PLENUM_HOME, PLENUM_BIN.
 
 # German quotation marks („…“) in the messages are intended.
 # shellcheck disable=SC1111
@@ -20,6 +20,15 @@ esac
 
 say() {
   if [ "$DE" = 1 ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi
+}
+
+# Marks from install-server.sh
+MARK_HOME="Plenum server, installed by install-server.sh"
+MARK_COMMAND='# Command "plenum" for the Plenum server, written by install-server.sh.'
+MARK_UNIT="# Plenum server, written by install-server.sh"
+
+is_ours() {
+  [ -f "$1" ] && head -n 2 "$1" 2>/dev/null | grep -qxF "$2"
 }
 
 # Question on the terminal, also when the script comes through a pipe. Without a terminal: no.
@@ -38,8 +47,17 @@ main() {
   BIN_DIR=${PLENUM_BIN:-$HOME/.local/bin}
   UNIT_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
   DATA_DIR=${PLENUM_USER_DATA_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/Plenum}
+  for dir in "$APP_HOME" "$BIN_DIR" "$UNIT_DIR" "$DATA_DIR"; do
+    case "$dir" in
+      /*) ;;
+      *)
+        say "$dir ist kein absoluter Pfad." "$dir is not an absolute path." >&2
+        exit 1
+        ;;
+    esac
+  done
 
-  if [ -f "$UNIT_DIR/plenum.service" ]; then
+  if is_ours "$UNIT_DIR/plenum.service" "$MARK_UNIT"; then
     if command -v systemctl >/dev/null 2>&1; then
       systemctl --user disable --now plenum >/dev/null 2>&1 || true
     fi
@@ -49,12 +67,17 @@ main() {
   fi
 
   # Only the command install-server.sh wrote, never a "plenum" from a package
-  if [ -f "$BIN_DIR/plenum" ] && grep -q 'install-server.sh' "$BIN_DIR/plenum" 2>/dev/null; then
+  if is_ours "$BIN_DIR/plenum" "$MARK_COMMAND"; then
     rm -f "$BIN_DIR/plenum"
   fi
+  # Only a folder install-server.sh created, never a shared one
   if [ -d "$APP_HOME" ]; then
-    rm -rf "$APP_HOME"
-    say "App entfernt ($APP_HOME)." "Removed the app ($APP_HOME)."
+    if [ "$(head -n 1 "$APP_HOME/.plenum-server" 2>/dev/null)" = "$MARK_HOME" ]; then
+      rm -rf "$APP_HOME"
+      say "App entfernt ($APP_HOME)." "Removed the app ($APP_HOME)."
+    else
+      say "$APP_HOME bleibt: Der Ordner stammt nicht von install-server.sh." "$APP_HOME stays: install-server.sh did not create it."
+    fi
   fi
 
   if [ -d "$DATA_DIR" ]; then

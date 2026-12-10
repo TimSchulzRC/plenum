@@ -23,6 +23,10 @@ set -eu
 
 REPO=TimSchulzRC/plenum
 RAW="https://raw.githubusercontent.com/$REPO/main/scripts"
+# First lines of the files this script writes. Uninstall and later installs touch only files that carry them.
+MARK_HOME="Plenum server, installed by install-server.sh"
+MARK_COMMAND='# Command "plenum" for the Plenum server, written by install-server.sh.'
+MARK_UNIT="# Plenum server, written by install-server.sh"
 
 case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
   de*) DE=1 ;;
@@ -90,9 +94,17 @@ install_libraries() {
     pkg=$(deb_package "$lib") || die "Unbekannte Bibliothek $lib fehlt. Installiere sie und starte das Skript noch einmal." "Unknown library $lib is missing. Install it and run the script again."
     case " $packages " in *" $pkg "*) ;; *) packages="$packages $pkg" ;; esac
   done
-  say "Plenum braucht noch diese Pakete:$packages" "Plenum still needs these packages:$packages"
   sudo=sudo
   $sudo apt-get update -qq </dev/null || die "apt-get update ist fehlgeschlagen." "apt-get update failed."
+  # Since Debian 13 and Ubuntu 24.04 many libraries carry the suffix t64 (libasound2t64). The old name is then
+  # only virtual, and on Ubuntu several packages provide it, so apt would not pick one.
+  resolved=""
+  for pkg in $packages; do
+    if apt-cache show "${pkg}t64" >/dev/null 2>&1; then pkg="${pkg}t64"; fi
+    resolved="$resolved $pkg"
+  done
+  packages=$resolved
+  say "Plenum braucht noch diese Pakete:$packages" "Plenum still needs these packages:$packages"
   # shellcheck disable=SC2086
   $sudo apt-get install -y -qq --no-install-recommends $packages </dev/null >/dev/null || die "Die Pakete ließen sich nicht installieren." "Could not install the packages."
   missing=$(missing_libraries "$1")
@@ -111,6 +123,17 @@ quote() {
   printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
 
+# Path in double quotes for ExecStart, % doubled. systemd refuses ", \ and $ in the program path, main() rejects
+# such folders.
+unit_quote() {
+  printf '"%s"' "$(printf '%s' "$1" | sed -e 's/%/%%/g')"
+}
+
+# Our files carry the mark in the first or second line (after #!/bin/sh)
+is_ours() {
+  [ -f "$1" ] && head -n 2 "$1" 2>/dev/null | grep -qxF "$2"
+}
+
 write_command() {
   mkdir -p "$BIN_DIR"
   tmp="$BIN_DIR/.plenum.$$"
@@ -118,7 +141,8 @@ write_command() {
   keep="PLENUM_HOME=$(quote "$APP_HOME") PLENUM_BIN=$(quote "$BIN_DIR") PLENUM_NO_SERVICE=$(quote "${PLENUM_NO_SERVICE:-}")"
   cat >"$tmp" <<EOF
 #!/bin/sh
-# Command "plenum" for the Plenum server, written by install-server.sh. Every update writes it again.
+$MARK_COMMAND
+# Every update writes it again.
 APP=$(quote "$APP_HOME/app")
 case "\${1:-}" in
   serve)
@@ -126,7 +150,17 @@ case "\${1:-}" in
     exec "\$APP/AppRun" --server --ozone-platform=headless "\$@"
     ;;
   update)
-    exec env $keep sh -c 'curl -fsSL $RAW/install-server.sh | sh'
+    # Download first: "curl | sh" would end without error if the download fails
+    script=\$(mktemp) || exit 1
+    if curl -fsSL -o "\$script" $(quote "$RAW/install-server.sh"); then
+      env $keep sh "\$script"
+      status=\$?
+    else
+      echo "plenum update: download failed" >&2
+      status=1
+    fi
+    rm -f "\$script"
+    exit "\$status"
     ;;
   uninstall)
     exec env $keep sh $(quote "$APP_HOME/uninstall.sh")
@@ -161,13 +195,13 @@ have_user_systemd() {
 write_service() {
   mkdir -p "$UNIT_DIR"
   cat >"$UNIT_DIR/plenum.service" <<EOF
-# Plenum server, written by install-server.sh
+$MARK_UNIT
 [Unit]
 Description=Plenum server (MCP server for agents)
 After=network-online.target
 
 [Service]
-ExecStart=$BIN_DIR/plenum serve
+ExecStart=$(unit_quote "$BIN_DIR/plenum") serve
 Restart=on-failure
 RestartSec=5
 
@@ -190,6 +224,24 @@ keep_running() {
       "That did not work. Plenum runs only while you are logged in. Later: sudo loginctl enable-linger $user"
 }
 
+# Only one install or update at a time. A lock left by a killed run is taken over.
+take_lock() {
+  LOCK="$APP_HOME/.lock"
+  if ! mkdir "$LOCK" 2>/dev/null; then
+    pid=$(cat "$LOCK/pid" 2>/dev/null || true)
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      die "Plenum wird gerade schon installiert oder aktualisiert (Prozess $pid)." "Plenum is already being installed or updated (process $pid)."
+    fi
+    rm -rf "$LOCK"
+    mkdir "$LOCK" || die "$LOCK lässt sich nicht anlegen." "Cannot create $LOCK."
+  fi
+  echo $$ >"$LOCK/pid"
+}
+
+cleanup() {
+  rm -rf "${STAGE:-}" "${LOCK:-}"
+}
+
 wait_for_server() {
   i=0
   while [ "$i" -lt 60 ]; do
@@ -198,6 +250,57 @@ wait_for_server() {
     i=$((i + 1))
   done
   return 1
+}
+
+# The new version must answer before the old one goes. If the service does not come up, the old version
+# comes back.
+swap_and_start() {
+  service=0
+  if have_user_systemd; then service=1; fi
+  running=0
+  if [ "$service" = 1 ] && is_ours "$UNIT_DIR/plenum.service" "$MARK_UNIT" && systemctl --user is-active --quiet plenum 2>/dev/null; then
+    running=1
+    systemctl --user stop plenum
+  fi
+  rm -rf "$APP_HOME/app.old"
+  if [ -d "$APP_HOME/app" ]; then mv "$APP_HOME/app" "$APP_HOME/app.old"; fi
+  mv "$STAGE/squashfs-root" "$APP_HOME/app"
+  copy_uninstaller
+  write_command
+
+  if [ "$service" = 0 ]; then
+    rm -rf "$APP_HOME/app.old"
+    say "" ""
+    say "Plenum ist installiert. Ohne systemd startest du es selbst: plenum serve" \
+      "Plenum is installed. Without systemd, start it yourself: plenum serve"
+    return 0
+  fi
+  write_service
+  keep_running
+  systemctl --user restart plenum
+  say "Plenum startet …" "Starting Plenum…"
+  if wait_for_server; then
+    rm -rf "$APP_HOME/app.old"
+    say "" ""
+    say "Plenum läuft als Dienst „plenum“ und startet mit dem Rechner." "Plenum is running as the service \"plenum\" and starts with the machine."
+    return 0
+  fi
+  if [ -d "$APP_HOME/app.old" ]; then
+    systemctl --user stop plenum 2>/dev/null || true
+    rm -rf "$APP_HOME/app"
+    mv "$APP_HOME/app.old" "$APP_HOME/app"
+    if [ "$running" = 1 ]; then
+      systemctl --user start plenum 2>/dev/null || true
+      if wait_for_server; then
+        die "Die neue Version ist nicht gestartet, die bisherige läuft wieder. „journalctl --user -u plenum“ zeigt, warum." \
+          "The new version did not start, the previous one is running again. \"journalctl --user -u plenum\" shows why."
+      fi
+    fi
+    die "Die neue Version ist nicht gestartet, die bisherige ist wieder installiert. „journalctl --user -u plenum“ zeigt, warum." \
+      "The new version did not start, the previous one is installed again. \"journalctl --user -u plenum\" shows why."
+  fi
+  die "Plenum ist nicht gestartet. „journalctl --user -u plenum“ zeigt, warum." \
+    "Plenum did not start. \"journalctl --user -u plenum\" shows why."
 }
 
 main() {
@@ -216,10 +319,39 @@ main() {
   APP_HOME=${PLENUM_HOME:-$HOME/.local/share/plenum}
   BIN_DIR=${PLENUM_BIN:-$HOME/.local/bin}
   UNIT_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
-  stage="$APP_HOME/.new"
-  rm -rf "$stage"
-  mkdir -p "$stage"
-  file="$stage/Plenum.AppImage"
+  for dir in "$APP_HOME" "$BIN_DIR" "$UNIT_DIR"; do
+    case "$dir" in
+      *'"'* | *\\* | *'$'* | *"
+"*) die "$dir enthält Zeichen, die systemd nicht annimmt (\" \\ \$ oder einen Zeilenumbruch)." "$dir contains characters systemd does not accept (\" \\ \$ or a line break)." ;;
+      /*) ;;
+      *) die "$dir ist kein absoluter Pfad." "$dir is not an absolute path." ;;
+    esac
+  done
+  # Uninstall deletes PLENUM_HOME, so it has to be a folder of its own
+  if [ -d "$APP_HOME" ] && [ ! -f "$APP_HOME/.plenum-server" ] && [ -n "$(ls -A "$APP_HOME")" ]; then
+    die "$APP_HOME gibt es schon, und es gehört nicht zu Plenum. Wähle mit PLENUM_HOME einen eigenen Ordner." \
+      "$APP_HOME already exists and does not belong to Plenum. Choose a folder of its own with PLENUM_HOME."
+  fi
+  if [ -e "$BIN_DIR/plenum" ] && ! is_ours "$BIN_DIR/plenum" "$MARK_COMMAND"; then
+    die "$BIN_DIR/plenum gibt es schon und stammt nicht von diesem Skript. Wähle mit PLENUM_BIN einen anderen Ordner." \
+      "$BIN_DIR/plenum already exists and was not written by this script. Choose another folder with PLENUM_BIN."
+  fi
+  if [ -e "$UNIT_DIR/plenum.service" ] && ! is_ours "$UNIT_DIR/plenum.service" "$MARK_UNIT"; then
+    die "Es gibt schon einen anderen Dienst „plenum“ ($UNIT_DIR/plenum.service)." \
+      "There is already another service \"plenum\" ($UNIT_DIR/plenum.service)."
+  fi
+  mkdir -p "$APP_HOME"
+  printf '%s\n' "$MARK_HOME" >"$APP_HOME/.plenum-server"
+  trap cleanup EXIT
+  trap 'exit 130' INT TERM HUP
+  take_lock
+
+  # A run that failed between the two moves left only app.old
+  if [ ! -d "$APP_HOME/app" ] && [ -d "$APP_HOME/app.old" ]; then mv "$APP_HOME/app.old" "$APP_HOME/app"; fi
+  STAGE="$APP_HOME/.new"
+  rm -rf "$STAGE"
+  mkdir -p "$STAGE"
+  file="$STAGE/Plenum.AppImage"
 
   if [ -n "${PLENUM_APPIMAGE:-}" ]; then
     case "$PLENUM_APPIMAGE" in
@@ -240,37 +372,16 @@ main() {
 
   # Unpacked, the app needs no FUSE and starts like any other program
   chmod +x "$file"
-  (cd "$stage" && ./Plenum.AppImage --appimage-extract >/dev/null) || die "Entpacken fehlgeschlagen." "Could not unpack the AppImage."
+  (cd "$STAGE" && ./Plenum.AppImage --appimage-extract >/dev/null) || die "Entpacken fehlgeschlagen." "Could not unpack the AppImage."
   rm -f "$file"
-  [ -x "$stage/squashfs-root/plenum" ] || die "In der AppImage fehlt das Programm." "The AppImage does not contain the program."
-  install_libraries "$stage/squashfs-root/plenum"
+  new="$STAGE/squashfs-root"
+  [ -x "$new/plenum" ] || die "In der AppImage fehlt das Programm." "The AppImage does not contain the program."
+  install_libraries "$new/plenum"
+  # The new version has to run before it replaces the old one
+  ELECTRON_RUN_AS_NODE=1 "$new/plenum" "$new/resources/app.asar/out/cli/cli.js" help >/dev/null 2>&1 ||
+    die "Die neue Version startet nicht, die bisherige bleibt." "The new version does not start, the previous one stays."
 
-  service=0
-  if have_user_systemd; then service=1; fi
-  if [ "$service" = 1 ] && systemctl --user is-active --quiet plenum 2>/dev/null; then
-    systemctl --user stop plenum
-  fi
-  rm -rf "$APP_HOME/app.old"
-  if [ -d "$APP_HOME/app" ]; then mv "$APP_HOME/app" "$APP_HOME/app.old"; fi
-  mv "$stage/squashfs-root" "$APP_HOME/app"
-  rm -rf "$stage" "$APP_HOME/app.old"
-  copy_uninstaller
-  write_command
-
-  if [ "$service" = 1 ]; then
-    write_service
-    keep_running
-    systemctl --user restart plenum
-    say "Plenum startet …" "Starting Plenum…"
-    wait_for_server || die "Plenum ist nicht gestartet. „journalctl --user -u plenum“ zeigt, warum." \
-      "Plenum did not start. \"journalctl --user -u plenum\" shows why."
-    say "" ""
-    say "Plenum läuft als Dienst „plenum“ und startet mit dem Rechner." "Plenum is running as the service \"plenum\" and starts with the machine."
-  else
-    say "" ""
-    say "Plenum ist installiert. Ohne systemd startest du es selbst: plenum serve" \
-      "Plenum is installed. Without systemd, start it yourself: plenum serve"
-  fi
+  swap_and_start
 
   case ":$PATH:" in
     *":$BIN_DIR:"*) ;;

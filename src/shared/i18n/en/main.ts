@@ -250,7 +250,7 @@ export default {
   'Plenum-Server: MCP-Server für Agenten auf diesem Rechner, ohne Fenster.': 'Plenum server: MCP server for agents on this machine, without a window.',
   'Befehle:': 'Commands:',
   '[konto]': '[account]',
-  'Dienst, Konten und MCP-Adresse zeigen': 'Show the service, accounts and MCP address',
+  'Dienst, Konten und Port des MCP-Servers zeigen': 'Show the service, accounts and the MCP server port',
   'Microsoft-Konto hinzufügen oder neu anmelden, im Terminal': 'Add a Microsoft account or sign in again, in the terminal',
   'Gastmandanten eines Kontos hinzufügen': 'Add guest organizations of an account',
   'Konto mit seiner Anmeldung von diesem Server entfernen': 'Remove an account and its sign-in from this server',
@@ -261,7 +261,11 @@ export default {
   'Plenum läuft nicht. Starte den Dienst mit „systemctl --user start plenum“ oder im Vordergrund mit „plenum serve“.':
     'Plenum is not running. Start the service with "systemctl --user start plenum" or run it in the foreground with "plenum serve".',
   'Keine Verbindung zu Plenum ({error}).': 'Cannot reach Plenum ({error}).',
-  'Plenum läuft, aber nicht im Servermodus.': 'Plenum is running, but not in server mode.',
+  'Die Verbindung zu Plenum ist abgebrochen.': 'The connection to Plenum was lost.',
+  'Die Anmeldeseite lädt seit einer Minute. Anmeldung abgebrochen.': 'The sign-in page has been loading for a minute. Sign-in cancelled.',
+  'Seit zehn Minuten keine Änderung auf der Anmeldeseite. Anmeldung abgebrochen.': 'The sign-in page has not changed for ten minutes. Sign-in cancelled.',
+  'ausgefüllt, Enter behält den Wert': 'filled in, Enter keeps it',
+  'Nummer wählen, Enter zum Abschicken: ': 'Pick a number, Enter to submit: ',
   'Leer lassen für weitere Möglichkeiten': 'leave empty for other options',
   'Eingabe': 'Input',
   'verdeckt': 'hidden',
@@ -275,7 +279,8 @@ export default {
   'Die Seite hat sich geändert.': 'The page has changed.',
   'Kein Konto passt zu „{query}“.': 'No account matches "{query}".',
   'Welches Konto? ': 'Which account? ',
-  'Plenum-Server läuft auf Port {port}.': 'Plenum server is running on port {port}.',
+  'Plenum-Server läuft.': 'Plenum server is running.',
+  'Läuft auf Port {port}. „plenum mcp“ zeigt die Befehle für Claude Code und Codex.': 'Running on port {port}. "plenum mcp" shows the commands for Claude Code and Codex.',
   'Noch kein Konto. Melde dich mit „plenum login“ an.': 'No account yet. Sign in with "plenum login".',
   'Für Claude Code:': 'For Claude Code:',
   'Für Codex:': 'For Codex:',
@@ -294,6 +299,6 @@ export default {
     '"plenum {command}" only works with the command from the installation (scripts/install-server.sh).',
   'Unbekannter Befehl: {command}': 'Unknown command: {command}',
   'Keine Eingabe mehr, abgebrochen.': 'No more input, stopped.',
-  'Plenum hat noch keinen MCP-Server eingerichtet ({file} fehlt). Läuft der Dienst? „systemctl --user status plenum“ zeigt es.':
-    'Plenum has not set up an MCP server yet ({file} is missing). Is the service running? "systemctl --user status plenum" shows it.'
+  'Der Pfad zum Datenordner ist für den Socket zu lang: {path}': 'The path to the data folder is too long for the socket: {path}',
+  'Der Befehl „plenum“ erreicht den Server nicht: {error}': 'The "plenum" command cannot reach the server: {error}'
 } satisfies Record<string, string>

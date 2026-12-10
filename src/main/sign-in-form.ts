@@ -1,8 +1,10 @@
 // Anmeldung im Terminal (server-cli.ts, „plenum login“): liest die Anmeldeseite im Fenster ohne Bildschirm als
-// Text, Felder und Knöpfe und füllt sie aus. Die Skripte laufen in einer eigenen Welt der Seite (isolated world),
-// die Skripte der Seite sehen sie nicht. Eingaben gehen als echte Tasten und Klicks an die Seite (remote-screen.ts).
+// Text, Felder und Knöpfe und füllt sie aus. Die Skripte laufen in einer eigenen Welt der Seite (isolated world):
+// Die Skripte der Seite sehen sie nicht und können die Verweise auf Elemente nicht fälschen.
 //
-// Werte aus den Feldern, vor allem Passwörter, kommen nie ins Log und werden nicht gespeichert.
+// Ein Wert, vor allem ein Passwort, landet nur in dem Feld, das das Terminal gezeigt hat: Prüfen und Eintragen
+// passieren in einem Schritt in der Seite. Hat die Seite inzwischen ein neues Dokument, ein anderes Feld oder eine
+// andere Beschriftung, trägt sie nichts ein. Werte kommen nie ins Log und werden nicht gespeichert.
 import type { BrowserWindow, WebContents } from 'electron'
 import { sendScreenInput } from './remote-screen'
 import type { FormResult, FormSubmit, SignInAction, SignInField, SignInPage } from './server-page'
@@ -16,14 +18,13 @@ const MAX_ITEMS = 30
 // Seite wohl auf eine Eingabe und erscheint trotzdem.
 const PENDING_MAX = 4000
 
-// Liest die sichtbaren Texte, Eingabefelder und Knöpfe. Fußzeile (Nutzungsbedingungen, Datenschutz) und Links,
-// die ein neues Fenster öffnen, bleiben weg. Jedes Element bekommt einen Verweis (data-plenum-ref), über den
-// fillSignInForm es wiederfindet.
-const READ = `(() => {
-  const S = window.__plenumForm || (window.__plenumForm = { n: 0 })
+// Gemeinsam für Lesen und Ausfüllen: Zustand der Welt (je Dokument neu), Sichtbarkeit, Beschriftung, Verweise.
+// Die Dokument-ID über getRandomValues: randomUUID gibt es nur auf Seiten mit HTTPS.
+const COMMON = `
+  const S = window.__plenumForm || (window.__plenumForm = { n: 0, doc: Array.from(crypto.getRandomValues(new Uint32Array(4)), (x) => x.toString(16)).join('-'), refs: new Map(), ids: new WeakMap() })
   const FOOTER = '#footer, footer, [role=contentinfo], #footerLinks'
   const ACTION = 'button, input[type=submit], input[type=button], a[href], [role=button], [role=link]'
-  const clean = (s) => String(s || '').replace(/\\s+/g, ' ').trim()
+  const clean = (s) => String(s || '').replace(/[\\u0000-\\u001f\\u007f-\\u009f]/g, ' ').replace(/\\s+/g, ' ').trim()
   const vis = (el) => {
     if (!el || !el.isConnected) return false
     const r = el.getBoundingClientRect()
@@ -34,14 +35,34 @@ const READ = `(() => {
     }
     return true
   }
-  const ref = (el) => el.dataset.plenumRef || (el.dataset.plenumRef = String(++S.n))
+  const fieldLabel = (el) => clean(el.placeholder || (el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute('aria-label') || el.title || el.name)
+  const actionLabel = (el) => clean(el.innerText || el.value || el.getAttribute('aria-label') || el.title)
+  // Passwörter und Einmalcodes erscheinen im Terminal nicht
+  const secretField = (el) => {
+    const type = (el.getAttribute('type') || 'text').toLowerCase()
+    const id = (el.name || '') + ' ' + (el.id || '')
+    return type === 'password' || el.autocomplete === 'one-time-code' || /(^|[^a-z])(otc|otp)([^a-z]|$)/i.test(id)
+  }
+  const ref = (el) => {
+    let r = S.ids.get(el)
+    if (!r) {
+      r = String(++S.n)
+      S.ids.set(el, r)
+      S.refs.set(r, el)
+    }
+    return r
+  }
+`
+
+// Liest die sichtbaren Texte, Eingabefelder und Knöpfe. Fußzeile (Nutzungsbedingungen, Datenschutz) und Links,
+// die ein neues Fenster öffnen, bleiben weg. Feldwerte gehen nicht zurück, nur ob ein Feld schon ausgefüllt ist.
+const READ = `(() => {${COMMON}
   const fields = []
   for (const el of document.querySelectorAll('input')) {
     const type = (el.getAttribute('type') || 'text').toLowerCase()
     if (!['text', 'email', 'tel', 'number', 'password', 'search', 'url'].includes(type)) continue
     if (el.disabled || el.readOnly || el.closest(FOOTER) || !vis(el)) continue
-    const label = clean(el.placeholder || (el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute('aria-label') || el.title || el.name)
-    fields.push({ ref: ref(el), label, secret: type === 'password', value: type === 'password' ? '' : clean(el.value) })
+    fields.push({ ref: ref(el), label: fieldLabel(el), secret: secretField(el), filled: !!el.value })
   }
   const actions = []
   const taken = new Set()
@@ -50,7 +71,7 @@ const READ = `(() => {
     if (el.tagName === 'A' && el.target === '_blank') continue
     const outer = el.parentElement && el.parentElement.closest(ACTION)
     if (outer && taken.has(outer)) continue
-    const label = clean(el.innerText || el.value || el.getAttribute('aria-label') || el.title)
+    const label = actionLabel(el)
     if (!label) continue
     taken.add(el)
     const type = (el.getAttribute('type') || '').toLowerCase()
@@ -84,23 +105,50 @@ const READ = `(() => {
   if (line && line !== text[text.length - 1]) text.push(line)
   // Microsoft sperrt den Knopf zum Abschicken, solange eine Anfrage läuft
   const pending = [...document.querySelectorAll('input[type=submit], button[type=submit]')].some((el) => el.disabled && vis(el))
-  return { host: location.hostname, text, fields, actions, pending }
+  return { doc: S.doc, host: location.hostname, text, fields, actions, pending }
 })()`
 
-// Element mit diesem Verweis in den sichtbaren Bereich holen, fokussieren, Inhalt markieren. Gibt die Mitte zurück.
-const focusScript = (ref: string): string => `(() => {
-  const el = document.querySelector('[data-plenum-ref="${ref}"]')
-  if (!el || !el.isConnected) return null
-  el.scrollIntoView({ block: 'center', inline: 'nearest' })
-  if (typeof el.focus === 'function') el.focus()
-  if (typeof el.select === 'function') el.select()
-  const r = el.getBoundingClientRect()
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
-})()`
+interface FillField {
+  ref: string
+  label: string
+  secret: boolean
+  value: string
+}
+
+// Trägt die Werte ein und drückt den Knopf, alles in einem Schritt, nachdem Dokument, Elemente und Beschriftungen
+// geprüft sind. Werte über den Setter des Prototyps und input/change-Ereignisse, so übernehmen Knockout und React sie.
+export const fillScript = (doc: string, fields: FillField[], action?: { ref: string; label: string }): string => `((doc, fields, action) => {${COMMON}
+  if (S.doc !== doc) return 'stale'
+  const live = (r) => {
+    const el = S.refs.get(r)
+    return el && el.isConnected && !el.disabled && vis(el) ? el : null
+  }
+  const targets = []
+  for (const f of fields) {
+    const el = live(f.ref)
+    if (!el || el.tagName !== 'INPUT' || el.readOnly || fieldLabel(el) !== f.label || secretField(el) !== f.secret) return 'stale'
+    targets.push([el, f.value])
+  }
+  const button = action ? live(action.ref) : null
+  if (action && (!button || actionLabel(button) !== action.label)) return 'stale'
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+  for (const [el, value] of targets) {
+    el.focus()
+    setValue.call(el, value)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+  if (button) {
+    button.click()
+    return 'clicked'
+  }
+  return 'filled'
+})(${JSON.stringify(doc)}, ${JSON.stringify(fields)}, ${JSON.stringify(action ?? null)})`
 
 interface FormState {
   sig: string
   seq: number
+  doc: string
   pendingSince?: number
 }
 
@@ -114,26 +162,34 @@ function run(wc: WebContents, code: string): Promise<unknown> {
   ]).catch(() => undefined)
 }
 
-const str = (v: unknown, max = MAX_LINE): string => (typeof v === 'string' ? v.slice(0, max) : '')
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g
+const str = (v: unknown, max = MAX_LINE): string => (typeof v === 'string' ? v.replace(CONTROL, ' ').slice(0, max) : '')
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object').slice(0, MAX_ITEMS) : [])
 
-// Antwort des Skripts in feste Form bringen, nichts Unerwartetes weitergeben
-export function normalizePage(raw: unknown): Omit<SignInPage, 'seq' | 'busy'> {
+export type ReadPage = Omit<SignInPage, 'seq' | 'busy'> & { doc: string }
+
+// Antwort des Skripts in feste Form bringen, nichts Unerwartetes weitergeben. Steuerzeichen fallen weg, damit
+// die Seite nichts ins Terminal schreiben kann.
+export function normalizePage(raw: unknown): ReadPage {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  const text = (Array.isArray(o.text) ? o.text : []).map((x) => str(x)).filter(Boolean).slice(0, MAX_LINES)
+  const text = (Array.isArray(o.text) ? o.text : [])
+    .map((x) => str(x).trim())
+    .filter(Boolean)
+    .slice(0, MAX_LINES)
   const fields: SignInField[] = list(o.fields)
-    .map((f) => ({ ref: str(f.ref, 6), label: str(f.label, 200), secret: f.secret === true, value: f.secret === true ? '' : str(f.value, 200) }))
+    .map((f) => ({ ref: str(f.ref, 6), label: str(f.label, 200), secret: f.secret === true, filled: f.filled === true }))
     .filter((f) => /^\d+$/.test(f.ref))
   const actions: SignInAction[] = list(o.actions)
     .map((a) => ({ ref: str(a.ref, 6), label: str(a.label, 200), primary: a.primary === true }))
     .filter((a) => /^\d+$/.test(a.ref) && a.label)
-  return { host: str(o.host, 200), text, fields, actions }
+  return { doc: str(o.doc, 64), host: str(o.host, 200), text, fields, actions }
 }
 
-// Seitennummer: steigt, sobald sich Text, Felder oder Knöpfe ändern. Die Verweise zählen nicht mit, baut die
-// Seite dieselben Elemente neu, bleibt die Nummer gleich (fillSignInForm meldet dann „stale“).
-export function pageSignature(p: Omit<SignInPage, 'seq' | 'busy'>): string {
-  return JSON.stringify([p.host, p.text, p.fields.map((f) => [f.label, f.secret]), p.actions.map((a) => [a.label, a.primary])])
+// Seitennummer: steigt mit jedem neuen Dokument und sobald sich Text, Felder oder Knöpfe ändern. Die Verweise
+// zählen nicht mit: Baut die Seite dieselben Elemente neu, bleibt die Nummer gleich (fillSignInForm meldet „stale“).
+export function pageSignature(p: ReadPage): string {
+  return JSON.stringify([p.doc, p.host, p.text, p.fields.map((f) => [f.label, f.secret]), p.actions.map((a) => [a.label, a.primary])])
 }
 
 export async function readSignInForm(win: BrowserWindow): Promise<SignInPage | undefined> {
@@ -141,47 +197,45 @@ export async function readSignInForm(win: BrowserWindow): Promise<SignInPage | u
   const wc = win.webContents
   const raw = wc.isLoading() ? undefined : await run(wc, READ)
   if (win.isDestroyed()) return undefined
-  const page = normalizePage(raw)
-  const st = states.get(win) ?? { sig: '', seq: 0 }
+  const { doc, ...page } = normalizePage(raw)
+  const st = states.get(win) ?? { sig: '', seq: 0, doc: '' }
   states.set(win, st)
   const now = Date.now()
   if ((raw as { pending?: unknown } | undefined)?.pending === true) st.pendingSince ??= now
   else st.pendingSince = undefined
   const pending = st.pendingSince !== undefined && now - st.pendingSince < PENDING_MAX
-  const busy = wc.isLoading() || !raw || pending || (!page.text.length && !page.fields.length && !page.actions.length)
+  const busy = wc.isLoading() || !raw || !doc || pending || (!page.text.length && !page.fields.length && !page.actions.length)
   if (!busy) {
-    const sig = pageSignature(page)
+    const sig = pageSignature({ doc, ...page })
     if (sig !== st.sig) {
       st.sig = sig
       st.seq++
     }
+    st.doc = doc
   }
   return { seq: st.seq, ...page, busy }
 }
 
-// Felder der Seite mit dieser Nummer ausfüllen, dann den Knopf drücken oder Enter. Hat sich die Seite geändert
-// oder fehlt ein Element, passiert nichts: Ein Passwort landet nie in einem anderen Feld als dem gezeigten.
+// Felder der Seite mit dieser Nummer ausfüllen, dann den Knopf drücken oder Enter.
 export async function fillSignInForm(win: BrowserWindow, s: FormSubmit): Promise<FormResult> {
   const page = await readSignInForm(win)
   if (!page || win.isDestroyed()) return 'gone'
-  if (page.busy || page.seq !== s.seq) return 'stale'
-  const fieldRefs = new Set(page.fields.map((f) => f.ref))
-  if (Object.keys(s.fields).some((ref) => !fieldRefs.has(ref))) return 'stale'
-  if (s.action && !page.actions.some((a) => a.ref === s.action)) return 'stale'
-  const wc = win.webContents
-  wc.focus()
+  const st = states.get(win)
+  if (!st || page.busy || page.seq !== s.seq) return 'stale'
+  const fields: FillField[] = []
   for (const [ref, value] of Object.entries(s.fields)) {
-    if (!(await run(wc, focusScript(ref)))) return 'stale'
-    if (win.isDestroyed()) return 'gone'
-    // Ersetzt den markierten Inhalt
-    await wc.insertText(value)
+    const f = page.fields.find((x) => x.ref === ref)
+    if (!f) return 'stale'
+    fields.push({ ref, label: f.label, secret: f.secret, value })
   }
-  if (s.action) {
-    const at = (await run(wc, focusScript(s.action))) as { x?: unknown; y?: unknown } | undefined
-    if (!at || typeof at.x !== 'number' || typeof at.y !== 'number') return 'stale'
-    sendScreenInput(win, { type: 'click', x: Math.round(at.x), y: Math.round(at.y) })
-  } else {
-    sendScreenInput(win, { type: 'key', key: 'Enter' })
-  }
+  const action = s.action ? page.actions.find((a) => a.ref === s.action) : undefined
+  if (s.action && !action) return 'stale'
+  const result = await run(win.webContents, fillScript(st.doc, fields, action && { ref: action.ref, label: action.label }))
+  if (win.isDestroyed()) return 'gone'
+  if (result === 'clicked') return 'ok'
+  if (result !== 'filled') return 'stale'
+  // Ohne eigenen Knopf wie in einem Browser mit Enter abschicken. Im Fokus ist das zuletzt ausgefüllte Feld,
+  // die Taste trägt keinen Wert.
+  sendScreenInput(win, { type: 'key', key: 'Enter' })
   return 'ok'
 }

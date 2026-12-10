@@ -1,10 +1,9 @@
 // Befehl „plenum“ für den Servermodus (docs/server.md): Anmeldung im Terminal, Konten, Gastmandanten und die
-// Adresse des MCP-Servers. Spricht mit dem laufenden Plenum über die Seite des Servers (server-page.ts) auf
-// 127.0.0.1, Port und Schlüssel stehen in mcp.json im Datenordner. Läuft in Electron als Node (ELECTRON_RUN_AS_NODE),
-// ohne Chromium, deshalb ohne Electron-Abhängigkeiten.
+// Adresse des MCP-Servers. Spricht mit dem laufenden Plenum über die Routen der Seite des Servers (server-page.ts)
+// auf einem Unix-Socket im Datenordner (cli-socket.ts). Läuft in Electron als Node (ELECTRON_RUN_AS_NODE), ohne
+// Chromium, deshalb ohne Electron-Abhängigkeiten.
 //
 // „plenum serve“, „update“ und „uninstall“ erledigt das Startskript aus scripts/install-server.sh.
-import { readFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -12,7 +11,8 @@ import { createInterface, type Interface } from 'node:readline'
 import { resolveLocale, setLocale, t } from '@shared/i18n'
 import { mcpCommand } from '@shared/mcp'
 import type { AccountStatus, TenantInfo } from '@shared/types'
-import { SERVER_PAGE_PREFIX, type ServerAccount, type SignInPage } from './server-page'
+import { cliSocketPath, MAX_SOCKET_PATH } from './cli-socket'
+import type { ServerAccount, SignInPage } from './server-page'
 import { dataName, type AppVariant } from './variant'
 
 const POLL = 350
@@ -22,6 +22,10 @@ const SETTLE = 2
 const SUBMIT_WAIT = 10_000
 const CONNECT_WAIT = 120_000
 const OPEN_WAIT = 15_000
+// Länger lädt keine Anmeldeseite
+const BUSY_MAX = 60_000
+// So lange wartet eine Seite ohne Felder und Knöpfe auf Microsoft, dann bricht die Anmeldung ab
+const WAIT_MAX = 10 * 60_000
 
 // Sprache aus der Umgebung wie bei anderen Programmen im Terminal
 export function cliLocale(env: NodeJS.ProcessEnv): 'de' | 'en' {
@@ -34,21 +38,6 @@ export function dataDir(env: NodeJS.ProcessEnv, home: string, variant: AppVarian
   const custom = env.PLENUM_USER_DATA_DIR || env.TE_USER_DATA_DIR
   if (custom) return custom
   return join(env.XDG_CONFIG_HOME || join(home, '.config'), dataName(variant))
-}
-
-export interface Connection {
-  port: number
-  token: string
-}
-
-export function readConnection(file: string): Connection | undefined {
-  try {
-    const raw = JSON.parse(readFileSync(file, 'utf8')) as { port?: unknown; token?: unknown }
-    if (typeof raw.port !== 'number' || !Number.isInteger(raw.port) || typeof raw.token !== 'string' || !/^[0-9a-f]{32,}$/.test(raw.token)) return undefined
-    return { port: raw.port, token: raw.token }
-  } catch {
-    return undefined
-  }
 }
 
 export function statusText(a: Pick<ServerAccount, 'status' | 'statusDetail'>): string {
@@ -112,7 +101,7 @@ export function submitAction(page: SignInPage): SignInPage['actions'][number] | 
 export function helpText(): string {
   const account = t('[konto]')
   const rows: [string, string][] = [
-    ['plenum status', t('Dienst, Konten und MCP-Adresse zeigen')],
+    ['plenum status', t('Dienst, Konten und Port des MCP-Servers zeigen')],
     [`plenum login ${account}`, t('Microsoft-Konto hinzufügen oder neu anmelden, im Terminal')],
     [`plenum tenants ${account}`, t('Gastmandanten eines Kontos hinzufügen')],
     [`plenum logout ${account}`, t('Konto mit seiner Anmeldung von diesem Server entfernen')],
@@ -127,35 +116,53 @@ export function helpText(): string {
 
 class CliError extends Error {}
 
+const abortError = (): Error => Object.assign(new Error('aborted'), { name: 'AbortError' })
+const notRunning = (): CliError => new CliError(t('Plenum läuft nicht. Starte den Dienst mit „systemctl --user start plenum“ oder im Vordergrund mit „plenum serve“.'))
+
 interface Response {
   status: number
   body: unknown
 }
 
-// Spricht mit der Seite des Servers. Der Schlüssel steht im Pfad wie im Browser.
+// Spricht mit der Seite des Servers über den Unix-Socket im Datenordner (cli-socket.ts), ohne Schlüssel
 export class ServerClient {
-  private readonly conn: Connection
+  private readonly socket: string
 
-  constructor(conn: Connection) {
-    this.conn = conn
+  constructor(socket: string) {
+    this.socket = socket
   }
 
-  call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Response> {
+  call(method: 'GET' | 'POST', path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
     const data = body === undefined ? undefined : Buffer.from(JSON.stringify(body))
     return new Promise((resolve, reject) => {
+      let settled = false
+      const fail = (e: Error) => {
+        if (settled) return
+        settled = true
+        reject(e)
+      }
+      const lost = () => fail(signal?.aborted ? abortError() : new CliError(t('Die Verbindung zu Plenum ist abgebrochen.')))
       const req = request(
         {
-          host: '127.0.0.1',
-          port: this.conn.port,
+          socketPath: this.socket,
           method,
-          path: `/${SERVER_PAGE_PREFIX}/${this.conn.token}${path}`,
+          path,
           headers: data ? { 'content-type': 'application/json', 'content-length': data.length } : {},
-          timeout: 30_000
+          timeout: 30_000,
+          signal
         },
         (res) => {
           const chunks: Buffer[] = []
           res.on('data', (c: Buffer) => chunks.push(c))
+          res.on('error', lost)
+          res.on('aborted', lost)
+          // Bricht die Antwort mittendrin ab, kommt kein „end“
+          res.on('close', () => {
+            if (!res.complete) lost()
+          })
           res.on('end', () => {
+            if (settled) return
+            settled = true
             const text = Buffer.concat(chunks).toString('utf8')
             let parsed: unknown = text
             if (res.headers['content-type']?.includes('json')) {
@@ -171,8 +178,9 @@ export class ServerClient {
       )
       req.on('timeout', () => req.destroy(new Error('timeout')))
       req.on('error', (e: NodeJS.ErrnoException) => {
-        if (e.code === 'ECONNREFUSED') reject(new CliError(t('Plenum läuft nicht. Starte den Dienst mit „systemctl --user start plenum“ oder im Vordergrund mit „plenum serve“.')))
-        else reject(new CliError(t('Keine Verbindung zu Plenum ({error}).', { error: e.message })))
+        if (signal?.aborted || e.name === 'AbortError') fail(abortError())
+        else if (e.code === 'ENOENT' || e.code === 'ECONNREFUSED') fail(notRunning())
+        else fail(new CliError(t('Keine Verbindung zu Plenum ({error}).', { error: e.message })))
       })
       req.end(data)
     })
@@ -180,7 +188,6 @@ export class ServerClient {
 
   async json<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
     const res = await this.call(method, path, body)
-    if (res.status === 404 && path === '/state') throw new CliError(t('Plenum läuft, aber nicht im Servermodus.'))
     if (res.status < 200 || res.status >= 300) throw new CliError(t('Fehlgeschlagen: {error}', { error: typeof res.body === 'string' && res.body ? res.body : String(res.status) }))
     return res.body as T
   }
@@ -190,36 +197,57 @@ export class ServerClient {
   }
 }
 
-// Eingaben im Terminal. Ein Interface für die ganze Sitzung, damit nichts aus einer Pipe verloren geht.
-// Verdeckte Eingaben zeigen keine Zeichen, wie bei sudo. Das geht nur mit dem alten readline: Das aus
-// readline/promises gibt nicht über _writeToOutput aus.
+// So viele vorab eingegebene Zeilen hebt das Terminal auf
+const MAX_AHEAD = 50
+
+// Eingaben im Terminal. Ein Interface für die ganze Sitzung. Zeilen, die ankommen, bevor eine Frage offen ist
+// (eingefügt oder aus einer Pipe), warten auf die nächste Frage, bis die Anmeldeseite wechselt.
+//
+// Tasten erscheinen nur, während eine sichtbare Frage offen ist. Bei verdeckten Fragen erscheint nur die Frage,
+// ohne offene Frage gar nichts: Wechselt die Seite, während jemand ein Passwort tippt, erscheint der Rest nicht.
+// Das geht nur mit dem alten readline: Das aus readline/promises gibt nicht über _writeToOutput aus.
 export class Terminal {
   private readonly rl: Interface
   private readonly output: NodeJS.WritableStream
-  private muted = false
+  private readonly tty: boolean
+  private mode: 'idle' | 'plain' | 'secret' = 'idle'
+  private query = ''
+  private readonly ahead: string[] = []
+  private waiter?: { resolve(line: string): void; reject(e: Error): void }
   private closing = false
   private closed = false
-  private pending = false
-  // Strg+C oder Ende der Eingabe. Ohne eigene Behandlung endet das Programm.
+  // Strg+C. Ohne eigene Behandlung endet das Programm.
   onInterrupt?: () => void
+  private readonly interrupt = () => {
+    if (this.onInterrupt) this.onInterrupt()
+    else process.exit(130)
+  }
 
   constructor(input: NodeJS.ReadableStream = process.stdin, output: NodeJS.WritableStream = process.stdout) {
     this.output = output
-    this.rl = createInterface({ input, output, terminal: !!(input as NodeJS.ReadStream).isTTY, historySize: 0 })
+    this.tty = !!(input as NodeJS.ReadStream).isTTY
+    this.rl = createInterface({ input, output, terminal: this.tty, historySize: 0, prompt: '' })
     const rl = this.rl as unknown as { _writeToOutput(s: string): void }
     const write = rl._writeToOutput.bind(rl)
     rl._writeToOutput = (s: string) => {
-      if (!this.muted || s === '\r\n' || s === '\n') write(s)
+      if (this.mode === 'plain') write(s)
+      else if (this.mode === 'secret') {
+        if (s === '\r\n' || s === '\n') write(s)
+        else if (this.query && s.startsWith(this.query)) write(this.query)
+      }
     }
-    const stop = () => {
-      if (this.onInterrupt) this.onInterrupt()
-      else process.exit(130)
-    }
-    this.rl.on('SIGINT', stop)
-    // Ende der Eingabe: nur ein Abbruch, wenn gerade eine Frage offen ist oder eine Anmeldung läuft
+    this.rl.on('line', (line: string) => {
+      const w = this.waiter
+      if (w) w.resolve(line)
+      else if (this.ahead.length < MAX_AHEAD) this.ahead.push(line)
+    })
+    // Im Terminal fängt readline Strg+C ab, sonst kommt es als Signal
+    this.rl.on('SIGINT', this.interrupt)
+    process.on('SIGINT', this.interrupt)
+    // Ende der Eingabe (Strg+D, Pipe zu Ende): Die offene oder nächste Frage bricht ab
     this.rl.on('close', () => {
       this.closed = true
-      if (!this.closing && (this.pending || this.onInterrupt)) stop()
+      if (!this.closing) this.waiter?.reject(new CliError(t('Keine Eingabe mehr, abgebrochen.')))
     })
   }
 
@@ -228,31 +256,58 @@ export class Terminal {
   }
 
   ask(query: string, opts: { secret?: boolean; signal?: AbortSignal } = {}): Promise<string> {
+    const { signal, secret = false } = opts
+    if (signal?.aborted) return Promise.reject(abortError())
+    const line = this.ahead.shift()
+    if (line !== undefined) {
+      // Die Antwort nur bei sichtbaren Fragen und nur im Terminal zeigen, wie beim Tippen
+      this.output.write(this.tty ? `${query}${secret ? '' : line}\n` : query)
+      return Promise.resolve(line)
+    }
+    if (this.closed) return Promise.reject(new CliError(t('Keine Eingabe mehr, abgebrochen.')))
     return new Promise((resolve, reject) => {
-      const { signal } = opts
-      if (this.closed) return reject(new CliError(t('Keine Eingabe mehr, abgebrochen.')))
-      if (signal?.aborted) return reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+      const done = () => {
+        this.mode = 'idle'
+        this.query = ''
+        this.waiter = undefined
+        this.rl.setPrompt('')
+        signal?.removeEventListener('abort', onAbort)
+      }
       const onAbort = () => {
-        this.muted = false
-        this.pending = false
-        reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+        done()
+        this.discard()
+        reject(abortError())
       }
       signal?.addEventListener('abort', onAbort, { once: true })
-      this.pending = true
-      this.rl.question(query, signal ? { signal } : {}, (answer) => {
-        signal?.removeEventListener('abort', onAbort)
-        this.muted = false
-        this.pending = false
-        resolve(answer)
-      })
-      // Erst nach der Ausgabe der Frage stumm schalten
-      this.muted = !!opts.secret
+      this.waiter = {
+        resolve: (l) => {
+          done()
+          resolve(l)
+        },
+        reject: (e) => {
+          done()
+          reject(e)
+        }
+      }
+      this.query = query
+      this.mode = secret ? 'secret' : 'plain'
+      this.rl.setPrompt(query)
+      this.rl.prompt()
     })
+  }
+
+  // Vorab Getipptes verwerfen: fertige Zeilen und die angefangene Zeile (Strg+E, Strg+U)
+  discard(): void {
+    this.ahead.length = 0
+    if (!this.tty || this.closed) return
+    this.rl.write(null, { ctrl: true, name: 'e' })
+    this.rl.write(null, { ctrl: true, name: 'u' })
   }
 
   close(): void {
     this.closing = true
     this.onInterrupt = undefined
+    process.off('SIGINT', this.interrupt)
     this.rl.close()
   }
 }
@@ -260,68 +315,81 @@ export class Terminal {
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 // Seite lesen, bis sie sich SETTLE Abfragen lang nicht ändert. undefined: kein Anmeldefenster mehr offen.
-async function settledPage(client: ServerClient, id: string, signal?: AbortSignal): Promise<SignInPage | undefined> {
+async function settledPage(client: ServerClient, id: string): Promise<SignInPage | undefined> {
   let last: SignInPage | undefined
   let same = 0
+  const busyUntil = Date.now() + BUSY_MAX
   for (;;) {
-    if (signal?.aborted) return last
     const res = await client.call('GET', `/form/${id}`)
-    if (res.status === 204) return undefined
+    // 404: Das Konto gibt es nicht mehr
+    if (res.status === 204 || res.status === 404) return undefined
     if (res.status !== 200) throw new CliError(t('Fehlgeschlagen: {error}', { error: String(res.body || res.status) }))
     const page = res.body as SignInPage
     if (!page.busy && last && page.seq === last.seq) same++
     else same = 0
     if (!page.busy) last = page
     if (last && same >= SETTLE - 1) return last
+    if (!last && Date.now() > busyUntil) throw new CliError(t('Die Anmeldeseite lädt seit einer Minute. Anmeldung abgebrochen.'))
     await sleep(POLL)
   }
 }
 
+type Change = 'changed' | 'closed' | 'timeout' | 'aborted'
+
 // Wartet, bis die Seite eine andere Nummer hat als seq oder das Fenster zu ist. afterSubmit: Auch eine Seite, die
 // erst lädt und danach gleich aussieht (dieselbe Fehlermeldung noch einmal), gilt als neu.
-async function pageChange(client: ServerClient, id: string, seq: number, signal: AbortSignal, opts: { timeout?: number; afterSubmit?: boolean } = {}): Promise<'changed' | 'closed' | 'timeout'> {
+async function pageChange(client: ServerClient, id: string, seq: number, signal: AbortSignal, opts: { timeout?: number; afterSubmit?: boolean } = {}): Promise<Change> {
   const end = opts.timeout ? Date.now() + opts.timeout : Infinity
   let sawBusy = false
   while (!signal.aborted) {
-    const res = await client.call('GET', `/form/${id}`)
-    if (res.status === 204) return 'closed'
+    let res: Response
+    try {
+      res = await client.call('GET', `/form/${id}`, undefined, signal)
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return 'aborted'
+      throw e
+    }
+    if (res.status !== 200) return 'closed'
     const page = res.body as SignInPage
-    if (res.status === 200 && page.busy) sawBusy = true
-    if (res.status === 200 && !page.busy && (page.seq !== seq || (opts.afterSubmit && sawBusy))) return 'changed'
+    if (page.busy) sawBusy = true
+    else if (page.seq !== seq || (opts.afterSubmit && sawBusy)) return 'changed'
     if (Date.now() > end) return 'timeout'
     await sleep(POLL)
   }
-  return 'timeout'
+  return 'aborted'
 }
 
 type Answer = { fields: Record<string, string>; action?: string } | undefined
 
-// Fragt die Felder einer Seite ab. Ein leeres Feld zeigt die weiteren Möglichkeiten.
+// Fragt die Felder einer Seite ab. Ein leeres Feld zeigt die weiteren Möglichkeiten, die Werte bis dahin gehen mit.
+// Ohne eindeutigen Knopf zum Abschicken stehen nach den Feldern alle Knöpfe zur Wahl, sonst nur Enter: Manche
+// Seiten schicken nur über ihren Knopf ab.
 async function answerFields(term: Terminal, page: SignInPage, signal: AbortSignal): Promise<Answer> {
   const others = otherActions(page)
   if (others.length) term.print(`  (${t('Leer lassen für weitere Möglichkeiten')})`)
   const fields: Record<string, string> = {}
   for (const f of page.fields) {
     const label = f.label || t('Eingabe')
-    const prompt = f.secret ? `${label} (${t('verdeckt')}): ` : f.value ? `${label} [${f.value}]: ` : `${label}: `
-    const value = await term.ask(prompt, { secret: f.secret, signal })
-    if (value) {
-      fields[f.ref] = value
+    const hints = [f.secret ? t('verdeckt') : '', f.filled ? t('ausgefüllt, Enter behält den Wert') : ''].filter(Boolean)
+    const value = await term.ask(hints.length ? `${label} (${hints.join(', ')}): ` : `${label}: `, { secret: f.secret, signal })
+    if (value || f.filled || !others.length) {
+      if (value) fields[f.ref] = value
       continue
     }
-    if (f.value) continue
-    const action = await chooseAction(term, others, signal, false)
-    if (action) return { fields: {}, action }
+    const action = await chooseAction(term, others, signal, 'back')
+    if (action) return { fields, action }
     return answerFields(term, page, signal)
   }
-  return { fields, action: submitAction(page)?.ref }
+  const submit = submitAction(page)
+  if (submit || !page.actions.length) return { fields, action: submit?.ref }
+  return { fields, action: await chooseAction(term, page.actions, signal, 'submit') }
 }
 
-// waiting: Die Seite wartet auf etwas anderes (Authenticator-App), Enter heißt weiter warten
-async function chooseAction(term: Terminal, actions: SignInPage['actions'], signal: AbortSignal, waiting: boolean): Promise<string | undefined> {
+// Enter heißt: wait – weiter warten (Authenticator-App), back – zurück zu den Feldern, submit – mit Enter abschicken
+async function chooseAction(term: Terminal, actions: SignInPage['actions'], signal: AbortSignal, enter: 'wait' | 'back' | 'submit'): Promise<string | undefined> {
   if (!actions.length) return undefined
   term.print(...actions.map((a, i) => `  ${i + 1}) ${a.label}`))
-  const prompt = waiting ? t('Nummer wählen oder warten: ') : t('Nummer wählen, Enter für zurück: ')
+  const prompt = { wait: t('Nummer wählen oder warten: '), back: t('Nummer wählen, Enter für zurück: '), submit: t('Nummer wählen, Enter zum Abschicken: ') }[enter]
   for (;;) {
     const input = await term.ask(prompt, { signal })
     if (!input.trim()) return undefined
@@ -367,24 +435,28 @@ async function signInLoop(term: Terminal, client: ServerClient, id: string): Pro
       term.print(done?.status === 'error' ? t('Die Anmeldung ist fehlgeschlagen: {error}', { error: done.statusDetail ?? '' }) : t('Die Anmeldung wurde nicht abgeschlossen.'))
       return false
     }
-    if (page.seq !== shown) term.print(...renderPage(page))
+    if (page.seq !== shown) {
+      // Vorab Getipptes gehört zur vorigen Seite
+      term.discard()
+      term.print(...renderPage(page))
+    }
     shown = page.seq
     // Ändert sich die Seite, während das Terminal fragt (Fehlermeldung, Authenticator bestätigt), endet die Frage
-    // und die neue Seite erscheint
+    // und die neue Seite erscheint. Eine Seite ohne Felder und Knöpfe wartet höchstens WAIT_MAX.
     const ctl = new AbortController()
-    const change = pageChange(client, id, page.seq, ctl.signal)
-      .catch(() => undefined)
-      .then(() => ctl.abort())
+    const idle = !page.fields.length && !page.actions.length
+    const watch = pageChange(client, id, page.seq, ctl.signal, { timeout: idle ? WAIT_MAX : undefined }).catch((): Change => 'closed')
+    const change = watch.finally(() => ctl.abort())
     let answer: Answer
     try {
       if (page.fields.length) {
         answer = await answerFields(term, page, ctl.signal)
       } else if (page.actions.length) {
-        const action = await chooseAction(term, page.actions, ctl.signal, true)
+        const action = await chooseAction(term, page.actions, ctl.signal, 'wait')
         answer = action ? { fields: {}, action } : undefined
       } else {
         term.print(`  ${t('Warte auf Microsoft …')}`)
-        await change
+        if ((await watch) === 'timeout') throw new CliError(t('Seit zehn Minuten keine Änderung auf der Anmeldeseite. Anmeldung abgebrochen.'))
         answer = undefined
       }
     } catch (e) {
@@ -423,16 +495,19 @@ async function chooseAccount(term: Terminal, accounts: ServerAccount[], query: s
   }
 }
 
-async function cmdStatus(term: Terminal, client: ServerClient, conn: Connection): Promise<number> {
+// Ohne Adressen: Die tragen den Schlüssel, und die Ausgabe von „status“ landet leicht in einem Protokoll
+async function cmdStatus(term: Terminal, client: ServerClient): Promise<number> {
   const state = await client.state()
-  term.print(t('Plenum-Server läuft auf Port {port}.', { port: conn.port }), '', t('Konten'))
+  term.print(t('Plenum-Server läuft.'), '', t('Konten'))
   const mains = state.accounts.filter((a) => !a.parentId)
   if (!mains.length) term.print(`  ${t('Noch kein Konto. Melde dich mit „plenum login“ an.')}`)
   for (const a of mains) {
     term.print(`  ${a.label} – ${statusText(a)}`)
     for (const g of state.accounts.filter((x) => x.parentId === a.id)) term.print(`    ${g.label} – ${statusText(g)}`)
   }
-  printMcp(term, state.mcp)
+  term.print('', t('MCP-Server'))
+  if (!state.mcp) term.print(`  ${t('Der MCP-Server läuft nicht.')}`)
+  else term.print(`  ${t('Läuft auf Port {port}. „plenum mcp“ zeigt die Befehle für Claude Code und Codex.', { port: new URL(state.mcp.url).port })}`)
   return 0
 }
 
@@ -467,19 +542,27 @@ async function cmdLogin(term: Terminal, client: ServerClient, query: string | un
     fresh = true
   }
   const accountId = id
-  // Strg+C: Anmeldung abbrechen, ein neues Konto ohne Anmeldung wieder entfernen
+  // Abbruch (Strg+C, Fehler, Zeit abgelaufen): Anmeldefenster schließen, ein neues Konto ohne Anmeldung wieder
+  // entfernen
+  const cancel = async () => {
+    await client.call('POST', `/cancel/${accountId}`, {}).catch(() => undefined)
+    if (fresh) await client.call('POST', `/remove/${accountId}`, {}).catch(() => undefined)
+  }
   let interrupted = false
   term.onInterrupt = () => {
     if (interrupted) return
     interrupted = true
     term.print('', t('Anmeldung abgebrochen.'))
-    void client
-      .call('POST', `/cancel/${accountId}`, {})
-      .then(() => (fresh ? client.call('POST', `/remove/${accountId}`, {}) : undefined))
-      .catch(() => undefined)
-      .finally(() => process.exit(130))
+    void cancel().finally(() => process.exit(130))
   }
-  const ok = await signInLoop(term, client, accountId)
+  let ok: boolean
+  try {
+    ok = await signInLoop(term, client, accountId)
+  } catch (e) {
+    term.onInterrupt = undefined
+    await cancel()
+    throw e
+  }
   term.onInterrupt = undefined
   if (!ok) return 1
   const a = (await client.state()).accounts.find((x) => x.id === accountId)
@@ -562,18 +645,17 @@ export async function runCli(argv: string[], ctx: CliEnv): Promise<number> {
     errors.write(`${t('Unbekannter Befehl: {command}', { command })}\n\n${helpText()}\n`)
     return 2
   }
-  const file = join(dataDir(ctx.env, ctx.home, ctx.variant), 'mcp.json')
-  const conn = readConnection(file)
-  if (!conn) {
-    errors.write(`${t('Plenum hat noch keinen MCP-Server eingerichtet ({file} fehlt). Läuft der Dienst? „systemctl --user status plenum“ zeigt es.', { file })}\n`)
+  const socket = cliSocketPath(dataDir(ctx.env, ctx.home, ctx.variant))
+  if (Buffer.byteLength(socket) > MAX_SOCKET_PATH) {
+    errors.write(`${t('Der Pfad zum Datenordner ist für den Socket zu lang: {path}', { path: socket })}\n`)
     return 1
   }
-  const client = new ServerClient(conn)
+  const client = new ServerClient(socket)
   const term = new Terminal(ctx.input, out)
   try {
     switch (command) {
       case 'status':
-        return await cmdStatus(term, client, conn)
+        return await cmdStatus(term, client)
       case 'login':
         return await cmdLogin(term, client, arg)
       case 'tenants':

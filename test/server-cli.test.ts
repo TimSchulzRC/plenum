@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { request, type IncomingMessage, type ServerResponse } from 'node:http'
+import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
-import { cliLocale, dataDir, findAccounts, helpText, isYes, otherActions, parseSelection, readConnection, runCli, submitAction } from '../src/main/server-cli.ts'
+import { cliLocale, dataDir, findAccounts, helpText, isYes, otherActions, parseSelection, runCli, submitAction, Terminal } from '../src/main/server-cli.ts'
+import { cliSocketPath, closeCliSocket, listenCliSocket } from '../src/main/cli-socket.ts'
 import { handleServerPage, parseFormSubmit, SERVER_PAGE_PREFIX, type FormSubmit, type ServerAccount, type ServerPageDeps, type SignInPage } from '../src/main/server-page.ts'
 import { normalizePage, pageSignature } from '../src/main/sign-in-form.ts'
 import { McpProtocol } from '../src/main/mcp/protocol.ts'
@@ -26,17 +28,40 @@ test('Befehl plenum: Datenordner wie die App', () => {
   assert.equal(dataDir({ PLENUM_USER_DATA_DIR: '/data' }, '/home/u', 'stable'), '/data')
 })
 
-test('Befehl plenum: Port und Schlüssel aus mcp.json, nur gültige', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'plenum-cli-'))
+// Unix-Sockets brauchen kurze Pfade, TMPDIR kann lang sein
+const shortDir = (): string => mkdtempSync('/tmp/plc-')
+
+// Socket-Datei ohne Server dahinter, wie nach einem Absturz. Ein geschlossener Server räumt seine Datei auf.
+function staleSocket(path: string): void {
+  spawnSync(process.execPath, ['-e', `require('net').createServer().listen(${JSON.stringify(path)}, () => process.kill(process.pid, 'SIGKILL'))`])
+  assert.ok(statSync(path).isSocket())
+}
+
+test('Socket für den Befehl: nur für den Benutzer, ersetzt einen alten Socket, liefert die Routen ohne Schlüssel', async () => {
+  const dir = shortDir()
   try {
-    const file = join(dir, 'mcp.json')
-    assert.equal(readConnection(file), undefined)
-    writeFileSync(file, JSON.stringify({ enabled: false, port: 47311, token: KEY }))
-    assert.deepEqual(readConnection(file), { port: 47311, token: KEY })
-    writeFileSync(file, JSON.stringify({ port: 47311, token: '../etc' }))
-    assert.equal(readConnection(file), undefined)
-    writeFileSync(file, 'kein json')
-    assert.equal(readConnection(file), undefined)
+    const path = cliSocketPath(dir)
+    staleSocket(path)
+    const seen: string[] = []
+    const srv = await listenCliSocket(path, async (req, res, rest) => {
+      seen.push(`${req.method} ${rest}`)
+      res.end('ok')
+    })
+    assert.equal(statSync(path).mode & 0o777, 0o600)
+    const body = await new Promise<string>((resolve, reject) => {
+      request({ socketPath: path, path: '/state?x=1' }, (res) => {
+        let text = ''
+        res.on('data', (c) => (text += c))
+        res.on('end', () => resolve(text))
+      })
+        .on('error', reject)
+        .end()
+    })
+    assert.equal(body, 'ok')
+    assert.deepEqual(seen, ['GET /state'])
+    closeCliSocket(srv, path)
+    assert.throws(() => statSync(path))
+    await assert.rejects(listenCliSocket(join(dir, 'x'.repeat(120)), async () => undefined), /too long/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -68,7 +93,7 @@ const page = (over: Partial<SignInPage>): SignInPage => ({ seq: 1, host: 'login.
 test('Anmeldeseite im Terminal: Knopf zum Abschicken nur bei Feldern und eindeutig', () => {
   const next = { ref: '2', label: 'Weiter', primary: true }
   const help = { ref: '3', label: 'Kein Zugriff?', primary: false }
-  const withField = page({ fields: [{ ref: '1', label: 'E-Mail', secret: false, value: '' }], actions: [next, help] })
+  const withField = page({ fields: [{ ref: '1', label: 'E-Mail', secret: false, filled: false }], actions: [next, help] })
   assert.equal(submitAction(withField), next)
   assert.deepEqual(otherActions(withField), [help])
   const twoPrimary = page({ fields: withField.fields, actions: [next, { ...next, ref: '4', label: 'Zurück' }] })
@@ -79,21 +104,24 @@ test('Anmeldeseite im Terminal: Knopf zum Abschicken nur bei Feldern und eindeut
   assert.deepEqual(otherActions(noFields), [next, help])
 })
 
-test('Anmeldeseite lesen: nur erwartete Form, Passwörter ohne Wert, Nummer ohne Verweise', () => {
+test('Anmeldeseite lesen: nur erwartete Form, keine Feldwerte, keine Steuerzeichen, Nummer ohne Verweise', () => {
   const raw = {
+    doc: 'd1',
     host: 'login.microsoftonline.com',
-    text: ['Anmelden', 42, 'x'.repeat(500)],
+    text: ['Anmelden', 42, 'x'.repeat(500), 'Code \u001b]0;pwned\u0007 eingeben'],
     fields: [
-      { ref: '1', label: 'Kennwort', secret: true, value: 'geheim' },
-      { ref: 'x', label: 'kaputt', secret: false, value: '' }
+      { ref: '1', label: 'Kennwort', secret: true, filled: true, value: 'geheim' },
+      { ref: 'x', label: 'kaputt', secret: false, filled: false }
     ],
     actions: [{ ref: '2', label: 'Anmelden', primary: true }, { ref: '3', label: '', primary: false }, 'Unsinn']
   }
   const p = normalizePage(raw)
-  assert.deepEqual(p.text, ['Anmelden', 'x'.repeat(300)])
-  assert.deepEqual(p.fields, [{ ref: '1', label: 'Kennwort', secret: true, value: '' }])
+  assert.deepEqual(p.text, ['Anmelden', 'x'.repeat(300), 'Code  ]0;pwned  eingeben'])
+  assert.deepEqual(p.fields, [{ ref: '1', label: 'Kennwort', secret: true, filled: true }])
   assert.deepEqual(p.actions, [{ ref: '2', label: 'Anmelden', primary: true }])
-  assert.deepEqual(normalizePage(undefined), { host: '', text: [], fields: [], actions: [] })
+  assert.deepEqual(normalizePage(undefined), { doc: '', host: '', text: [], fields: [], actions: [] })
+  // Neues Dokument mit gleichem Inhalt ist eine neue Seite
+  assert.notEqual(pageSignature({ ...p, doc: 'd2' }), pageSignature(p))
   // Neu aufgebaute Elemente (andere Verweise) sind dieselbe Seite, anderer Text nicht
   const again = normalizePage({ ...raw, fields: [{ ...raw.fields[0], ref: '7' }], actions: [{ ref: '8', label: 'Anmelden', primary: true }] })
   assert.equal(pageSignature(again), pageSignature(p))
@@ -109,13 +137,13 @@ test('Eingaben aus dem Terminal: nur Verweise und Text', () => {
 })
 
 // Anmeldung wie bei Microsoft: E-Mail, Kennwort, „Angemeldet bleiben?“, danach ist das Fenster zu
-function signInFlow() {
-  const host = 'login.microsoftonline.com'
-  const pages: SignInPage[] = [
-    page({ seq: 1, text: ['Anmelden'], fields: [{ ref: '1', label: 'E-Mail', secret: false, value: '' }], actions: [{ ref: '2', label: 'Weiter', primary: true }, { ref: '3', label: 'Anmeldeoptionen', primary: false }] }),
-    page({ seq: 2, host, text: ['Kennwort eingeben'], fields: [{ ref: '4', label: 'Kennwort', secret: true, value: '' }], actions: [{ ref: '5', label: 'Anmelden', primary: true }] }),
-    page({ seq: 3, host, text: ['Angemeldet bleiben?'], actions: [{ ref: '6', label: 'Nein', primary: false }, { ref: '7', label: 'Ja', primary: true }] })
-  ]
+const MS_PAGES: SignInPage[] = [
+  page({ seq: 1, text: ['Anmelden'], fields: [{ ref: '1', label: 'E-Mail', secret: false, filled: false }], actions: [{ ref: '2', label: 'Weiter', primary: true }, { ref: '3', label: 'Anmeldeoptionen', primary: false }] }),
+  page({ seq: 2, text: ['Kennwort eingeben'], fields: [{ ref: '4', label: 'Kennwort', secret: true, filled: false }], actions: [{ ref: '5', label: 'Anmelden', primary: true }] }),
+  page({ seq: 3, text: ['Angemeldet bleiben?'], actions: [{ ref: '6', label: 'Nein', primary: false }, { ref: '7', label: 'Ja', primary: true }] })
+]
+
+function signInFlow(pages: SignInPage[] = MS_PAGES) {
   const accounts: ServerAccount[] = []
   const fills: FormSubmit[] = []
   const calls: string[] = []
@@ -172,20 +200,22 @@ async function until(check: () => boolean, what: string, ms = 10_000): Promise<v
   }
 }
 
+// Wie im Servermodus: Seite am MCP-Server (Browser per Tunnel) und Socket im Datenordner (Befehl „plenum“)
 async function withServer(deps: ServerPageDeps, run: (cliDataDir: string, base: string) => Promise<void>): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), 'plenum-cli-'))
+  const dir = shortDir()
   const protocol = new McpProtocol({ name: 'plenum', title: 'Plenum', version: '0', instructions: '' }, [])
-  const srv = new McpServer({ file: join(dir, 'server.json'), defaultPort: 0, name: 'plenum', protocol, page: { prefix: SERVER_PAGE_PREFIX, handle: (req, res, rest) => handleServerPage(req, res, rest, deps) }, alwaysOn: true })
+  const handle = (req: IncomingMessage, res: ServerResponse, rest: string) => handleServerPage(req, res, rest, deps)
+  const srv = new McpServer({ file: join(dir, 'server.json'), defaultPort: 0, name: 'plenum', protocol, page: { prefix: SERVER_PAGE_PREFIX, handle }, alwaysOn: true })
+  const cliDir = join(dir, 'data')
+  mkdirSync(cliDir)
+  const socket = await listenCliSocket(cliSocketPath(cliDir), handle)
   try {
     await srv.start()
     const url = new URL(srv.info().url!)
     const token = url.pathname.split('/').pop()!
-    // So legt die App mcp.json im Datenordner an
-    const cliDir = join(dir, 'data')
-    mkdirSync(cliDir)
-    writeFileSync(join(cliDir, 'mcp.json'), JSON.stringify({ enabled: false, port: Number(url.port), token }))
     await run(cliDir, `${url.origin}/${SERVER_PAGE_PREFIX}/${token}`)
   } finally {
+    closeCliSocket(socket, cliSocketPath(cliDir))
     await srv.stop()
     rmSync(dir, { recursive: true, force: true })
   }
@@ -252,7 +282,12 @@ test('plenum status und logout: Konten, MCP-Befehle, Entfernen nur nach Rückfra
     const output = new Collect()
     assert.equal(await runCli(['status'], { env, home: '/x', variant: 'stable', input: new PassThrough(), output }), 0)
     assert.match(output.text, /Neues Konto – Sign-in required/)
-    assert.match(output.text, /claude mcp add --transport http --scope user plenum 'http:\/\/127\.0\.0\.1:1\/mcp\//)
+    // Status ohne Adresse und Schlüssel, die zeigt nur „plenum mcp“
+    assert.match(output.text, /Running on port 1\. "plenum mcp" shows/)
+    assert.doesNotMatch(output.text, new RegExp(KEY))
+    const mcpOut = new Collect()
+    assert.equal(await runCli(['mcp'], { env, home: '/x', variant: 'stable', input: new PassThrough(), output: mcpOut }), 0)
+    assert.match(mcpOut.text, /claude mcp add --transport http --scope user plenum 'http:\/\/127\.0\.0\.1:1\/mcp\//)
 
     const no = new PassThrough()
     const out2 = new Collect()
@@ -273,14 +308,13 @@ test('plenum status und logout: Konten, MCP-Befehle, Entfernen nur nach Rückfra
 })
 
 test('plenum ohne laufendes Plenum: verständlicher Fehler statt Absturz', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'plenum-cli-'))
+  const dir = shortDir()
   try {
     const errors = new Collect()
     const env = { LANG: 'en_US.UTF-8', PLENUM_USER_DATA_DIR: dir }
     assert.equal(await runCli(['status'], { env, home: '/x', variant: 'stable', input: new PassThrough(), output: new Collect(), errors }), 1)
-    assert.match(errors.text, /mcp\.json is missing/)
-    // Port ohne Server dahinter
-    writeFileSync(join(dir, 'mcp.json'), JSON.stringify({ port: 1, token: KEY }))
+    assert.match(errors.text, /Plenum is not running/)
+    staleSocket(cliSocketPath(dir))
     const errors2 = new Collect()
     assert.equal(await runCli(['status'], { env, home: '/x', variant: 'stable', input: new PassThrough(), output: new Collect(), errors: errors2 }), 1)
     assert.match(errors2.text, /Plenum is not running/)
@@ -289,5 +323,148 @@ test('plenum ohne laufendes Plenum: verständlicher Fehler statt Absturz', async
     assert.match(errors3.text, /Unknown command: frobnicate/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// Startet „plenum login“ und beantwortet Fragen, sobald sie erscheinen
+function loginSession(cliDir: string) {
+  const input = new PassThrough()
+  const output = new Collect()
+  const errors = new Collect()
+  const done = runCli(['login'], { env: { LANG: 'de_DE.UTF-8', PLENUM_USER_DATA_DIR: cliDir }, home: '/nirgends', variant: 'stable', input, output, errors })
+  let seen = 0
+  const answer = async (prompt: string, text: string) => {
+    await until(() => output.text.indexOf(prompt, seen) >= 0, prompt)
+    seen = output.text.indexOf(prompt, seen) + prompt.length
+    input.write(`${text}\n`)
+  }
+  return { input, output, errors, done, answer }
+}
+
+test('plenum login: Code mit Knopf ohne Abschicken, Werte gehen mit dem gewählten Knopf', async () => {
+  // Einmalcode als Textfeld, „Überprüfen“ nur per Skript (type=button), daneben ein Link
+  const otp = page({
+    seq: 1,
+    text: ['Code eingeben'],
+    fields: [{ ref: '1', label: 'Code', secret: true, filled: false }],
+    actions: [
+      { ref: '2', label: 'Überprüfen', primary: false },
+      { ref: '3', label: 'Andere Methode', primary: false }
+    ]
+  })
+  const { deps, fills } = signInFlow([otp])
+  await withServer(deps, async (cliDir) => {
+    const s = loginSession(cliDir)
+    await s.answer('Code (verdeckt): ', '123456')
+    await s.answer('Nummer wählen, Enter zum Abschicken: ', '1')
+    await s.answer('Welche hinzufügen?', '')
+    assert.equal(await s.done, 0, s.errors.text)
+    assert.deepEqual(fills, [{ seq: 1, fields: { '1': '123456' }, action: '2' }])
+    assert.doesNotMatch(s.output.text, /123456/)
+  })
+})
+
+test('plenum login: leeres Feld zeigt die Möglichkeiten, bisherige Werte gehen mit', async () => {
+  const two = page({
+    seq: 1,
+    text: ['Anmelden'],
+    fields: [
+      { ref: '1', label: 'Benutzer', secret: false, filled: true },
+      { ref: '2', label: 'Code', secret: true, filled: false }
+    ],
+    actions: [
+      { ref: '3', label: 'Anmelden', primary: true },
+      { ref: '4', label: 'Code senden', primary: false }
+    ]
+  })
+  const { deps, fills } = signInFlow([two])
+  await withServer(deps, async (cliDir) => {
+    const s = loginSession(cliDir)
+    // Ausgefülltes Feld: Enter behält den Wert, die Seite gibt ihn nicht heraus
+    await s.answer('Benutzer (ausgefüllt, Enter behält den Wert): ', '')
+    await s.answer('Code (verdeckt): ', '')
+    await s.answer('Nummer wählen, Enter für zurück: ', '1')
+    await s.answer('Welche hinzufügen?', '')
+    assert.equal(await s.done, 0, s.errors.text)
+    assert.deepEqual(fills, [{ seq: 1, fields: {}, action: '4' }])
+  })
+})
+
+test('plenum login: Ende der Eingabe bricht ab und entfernt das neue Konto', async () => {
+  const { deps, fills, calls } = signInFlow()
+  await withServer(deps, async (cliDir) => {
+    const s = loginSession(cliDir)
+    await until(() => s.output.text.includes('E-Mail: '), 'E-Mail')
+    s.input.end()
+    assert.equal(await s.done, 1)
+    assert.match(s.errors.text, /Keine Eingabe mehr/)
+    assert.deepEqual(fills, [])
+    assert.deepEqual(calls, ['add', 'cancel n1', 'remove n1'])
+  })
+})
+
+test('plenum: vorab eingegebene Zeilen warten auf die nächste Frage', async () => {
+  const { deps, calls } = signInFlow()
+  deps.addAccount()
+  deps.addAccount()
+  await withServer(deps, async (cliDir) => {
+    const input = new PassThrough()
+    const output = new Collect()
+    // Beide Antworten auf einmal, bevor eine Frage da ist
+    input.write('2\ny\n')
+    const code = await runCli(['logout', 'neues'], { env: { LANG: 'en_US.UTF-8', PLENUM_USER_DATA_DIR: cliDir }, home: '/x', variant: 'stable', input, output })
+    assert.equal(code, 0)
+    assert.ok(calls.includes('remove n1'))
+  })
+})
+
+test('plenum: abgebrochene Antwort im Server', async () => {
+  const dir = shortDir()
+  const socket = await listenCliSocket(cliSocketPath(dir), async (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json', 'content-length': '100' })
+    // Kopf und ein Teil der Antwort sind unterwegs, dann reißt die Verbindung ab
+    res.write('{"acc', () => setTimeout(() => res.socket?.destroy(), 20))
+  })
+  try {
+    const errors = new Collect()
+    const code = await runCli(['status'], { env: { LANG: 'en_US.UTF-8', PLENUM_USER_DATA_DIR: dir }, home: '/x', variant: 'stable', input: new PassThrough(), output: new Collect(), errors })
+    assert.equal(code, 1)
+    assert.match(errors.text, /connection to Plenum was lost/)
+  } finally {
+    closeCliSocket(socket, cliSocketPath(dir))
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// Terminal wie über SSH: Tasten kommen einzeln, readline zeigt sie selbst an
+function fakeTty() {
+  const input = Object.assign(new PassThrough(), { isTTY: true, setRawMode: () => input })
+  const output = Object.assign(new Collect(), { isTTY: true, columns: 80 })
+  return { input, output }
+}
+
+test('Terminal: nach einer abgebrochenen verdeckten Frage erscheint nichts vom Weitertippen', async () => {
+  const { input, output } = fakeTty()
+  const term = new Terminal(input, output)
+  try {
+    const ctl = new AbortController()
+    const asked = term.ask('Kennwort (verdeckt): ', { secret: true, signal: ctl.signal })
+    input.write('geh')
+    await new Promise((r) => setImmediate(r))
+    // Die Seite wechselt mitten im Tippen
+    ctl.abort()
+    await assert.rejects(asked, { name: 'AbortError' })
+    input.write('eim\r')
+    await new Promise((r) => setImmediate(r))
+    // Neue Seite: Vorab Getipptes gehört nicht zu ihr
+    term.discard()
+    const next = term.ask('E-Mail: ')
+    input.write('anna@example.com\r')
+    assert.equal(await next, 'anna@example.com')
+    assert.match(output.text, /Kennwort \(verdeckt\): /)
+    assert.match(output.text, /anna@example\.com/)
+    assert.doesNotMatch(output.text, /geh|eim/)
+  } finally {
+    term.close()
   }
 })

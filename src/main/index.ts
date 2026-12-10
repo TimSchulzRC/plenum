@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import type { Server } from 'node:http'
 import { basename, join } from 'node:path'
 import { AccountService, type AccountRecord, type MeetingStarted, type NotifyPayload } from './account'
 import { EventReminders, fetchRange, joinLink, reminderBody, REMINDER_FETCH_INTERVAL, REMINDER_TICK, startedBody } from './event-reminders'
@@ -39,6 +40,7 @@ import { displayProblem, HEADLESS_SCREEN, modeFeatures, serverModeRequested } fr
 import { handleServerPage, SERVER_PAGE_PREFIX, type ServerPageDeps } from './server-page'
 import { screenFrame, screenSeq, sendScreenInput } from './remote-screen'
 import { fillSignInForm, readSignInForm } from './sign-in-form'
+import { cliSocketPath, closeCliSocket, listenCliSocket } from './cli-socket'
 import { createAppTools } from './agent/app-tools'
 import { inProcessServer } from './agent/inprocess'
 import { AGENT_SERVER, type AgentAction } from '@shared/agent'
@@ -148,6 +150,8 @@ let calls: CallManager
 let sounds: TeamsSounds
 let updater: Updater
 let mcp: McpServer
+// Servermodus: Socket für den Befehl „plenum“
+let cliSocket: Server | undefined
 let agent: AgentService
 let quitting = false
 let focusContext: { accountId?: string; conversationId?: string } = {}
@@ -950,8 +954,14 @@ function startMcp(): void {
     // Servermodus: Der MCP-Server ist der Zweck, also immer an
     alwaysOn: serverMode
   })
-  void mcp.start().then(() => {
+  void mcp.start().then(async () => {
     if (!serverMode) return
+    const socket = cliSocketPath(app.getPath('userData'))
+    try {
+      if (!quitting) cliSocket = await listenCliSocket(socket, (req, res, rest) => handleServerPage(req, res, rest, serverPageDeps))
+    } catch (e) {
+      console.error(`Plenum: ${t('Der Befehl „plenum“ erreicht den Server nicht: {error}', { error: (e as Error).message })}`)
+    }
     const info = mcp.info()
     if (!info.running || !info.url) return console.error(`Plenum: ${t('Der MCP-Server läuft nicht.')} ${info.error ?? ''}`)
     // Die Adressen tragen den Schlüssel: nur im Terminal zeigen, nicht im Protokoll eines Dienstes
@@ -1276,6 +1286,7 @@ app.on('before-quit', () => {
   // will-quit wartet kurz darauf.
   shutdownWork = Promise.all([calls?.stopAll(), ...[...accounts.values()].map((a) => a.stop()), ...[...icloud.values()].map((a) => a.stop())]).then(() => undefined)
   void mcp?.stop()
+  if (cliSocket) closeCliSocket(cliSocket, cliSocketPath(app.getPath('userData')))
   agent?.shutdown()
   signatureModel.stop()
 })
