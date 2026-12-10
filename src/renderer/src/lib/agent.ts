@@ -1,12 +1,12 @@
 // Agent in der App: Zustand der Seitenleiste, Bezüge, Verlauf und was der Agent in der App auslöst
 // (Entwürfe, Öffnen). Der Verlauf liegt im Hauptprozess, hier steht nur, was gerade zu sehen ist.
 import { create } from 'zustand'
-import { DEFAULT_AGENT_PERMISSION_MODE, parseAgentLink, type AgentAction, type AgentChatSummary, type AgentFile, type AgentItem, type AgentLink, type AgentPermissionMode, type AgentRef, type AgentStatus } from '@shared/agent'
+import { DEFAULT_AGENT_PERMISSION_MODE, MAX_AGENT_UPLOAD_BYTES, MAX_AGENT_UPLOADS, parseAgentLink, type AgentUpload, type AgentAction, type AgentChatSummary, type AgentFile, type AgentItem, type AgentLink, type AgentPermissionMode, type AgentRef, type AgentStatus } from '@shared/agent'
 import { t } from '@shared/i18n'
 import type { MailReplyKind } from '@shared/types'
 import { api, onEvent } from '../api'
 import { track } from '../analytics'
-import { applyNavigate, useStore } from '../store'
+import { applyNavigate, releaseGuards, useStore } from '../store'
 import { draftKey, getDraft, setDraft } from './drafts'
 import { markdownToMailHtml } from './mail-markdown'
 import { pastedMailHtml } from './mail-editor'
@@ -45,6 +45,10 @@ interface AgentUi {
   refs: AgentRef[]
   // Noch nicht gesendeter Text der Eingabe
   input: string
+  // Dateien für die nächste Frage (eingefügt, hereingezogen, ausgewählt)
+  files: PendingAgentFile[]
+  // Dateien, die gerade eingelesen werden
+  reading: number
   // Zugeklappte Abschnitte der Chatliste, beide anfangs zu
   collapsed: { working: boolean; done: boolean }
   // Chats, deren Titel das Titelmodell gerade neu erzeugt
@@ -62,9 +66,94 @@ export const useAgent = create<AgentUi>(() => ({
   useFocus: true,
   refs: [],
   input: '',
+  files: [],
+  reading: 0,
   collapsed: { working: true, done: true },
   retitling: []
 }))
+
+export type PendingAgentFile = AgentUpload & { key: number }
+
+// Die Oberfläche darf nicht freigegeben werden, solange Dateien nur hier liegen (store.ts)
+// Senden wartet auf Dateien, die noch eingelesen werden
+let reads: Promise<unknown> = Promise.resolve()
+let sending = false
+releaseGuards.push(() => !sending && useAgent.getState().reading === 0 && useAgent.getState().files.length === 0)
+let nextFileKey = 0
+
+function readBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ''))
+    r.onerror = () => reject(r.error ?? new Error(t('Datei nicht lesbar')))
+    r.readAsDataURL(file)
+  })
+}
+
+// Kleines Vorschaubild für Chip und Verlauf, höchstens 160 px an der längeren Seite
+async function thumbnail(file: File): Promise<string | undefined> {
+  if (!/^image\/(png|jpeg|gif|webp|bmp)$/i.test(file.type)) return undefined
+  try {
+    const bmp = await createImageBitmap(file)
+    const scale = Math.min(1, 160 / Math.max(bmp.width, bmp.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bmp.width * scale))
+    canvas.height = Math.max(1, Math.round(bmp.height * scale))
+    canvas.getContext('2d')?.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+    bmp.close()
+    return canvas.toDataURL('image/jpeg', 0.8)
+  } catch {
+    return undefined
+  }
+}
+
+// Name für ein Bild aus der Zwischenablage, das keinen eigenen hat (Chromium nennt es image.png)
+function fileName(f: File, pasted: boolean): string {
+  if (f.name && !(pasted && f.name === 'image.png')) return f.name
+  const ext = f.type.split('/')[1]?.replace('jpeg', 'jpg') || 'bin'
+  const d = new Date()
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${t('Bild')} ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}.${ext}`
+}
+
+// Dateien für die nächste Frage einlesen. Ordner und leere Dateien fallen weg, zu große melden sich.
+export function addAgentFiles(list: File[], pasted = false): Promise<void> {
+  const p = readAgentFiles(list, pasted)
+  reads = Promise.all([reads, p])
+  return p
+}
+
+async function readAgentFiles(list: File[], pasted: boolean): Promise<void> {
+  if (!list.length) return
+  const problems: string[] = []
+  const room = MAX_AGENT_UPLOADS - useAgent.getState().files.length
+  const ok = list.filter((f) => {
+    if (f.size > MAX_AGENT_UPLOAD_BYTES) problems.push(t('{name}: größer als {mb} MB', { name: f.name, mb: MAX_AGENT_UPLOAD_BYTES / 1024 / 1024 }))
+    else if (f.size === 0) problems.push(t('{name}: leer oder ein Ordner', { name: f.name || t('Datei') }))
+    else return true
+    return false
+  })
+  if (ok.length > room) problems.push(t('Höchstens {n} Dateien je Nachricht', { n: MAX_AGENT_UPLOADS }))
+  useAgent.setState((s) => ({ reading: s.reading + 1 }))
+  try {
+    const read = await Promise.all(
+      ok.slice(0, Math.max(0, room)).map(async (f): Promise<PendingAgentFile> => {
+        const [data, thumb] = await Promise.all([readBase64(f), thumbnail(f)])
+        return { key: ++nextFileKey, name: fileName(f, pasted), contentType: f.type || 'application/octet-stream', size: f.size, data, ...(thumb ? { thumb } : {}) }
+      })
+    )
+    useAgent.setState((s) => ({ files: [...s.files, ...read].slice(0, MAX_AGENT_UPLOADS), error: problems.length ? problems.join('\n') : undefined }))
+    if (read.length) track('agent_files_added', { count: read.length })
+  } catch (e) {
+    useAgent.setState({ error: t('Datei konnte nicht gelesen werden: {error}', { error: (e as Error).message }) })
+  } finally {
+    useAgent.setState((s) => ({ reading: s.reading - 1 }))
+  }
+}
+
+export function removeAgentFile(key: number): void {
+  useAgent.setState((s) => ({ files: s.files.filter((f) => f.key !== key) }))
+}
 
 export const sameRef = (a: AgentRef, b: AgentRef) => a.kind === b.kind && a.id === b.id && a.accountId === b.accountId
 
@@ -207,13 +296,29 @@ export function pendingRefs(s: Pick<AgentUi, 'refs' | 'focus' | 'useFocus'>): { 
 }
 
 export async function sendToAgent(text: string): Promise<boolean> {
-  const s = useAgent.getState()
-  const { refs, focus } = pendingRefs(s)
-  if (!text.trim() && !refs.length) return false
+  // Eine Frage nach der anderen: Die Dateien verschwinden erst nach dem Senden aus der Eingabe
+  if (sending) return false
+  sending = true
   try {
-    const chatId = await api.sendAgentMessage(s.chatId, text.trim(), refs, focus)
-    useAgent.setState({ refs: [], error: undefined })
-    if (chatId !== useAgent.getState().chatId) await selectChat(chatId)
+    // Ziel und Bezüge gelten ab dem Absenden, auch wenn der Nutzer währenddessen den Chat wechselt
+    const s = useAgent.getState()
+    const target = { chatId: s.chatId, ...pendingRefs(s) }
+    await reads
+    return await sendNow(text, target)
+  } finally {
+    sending = false
+  }
+}
+
+async function sendNow(text: string, { chatId: to, refs, focus }: { chatId: string | null; refs: AgentRef[]; focus?: AgentRef }): Promise<boolean> {
+  const files = useAgent.getState().files
+  if (!text.trim() && !refs.length && !files.length) return false
+  try {
+    const chatId = await api.sendAgentMessage(to, text.trim(), refs, focus, files.map(({ key: _key, ...f }) => f))
+    // Nur die gesendeten Dateien weg, inzwischen Hinzugekommenes bleibt
+    useAgent.setState((cur) => ({ refs: [], files: cur.files.filter((f) => !files.includes(f)), error: undefined }))
+    // Neuer Chat: dorthin wechseln, außer der Nutzer ist inzwischen woanders
+    if (chatId !== to && useAgent.getState().chatId === to) await selectChat(chatId)
     return true
   } catch (e) {
     useAgent.setState({ error: (e as Error).message.replace(/^Error invoking remote method 'api': (Error: )?/, '') })

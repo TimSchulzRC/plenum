@@ -3,7 +3,7 @@ import { Add20Regular, Sparkle20Regular } from '@fluentui/react-icons'
 import { useEffect } from 'react'
 import { t } from '@shared/i18n'
 import { AgentChatList } from '../components/AgentChatList'
-import { AgentPanelBody, ChatMenu, RetitleSpinner } from '../components/AgentPanel'
+import { AgentPanelBody, ChatMenu, RetitleSpinner, useAgentDrop } from '../components/AgentPanel'
 import { PaneResizer } from '../components/PaneResizer'
 import { refreshStatus, selectChat, useAgent } from '../lib/agent'
 import { COLUMNS } from '../lib/pane-width'
@@ -15,6 +15,7 @@ export function AgentView(): JSX.Element {
   const chatId = useAgent((s) => s.chatId)
   const ready = useAgent((s) => !!s.status?.cli.found && !!s.status.auth?.loggedIn)
   const title = chats.find((c) => c.id === chatId)?.title
+  const drop = useAgentDrop(ready)
 
   useEffect(() => {
     void refreshStatus(false)
@@ -36,7 +37,7 @@ export function AgentView(): JSX.Element {
         </nav>
         <PaneResizer column={COLUMNS.mailFolders} />
       </div>
-      <div className="main-pane agent-page-main">
+      <div className={`main-pane agent-page-main${drop.dropping ? ' agent-drop' : ''}`} data-drop-label={t('Zum Anhängen ablegen')} {...drop.handlers}>
         <div className="pane-header">
           <Sparkle20Regular className="agent-mark" />
           <div className="title agent-title" title={title}>

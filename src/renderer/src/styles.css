@@ -6187,3 +6187,42 @@ button.tree-twisty:hover {
   flex-direction: column;
   gap: 8px;
 }
+/* Dateien für den Agenten: Chip mit Vorschaubild, Ablegen auf Leiste oder Seite */
+.agent-file.with-thumb {
+  padding-left: 3px;
+}
+.agent-file-thumb {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.agent-user .agent-file.with-thumb {
+  height: auto;
+  padding: 3px 8px 3px 3px;
+}
+.agent-user .agent-file-thumb {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+}
+.agent-page-main {
+  position: relative;
+}
+.agent-drop::after {
+  content: attr(data-drop-label);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--brand-fg);
+  font-weight: 600;
+  position: absolute;
+  inset: 6px;
+  border: 2px dashed var(--brand-fg);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--brand-fg) 6%, color-mix(in srgb, var(--content) 88%, transparent));
+  font-size: 15px;
+  pointer-events: none;
+  z-index: 5;
+}

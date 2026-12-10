@@ -13,6 +13,7 @@ import {
   claudeInstallOptions,
   chatUnread,
   contextBlock,
+  filesBlock,
   groupAgentChats,
   groupAgentItems,
   parseAgentLink,
@@ -20,6 +21,7 @@ import {
   parseVersion,
   plenumAllowedTools,
   retitlePrompt,
+  safeFileName,
   sdkPermissionMode,
   signInUrl,
   toolLabel,
@@ -67,6 +69,32 @@ test('context block carries content, links and the open item', () => {
   assert.match(agentPrompt('Fasse zusammen', [{ ref: mail }]), /<\/plenum_context>\n\nFasse zusammen$/)
 })
 
+test('Dateien des Nutzers stehen mit Pfad vor der Frage', () => {
+  const file = { name: 'Preis "liste".pdf', contentType: 'application/pdf', size: 1234, path: '/w/uploads/c1/Preis "liste".pdf' }
+  const block = filesBlock([file])
+  assert.equal(block, '<attached_files>\n<file name="Preis &quot;liste&quot;.pdf" type="application/pdf" size="1234" path="/w/uploads/c1/Preis &quot;liste&quot;.pdf" />\n</attached_files>')
+  assert.equal(filesBlock([]), '')
+  assert.equal(agentPrompt('Was steht drin?', [], undefined, [file]), `${block}\n\nWas steht drin?`)
+  const mail: AgentRef = { kind: 'mail', accountId: 'a', id: 'm1', title: 'Angebot' }
+  assert.match(agentPrompt('Vergleiche', [{ ref: mail, content: '{}' }], undefined, [file]), /<\/plenum_context>\n\n<attached_files>[\s\S]*<\/attached_files>\n\nVergleiche$/)
+})
+
+test('safeFileName lässt nur einen Dateinamen ohne Pfad übrig', () => {
+  assert.equal(safeFileName('Bericht.pdf'), 'Bericht.pdf')
+  assert.equal(safeFileName('../../etc/passwd'), 'passwd')
+  assert.equal(safeFileName('C:\\Users\\x\\a:b?.txt'), 'a_b_.txt')
+  assert.equal(safeFileName('..'), 'Datei')
+  assert.equal(safeFileName('  .versteckt '), 'versteckt')
+  assert.equal(safeFileName('a\u0000b.txt'), 'a_b.txt')
+  assert.equal(safeFileName(''), 'Datei')
+  assert.ok(safeFileName('x'.repeat(300) + '.pdf').endsWith('.pdf'))
+  // Grenze in Bytes, nicht in Zeichen: 90 chinesische Zeichen sind 270 Bytes
+  const cjk = safeFileName('报'.repeat(90) + '.pdf')
+  assert.ok(cjk.endsWith('.pdf'))
+  assert.ok(Buffer.byteLength(cjk) <= 200)
+  assert.equal(cjk, '报'.repeat(65) + '.pdf')
+})
+
 test('chat titles come from the first question or the first reference', () => {
   assert.equal(chatTitle('  Was ist   offen? ', []), 'Was ist offen?')
   assert.equal(chatTitle('', [{ kind: 'mail', accountId: 'a', id: '1', title: 'Rechnung 42' }]), 'Rechnung 42')
@@ -90,6 +118,7 @@ test('titlePrompt gibt die Frage und die Bezüge nur mit Titel mit', () => {
   assert.match(p, /<message>\nFass das zusammen\n<\/message>/)
   assert.match(p, /- mail: Angebot Q1 \(Anna\)/)
   assert.doesNotMatch(titlePrompt('Hallo', []), /referenced_items/)
+  assert.match(titlePrompt('Was ist das?', [], ['Rechnung 42.pdf']), /<referenced_items>\n- file: Rechnung 42.pdf\n<\/referenced_items>/)
 })
 
 test('retitlePrompt nimmt den Verlauf mit, die letzte Frage als <message>', () => {
@@ -352,4 +381,45 @@ test('groupAgentChats puts what waits for the user on top, working and done belo
   assert.equal(chatUnread(c('a', 20)), false)
   assert.equal(chatUnread(c('b', 20, { seenAt: 10, running: true })), false)
   assert.equal(chatUnread(c('c', 20, { seenAt: 20 })), false)
+})
+
+// ---------- Dateien des Nutzers ----------
+
+test('send speichert Dateien im Arbeitsordner, prüft Grenzen und löscht sie mit dem Chat', async () => {
+  const { AgentService, agentWorkspace } = await import('../src/main/agent/service.ts')
+  const { readFileSync, existsSync } = await import('node:fs')
+  const dir = mkdtempSync(join(tmpdir(), 'plenum-agent-'))
+  try {
+    const svc = new AgentService({
+      dir,
+      tools: [],
+      server: () => {
+        throw new Error('kein Server im Test')
+      },
+      settings: () => ({}),
+      emitStatus: () => undefined,
+      emitChats: () => undefined,
+      emitItem: () => undefined,
+      openExternal: () => undefined,
+      log: () => undefined
+    })
+    const up = (name: string, text: string) => ({ name, contentType: 'text/plain', size: 1, data: Buffer.from(text).toString('base64') })
+    const store = (svc as unknown as { store(id: string, u: unknown[]): Promise<{ name: string; path: string; size: number }[]> }).store.bind(svc)
+    const a = await store('c1', [up('notiz.txt', 'eins'), up('../notiz.txt', 'zwei'), up('NOTIZ.txt', 'drei')])
+    assert.deepEqual(a.map((f) => f.name), ['notiz.txt', 'notiz (2).txt', 'NOTIZ (3).txt'])
+    for (const f of a) assert.ok(f.path.startsWith(join(agentWorkspace(dir), 'uploads', 'c1') + '/'))
+    assert.equal(readFileSync(a[1].path, 'utf8'), 'zwei')
+    // Zweite Nachricht im selben Chat überschreibt nichts
+    const b = await store('c1', [up('notiz.txt', 'vier')])
+    assert.equal(b[0].name, 'notiz (4).txt')
+    assert.equal(readFileSync(a[0].path, 'utf8'), 'eins')
+    // Grenzen gelten auch, wenn die Oberfläche sie umgeht
+    await assert.rejects(svc.send(undefined, 'x', [], undefined, Array.from({ length: 11 }, (_, i) => up(`${i}.txt`, 'x'))), /Höchstens 10/)
+    await assert.rejects(svc.send(undefined, 'x', [], undefined, [{ name: 'gross.bin', contentType: 'application/octet-stream', size: 1, data: Buffer.alloc(30 * 1024 * 1024 + 1).toString('base64') }]), /größer als 30 MB/)
+    svc.delete('c1')
+    assert.equal(existsSync(join(agentWorkspace(dir), 'uploads', 'c1')), false)
+    svc.shutdown()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

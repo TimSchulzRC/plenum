@@ -29,6 +29,12 @@ export interface SessionOptions {
   log(level: 'info' | 'warn', msg: string): void
 }
 
+export interface SessionImage {
+  mediaType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
+  // Base64
+  data: string
+}
+
 // Schließt den Prozess nach so viel Ruhe. Der nächste Satz setzt die Sitzung fort.
 const IDLE_CLOSE_MS = 10 * 60_000
 
@@ -105,12 +111,16 @@ export class AgentSession {
     void this.loop()
   }
 
-  // Frage an den Agenten. prompt: Text mit Kontext, wie er an das Modell geht.
-  send(prompt: string): void {
+  // Frage an den Agenten. prompt: Text mit Kontext, wie er an das Modell geht. images: Bilder, die das Modell
+  // direkt sieht, vor dem Text.
+  send(prompt: string, images: SessionImage[] = []): void {
     if (this.closed) throw new Error('Sitzung ist beendet')
     clearTimeout(this.idleTimer)
     this.busy = true
-    this.push({ type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null })
+    const content = images.length
+      ? [...images.map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType, data: i.data } })), { type: 'text' as const, text: prompt }]
+      : prompt
+    this.push({ type: 'user', message: { role: 'user', content } as SDKUserMessage['message'], parent_tool_use_id: null })
   }
 
   // Laufende Antwort abbrechen, die Sitzung bleibt

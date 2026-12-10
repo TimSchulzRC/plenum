@@ -158,5 +158,12 @@ export default {
   // Titel neu erzeugen im Menü des Chats
   'Titel neu erzeugen': 'Regenerate title',
   'Titel wird neu erzeugt …': 'Regenerating title …',
-  'Der Titel ließ sich nicht neu erzeugen.': 'Could not regenerate the title.'
+  'Der Titel ließ sich nicht neu erzeugen.': 'Could not regenerate the title.',
+  'Dateien anhängen': 'Attach files',
+  'Dateien anhängen (auch per Einfügen oder Hereinziehen)': 'Attach files (or paste or drop them)',
+  'Zum Anhängen ablegen': 'Drop to attach',
+  '{name}: größer als {mb} MB': '{name}: larger than {mb} MB',
+  '{name}: leer oder ein Ordner': '{name}: empty or a folder',
+  'Höchstens {n} Dateien je Nachricht': 'At most {n} files per message',
+  'Datei konnte nicht gelesen werden: {error}': 'Could not read the file: {error}'
 } satisfies Record<string, string>

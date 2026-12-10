@@ -859,10 +859,10 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     },
     retitleAgentChat: (id) => agent.retitle(id),
     markAgentChatSeen: (id) => agent.markSeen(id),
-    sendAgentMessage: async (chatId, text, refs, focus) => {
+    sendAgentMessage: async (chatId, text, refs, focus, files) => {
       if (!settings.agentLab) throw new Error('Der Agent ist ausgeschaltet (Einstellungen › Experimente)')
-      const id = await agent.send(chatId ?? undefined, text, refs, focus)
-      analytics.track('agent_message_sent', { refs: refs.length, focus: focus?.kind ?? 'none', new_chat: !chatId }, { active: true })
+      const id = await agent.send(chatId ?? undefined, text, refs, focus, files ?? [])
+      analytics.track('agent_message_sent', { refs: refs.length, files: files?.length ?? 0, focus: focus?.kind ?? 'none', new_chat: !chatId }, { active: true })
       return id
     },
     stopAgent: (id) => agent.stop(id),
