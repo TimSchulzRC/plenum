@@ -6279,6 +6279,7 @@ button.tree-twisty:hover {
 }
 .outbox-item.error .outbox-hint {
   color: var(--danger-fg);
+  white-space: normal;
 }
 /* Restzeit als dünner Balken am unteren Rand */
 .outbox-progress {

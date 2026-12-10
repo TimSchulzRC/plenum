@@ -538,7 +538,7 @@ function deliver(cid: string): Promise<void> {
       // Bleibt im Postausgang mit dem Fehler, auch wenn der Entwurf weg ist (anderswo gelöscht oder schon
       // verschickt): Still verschwinden darf eine Mail, die man für gesendet hält, nie.
       const gone = isGone(e)
-      patch(cid, { sending: false, outbox: { ...d.outbox, error: gone ? t('Den Entwurf gibt es nicht mehr') : ipcErrorText(e), ...(gone ? { gone } : {}) } })
+      patch(cid, { sending: false, outbox: { ...d.outbox, error: gone ? t('Der Entwurf ist weg. Sieh unter „Gesendete Elemente“ nach, bevor du sie noch einmal sendest.') : ipcErrorText(e), ...(gone ? { gone } : {}) } })
       return
     }
     const cb = sentCallbacks.get(cid)

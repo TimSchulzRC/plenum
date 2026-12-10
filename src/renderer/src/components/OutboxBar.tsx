@@ -58,7 +58,10 @@ function OutboxItem({ d, now }: { d: ComposeDraft; now: number }): JSX.Element {
     requestComposeOpen(d.cid)
   }
 
-  const title = box.error
+  // Entwurf weg: anderswo gelöscht oder schon verschickt (App beim Verschicken beendet), das weiß die App nicht
+  const title = box.gone
+    ? t('Vielleicht schon gesendet')
+    : box.error
     ? t('Nicht gesendet')
     : d.sending || left === 0
       ? t('Wird gesendet …')
