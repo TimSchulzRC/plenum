@@ -38,6 +38,7 @@ import { agentWorkspace, AgentService } from './agent/service'
 import { displayProblem, HEADLESS_SCREEN, modeFeatures, serverModeRequested } from './server-mode'
 import { handleServerPage, SERVER_PAGE_PREFIX, type ServerPageDeps } from './server-page'
 import { screenFrame, screenSeq, sendScreenInput } from './remote-screen'
+import { fillSignInForm, readSignInForm } from './sign-in-form'
 import { createAppTools } from './agent/app-tools'
 import { inProcessServer } from './agent/inprocess'
 import { AGENT_SERVER, type AgentAction } from '@shared/agent'
@@ -981,6 +982,14 @@ const serverPageDeps: ServerPageDeps = {
   input: (id, ev) => {
     const win = accounts.get(id)?.signInWindow
     if (win) sendScreenInput(win, ev)
+  },
+  form: (id) => {
+    const win = accounts.get(id)?.signInWindow
+    return win ? readSignInForm(win) : undefined
+  },
+  fill: (id, submit) => {
+    const win = accounts.get(id)?.signInWindow
+    return win ? fillSignInForm(win, submit) : 'gone'
   },
   mcp: () => mcp.info()
 }

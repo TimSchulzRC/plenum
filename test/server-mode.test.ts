@@ -64,6 +64,8 @@ function fakeDeps() {
     },
     frame: (id) => (id === 'new1' ? { seq: 3, jpeg: Buffer.from([0xff, 0xd8, 0xff]) } : undefined),
     input: (id, ev) => void inputs.push({ id, ev }),
+    form: () => undefined,
+    fill: () => 'gone',
     mcp: () => ({ name: 'plenum', url: 'http://127.0.0.1:1/mcp/abc' })
   }
   return { deps, inputs, calls }

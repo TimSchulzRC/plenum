@@ -1,0 +1,285 @@
+#!/bin/sh
+# Installs Plenum as a server on Linux (docs/server.md):
+#
+#   curl -fsSL https://raw.githubusercontent.com/TimSchulzRC/plenum/main/scripts/install-server.sh | sh
+#
+# Puts the app in ~/.local/share/plenum, the command "plenum" in ~/.local/bin and a systemd service for the
+# current user. Needs no root, only sudo once if libraries are missing (apt) or to keep the service running
+# without a login (loginctl enable-linger). Running it again updates Plenum. Accounts and sign-ins stay in
+# ~/.config/Plenum.
+#
+# Environment:
+#   PLENUM_APPIMAGE     file or URL of an AppImage to install instead of the newest release on GitHub
+#   PLENUM_HOME         where the app goes (default ~/.local/share/plenum)
+#   PLENUM_BIN          where the command goes (default ~/.local/bin)
+#   PLENUM_NO_SERVICE   1: no systemd service, start Plenum yourself with "plenum serve"
+#
+# Everything runs inside main(), so "curl | sh" reads the whole script before it starts.
+
+# German quotation marks („…“) in the messages are intended.
+# shellcheck disable=SC1111
+
+set -eu
+
+REPO=TimSchulzRC/plenum
+RAW="https://raw.githubusercontent.com/$REPO/main/scripts"
+
+case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
+  de*) DE=1 ;;
+  *) DE=0 ;;
+esac
+
+# say "Deutsch" "English"
+say() {
+  if [ "$DE" = 1 ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi
+}
+
+die() {
+  say "$1" "$2" >&2
+  exit 1
+}
+
+# Debian package for a library the app links against
+deb_package() {
+  case "$1" in
+    libnss3.so | libnssutil3.so | libsmime3.so) echo libnss3 ;;
+    libnspr4.so | libplc4.so | libplds4.so) echo libnspr4 ;;
+    libatk-1.0.so.0) echo libatk1.0-0 ;;
+    libatk-bridge-2.0.so.0) echo libatk-bridge2.0-0 ;;
+    libatspi.so.0) echo libatspi2.0-0 ;;
+    libcups.so.2) echo libcups2 ;;
+    libdbus-1.so.3) echo libdbus-1-3 ;;
+    libcairo.so.2) echo libcairo2 ;;
+    libgtk-3.so.0 | libgdk-3.so.0) echo libgtk-3-0 ;;
+    libpango-1.0.so.0) echo libpango-1.0-0 ;;
+    libpangocairo-1.0.so.0) echo libpangocairo-1.0-0 ;;
+    libX11.so.6) echo libx11-6 ;;
+    libXcomposite.so.1) echo libxcomposite1 ;;
+    libXdamage.so.1) echo libxdamage1 ;;
+    libXext.so.6) echo libxext6 ;;
+    libXfixes.so.3) echo libxfixes3 ;;
+    libXrandr.so.2) echo libxrandr2 ;;
+    libgbm.so.1) echo libgbm1 ;;
+    libdrm.so.2) echo libdrm2 ;;
+    libexpat.so.1) echo libexpat1 ;;
+    libxcb.so.1) echo libxcb1 ;;
+    libxkbcommon.so.0) echo libxkbcommon0 ;;
+    libudev.so.1) echo libudev1 ;;
+    libasound.so.2) echo libasound2 ;;
+    libglib-2.0.so.0 | libgobject-2.0.so.0 | libgio-2.0.so.0 | libgmodule-2.0.so.0) echo libglib2.0-0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Missing libraries on one line, separated by spaces
+missing_libraries() {
+  ldd "$1" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u | tr '\n' ' ' | sed 's/ *$//'
+}
+
+# Libraries the app needs but the system lacks. On Debian and Ubuntu they come from apt, elsewhere the
+# script names them.
+install_libraries() {
+  missing=$(missing_libraries "$1")
+  [ -z "$missing" ] && return 0
+  if ! command -v apt-get >/dev/null 2>&1; then
+    die "Plenum braucht diese Bibliotheken, die hier fehlen: $missing. Installiere sie mit dem Paketmanager und starte das Skript noch einmal." \
+      "Plenum needs these libraries, which are missing here: $missing. Install them with your package manager and run the script again."
+  fi
+  packages=""
+  for lib in $missing; do
+    pkg=$(deb_package "$lib") || die "Unbekannte Bibliothek $lib fehlt. Installiere sie und starte das Skript noch einmal." "Unknown library $lib is missing. Install it and run the script again."
+    case " $packages " in *" $pkg "*) ;; *) packages="$packages $pkg" ;; esac
+  done
+  say "Plenum braucht noch diese Pakete:$packages" "Plenum still needs these packages:$packages"
+  sudo=sudo
+  $sudo apt-get update -qq </dev/null || die "apt-get update ist fehlgeschlagen." "apt-get update failed."
+  # shellcheck disable=SC2086
+  $sudo apt-get install -y -qq --no-install-recommends $packages </dev/null >/dev/null || die "Die Pakete ließen sich nicht installieren." "Could not install the packages."
+  missing=$(missing_libraries "$1")
+  [ -z "$missing" ] || die "Es fehlen immer noch: $missing" "Still missing: $missing"
+}
+
+# Newest Linux build on GitHub, nightlies included
+release_url() {
+  json=$(curl -fsSL -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$REPO/releases?per_page=20") ||
+    die "GitHub ist nicht erreichbar." "Cannot reach GitHub."
+  printf '%s' "$json" | grep -o "\"browser_download_url\": *\"[^\"]*-linux-$1\\.AppImage\"" | head -n 1 | sed 's/.*"\(https:[^"]*\)"$/\1/'
+}
+
+# Value in single quotes for the generated command
+quote() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+write_command() {
+  mkdir -p "$BIN_DIR"
+  tmp="$BIN_DIR/.plenum.$$"
+  # update and uninstall keep the folders and the service setting of this installation
+  keep="PLENUM_HOME=$(quote "$APP_HOME") PLENUM_BIN=$(quote "$BIN_DIR") PLENUM_NO_SERVICE=$(quote "${PLENUM_NO_SERVICE:-}")"
+  cat >"$tmp" <<EOF
+#!/bin/sh
+# Command "plenum" for the Plenum server, written by install-server.sh. Every update writes it again.
+APP=$(quote "$APP_HOME/app")
+case "\${1:-}" in
+  serve)
+    shift
+    exec "\$APP/AppRun" --server --ozone-platform=headless "\$@"
+    ;;
+  update)
+    exec env $keep sh -c 'curl -fsSL $RAW/install-server.sh | sh'
+    ;;
+  uninstall)
+    exec env $keep sh $(quote "$APP_HOME/uninstall.sh")
+    ;;
+  *)
+    ELECTRON_RUN_AS_NODE=1 exec "\$APP/plenum" "\$APP/resources/app.asar/out/cli/cli.js" "\$@"
+    ;;
+esac
+EOF
+  chmod 755 "$tmp"
+  mv -f "$tmp" "$BIN_DIR/plenum"
+}
+
+copy_uninstaller() {
+  case "$0" in
+    */install-server.sh)
+      if [ -f "${0%/*}/uninstall-server.sh" ]; then
+        cp "${0%/*}/uninstall-server.sh" "$APP_HOME/uninstall.sh"
+        return
+      fi
+      ;;
+  esac
+  curl -fsSL -o "$APP_HOME/uninstall.sh" "$RAW/uninstall-server.sh" ||
+    say "Das Skript zum Entfernen ließ sich nicht laden, „plenum uninstall“ geht deshalb nicht." \
+      "Could not download the uninstall script, so \"plenum uninstall\" will not work."
+}
+
+have_user_systemd() {
+  [ -z "${PLENUM_NO_SERVICE:-}" ] && command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1
+}
+
+write_service() {
+  mkdir -p "$UNIT_DIR"
+  cat >"$UNIT_DIR/plenum.service" <<EOF
+# Plenum server, written by install-server.sh
+[Unit]
+Description=Plenum server (MCP server for agents)
+After=network-online.target
+
+[Service]
+ExecStart=$BIN_DIR/plenum serve
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+  systemctl --user daemon-reload
+  systemctl --user enable plenum >/dev/null 2>&1
+}
+
+# Without lingering, systemd stops user services at logout and starts them only at the next login
+keep_running() {
+  user=$(id -un)
+  [ "$(loginctl show-user "$user" -p Linger --value 2>/dev/null || true)" = yes ] && return 0
+  loginctl enable-linger "$user" 2>/dev/null && return 0
+  say "Damit Plenum auch ohne Anmeldung läuft, braucht „loginctl enable-linger“ einmal sudo." \
+    "To keep Plenum running without a login, \"loginctl enable-linger\" needs sudo once."
+  sudo loginctl enable-linger "$user" </dev/null ||
+    say "Das ging nicht. Plenum läuft nur, solange du angemeldet bist. Später: sudo loginctl enable-linger $user" \
+      "That did not work. Plenum runs only while you are logged in. Later: sudo loginctl enable-linger $user"
+}
+
+wait_for_server() {
+  i=0
+  while [ "$i" -lt 60 ]; do
+    if "$BIN_DIR/plenum" status >/dev/null 2>&1; then return 0; fi
+    sleep 1
+    i=$((i + 1))
+  done
+  return 1
+}
+
+main() {
+  [ "$(uname -s)" = Linux ] || die "Der Plenum-Server läuft nur unter Linux." "The Plenum server runs on Linux only."
+  [ "$(id -u)" != 0 ] || die "Bitte als normaler Benutzer ausführen, nicht als root. Plenum läuft als Dienst dieses Benutzers." \
+    "Run this as your normal user, not as root. Plenum runs as a service of that user."
+  case "$(uname -m)" in
+    x86_64 | amd64) arch=x86_64 ;;
+    aarch64 | arm64) arch=arm64 ;;
+    *) die "Für $(uname -m) gibt es keine Linux-Version." "There is no Linux build for $(uname -m)." ;;
+  esac
+  for tool in curl sha256sum ldd; do
+    command -v "$tool" >/dev/null 2>&1 || die "$tool fehlt." "$tool is missing."
+  done
+
+  APP_HOME=${PLENUM_HOME:-$HOME/.local/share/plenum}
+  BIN_DIR=${PLENUM_BIN:-$HOME/.local/bin}
+  UNIT_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
+  stage="$APP_HOME/.new"
+  rm -rf "$stage"
+  mkdir -p "$stage"
+  file="$stage/Plenum.AppImage"
+
+  if [ -n "${PLENUM_APPIMAGE:-}" ]; then
+    case "$PLENUM_APPIMAGE" in
+      http://* | https://*) curl -fL --progress-bar -o "$file" "$PLENUM_APPIMAGE" || die "Download fehlgeschlagen." "Download failed." ;;
+      *) cp "$PLENUM_APPIMAGE" "$file" ;;
+    esac
+  else
+    url=$(release_url "$arch")
+    [ -n "$url" ] || die "Auf GitHub gibt es noch keine Linux-Version." "There is no Linux build on GitHub yet."
+    name=${url##*/}
+    say "Lade $name …" "Downloading $name…"
+    curl -fL --progress-bar -o "$file" "$url" || die "Download fehlgeschlagen." "Download failed."
+    expected=$(curl -fsSL "${url%/*}/SHA256SUMS.txt" | awk -v n="$name" '$2 == n || $2 == "*" n { print $1 }')
+    [ -n "$expected" ] || die "Für $name gibt es keine Prüfsumme." "There is no checksum for $name."
+    actual=$(sha256sum "$file" | awk '{ print $1 }')
+    [ "$expected" = "$actual" ] || die "Die Prüfsumme von $name stimmt nicht." "The checksum of $name does not match."
+  fi
+
+  # Unpacked, the app needs no FUSE and starts like any other program
+  chmod +x "$file"
+  (cd "$stage" && ./Plenum.AppImage --appimage-extract >/dev/null) || die "Entpacken fehlgeschlagen." "Could not unpack the AppImage."
+  rm -f "$file"
+  [ -x "$stage/squashfs-root/plenum" ] || die "In der AppImage fehlt das Programm." "The AppImage does not contain the program."
+  install_libraries "$stage/squashfs-root/plenum"
+
+  service=0
+  if have_user_systemd; then service=1; fi
+  if [ "$service" = 1 ] && systemctl --user is-active --quiet plenum 2>/dev/null; then
+    systemctl --user stop plenum
+  fi
+  rm -rf "$APP_HOME/app.old"
+  if [ -d "$APP_HOME/app" ]; then mv "$APP_HOME/app" "$APP_HOME/app.old"; fi
+  mv "$stage/squashfs-root" "$APP_HOME/app"
+  rm -rf "$stage" "$APP_HOME/app.old"
+  copy_uninstaller
+  write_command
+
+  if [ "$service" = 1 ]; then
+    write_service
+    keep_running
+    systemctl --user restart plenum
+    say "Plenum startet …" "Starting Plenum…"
+    wait_for_server || die "Plenum ist nicht gestartet. „journalctl --user -u plenum“ zeigt, warum." \
+      "Plenum did not start. \"journalctl --user -u plenum\" shows why."
+    say "" ""
+    say "Plenum läuft als Dienst „plenum“ und startet mit dem Rechner." "Plenum is running as the service \"plenum\" and starts with the machine."
+  else
+    say "" ""
+    say "Plenum ist installiert. Ohne systemd startest du es selbst: plenum serve" \
+      "Plenum is installed. Without systemd, start it yourself: plenum serve"
+  fi
+
+  case ":$PATH:" in
+    *":$BIN_DIR:"*) ;;
+    *)
+      say "$BIN_DIR steht noch nicht im PATH. Öffne eine neue Shell oder führe aus: export PATH=\"$BIN_DIR:\$PATH\"" \
+        "$BIN_DIR is not in your PATH yet. Open a new shell or run: export PATH=\"$BIN_DIR:\$PATH\""
+      ;;
+  esac
+  say "Weiter mit: plenum login" "Next: plenum login"
+}
+
+main "$@"

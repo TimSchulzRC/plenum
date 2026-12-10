@@ -1,7 +1,8 @@
 // Seite des Servermodus (server-mode.ts) unter /server/<schlüssel> am MCP-Server: Konten mit Status,
-// Konto oder Gastmandant hinzufügen und anmelden. Das Anmeldefenster läuft auf dem Server ohne Bildschirm,
-// die Seite zeigt es als Bild und schickt Klicks und Tasten zurück (remote-screen.ts). Erreichbar wie der
-// MCP-Server nur über 127.0.0.1, vom eigenen Rechner aus per SSH-Tunnel.
+// Konto oder Gastmandant hinzufügen und anmelden. Das Anmeldefenster läuft auf dem Server ohne Bildschirm.
+// Der Befehl „plenum login“ (server-cli.ts) liest es über /form als Text und füllt es aus (sign-in-form.ts).
+// Als Rückfall zeigt die Seite es als Bild und schickt Klicks und Tasten zurück (remote-screen.ts), vom eigenen
+// Rechner aus per SSH-Tunnel. Erreichbar wie der MCP-Server nur über 127.0.0.1.
 //
 // Ohne Electron-Abhängigkeiten, damit `pnpm test` die Seite mit erfundenen Konten prüfen kann.
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -35,6 +36,44 @@ export interface ServerAccount {
   screen?: { seq: number }
 }
 
+// Anmeldeseite als Text für die Anmeldung im Terminal (server-cli.ts, sign-in-form.ts). seq steigt, sobald sich
+// Text, Felder oder Knöpfe ändern. ref benennt ein Element der Seite, solange sie geladen bleibt.
+export interface SignInField {
+  ref: string
+  label: string
+  // Passwortfeld: Eingabe verdeckt, Wert nie zurückgeben
+  secret: boolean
+  value: string
+}
+
+export interface SignInAction {
+  ref: string
+  label: string
+  // Schickt das Formular ab (Knopf „Weiter“, „Anmelden“)
+  primary: boolean
+}
+
+export interface SignInPage {
+  seq: number
+  // Host der Anmeldeseite, z. B. login.microsoftonline.com oder der Anmeldedienst der Firma
+  host: string
+  text: string[]
+  fields: SignInField[]
+  actions: SignInAction[]
+  // Lädt gerade oder wartet auf Microsoft
+  busy: boolean
+}
+
+// Werte für Felder der Seite mit dieser seq, danach optional einen Knopf drücken, sonst Enter
+export interface FormSubmit {
+  seq: number
+  fields: Record<string, string>
+  action?: string
+}
+
+// stale: Die Seite hat sich seit seq geändert, nichts wurde eingegeben
+export type FormResult = 'ok' | 'stale' | 'gone'
+
 export interface ServerPageDeps {
   accounts(): ServerAccount[]
   addAccount(): string
@@ -46,6 +85,9 @@ export interface ServerPageDeps {
   // Aktuelles Bild des Anmeldefensters als JPEG
   frame(id: string): { seq: number; jpeg: Buffer } | undefined
   input(id: string, ev: ScreenInput): void
+  // Anmeldeseite als Text, ohne offenes Anmeldefenster undefined
+  form(id: string): Promise<SignInPage | undefined> | SignInPage | undefined
+  fill(id: string, submit: FormSubmit): Promise<FormResult> | FormResult
   mcp(): { name: string; url?: string }
 }
 
@@ -79,6 +121,27 @@ export function parseScreenInput(raw: unknown): ScreenInput {
     default:
       throw new HttpError(400, 'Unbekannte Eingabe')
   }
+}
+
+const REF = /^\d{1,6}$/
+const MAX_FIELDS = 10
+const MAX_VALUE = 1000
+
+// Eingaben aus dem Terminal prüfen: nur Verweise auf Elemente und Text, nichts anderes
+export function parseFormSubmit(raw: unknown): FormSubmit {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  if (typeof o.seq !== 'number' || !Number.isInteger(o.seq) || o.seq < 0) throw new HttpError(400, 'Ungültige Seitennummer')
+  const fields: Record<string, string> = {}
+  const rawFields = o.fields ?? {}
+  if (!rawFields || typeof rawFields !== 'object' || Array.isArray(rawFields)) throw new HttpError(400, 'Ungültige Felder')
+  const entries = Object.entries(rawFields)
+  if (entries.length > MAX_FIELDS) throw new HttpError(400, 'Zu viele Felder')
+  for (const [ref, value] of entries) {
+    if (!REF.test(ref) || typeof value !== 'string' || value.length > MAX_VALUE) throw new HttpError(400, 'Ungültiges Feld')
+    fields[ref] = value
+  }
+  if (o.action !== undefined && (typeof o.action !== 'string' || !REF.test(o.action))) throw new HttpError(400, 'Ungültiger Knopf')
+  return { seq: o.seq, fields, action: o.action as string | undefined }
 }
 
 async function readJson(req: IncomingMessage): Promise<unknown> {
@@ -143,6 +206,15 @@ export async function handleServerPage(req: IncomingMessage, res: ServerResponse
     if (method === 'GET' && route === 'tenants') {
       return send(200, await deps.tenants(known(id)))
     }
+    if (method === 'GET' && route === 'form') {
+      const page = await deps.form(known(id))
+      if (!page) {
+        res.writeHead(204, BASE_HEADERS)
+        res.end()
+        return
+      }
+      return send(200, page)
+    }
     if (method !== 'POST') return send(405, 'Methode nicht erlaubt')
     const body = (await readJson(req)) as Record<string, unknown>
     switch (route) {
@@ -167,6 +239,12 @@ export async function handleServerPage(req: IncomingMessage, res: ServerResponse
       case 'input':
         deps.input(known(id), parseScreenInput(body))
         return send(200, {})
+      case 'form': {
+        const result = await deps.fill(known(id), parseFormSubmit(body))
+        if (result === 'stale') return send(409, 'Die Anmeldeseite hat sich geändert')
+        if (result === 'gone') return send(404, 'Kein Anmeldefenster offen')
+        return send(200, {})
+      }
       default:
         return send(404, 'Unbekannte Adresse')
     }

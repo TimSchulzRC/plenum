@@ -11,67 +11,84 @@ The server stays quiet toward Teams, so it does not get in the way of Plenum on 
 
 Everything else works as on the desktop: chats, channels, mail, calendar and files stay in sync and are available through the MCP tools.
 
-## Start
+## Install
+
+As your normal user, not as root:
 
 ```sh
-./Plenum-<version>-linux-x86_64.AppImage --server --ozone-platform=headless
+curl -fsSL https://raw.githubusercontent.com/TimSchulzRC/plenum/main/scripts/install-server.sh | sh
 ```
 
-With the `.deb`, run `plenum --server --ozone-platform=headless`. Without FUSE, set `APPIMAGE_EXTRACT_AND_RUN=1`. `--ozone-platform=headless` lets Chromium run without an X server and has to be on the command line. On a machine with a display (or under `xvfb-run`), `--server` alone is enough. `PLENUM_SERVER=1` has the same effect as `--server`.
+The script installs the newest Linux build from the [releases](https://github.com/TimSchulzRC/plenum/releases), nightlies included, and checks its checksum. It sets up:
 
-Started in a terminal, Plenum prints two addresses:
+- the app in `~/.local/share/plenum`, unpacked, so it needs no FUSE,
+- the command `plenum` in `~/.local/bin`,
+- a systemd service `plenum` for your user, which starts with the machine and restarts after a crash.
 
-```
-Plenum: MCP server: http://127.0.0.1:47311/mcp/<key>
-Plenum: Accounts and sign-in: http://127.0.0.1:47311/server/<key>/
-```
+On Debian and Ubuntu it installs missing libraries with `apt-get`, which asks for `sudo` once. If your user may not keep services running without a login, it also runs `sudo loginctl enable-linger` once. Without systemd, start Plenum yourself with `plenum serve`.
 
-The first one is for the agents. Register it with `claude mcp add --transport http --scope user plenum '<address>'`. The second one is the page for accounts and sign-in. Both contain the same secret key, which is stored as `token` in `mcp.json` in the data folder (`~/.config/Plenum`). Without a terminal, for example as a service, Plenum prints only the port and the path of `mcp.json`, so the key does not end up in the log. The addresses are then `http://127.0.0.1:<port>/mcp/<token>` and `http://127.0.0.1:<port>/server/<token>/`.
+`PLENUM_APPIMAGE=<file or URL>` installs a specific AppImage instead, for example a build from a pull request.
 
 ## Sign in
 
-The server listens only on `127.0.0.1`. To open the page from your laptop, forward the port over SSH and keep the port number the same:
+```sh
+plenum login
+```
+
+Sign in right in the terminal: Plenum opens the Microsoft sign-in on the server and shows each page as text, with its fields and buttons. You type your email address, your password (hidden as you type) and the code, or you confirm the sign-in in the Authenticator app. Leave a field empty to see the other options on the page, such as "Sign-in options" or "Can't access your account?". When the sign-in is done, Plenum lists the account's guest organizations, and you pick the ones to add. They sign in through the main account, without another sign-in.
+
+When Microsoft asks for a new sign-in later (for example after a password change), `plenum status` shows "Sign-in required" and `plenum login` offers to sign in again.
+
+Passkeys and windows that the sign-in page opens on its own do not work on the server. Microsoft then offers other ways, such as the Authenticator app or a code.
+
+## Connect agents
+
+```sh
+plenum mcp
+```
+
+shows the MCP server's address and the commands that add it to Claude Code and Codex, for example `claude mcp add --transport http --scope user plenum '<address>'`. The address contains a secret key, which is stored as `token` in `~/.config/Plenum/mcp.json`.
+
+## Commands
+
+| Command | |
+| --- | --- |
+| `plenum status` | Service, accounts with their state, MCP address |
+| `plenum login [account]` | Add a Microsoft account, or sign in again |
+| `plenum tenants [account]` | Add guest organizations of an account |
+| `plenum logout [account]` | Remove an account and its sign-in from the server |
+| `plenum mcp` | Commands for Claude Code and Codex |
+| `plenum update` | Install the newest version (runs the install script again) |
+| `plenum uninstall` | Remove Plenum, asks before it deletes accounts and sign-ins |
+| `plenum serve` | Run in the foreground instead of as a service |
+
+The service writes its log to the journal: `journalctl --user -u plenum`.
+
+## Uninstall
+
+```sh
+plenum uninstall
+```
+
+stops and removes the service, the app and the command. It asks before it deletes `~/.config/Plenum` with your accounts, sign-ins and the MCP key. The same script also runs without Plenum installed:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/TimSchulzRC/plenum/main/scripts/uninstall-server.sh | sh
+```
+
+## Sign in through a browser
+
+If the sign-in in the terminal gets stuck on a page, there is also a page that shows the sign-in as a picture. You click into it and type as you would in a browser. The server listens only on `127.0.0.1`, so forward the port over SSH from your laptop and keep the port number the same:
 
 ```sh
 ssh -L 47311:127.0.0.1:47311 my-server
 ```
 
-Then open the second address in your browser. "Add account" opens the Microsoft sign-in on the server and shows it on the page as a picture. Click into it and type as usual, including the code or the confirmation in the Authenticator app. The picture disappears once Microsoft has signed you in. Under "Guest organizations" you can add the guest tenants of an account, which sign in through the main account without another sign-in.
-
-When Microsoft asks for a new sign-in later (for example after a password change), the account shows "Sign-in required" and gets a "Sign in" button again.
-
-Passkeys and windows that the sign-in page opens on its own do not work on the server. Microsoft then offers other ways such as the Authenticator app.
-
-## Run as a service
-
-A user service starts Plenum with the server and restarts it after a crash:
-
-```ini
-# ~/.config/systemd/user/plenum.service
-[Unit]
-Description=Plenum server
-After=network-online.target
-
-[Service]
-ExecStart=%h/Applications/Plenum.AppImage --server --ozone-platform=headless
-Environment=APPIMAGE_EXTRACT_AND_RUN=1
-Restart=on-failure
-
-[Install]
-WantedBy=default.target
-```
-
-```sh
-systemctl --user enable --now plenum
-loginctl enable-linger "$USER"   # keeps the service running without a login
-journalctl --user -u plenum      # shows the port and the path of mcp.json
-```
-
-Updates are manual: replace the AppImage and run `systemctl --user restart plenum`.
+Then open `http://127.0.0.1:47311/server/<token>/` with the token from `mcp.json`. Started in a terminal with `plenum serve`, Plenum prints this address.
 
 ## Security
 
 - The sign-in cookies live in the data folder, as on the desktop, protected by the file permissions of your user.
 - Anyone who can read `mcp.json` has the key and can read your Teams data through the MCP server. Run Plenum under your own user and do not share that user.
-- What you type on the sign-in page, including your password, goes through the SSH tunnel to Plenum on the server, which types it into Microsoft's page. Plenum neither stores nor logs it.
-- The page and the MCP server accept requests only for `127.0.0.1` and `localhost`, and refuse calls from other websites. "New key" does not exist on the server yet: to change the key, stop Plenum, delete `token` from `mcp.json` and start it again.
+- What you type during the sign-in, including your password, goes to Plenum on the same machine, which types it into Microsoft's page. Plenum neither stores nor logs it. Input goes only into the page you saw: if the page has changed in the meantime, Plenum types nothing and shows the new page.
+- The MCP server and the sign-in accept requests only for `127.0.0.1` and `localhost`, and refuse calls from other websites. To change the key, stop Plenum (`systemctl --user stop plenum`), delete `token` from `mcp.json` and start it again.
