@@ -213,6 +213,12 @@ export default {
   'Verpasst': 'Missed',
   'Eingehend': 'Incoming',
   'Ausgehend': 'Outgoing',
+
+  // lib/format.ts (Dauer im Anrufverlauf)
+  '{n} Sek.': '{n} sec',
+  '{n} Min.': '{n} min',
+  '{h} Std. {m} Min.': '{h} hr {m} min',
+  '{h} Std.': '{h} hr',
   'Kopfzeilen der zitierten Nachrichten (Von, Gesendet, An, Betreff) ausgeblendet. Klicken zeigt sie.': 'Headers of quoted messages (From, Sent, To, Subject) are hidden. Click to show them.',
   'Kopfzeilen der zitierten Nachrichten (Von, Gesendet, An, Betreff) sichtbar. Klicken blendet sie aus.': 'Headers of quoted messages (From, Sent, To, Subject) are visible. Click to hide them.',
   '{n} Signatur ausgeblendet. Klicken zeigt sie.': '{n} signature hidden. Click to show it.',

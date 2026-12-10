@@ -58,6 +58,18 @@ test('Normaler ausgehender Anruf bleibt mit Gegenüber und Dauer', () => {
   assert.equal(e?.peerMri, '8:orgid:anna')
   assert.equal(e?.direction, 'outgoing')
   assert.equal(e?.durationSec, 21)
+  // Gespräch ab Annahme bis Auflegen, ohne die Klingelzeit
+  assert.equal(e?.connectedAt, Date.parse('2026-12-07T10:00:02.000Z'))
+  assert.equal(e?.endedAt, Date.parse('2026-12-07T10:00:23.000Z'))
+})
+
+test('Verpasster Anruf hat kein Gespräch, nur den Beginn', () => {
+  const log = { callDirection: 'incoming', callState: 'missed', connectTime: null, originator: '8:orgid:anna', originatorParticipant: participant('8:orgid:anna', 'Anna'), target: ME, targetParticipant: participant(ME) }
+  const e = mapCallLog(raw(log), ME)
+  assert.equal(e?.time, Date.parse('2026-12-07T10:00:00.000Z'))
+  assert.equal(e?.connectedAt, undefined)
+  assert.equal(e?.endedAt, undefined)
+  assert.equal(e?.durationSec, undefined)
 })
 
 test('Eingehender Anruf nimmt den Namen des Anrufers aus dem Eintrag', () => {

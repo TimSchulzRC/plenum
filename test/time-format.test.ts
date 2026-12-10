@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { getLocale, getTimeFormat, setLocale, setTimeFormat, uses12Hours } from '../src/shared/i18n/index.ts'
-import { fmt } from '../src/renderer/src/lib/format.ts'
+import { callLength, fmt } from '../src/renderer/src/lib/format.ts'
 import { settingsChanges } from '../src/shared/analytics.ts'
 import type { AppSettings } from '../src/shared/types.ts'
 
@@ -52,4 +52,17 @@ test('Wechsel des Zeitformats landet in den Nutzungsdaten', () => {
   const base = { theme: 'system' } as AppSettings
   assert.deepEqual(settingsChanges(base, { ...base, timeFormat: '24h' }), [{ event: 'setting_changed', props: { setting: 'timeFormat', value: '24h' } }])
   assert.deepEqual(settingsChanges({ ...base, timeFormat: 'auto' }, base), [])
+})
+
+test('Gesprächsdauer im Anrufverlauf auf Minuten gerundet', () => {
+  withFormat('de', undefined, () => {
+    assert.equal(callLength(42), '42 Sek.')
+    assert.equal(callLength(44 * 60 + 31), '45 Min.')
+    assert.equal(callLength(64 * 60), '1 Std. 4 Min.')
+    assert.equal(callLength(59 * 60 + 50), '1 Std.')
+  })
+  withFormat('en', undefined, () => {
+    assert.equal(callLength(30), '30 sec')
+    assert.equal(callLength(2 * 3600 + 5 * 60), '2 hr 5 min')
+  })
 })

@@ -28,6 +28,7 @@ Plenum includes a local MCP server. Claude Code, Codex and other MCP clients on 
 - `read_file` takes `drive_id` and `item_id` from those tools, or the `url` of a file or image from a message. Word, PowerPoint, RTF and OpenDocument text files from OneDrive and SharePoint come as PDF, converted by Microsoft Graph (`format: auto`). `format: pdf` converts Excel too, `format: original` returns the file unchanged.
 - `read_file` and `read_mail_attachment` also save the file to the temp folder under "Plenum MCP", so the agent can read PDFs and Office files. Files from SharePoint and OneDrive come through Microsoft Graph. The token never goes to SharePoint: downloads use the pre-signed address from Graph.
 - Files in guest tenants are not available yet.
+- `get_call_history` gives each call its start (`time`, including ringing) and, for calls that were answered, the conversation from pickup to hang-up (`from`, `to`, `duration_sec`). With `since` and `until` an agent reads the calls of one day, e.g. for time tracking.
 - `search_mail` lets Exchange search the whole mailbox with words or KQL (`from:`, `subject:`, `hasattachments:true`).
 - `get_mail` returns HTML mail as readable text, table cells separated by "|" and links with their target.
 - While an account has no mail token yet, the mail tools say so in their answer.

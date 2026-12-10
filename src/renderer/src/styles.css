@@ -4159,6 +4159,40 @@ button {
   justify-content: flex-end;
   min-width: 0;
 }
+/* Tageskopf im Anrufverlauf */
+.call-day {
+  padding: 16px 12px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-3);
+}
+.calls-scroll > .call-day:first-child,
+.calls-scroll > div:first-child > .call-day {
+  padding-top: 6px;
+}
+/* Uhrzeit von bis in festen Spalten, damit Beginn und Ende über alle Zeilen untereinander stehen */
+.call-when {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 5ch 2ch 5ch;
+  justify-items: end;
+  margin-right: 8px;
+  font-size: 13px;
+  color: var(--fg-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.call-when.h12 {
+  grid-template-columns: 8.5ch 2ch 8.5ch;
+}
+/* Beginn rechts-, Ende linksbündig: der Strich steht immer mittig */
+.call-when .call-dash {
+  justify-self: center;
+  color: var(--fg-3);
+}
+.call-when .call-end {
+  justify-self: start;
+}
 /* Kontoköpfe im Inhaltsbereich: auf dessen Hintergrund abgestimmt */
 .main-pane .acct-head {
   background: color-mix(in srgb, var(--content), var(--fg) 6%);
