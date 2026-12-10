@@ -498,7 +498,8 @@ export class TeamsApi {
     throw new ApiError(0, t('Termin nicht abrufbar ({errors})', { errors: errors.join('; ') || t('kein Token') }))
   }
 
-  // Termin aus dem Kalender dieses Kontos löschen, bei einer Serie nur dieses Vorkommen. Organisiert man
+  // Termin aus dem Kalender dieses Kontos löschen. Die ID eines Vorkommens löscht nur dieses, die der Serie
+  // (eventSeriesId) die ganze Serie mit allen Terminen, auch vergangenen. Organisiert man
   // ihn und hat Eingeladene, schickt Exchange ihnen eine Absage. Als Eingeladener verschwindet er nur aus
   // dem eigenen Kalender, der Organisator erfährt davon nichts.
   async deleteEvent(eventId: string): Promise<{ source: string }> {
