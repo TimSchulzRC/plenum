@@ -120,7 +120,7 @@ class CallMedia {
   // Pegel der Gegenseite direkt am empfangenen Ton. audioLevel aus inbound-rtp misst Chromium erst nach
   // Lautstärke und Stummschaltung des Audio-Elements; mit stummem Anrufton sähe man sonst nie, wer spricht.
   private meterCtx: AudioContext | null = null
-  private meters = new Map<string, { source: MediaStreamAudioSourceNode; analyser: AnalyserNode; buf: Float32Array<ArrayBuffer> }>()
+  private meters = new Map<string, { track: MediaStreamTrack; source: MediaStreamAudioSourceNode; analyser: AnalyserNode; buf: Float32Array<ArrayBuffer> }>()
   private levelTimer?: ReturnType<typeof setInterval>
   private lastLevels = { remote: -1, self: -1 }
   // Hält den Pegel über die Pausen zwischen Wörtern, sonst flackert die Sprechanzeige
@@ -229,7 +229,7 @@ class CallMedia {
       document.body.appendChild(el)
       this.audioEls.set(mid || e.track.id, el)
       void el.play().catch(() => undefined)
-      this.meter(mid || e.track.id, stream)
+      this.meter(mid || e.track.id, e.track, stream)
     }
     e.track.onunmute = () => this.tracksChanged()
     e.track.onmute = () => this.tracksChanged()
@@ -238,7 +238,7 @@ class CallMedia {
   }
 
   // Chromium liefert entfernten Ton an Web Audio nur, solange er auch an einem Element hängt (siehe onTrack)
-  private meter(key: string, stream: MediaStream): void {
+  private meter(key: string, track: MediaStreamTrack, stream: MediaStream): void {
     try {
       this.meters.get(key)?.source.disconnect()
       const ctx = (this.meterCtx ??= new AudioContext())
@@ -248,7 +248,14 @@ class CallMedia {
       const analyser = ctx.createAnalyser()
       analyser.fftSize = 16384
       source.connect(analyser)
-      this.meters.set(key, { source, analyser, buf: new Float32Array(analyser.fftSize) })
+      this.meters.set(key, { track, source, analyser, buf: new Float32Array(analyser.fftSize) })
+      // Ein beendeter Track misst nichts mehr; ein späteres Ende des alten Tracks entfernt nicht seinen Nachfolger
+      track.addEventListener('ended', () => {
+        const m = this.meters.get(key)
+        if (m?.track !== track) return
+        m.source.disconnect()
+        this.meters.delete(key)
+      })
     } catch (e) {
       log(`Pegelmessung nicht möglich: ${(e as Error).name}`)
     }
@@ -563,10 +570,12 @@ class CallMedia {
     const all: AudioLevelStats[] = [...stats.values()]
     const level = (type: RTCStatsType) => Math.max(0, ...all.filter((s) => s.type === type && s.kind === 'audio').map((s) => s.audioLevel ?? 0))
     // Eigenes Mikrofon aus media-source (vor dem Senden), die Gegenseite vor Lautstärke und Stummschaltung
-    const r = this.holdRemote.push(Math.round(this.remotePeak() * 20) / 20)
+    // Abrunden: So zählt erst ein echter Pegel von 0,05 als Sprechen, nicht schon 0,03
+    const step = (v: number) => Math.floor(v * 20) / 20
+    const r = this.holdRemote.push(step(this.remotePeak()))
     // Stummschalten löscht die eigene Anzeige sofort, ohne Nachlauf
     if (this.muted) this.holdSelf.reset()
-    const m = this.muted ? 0 : this.holdSelf.push(Math.round(level('media-source') * 20) / 20)
+    const m = this.muted ? 0 : this.holdSelf.push(step(level('media-source')))
     if (r !== this.lastLevels.remote || m !== this.lastLevels.self) {
       this.lastLevels = { remote: r, self: m }
       emit({ ev: 'levels', remote: r, self: m })
