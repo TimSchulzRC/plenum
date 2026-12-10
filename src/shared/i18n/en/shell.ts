@@ -248,6 +248,7 @@ export default {
   'Nichts gefunden': 'Nothing found',
   'Zuletzt verwendet': 'Recently used',
   'Emoji suchen': 'Search emoji',
+  'Hautton': 'Skin tone',
   'Terminerinnerungen': 'Event reminders',
   'Erinnern': 'Remind me',
   'Aus##Erinnerung': 'Off',

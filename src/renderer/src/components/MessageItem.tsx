@@ -22,7 +22,7 @@ import { clock, duration, messageTime } from '../lib/format'
 import { fitImage, isImageOnly, reactionEmoji, renderMessageHtml, REACTIONS } from '../lib/html'
 import { PersonAvatar } from './Avatars'
 import { ChatPersonPopover } from './ChatPersonPopover'
-import { EmojiPicker } from './EmojiPicker'
+import { ReactionPicker } from './EmojiPicker'
 import { openImage } from './ImageViewer'
 
 interface Props {
@@ -305,7 +305,7 @@ export const MessageItem = memo(function MessageItem({ msg, accountId, myMri, my
                   </button>
                 </PopoverTrigger>
                 <PopoverSurface style={{ padding: 0 }}>
-                  <EmojiPicker
+                  <ReactionPicker
                     onPick={(id) => {
                       setPickerOpen(false)
                       react(id)
