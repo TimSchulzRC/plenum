@@ -1037,21 +1037,33 @@ function EventActions({
   const deletable = all.filter((s) => !gone.includes(s.accountId))
   const [picked, setPicked] = useState(() => all.filter((s) => s.event === m.event || sameMeetingId(s.event, m.event)).map((s) => s.accountId))
   const chosen = deletable.length > 1 ? deletable.filter((s) => picked.includes(s.accountId)) : deletable
-  // Serie je Konto: fehlt, solange die Abfrage läuft, null bei einem einzelnen Termin oder wenn sie scheiterte
+  // Serie je Kopie (Konto und Termin): fehlt, solange die Abfrage läuft, null bei einem einzelnen Termin oder
+  // wenn sie scheiterte. Abgefragt wird, solange die Rückfrage offen ist, auch für Kopien, die ein Neuladen
+  // erst danach bringt. Die ganze Serie steht nur zur Wahl, wenn jede gewählte Kopie eine hat.
   const [seriesIds, setSeriesIds] = useState<Record<string, string | null>>({})
+  const asked = useRef(new Set<string>())
   const [series, setSeries] = useState(false)
-  const lookingUp = chosen.some((s) => !(s.accountId in seriesIds))
-  const seriesOf = (s: Merged['sources'][number]) => seriesIds[s.accountId] ?? undefined
-  const anySeries = chosen.some((s) => seriesOf(s))
-  const ask = () => {
-    setConfirm(true)
-    for (const s of all) {
-      if (s.accountId in seriesIds) continue
+  const key = (s: Merged['sources'][number]) => `${s.accountId}|${s.event.id}`
+  const keys = confirm ? all.map(key).join('\n') : ''
+  useEffect(() => {
+    for (const s of confirm ? all : []) {
+      const k = key(s)
+      if (asked.current.has(k)) continue
+      asked.current.add(k)
       api.getEventSeriesId(s.accountId, s.event.id).then(
-        (sid) => setSeriesIds((x) => ({ ...x, [s.accountId]: sid })),
-        () => setSeriesIds((x) => ({ ...x, [s.accountId]: null }))
+        (sid) => setSeriesIds((x) => ({ ...x, [k]: sid })),
+        () => setSeriesIds((x) => ({ ...x, [k]: null }))
       )
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keys])
+  const lookingUp = chosen.some((s) => !(key(s) in seriesIds))
+  const seriesOf = (s: Merged['sources'][number]) => seriesIds[key(s)] ?? undefined
+  const seriesChoice = chosen.length > 0 && chosen.every((s) => seriesOf(s))
+  // Jedes Mal mit „Nur diesen Termin“ beginnen, auch nach Abbrechen
+  const ask = () => {
+    setSeries(false)
+    setConfirm(true)
   }
   if (!confirm || !deletable.length) {
     return (
@@ -1100,12 +1112,12 @@ function EventActions({
     if (errors.length) setError(errors.join('\n'))
     if (done.length) onDeleted(done, !errors.length)
   }
-  const allOfSeries = series && anySeries
+  const allOfSeries = series && seriesChoice
   const title = allOfSeries ? t('Serie löschen?') : t('Termin löschen?')
   return (
     <div className="ev-confirm" role="alertdialog" aria-label={title}>
       <div className="ev-confirm-title">{title}</div>
-      {anySeries && (
+      {seriesChoice && (
         <RadioGroup className="ev-confirm-scope" value={series ? 'series' : 'one'} disabled={busy} onChange={(_e, d) => setSeries(d.value === 'series')}>
           <Radio value="one" label={t('Nur diesen Termin')} />
           <Radio value="series" label={t('Die ganze Serie')} />
