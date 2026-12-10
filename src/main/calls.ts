@@ -24,6 +24,7 @@ import { localToNgc, ngcToLocal, offerPlan, type MediaLabel } from '@shared/call
 import { admitBody, consentBody, muteOthersBody, publishHandBody, reactionBody, removeHandBody, Roster } from '@shared/calling/roster'
 import { botCommand, botInvitation, LiveTranscript, RECORDER_BOT, type BotData } from '@shared/calling/transcript'
 import { isSpeaking, meetingSpeaker } from '@shared/calling/speaking'
+import { assignVideoSlots } from '@shared/calling/video-slots'
 import {
   remoteStreamId,
   SELF_STREAM,
@@ -1093,10 +1094,13 @@ export class CallManager {
       const want = new Map<string, { sourceId: number; sharing: boolean; name: string; external?: boolean; speaking: boolean }>()
       const myTenant = call.acct.record.tenantId?.toLowerCase()
       const ext = (tid?: string) => !!tid && !!myTenant && tid.toLowerCase() !== myTenant
-      recvVideo.forEach((m, i) => {
-        const p = cams[i]
-        if (p) want.set(m.mid, { sourceId: p.videoSourceIds[0], sharing: false, name: p.displayName || 'Teilnehmer', external: ext(p.tenantId), speaking: speakerRank(p.audioSourceIds) === 0 })
-      })
+      const slots = assignVideoSlots(
+        recvVideo.map((m) => m.mid),
+        call.subscriptions,
+        cams,
+        (p) => p.videoSourceIds[0]
+      )
+      for (const [mid, p] of slots) want.set(mid, { sourceId: p.videoSourceIds[0], sharing: false, name: p.displayName || 'Teilnehmer', external: ext(p.tenantId), speaking: speakerRank(p.audioSourceIds) === 0 })
       if (shareMid && sharer) want.set(shareMid.mid, { sourceId: sharer.sharingSourceIds[0], sharing: true, name: `${sharer.displayName || 'Teilnehmer'} (Bildschirm)`, external: ext(sharer.tenantId), speaking: false })
       const subs: VideoSubscription[] = []
       for (const m of [...recvVideo, ...(shareMid ? [shareMid] : [])]) {
