@@ -170,7 +170,11 @@ export class PersonContacts {
       .filter((p) => personEmails(p).length || asMicrosoft(p.values[F.microsoft])?.mri)
       .sort((x, y) => (this.cache.get(y.id)?.at ?? 0) - (this.cache.get(x.id)?.at ?? 0))
     const all: PersonActivity[] = []
-    for (let i = 0; i < ask.length; i += PARALLEL) all.push(...(await Promise.all(ask.slice(i, i + PARALLEL).map((p, j) => this.activity(p, { mail: i + j < PER_COMPANY })))))
+    for (let i = 0; i < ask.length; i += PARALLEL) {
+      all.push(...(await Promise.all(ask.slice(i, i + PARALLEL).map((p, j) => this.activity(p, { mail: i + j < PER_COMPANY })))))
+      // Ohne Mailsuche läuft alles ohne Warten: zwischendurch den Hauptprozess atmen lassen
+      await new Promise((r) => setImmediate(r))
+    }
     const out: PersonActivity = { mails: [], chats: [], events: [] }
     const errors = new Set<string>()
     for (const a of all) {
