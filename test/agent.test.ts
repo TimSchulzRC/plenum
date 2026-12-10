@@ -307,7 +307,7 @@ test('draft_mail attaches files from the allowed folders only', async () => {
   }
 })
 
-test('draft_mail over the MCP server: creates a draft, names only the given attachment folder', async () => {
+test('draft_mail over the MCP server: tools/list marks it as non-read-only, non-destructive and names only the given attachment folder', async () => {
   const tool = draftMailTool(
     { accounts: () => [account('a1', 'tim@firma.de', { mails: ['m1'] })], act: () => true, fileRoots: () => ['/tmp/Plenum MCP'] },
     { files: 'saved_to aus read_file. Andere Dateien erst nach /tmp/Plenum MCP kopieren.' }
