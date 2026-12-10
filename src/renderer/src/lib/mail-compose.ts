@@ -534,9 +534,8 @@ function deliver(cid: string): Promise<void> {
     try {
       await deliverNow(d)
     } catch (e) {
-      // Entwurf weg: schon verschickt (App beim Verschicken beendet) oder anderswo gelöscht
-      if (isGone(e)) return drop(cid)
-      // Sonst bleibt die Mail im Postausgang mit dem Fehler: erneut versuchen oder zum Bearbeiten öffnen
+      // Bleibt im Postausgang mit dem Fehler, auch wenn der Entwurf weg ist (anderswo gelöscht): Still
+      // verschwinden darf eine Mail, die man für gesendet hält, nie. Erneut versuchen oder zum Bearbeiten öffnen.
       patch(cid, { sending: false, outbox: { ...d.outbox, error: ipcErrorText(e) } })
       return
     }

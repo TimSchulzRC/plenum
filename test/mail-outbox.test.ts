@@ -124,7 +124,7 @@ test('Verschicken gescheitert: bleibt mit Fehler stehen, erneut senden klappt', 
   assert.equal(getCompose(cid), undefined)
 })
 
-test('Entwurf schon weg (404): fällt still aus dem Postausgang', async () => {
+test('Entwurf anderswo gelöscht (404): bleibt mit Fehler im Postausgang, verschwindet nicht still', async () => {
   calls.length = 0
   const cid = reply()
   await sendCompose(cid, 10_000)
@@ -132,7 +132,10 @@ test('Entwurf schon weg (404): fällt still aus dem Postausgang', async () => {
   mock.timers.tick(10_000)
   await flush()
   sendError = undefined
-  assert.equal(getCompose(cid), undefined)
+  assert.match(getCompose(cid)?.outbox?.error ?? '', /404/)
+  // Bearbeiten holt sie ins Formular zurück
+  assert.equal(undoSend(cid), true)
+  assert.equal(getCompose(cid)?.outbox, undefined)
 })
 
 test('Nach einem Neustart: Wartezeit läuft weiter, sobald das Konto verbunden ist, Fälliges geht gleich raus', async () => {

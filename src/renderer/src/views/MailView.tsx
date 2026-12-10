@@ -43,6 +43,7 @@ import {
   Dismiss16Regular
 } from '@fluentui/react-icons'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { create } from 'zustand'
 import { MAIL_FILE_LINK, MAIL_SWIPE_DEFAULTS, type AccountInfo, type CalendarEvent, type MailAddress, type MailAttachment, type MailFolder, type MailFolderKind, type MailImages, type MailMessage, type MailReplyKind, type MailSummary } from '@shared/types'
 import { msg, t, tn, type Msg } from '@shared/i18n'
 import { api, onEvent } from '../api'
@@ -1210,7 +1211,9 @@ function Count({ n }: { n: number }): JSX.Element | null {
 const modelCache = new Map<string, SigRange[]>()
 // Antworten, die in dieser Sitzung auf eine Mail gesendet wurden. Sie stehen nicht in der Mail selbst,
 // die Chat-Ansicht zeigt sie trotzdem unter dem Verlauf.
-const sentCache = new Map<string, SentMail[]>()
+// Ein Store, weil eine Antwort erst nach der Wartezeit rausgeht: Die Mail ist dann vielleicht neu geöffnet.
+const useSentReplies = create<{ byKey: Record<string, SentMail[]> }>(() => ({ byKey: {} }))
+const NO_SENT: SentMail[] = []
 
 // Chat-Ansicht und Einklappen nur mit dem Experiment mailChatLab (Einstellungen › Experimente), sonst
 // steht jede Mail da wie in Outlook. Die Schalter über der Mail gelten für alle Mails und sind zu Beginn an.
@@ -1487,7 +1490,7 @@ function MailReader({
   // Selbst gezogene Höhe der Antwort, sonst null
   const [replyShare, setReplyShare] = useState(loadReplyShare)
   const [resizing, setResizing] = useState(false)
-  const [sent, setSent] = useState<SentMail[]>(() => sentCache.get(key(target)) ?? [])
+  const sent = useSentReplies((s) => s.byKey[key(target)]) ?? NO_SENT
   const [busy, setBusy] = useState(false)
   // Im dunklen Theme dunkel, einzeln auf hell umschaltbar, falls eine Mail umgekehrt schlecht aussieht
   const darkTheme = useDarkMode()
@@ -1545,6 +1548,12 @@ function MailReader({
   const reloadThreadSoon = () => {
     for (const ms of [5_000, 30_000]) threadTimers.current.push(setTimeout(() => setThreadTick((n) => n + 1), ms))
   }
+  // Eine Antwort ist rausgegangen, während diese Mail offen ist: Verlauf gleich neu laden
+  const sentCount = useRef(sent.length)
+  useEffect(() => {
+    if (sent.length > sentCount.current) reloadThreadSoon()
+    sentCount.current = sent.length
+  }, [sent.length])
   const replies = useMemo(() => (base ? laterReplies(thread, base) : []), [thread, base])
 
   // Anhänge an den Blasen. Ihre Links tragen ein Geheimnis je Mail und eine Nummer: Nur so geöffnete
@@ -1851,10 +1860,9 @@ function MailReader({
           onClose={() => setReply((cur) => (cur === reply ? null : cur))}
           onSent={(x) => {
             // Kommt erst nach der Wartezeit, wenn die Antwort raus ist. Das Formular ist dann längst zu.
-            const list = [...(sentCache.get(key(target)) ?? []), x]
-            sentCache.set(key(target), list)
-            setSent(list)
-            reloadThreadSoon()
+            // Die offene Ansicht dieser Mail lädt danach ihren Verlauf neu
+            const k = key(target)
+            useSentReplies.setState((st) => ({ byKey: { ...st.byKey, [k]: [...(st.byKey[k] ?? []), x] } }))
             onSent(x.at, !!x.forward)
           }}
         />
