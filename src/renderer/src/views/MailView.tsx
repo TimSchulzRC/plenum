@@ -1459,7 +1459,11 @@ function MailReader({
   useEffect(() => {
     if (!canSend) return
     let alive = true
-    void resumeReplies(target.accountId, target.id).then((list) => alive && list[0] && setReply((cur) => cur ?? list[0]))
+    void resumeReplies(target.accountId, target.id).then((list) => {
+      // Während der Prüfung verworfen oder gesendet: nicht mehr zeigen
+      const cid = list.find((c) => getCompose(c) && !getCompose(c)?.discarded)
+      if (alive && cid) setReply((cur) => cur ?? cid)
+    })
     return () => {
       alive = false
     }
