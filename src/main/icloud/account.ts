@@ -420,6 +420,11 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
     return { files: [], replies: [], others: [] }
   }
 
+  // IMAP-Mails tragen keine Verlaufs-ID, die Liste klappt bei iCloud nichts auf
+  async getMailConversation(): Promise<MailSummary[]> {
+    return []
+  }
+
   async setMailRead(id: string, isRead: boolean): Promise<void> {
     await this.flag(id, '\\Seen', isRead)
   }

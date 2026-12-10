@@ -52,6 +52,7 @@ import { accountColor, ipcErrorText, parseAttendees } from '../lib/calendar'
 import { addressLabel, fileSize, mergeMail, withImages } from '../lib/mail'
 import { cachedMail, cachedThread, loadImageIndex, loadMail, loadThread, prefetchMail, prefetchTop } from '../lib/mail-load'
 import { laterReplies, repliedLast, unsyncedSent } from '../lib/mail-replies'
+import { conversationChildren, conversationKey, conversationRows, mayExpand } from '../lib/mail-conversations'
 import { cachedFolders, cachedList, foldersAfterWrite, loadFolders as loadFolderList, loadList, noteMailChange, noteUnreadBump, prefetchList, staleFolder } from '../lib/mail-lists'
 import { HOVER_DELAY } from '../lib/prefetch'
 import { mailDocument, type ChatFile, type ChatOptions } from '../lib/mail-html'
@@ -314,6 +315,54 @@ export function MailView(): JSX.Element {
   const items = useMemo(() => mergeMail((sources ?? []).map((s) => s.items)).filter((m) => !gone.has(key(m))), [sources, gone])
   // Verläufe, die mit meiner Antwort enden: kleines Symbol in der Zeile
   const replied = useMemo(() => repliedLast(items), [items])
+  // Unterhaltungen wie in Outlook (lib/mail-conversations): je Unterhaltung eine Zeile, aufklappbar.
+  // Nicht in Suchergebnissen und Entwürfen, dort zählt jede Mail für sich.
+  const threaded = sel.kind !== 'search' && !(sel.kind === 'folder' && sel.folderKind === 'drafts')
+  const conv = useMemo(() => (threaded ? conversationRows(items) : undefined), [items, threaded])
+  // Aufgeklappte Unterhaltungen (conversationKey), ihre Mails vom Server und die, deren Abruf scheiterte
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
+  const [convMails, setConvMails] = useState<Record<string, MailSummary[] | undefined>>({})
+  const [convFailed, setConvFailed] = useState<ReadonlySet<string>>(new Set())
+  // Je Unterhaltung die Mails der Liste beim letzten Abruf: Kommt eine neue dazu, frisch holen
+  const convLoads = useRef(new Map<string, string>())
+  useEffect(() => {
+    if (!conv) return
+    for (const group of conv.groups.values()) {
+      const c = conversationKey(group[0])
+      if (!c || !expanded.has(c)) continue
+      const sig = group.map(key).join(',')
+      if (convLoads.current.get(c) === sig) continue
+      convLoads.current.set(c, sig)
+      const failed = (yes: boolean) =>
+        setConvFailed((s) => {
+          if (s.has(c) === yes) return s
+          const n = new Set(s)
+          if (yes) n.add(c)
+          else n.delete(c)
+          return n
+        })
+      api.getMailConversation(group[0].accountId, group[0].conversationId!).then(
+        (list) => {
+          setConvMails((x) => ({ ...x, [c]: list }))
+          failed(false)
+        },
+        () => {
+          convLoads.current.delete(c)
+          failed(true)
+        }
+      )
+    }
+  }, [conv, expanded])
+  const toggleConversation = (c: string) =>
+    setExpanded((s) => {
+      const n = new Set(s)
+      // Zugeklappt holt das nächste Aufklappen den aktuellen Stand
+      if (n.delete(c)) convLoads.current.delete(c)
+      else n.add(c)
+      return n
+    })
+  // Anderer Ordner: alles wieder zu
+  useEffect(() => setExpanded(new Set()), [wantedKey])
   // Die obersten Mails vorladen (ohne Bilder), dann öffnen sie sofort
   const topKey = items.slice(0, 3).map(key).join(',')
   useEffect(() => {
@@ -357,6 +406,9 @@ export function MailView(): JSX.Element {
   // Gruppen wie in Outlook (Heute, Gestern, Diese Woche …), bei jedem Rendern neu, so wie listTime
   const now = Date.now()
   const groups = items.map((m) => mailGroup(m.received, now))
+  // Mails in der Zeile ihrer Unterhaltung zählen zur Zeile davor, sonst fehlte an der nächsten sichtbaren
+  // Zeile die Überschrift
+  if (conv) items.forEach((m, i) => i > 0 && conv.hidden.has(key(m)) && (groups[i] = groups[i - 1]))
   const errors = (sources ?? []).filter((s) => s.error)
   const hasMore = (sources ?? []).some((s) => s.next)
 
@@ -396,14 +448,19 @@ export function MailView(): JSX.Element {
     const settle = noteMailChange(m.accountId, m.id, { patch }, pending)
     const fn = (items: MailSummary[]) => items.map((i) => (i.id === m.id ? { ...i, ...patch } : i))
     setSources((prev) => prev && prev.map((s) => (s.accountId !== m.accountId ? s : { ...s, items: fn(s.items), older: s.older && fn(s.older) })))
+    patchConversations(fn)
     return settle
   }
+  // Auch in aufgeklappten Unterhaltungen
+  const patchConversations = (fn: (items: MailSummary[]) => MailSummary[]) =>
+    setConvMails((x) => Object.fromEntries(Object.entries(x).map(([c, list]) => [c, list && fn(list)])))
 
   const removeItem = (m: Open) => {
     noteMailChange(m.accountId, m.id, { deleted: true })
     forgetDraft(m.accountId, m.id)
     const fn = (items: MailSummary[]) => items.filter((i) => i.id !== m.id)
     setSources((prev) => prev && prev.map((s) => (s.accountId !== m.accountId ? s : { ...s, items: fn(s.items), older: s.older && fn(s.older) })))
+    patchConversations(fn)
   }
 
   // Nach Senden oder Löschen: Gesendete bzw. Gelöschte neu laden, gleich, wenn der Ordner jetzt offen ist
@@ -448,12 +505,13 @@ export function MailView(): JSX.Element {
 
   // Ungelesen-Zahl im Ordner und an der Seitenleiste sofort anpassen, der nächste Abruf bestätigt sie
   // pending: Die Änderung auf dem Server läuft noch, die zurückgegebene Funktion meldet ihr Ende
-  // In der Suche zählt der Ordner des Treffers. Ist er unbekannt (Unterordner), zählt erst der nächste Abruf.
-  const bumpUnread = (m: { accountId: string; id: string }, delta: number, pending = false) => {
+  // In der Suche zählt der Ordner des Treffers, ebenso bei einer Mail aus einer aufgeklappten Unterhaltung
+  // (folderId). Ist er unbekannt (Unterordner), zählt erst der nächste Abruf.
+  const bumpUnread = (m: { accountId: string; id: string; folderId?: string }, delta: number, pending = false) => {
     const accountId = m.accountId
     let folderId = sel.kind === 'folder' ? sel.folderId : 'inbox'
-    if (sel.kind === 'search') {
-      const hit = items.find((x) => key(x) === key(m))
+    if (sel.kind === 'search' || m.folderId) {
+      const hit = m.folderId ? { accountId, folderId: m.folderId } : items.find((x) => key(x) === key(m))
       const f = hit && folderOf(hit)
       if (!f) return () => undefined
       folderId = f.kind === 'inbox' ? 'inbox' : f.id
@@ -632,9 +690,13 @@ export function MailView(): JSX.Element {
     const m = items.find((x) => key(x) === k)
     if (!m) return
     track('mail_swiped', { action, side })
-    if (action === 'read') toggleRead(m)
+    // Zeile einer Unterhaltung: Gelesen, Löschen und Archivieren gelten wie in Outlook für alle ihre Mails
+    // in der Liste. Sonst rückte die nächste Mail der Unterhaltung an ihre Stelle.
+    const group = conv?.groups.get(k) ?? [m]
+    const unread = group.filter((x) => !x.isRead)
+    if (action === 'read') (unread.length ? unread : [m]).forEach(toggleRead)
     else if (action === 'flag') toggleFlag(m)
-    else removeMail(m, action)
+    else group.forEach((x) => removeMail(x, action))
   }
   // Entfernen legt die offene Mail in den Papierkorb, Backspace archiviert sie (@shared/mail-keys). Steht
   // sie nicht in der Liste (aus einer Mitteilung geöffnet), ist sie mit dem Öffnen schon gelesen.
@@ -672,6 +734,15 @@ export function MailView(): JSX.Element {
     }
   }, [])
 
+  // Steckt die offene Mail in der Zeile ihrer Unterhaltung (etwa aus einer Mitteilung geöffnet), aufklappen
+  useEffect(() => {
+    if (!open || !conv?.hidden.has(key(open))) return
+    const hit = items.find((x) => key(x) === key(open))
+    const c = hit && conversationKey(hit)
+    if (c) setExpanded((s) => (s.has(c) ? s : new Set(s).add(c)))
+    // Nur, wenn eine andere Mail aufgeht, nicht bei jedem Neuladen der Liste
+  }, [open?.accountId, open?.id])
+
   const scrollRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   // Suchseiten können kurz sein (Teams-Einträge fallen weg). Füllen sie die Liste nicht, gibt es nichts zu
@@ -696,7 +767,7 @@ export function MailView(): JSX.Element {
 
   const listTitle = sel.kind === 'all' ? t('Alle Posteingänge') : sel.kind === 'search' ? (sel.label ?? t('Suchergebnisse')) : sel.name
   // Ordner eines Treffers (die Suche geht über alle Ordner)
-  const folderOf = (m: MailSummary) => (m.folderId ? folders[m.accountId]?.list?.find((f) => f.id === m.folderId) : undefined)
+  const folderOf = (m: Pick<MailSummary, 'accountId' | 'folderId'>) => (m.folderId ? folders[m.accountId]?.list?.find((f) => f.id === m.folderId) : undefined)
   const toKinds: (MailFolderKind | undefined)[] = ['sentitems', 'drafts']
   const showTo = (m: MailSummary) => toKinds.includes(sel.kind === 'folder' ? sel.folderKind : sel.kind === 'search' ? folderOf(m)?.kind : undefined)
 
@@ -850,6 +921,14 @@ export function MailView(): JSX.Element {
             const who = toRow ? m.to.map(addressLabel).join(', ') || t('(Keine Empfänger)') : addressLabel(m.from) || t('(Unbekannt)')
             const folder = sel.kind === 'search' ? folderOf(m) : undefined
             const group = groups[i]
+            // Ältere Mails einer Unterhaltung stehen aufgeklappt unter ihrer Zeile
+            if (conv?.hidden.has(key(m))) return null
+            const thread = conv?.groups.get(key(m))
+            const ck = thread ? conversationKey(m) : undefined
+            const isOpen = !!ck && expanded.has(ck)
+            const canExpand = !!ck && (isOpen || mayExpand(thread!, convMails[ck]))
+            // Fett, solange eine Mail der Unterhaltung ungelesen ist
+            const rowRead = (thread ?? [m]).every((x) => x.isRead)
             return (
               <Fragment key={key(m)}>
                 {(i === 0 || groups[i - 1].key !== group.key) && <div className="mail-group">{group.label}</div>}
@@ -857,10 +936,28 @@ export function MailView(): JSX.Element {
                   {swiping === key(m) &&
                     (['left', 'right'] as const).map((side) => {
                       const action = swipeActions[side]
-                      return action === 'none' ? null : <SwipePane key={side} side={side} action={action} m={m} />
+                      return action === 'none' ? null : <SwipePane key={side} side={side} action={action} m={{ ...m, isRead: rowRead }} />
                     })}
-                  <div className={`mail-item ${m.isRead ? '' : 'unread'} ${selected ? 'selected' : ''}`} onClick={() => openMail(m)} {...hoverProps(m)}>
+                  <div className={`mail-item ${rowRead ? '' : 'unread'} ${selected ? 'selected' : ''}`} onClick={() => openMail(m)} {...hoverProps(m)}>
                     {multi && sel.kind !== 'folder' && <span className="acct-bar" style={{ background: color(m.accountId) }} />}
+                    {conv &&
+                      (canExpand ? (
+                        <button
+                          type="button"
+                          className="conv-toggle"
+                          aria-expanded={isOpen}
+                          aria-label={t(isOpen ? 'Unterhaltung zuklappen' : 'Unterhaltung aufklappen')}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            toggleConversation(ck!)
+                          }}
+                          onMouseDown={(e) => e.stopPropagation()}
+                        >
+                          {isOpen ? <ChevronDown16Regular /> : <ChevronRight16Regular />}
+                        </button>
+                      ) : (
+                        <span className="conv-toggle" />
+                      ))}
                     <MailAvatar accountId={m.accountId} address={toRow ? m.to[0] : m.from} name={who} />
                     <div className="mail-main">
                       <div className="row1">
@@ -886,6 +983,23 @@ export function MailView(): JSX.Element {
                     </div>
                   </div>
                 </div>
+                {isOpen && (
+                  <ConversationMails
+                    mails={conversationChildren(m, thread!, convMails[ck!]).filter((c) => !gone.has(key(c)))}
+                    loading={!convMails[ck!] && !convFailed.has(ck!)}
+                    failed={convFailed.has(ck!)}
+                    isOpen={(c) => !!open && open.accountId === c.accountId && open.id === c.id}
+                    folderLabel={(c) => {
+                      // Ordner nur, wenn die Mail woanders liegt als die Liste
+                      const f = folderOf(c)
+                      if (!f) return undefined
+                      const here = sel.kind === 'folder' ? sel.folderId === f.id || (sel.folderId === 'inbox' && f.kind === 'inbox') : f.kind === 'inbox'
+                      return here ? undefined : f.name
+                    }}
+                    onOpen={openMail}
+                    hoverProps={hoverProps}
+                  />
+                )}
               </Fragment>
             )
           })}
@@ -961,6 +1075,57 @@ export function MailView(): JSX.Element {
 }
 
 // Was unter der weggewischten Zeile erscheint. Nach links gewischt steht die Aktion rechts.
+// Aufgeklappte Unterhaltung unter ihrer Zeile, wie in Outlook eingerückt: die übrigen Mails, auch eigene
+// gesendete, neueste zuerst. Ein Klick öffnet genau diese Mail.
+function ConversationMails({
+  mails,
+  loading,
+  failed,
+  isOpen,
+  folderLabel,
+  onOpen,
+  hoverProps
+}: {
+  mails: MailSummary[]
+  loading: boolean
+  failed: boolean
+  isOpen: (m: MailSummary) => boolean
+  folderLabel: (m: MailSummary) => string | undefined
+  onOpen: (m: MailSummary) => void
+  hoverProps: (m: MailSummary) => Record<string, unknown>
+}): JSX.Element {
+  return (
+    <div className="conv-mails">
+      {mails.map((c) => {
+        const folder = folderLabel(c)
+        return (
+          <div key={c.id} className={`mail-item conv-mail ${c.isRead ? '' : 'unread'} ${isOpen(c) ? 'selected' : ''}`} onClick={() => onOpen(c)} {...hoverProps(c)}>
+            <div className="mail-main">
+              <div className="row1">
+                <span className="name">
+                  {c.isDraft ? <span className="draft">{t('[Entwurf]')} </span> : null}
+                  {addressLabel(c.from) || t('(Unbekannt)')}
+                </span>
+                {folder && <span className="mail-folder">{folder}</span>}
+                {c.hasAttachments && <Attach16Regular className="att" />}
+                <span className="time">{listTime(c.received)}</span>
+              </div>
+              <div className="preview">{c.preview || ' '}</div>
+            </div>
+          </div>
+        )
+      })}
+      {loading && (
+        <div className="conv-note">
+          <Spinner size="extra-tiny" />
+        </div>
+      )}
+      {failed && <div className="conv-note">{t('Ältere Mails nicht geladen')}</div>}
+      {!loading && !failed && !mails.length && <div className="conv-note">{t('Keine weiteren Mails in dieser Unterhaltung')}</div>}
+    </div>
+  )
+}
+
 function SwipePane({ side, action, m }: { side: SwipeSide; action: SwipeAction; m: MailSummary }): JSX.Element {
   const [icon, label] =
     action === 'delete'

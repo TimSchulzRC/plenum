@@ -247,6 +247,12 @@ export default {
   '{time} · weitergeleitet an {to}': '{time} · forwarded to {to}',
   'Deine Antwort. Der bisherige Verlauf kommt automatisch darunter.': 'Your reply. The conversation so far is added below it automatically.',
 
+  // Unterhaltungen in der Liste (views/MailView.tsx)
+  'Unterhaltung aufklappen': 'Expand conversation',
+  'Unterhaltung zuklappen': 'Collapse conversation',
+  'Ältere Mails nicht geladen': 'Couldn’t load older messages',
+  'Keine weiteren Mails in dieser Unterhaltung': 'No other messages in this conversation',
+
   // Eigene Signatur aus Outlook (components/ComposeSignature.tsx, MailCompose.tsx)
   'Signatur': 'Signature',
   'Standard##Signatur': 'default',

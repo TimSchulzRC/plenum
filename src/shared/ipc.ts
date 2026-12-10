@@ -28,6 +28,7 @@ import type {
   MailPage,
   MailReplyKind,
   MailSignaturePart,
+  MailSummary,
   MailThread,
   CallAction,
   CallLogEntry,
@@ -142,6 +143,8 @@ export interface ApiMethods {
   getMail(accountId: string, messageId: string, background?: boolean): MailMessage
   // Für die Chat-Ansicht: Anhänge der Mails im Verlauf (eingebettete Bilder nicht) und eigene Antworten
   getMailThread(accountId: string, conversationId: string, background?: boolean): MailThread
+  // Alle Mails einer Unterhaltung über alle Ordner, neueste zuerst (aufgeklappte Zeile der Liste)
+  getMailConversation(accountId: string, conversationId: string): MailSummary[]
   // Anhang-ID → Content-ID der eingebetteten Bilder, nach dem Laden
   getMailImageIndex(accountId: string, messageId: string): Record<string, string>
   // Eingebettete Bilder schon laden, hinter geöffneten Mails
