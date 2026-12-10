@@ -1752,9 +1752,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return this.api.eventSeriesId(eventId)
   }
 
-  async deleteEvent(eventId: string): Promise<void> {
+  async deleteEvent(eventId: string, series = false): Promise<void> {
     const { source } = await this.api.deleteEvent(eventId)
-    log.info(`[calendar] Termin gelöscht über ${source}`)
+    log.info(`[calendar] ${series ? 'Serie' : 'Termin'} gelöscht über ${source}`)
   }
 
   // ---------- E-Mail ----------

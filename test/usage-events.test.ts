@@ -92,9 +92,9 @@ test('Neuer Termin: nur Merkmale, nie Titel, Ort, Text oder Adressen', () => {
   assert.deepEqual(usageFor('moveEvent', ['acc-1', 'https://p42-caldav.icloud.com/123/calendars/home/|UID', 'https://p42-caldav.icloud.com/123/calendars/work/'], ctx), { event: 'calendar_event_moved' })
 })
 
-test('Termin gelöscht: ohne Konto oder Termin-ID', () => {
-  const spec = usageFor('deleteEvent', ['acc-1', 'AAMkGeheim'], ctx)
-  assert.deepEqual(spec, { event: 'calendar_event_deleted' })
+test('Termin gelöscht: ohne Konto oder Termin-ID, nur ob es die ganze Serie war', () => {
+  assert.deepEqual(usageFor('deleteEvent', ['acc-1', 'AAMkGeheim'], ctx), { event: 'calendar_event_deleted', props: { series: false } })
+  assert.deepEqual(usageFor('deleteEvent', ['acc-1', 'AAMkSerie', true], ctx), { event: 'calendar_event_deleted', props: { series: true } })
 })
 
 test('Mail gesendet: Art und Anzahl, nie Adressen, Betreff, Text oder Dateinamen', () => {

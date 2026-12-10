@@ -1,4 +1,4 @@
-import { Button, Checkbox, Menu, MenuButton, MenuItem, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Popover, PopoverSurface, Spinner, SplitButton, ToggleButton, Tooltip, type MenuButtonProps } from '@fluentui/react-components'
+import { Button, Checkbox, Menu, MenuButton, MenuItem, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Popover, PopoverSurface, Radio, RadioGroup, Spinner, SplitButton, ToggleButton, Tooltip, type MenuButtonProps } from '@fluentui/react-components'
 import {
   Add20Regular,
   ChevronLeft20Regular,
@@ -1007,7 +1007,8 @@ const DELETE_NOTES: Record<NonNullable<ReturnType<typeof deleteNote>>, Msg> = {
 
 // Teilnehmen, Chat und Löschen. Löschen fragt erst nach. Steht der Termin in mehreren eigenen Kalendern,
 // wählt man sie per Häkchen. Vorgewählt sind der angezeigte Termin und Kopien derselben Besprechung,
-// nicht solche, die nur Titel und Zeit teilen. Bei einer Serie nur dieses Vorkommen.
+// nicht solche, die nur Titel und Zeit teilen. Gehört er zu einer Serie, wählt man wie in Outlook, ob nur
+// dieser Termin oder die ganze Serie gelöscht wird (dann die Serie selbst, mit allen Terminen).
 function EventActions({
   m,
   details,
@@ -1036,6 +1037,22 @@ function EventActions({
   const deletable = all.filter((s) => !gone.includes(s.accountId))
   const [picked, setPicked] = useState(() => all.filter((s) => s.event === m.event || sameMeetingId(s.event, m.event)).map((s) => s.accountId))
   const chosen = deletable.length > 1 ? deletable.filter((s) => picked.includes(s.accountId)) : deletable
+  // Serie je Konto: fehlt, solange die Abfrage läuft, null bei einem einzelnen Termin oder wenn sie scheiterte
+  const [seriesIds, setSeriesIds] = useState<Record<string, string | null>>({})
+  const [series, setSeries] = useState(false)
+  const lookingUp = chosen.some((s) => !(s.accountId in seriesIds))
+  const seriesOf = (s: Merged['sources'][number]) => seriesIds[s.accountId] ?? undefined
+  const anySeries = chosen.some((s) => seriesOf(s))
+  const ask = () => {
+    setConfirm(true)
+    for (const s of all) {
+      if (s.accountId in seriesIds) continue
+      api.getEventSeriesId(s.accountId, s.event.id).then(
+        (sid) => setSeriesIds((x) => ({ ...x, [s.accountId]: sid })),
+        () => setSeriesIds((x) => ({ ...x, [s.accountId]: null }))
+      )
+    }
+  }
   if (!confirm || !deletable.length) {
     return (
       <>
@@ -1044,7 +1061,7 @@ function EventActions({
           {chat}
           {deletable.length > 0 && (
             <Tooltip content={t('Termin löschen')} relationship="label">
-              <Button className="ev-delete" appearance="subtle" icon={<Delete20Regular />} onClick={() => setConfirm(true)} />
+              <Button className="ev-delete" appearance="subtle" icon={<Delete20Regular />} onClick={ask} />
             </Tooltip>
           )}
         </div>
@@ -1070,8 +1087,9 @@ function EventActions({
     const errors: string[] = []
     // Nacheinander: Exchange drosselt gleichzeitige Anfragen je Postfach
     for (const s of chosen) {
+      const sid = series ? seriesOf(s) : undefined
       try {
-        await api.deleteEvent(s.accountId, s.event.id)
+        await api.deleteEvent(s.accountId, sid ?? s.event.id, !!sid)
         done.push({ accountId: s.accountId, id: s.event.id })
       } catch (e) {
         errors.push(chosen.length > 1 ? `${name(byId(s.accountId))}: ${ipcErrorText(e)}` : ipcErrorText(e))
@@ -1082,9 +1100,17 @@ function EventActions({
     if (errors.length) setError(errors.join('\n'))
     if (done.length) onDeleted(done, !errors.length)
   }
+  const allOfSeries = series && anySeries
+  const title = allOfSeries ? t('Serie löschen?') : t('Termin löschen?')
   return (
-    <div className="ev-confirm" role="alertdialog" aria-label={t('Termin löschen?')}>
-      <div className="ev-confirm-title">{t('Termin löschen?')}</div>
+    <div className="ev-confirm" role="alertdialog" aria-label={title}>
+      <div className="ev-confirm-title">{title}</div>
+      {anySeries && (
+        <RadioGroup className="ev-confirm-scope" value={series ? 'series' : 'one'} disabled={busy} onChange={(_e, d) => setSeries(d.value === 'series')}>
+          <Radio value="one" label={t('Nur diesen Termin')} />
+          <Radio value="series" label={t('Die ganze Serie')} />
+        </RadioGroup>
+      )}
       {deletable.length > 1 && (
         <div className="ev-confirm-cals">
           {deletable.map((s) => (
@@ -1099,9 +1125,10 @@ function EventActions({
         </div>
       )}
       {note && <div>{t(DELETE_NOTES[note])}</div>}
+      {allOfSeries && <div>{t('Auch vergangene Termine der Serie verschwinden.')}</div>}
       {error && <div className="ev-confirm-error">{error}</div>}
       <div className="ev-actions">
-        <Button appearance="primary" className="ev-confirm-delete" disabled={busy || !chosen.length} icon={busy ? <Spinner size="tiny" /> : <Delete20Regular />} onClick={() => void remove()}>
+        <Button appearance="primary" className="ev-confirm-delete" disabled={busy || lookingUp || !chosen.length} icon={busy || lookingUp ? <Spinner size="tiny" /> : <Delete20Regular />} onClick={() => void remove()}>
           {t('Löschen')}
         </Button>
         <Button disabled={busy} onClick={() => setConfirm(false)}>

@@ -120,7 +120,7 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
     props: { reply: r.reply, send_response: r.sendResponse, has_comment: !!(r.sendResponse && r.comment?.trim()) }
   }),
 
-  deleteEvent: () => ({ event: 'calendar_event_deleted' }),
+  deleteEvent: ([, , series]) => ({ event: 'calendar_event_deleted', props: { series: !!series } }),
 
   joinMeeting: () => ({ event: 'meeting_join_clicked' }),
   startCall: ([, target, video]) => ({
