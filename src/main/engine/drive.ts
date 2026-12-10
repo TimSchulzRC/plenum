@@ -467,8 +467,10 @@ export async function previewDriveItem(
     try {
       link = await locate(`${itemUrl(driveId, itemId)}/content?format=${p.convert}`)
     } catch (e) {
-      // Fehlende Rechte oder gelöschte Datei melden, sonst kann Graph diese Datei nicht umwandeln
+      // Manche Mandanten sperren das Herunterladen von Office-Dateien (403), Office im Browser zeigt sie trotzdem.
+      // Fehlende Rechte oder gelöschte Datei melden, sonst kann Graph diese Datei nicht umwandeln.
       const status = (e as { status?: number })?.status
+      if ('url' in file && status === 403) return { kind: 'none', name, reason: 'browser' }
       if (status === 401 || status === 403 || status === 404 || status === 429 || status === 503) throw e
       return { kind: 'none', name, reason: 'convert' }
     }

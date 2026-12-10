@@ -469,6 +469,14 @@ test('Vorschau einer Datei aus einer Nachricht: Graph findet sie über /shares, 
   const noDrive = fakeGraph([[`${GRAPH}/shares/`, () => ({ id: 'D1', name: 'a.docx', size: 5 })]])
   assert.deepEqual(await previewDriveItem(noDrive.graph, async () => new Uint8Array(), async () => '', { url }), { kind: 'none', name: 'a.docx', reason: 'convert' })
 
+  // Mandant sperrt das Herunterladen von Office-Dateien: Umwandeln antwortet 403, Office im Browser zeigt sie
+  // (in der Ansicht „Dateien“ bleibt es ein Fehler)
+  const doc = () => ({ id: 'F7', name: 'Angebot Nord.docx', size: 10, parentReference: { driveId: 'b!team' } })
+  const office = fakeGraph([[`${GRAPH}/shares/`, doc], [`${GRAPH}/drives/`, doc]])
+  const blocked = async () => Promise.reject(Object.assign(new Error('graph 403'), { status: 403 }))
+  assert.deepEqual(await previewDriveItem(office.graph, async () => new Uint8Array(), blocked, { url }), { kind: 'none', name: 'Angebot Nord.docx', reason: 'browser' })
+  await assert.rejects(previewDriveItem(office.graph, async () => new Uint8Array(), blocked, { driveId: 'b!team', itemId: 'F7' }), (e: any) => e.status === 403)
+
   // Herunterladen nimmt denselben Weg
   const dl = await downloadDriveItem(graph, async () => new Uint8Array([1]), { url })
   assert.equal(dl.name, 'Angebot Nord.docx')
