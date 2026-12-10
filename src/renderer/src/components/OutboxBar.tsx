@@ -49,7 +49,18 @@ export function OutboxBar(): JSX.Element {
     shown.current = ids
   })
 
-  return <Toaster position="bottom-left" offset={{ left: 68, bottom: 16 }} hotkey={[]} gap={8} style={TOASTER_STYLE} toastOptions={{ className: 'outbox-toast' }} />
+  // Alle wartenden Mails zeigen: sonner blendet sonst ab dem vierten Toast den ältesten aus, und der geht zuerst raus
+  return (
+    <Toaster
+      position="bottom-left"
+      offset={{ left: 68, bottom: 16 }}
+      hotkey={[]}
+      gap={8}
+      visibleToasts={Infinity}
+      style={TOASTER_STYLE}
+      toastOptions={{ className: 'outbox-toast' }}
+    />
+  )
 }
 
 // Knopf im Toast: Das Schließen übernimmt der Abgleich mit dem Postausgang, nicht sonner
@@ -91,7 +102,8 @@ function show(d: ComposeDraft, now: number): void {
     dismissible: false,
     className: `outbox-toast${box.error ? ' error' : ''}`,
     description: box.error ?? (who.length ? t('{subject} an {names}', { subject: what, names: who.join(', ') }) : what),
-    action: busy ? undefined : { label: box.error ? t('Bearbeiten') : t('Rückgängig'), onClick: keep(undo) },
+    // Rückgängig geht bis zum Versand, auch bei abgelaufener Zeit, solange das Konto nach einem Neustart noch fehlt
+    action: d.sending && !box.error ? undefined : { label: box.error ? t('Bearbeiten') : t('Rückgängig'), onClick: keep(undo) },
     // Als eigener Knopf: Den eingebauten Abbrechen-Knopf schaltet sonner bei nicht wegwischbaren Toasts ab
     cancel:
       busy || box.gone ? undefined : (
