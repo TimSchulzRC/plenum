@@ -22,10 +22,11 @@ import { getDraft, setDraft } from '../lib/drafts'
 import { useDraftReload } from '../lib/agent'
 import { shortcutAt } from '../lib/emoji-shortcuts'
 import { gifHtml } from '../lib/gif'
-import { EMOJI_PICKER, EMOJI_SHORTCUTS } from '../lib/html'
+import { EMOJI_SHORTCUTS } from '../lib/html'
 import { fileSize } from '../lib/mail'
 import { releaseGuards, useStore } from '../store'
 import { PersonAvatar } from './Avatars'
+import { UnicodeEmojiPicker } from './EmojiPicker'
 import { GifPicker } from './GifPicker'
 import { mod } from '../lib/platform'
 
@@ -274,23 +275,44 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     setEmpty(false)
   }
 
-  // GIF-Auswahl: Das Suchfeld nimmt den Fokus, darum merken wir uns vorher die Schreibmarke
-  const [gifOpen, setGifOpen] = useState(false)
-  const gifAt = useRef<Range | null>(null)
-  const pickGif = (gif: Gif) => {
-    setGifOpen(false)
-    const el = editor.current
-    if (!el || disabled) return
+  // Emoji- und GIF-Auswahl: Das Suchfeld nimmt den Fokus, darum merken wir uns vorher die Schreibmarke
+  const caretInEditor = (): Range | null => {
+    const sel = window.getSelection()
+    const r = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null
+    return r && editor.current?.contains(r.startContainer) ? r.cloneRange() : null
+  }
+  // Fokus zurück ins Feld und die gemerkte Schreibmarke setzen, ohne eine ans Ende
+  const restoreCaret = (el: HTMLDivElement, at: Range | null) => {
     el.focus()
     const sel = window.getSelection()
-    const at = gifAt.current
-    gifAt.current = null
     if (at && el.contains(at.startContainer)) {
       sel?.removeAllRanges()
       sel?.addRange(at)
     } else {
       caretToEnd(el)
     }
+  }
+
+  const [emojiOpen, setEmojiOpen] = useState(false)
+  const emojiAt = useRef<Range | null>(null)
+  const pickEmoji = (text: string) => {
+    setEmojiOpen(false)
+    const el = editor.current
+    if (!el || disabled) return
+    restoreCaret(el, emojiAt.current)
+    emojiAt.current = null
+    document.execCommand('insertText', false, text)
+    setEmpty(false)
+  }
+
+  const [gifOpen, setGifOpen] = useState(false)
+  const gifAt = useRef<Range | null>(null)
+  const pickGif = (gif: Gif) => {
+    setGifOpen(false)
+    const el = editor.current
+    if (!el || disabled) return
+    restoreCaret(el, gifAt.current)
+    gifAt.current = null
     // Die Titel von Giphy enden schon auf „GIF“ (Cat Chilling GIF)
     document.execCommand('insertHTML', false, gifHtml(gif, gif.title || 'GIF'))
     setEmpty(false)
@@ -696,28 +718,22 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
               </button>
             </>
           )}
-          <Popover positioning="above-start" withArrow>
+          <Popover
+            positioning="above-start"
+            withArrow
+            open={emojiOpen}
+            onOpenChange={(_e, d) => {
+              if (d.open) emojiAt.current = caretInEditor()
+              setEmojiOpen(d.open)
+            }}
+          >
             <PopoverTrigger disableButtonEnhancement>
-              <button className="icon-btn" title={t('Emoji')}>
+              <button className="icon-btn" title={t('Emoji')} onMouseDown={(e) => e.preventDefault()}>
                 <Emoji20Regular />
               </button>
             </PopoverTrigger>
             <PopoverSurface style={{ padding: 0 }}>
-              <div className="emoji-grid">
-                {EMOJI_PICKER.map((em) => (
-                  <button
-                    key={em}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      editor.current?.focus()
-                      document.execCommand('insertText', false, em)
-                      setEmpty(false)
-                    }}
-                  >
-                    {em}
-                  </button>
-                ))}
-              </div>
+              <UnicodeEmojiPicker onPick={pickEmoji} />
             </PopoverSurface>
           </Popover>
           {gifSearch && (
@@ -726,11 +742,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
               withArrow
               open={gifOpen}
               onOpenChange={(_e, d) => {
-                if (d.open) {
-                  const sel = window.getSelection()
-                  const r = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null
-                  gifAt.current = r && editor.current?.contains(r.startContainer) ? r.cloneRange() : null
-                }
+                if (d.open) gifAt.current = caretInEditor()
                 setGifOpen(d.open)
               }}
             >
