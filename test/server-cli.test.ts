@@ -155,8 +155,9 @@ const MS_PAGES: SignInPage[] = [
   page({ seq: 3, text: ['Angemeldet bleiben?'], actions: [{ ref: '6', label: 'Nein', primary: false }, { ref: '7', label: 'Ja', primary: true }] })
 ]
 
-// end redeem: Nach der letzten Seite steht noch „Anmeldung erforderlich“, während Plenum den Code einlöst
-function signInFlow(pages: SignInPage[] = MS_PAGES, end: 'ready' | 'error' | 'redeem' = 'ready') {
+// end redeem: Nach der letzten Seite steht noch „Anmeldung erforderlich“, während Plenum den Code einlöst.
+// signed: Microsoft hat angemeldet, das Konto verbindet sich aber nicht.
+function signInFlow(pages: SignInPage[] = MS_PAGES, end: 'ready' | 'error' | 'redeem' | 'signed' = 'ready') {
   const accounts: ServerAccount[] = []
   const fills: FormSubmit[] = []
   const calls: string[] = []
@@ -192,6 +193,8 @@ function signInFlow(pages: SignInPage[] = MS_PAGES, end: 'ready' | 'error' | 're
       if (step === pages.length && end === 'redeem') {
         accounts[0] = { id: 'n1', label: 'Neues Konto', status: 'login-required', signingIn: true }
         setTimeout(() => (accounts[0] = { id: 'n1', label: 'Anna Berg', status: 'ready' }), 1500)
+      } else if (step === pages.length && end === 'signed') {
+        accounts[0] = { id: 'n1', label: 'Neues Konto', status: 'login-required', signedIn: true }
       } else if (step === pages.length) {
         accounts[0] = end === 'ready' ? { id: 'n1', label: 'Anna Berg', status: 'ready' } : { id: 'n1', label: 'Neues Konto', status: 'error', statusDetail: 'Konto gesperrt' }
       }
@@ -439,6 +442,19 @@ test('plenum login: wartet, solange Plenum den Code nach dem Fenster einlöst', 
     assert.deepEqual(calls, ['add'])
     s.input.end()
     await s.done
+  })
+})
+
+test('plenum login: Ein von Microsoft angemeldetes Konto bleibt, auch wenn es sich nicht verbindet', async () => {
+  const { deps, calls } = signInFlow([MS_PAGES[0]], 'signed')
+  await withServer(deps, async (cliDir) => {
+    const s = loginSession(cliDir)
+    await s.answer('E-Mail: ', 'anna@example.com')
+    assert.equal(await s.done, 1)
+    assert.match(s.output.text, /Die Anmeldung wurde nicht abgeschlossen\./)
+    assert.match(s.output.text, /Microsoft hat das Konto schon angemeldet, deshalb bleibt es\./)
+    // Fenster zu, aber nicht entfernt
+    assert.deepEqual(calls, ['add', 'cancel n1'])
   })
 })
 

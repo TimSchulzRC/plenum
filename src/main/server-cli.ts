@@ -353,7 +353,8 @@ async function settledPage(client: ServerClient, id: string, loading: Loading): 
     const page = res.body as SignInPage
     if (!page.busy && last && page.seq === last.seq) same++
     else same = 0
-    if (!page.busy) last = page
+    // Nur aufeinanderfolgende fertige Abfragen zählen
+    last = page.busy ? undefined : page
     if (last && same >= SETTLE - 1) {
       loading.since = undefined
       return last
@@ -371,6 +372,7 @@ type Change = 'changed' | 'closed' | 'timeout' | 'aborted'
 async function pageChange(client: ServerClient, id: string, seq: number, loading: Loading, signal: AbortSignal, opts: { timeout?: number; afterSubmit?: boolean } = {}): Promise<Change> {
   const end = opts.timeout ? Date.now() + opts.timeout : Infinity
   let sawBusy = false
+  let idle = 0
   while (!signal.aborted) {
     let res: Response
     try {
@@ -383,11 +385,13 @@ async function pageChange(client: ServerClient, id: string, seq: number, loading
     const page = res.body as SignInPage
     if (page.busy) {
       sawBusy = true
+      idle = 0
       loading.since ??= Date.now()
       // Lädt die Seite zu lange, endet die offene Frage, und settledPage bricht ab
       if (Date.now() - loading.since > BUSY_MAX) return 'changed'
     } else {
-      loading.since = undefined
+      // Erst eine Seite, die SETTLE Abfragen lang fertig ist, beendet das Laden
+      if (++idle >= SETTLE) loading.since = undefined
       if (page.seq !== seq || (opts.afterSubmit && sawBusy)) return 'changed'
     }
     if (Date.now() > end) return 'timeout'
@@ -587,11 +591,17 @@ async function cmdLogin(term: Terminal, client: ServerClient, query: string | un
     fresh = true
   }
   const accountId = id
-  // Abbruch (Strg+C, Fehler, Zeit abgelaufen): Anmeldefenster schließen, ein neues Konto ohne Anmeldung wieder
-  // entfernen
+  // Abbruch (Strg+C, Fehler, Zeit abgelaufen): Anmeldefenster schließen. Ein neues Konto entfernt der Server
+  // wieder, außer Microsoft hat es schon angemeldet.
   const cancel = async () => {
-    await client.call('POST', `/cancel/${accountId}`, {}).catch(() => undefined)
-    if (fresh) await client.call('POST', `/remove/${accountId}`, {}).catch(() => undefined)
+    if (!fresh) {
+      await client.call('POST', `/cancel/${accountId}`, {}).catch(() => undefined)
+      return
+    }
+    const res = await client.call('POST', `/abandon/${accountId}`, {}).catch(() => undefined)
+    if (res?.status === 200 && (res.body as { removed?: boolean }).removed === false) {
+      term.print(t('Microsoft hat das Konto schon angemeldet, deshalb bleibt es. „plenum status“ zeigt den Stand, „plenum logout“ entfernt es.'))
+    }
   }
   let interrupted = false
   term.onInterrupt = () => {

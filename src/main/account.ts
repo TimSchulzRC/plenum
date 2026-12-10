@@ -223,9 +223,11 @@ export class AccountService extends EventEmitter<AccountEvents> {
   // Anmeldefenster öffnet von selbst, wenn Microsoft eine Eingabe will (nur einmal je Start)
   private autoShowLogin: boolean
   private signInWin?: BrowserWindow
-  // Eingelöste Codes aus dem Anmeldefenster: laufende und Zeitpunkt der letzten erfolgreichen (signingIn)
+  // Eingelöste Codes aus dem Anmeldefenster: laufende, Zeitpunkt der letzten erfolgreichen (signingIn) und ob es
+  // seit dem Start eine gab (signedIn)
   private redeeming = 0
   private redeemedAt?: number
+  private redeemedOnce = false
   // Servermodus (server-mode.ts): Anmeldefenster ohne Bildschirm, keine Abfrage für Mail-Mitteilungen
   private readonly server: boolean
   // Echtzeit des Chat-Dienstes (Nachrichten, Tippen, Lesebestätigungen) über eine eigene Trouter-Verbindung
@@ -388,6 +390,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
           .complete(location)
           .then((ok) => {
             this.redeemedAt = ok ? Date.now() : undefined
+            if (ok) this.redeemedOnce = true
           })
           .finally(() => this.redeeming--)
       },
@@ -413,6 +416,12 @@ export class AccountService extends EventEmitter<AccountEvents> {
   get signingIn(): boolean {
     if (this.redeeming) return true
     return this.redeemedAt !== undefined && this.engine.status === 'login-required' && Date.now() - this.redeemedAt < REDEEM_SETTLE
+  }
+
+  // Microsoft hat das Konto seit dem Start im Anmeldefenster angemeldet. Ein neues Konto bleibt dann auch, wenn
+  // „plenum login“ abbricht.
+  get signedIn(): boolean {
+    return this.redeemedOnce
   }
 
   // „Neu verbinden“: Tokens neu holen (auch wenn die alten noch gültig aussehen) und abgleichen

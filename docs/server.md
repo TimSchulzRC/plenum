@@ -29,7 +29,7 @@ On Debian and Ubuntu it installs missing libraries with `apt-get`, which asks fo
 
 `PLENUM_APPIMAGE=<file or URL>` installs a specific AppImage instead, for example a build from a pull request. `PLENUM_HOME` and `PLENUM_BIN` choose other folders for the app and the command. `PLENUM_HOME` has to be a folder of its own, because uninstalling deletes it.
 
-`plenum update` runs the script again. The new version has to start before it replaces the old one: if it does not, the previous version stays or comes back.
+`plenum update` runs the script again. Before it touches the installed version, the script starts the new one once with an empty data folder and an MCP port of its own, so a running Plenum keeps running. With the service, the new version then also has to start with your data and a running MCP server. If either fails, the previous version stays or comes back. Without systemd, restart Plenum yourself after the update.
 
 ## Sign in
 

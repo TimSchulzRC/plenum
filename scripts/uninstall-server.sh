@@ -73,7 +73,7 @@ main() {
   # Only a folder install-server.sh created, and in it only what the script put there
   if [ -d "$APP_HOME" ]; then
     if [ -f "$APP_HOME/.plenum-server" ] && [ "$(head -n 1 "$APP_HOME/.plenum-server" 2>/dev/null)" = "$MARK_HOME" ]; then
-      rm -rf "$APP_HOME/app" "$APP_HOME/app.old" "$APP_HOME/.new" "$APP_HOME/uninstall.sh" "$APP_HOME/.lock" "$APP_HOME/.plenum-server"
+      rm -rf "$APP_HOME/app" "$APP_HOME/app.old" "$APP_HOME/.new" "$APP_HOME/uninstall.sh" "$APP_HOME/.lock" "$APP_HOME/.install.lock" "$APP_HOME/.plenum-server"
       rmdir "$APP_HOME" 2>/dev/null || true
       say "App entfernt ($APP_HOME)." "Removed the app ($APP_HOME)."
     else

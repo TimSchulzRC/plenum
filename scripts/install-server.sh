@@ -226,16 +226,10 @@ keep_running() {
 
 # Only one install or update at a time. flock lets go when the process ends, also after kill -9. Programs
 # that keep running (the service, apt) get "9>&-" so they do not hold the lock.
+# The file is never deleted while installing: a second run would lock a new file. (Earlier versions of this
+# script used a folder named .lock, so the name differs.)
 take_lock() {
-  # Earlier versions of this script locked with a folder that held the process ID
-  if [ -d "$APP_HOME/.lock" ]; then
-    pid=$(cat "$APP_HOME/.lock/pid" 2>/dev/null || true)
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-      die "Plenum wird gerade schon installiert oder aktualisiert." "Plenum is already being installed or updated."
-    fi
-    rm -rf "$APP_HOME/.lock"
-  fi
-  exec 9>"$APP_HOME/.lock"
+  exec 9>"$APP_HOME/.install.lock"
   flock -n 9 || die "Plenum wird gerade schon installiert oder aktualisiert." "Plenum is already being installed or updated."
 }
 
@@ -247,11 +241,13 @@ home_is_ours() {
 SWAPPED=0
 SERVICE=0
 RUNNING=0
+PROBE=
 
 # Runs on every exit. Once the old version is stopped or moved, any failure puts it back.
 cleanup() {
   status=$?
   set +e
+  stop_probe
   if [ "$SWAPPED" = 1 ] && [ "$status" != 0 ]; then restore_previous; fi
   rm -rf "${STAGE:-}"
   exit "$status"
@@ -281,6 +277,48 @@ wait_for_server() {
     i=$((i + 1))
   done
   return 1
+}
+
+# A process that has not ended. kill -0 also reaches one that has ended but was not waited for.
+alive() {
+  [ -d "/proc/$1" ] && ! grep -q '^State:[[:space:]]*Z' "/proc/$1/status" 2>/dev/null
+}
+
+# Starts the new version once with an empty data folder and an MCP port of its own, so a running Plenum keeps
+# running and no account signs in. Only a version that answers "plenum status" replaces the old one, also
+# without systemd, where the script cannot start Plenum itself.
+probe_server() {
+  data="$STAGE/probe"
+  mkdir -p "$data"
+  printf '{"port": %s}\n' $((40000 + $$ % 20000)) >"$data/mcp.json"
+  PLENUM_USER_DATA_DIR="$data" "$new/AppRun" --server --ozone-platform=headless 9>&- >"$STAGE/probe.log" 2>&1 &
+  PROBE=$!
+  started=1
+  i=0
+  while [ "$i" -lt 60 ] && alive "$PROBE"; do
+    if PLENUM_USER_DATA_DIR="$data" ELECTRON_RUN_AS_NODE=1 "$new/plenum" "$new/resources/app.asar/out/cli/cli.js" status >/dev/null 2>&1; then
+      started=0
+      break
+    fi
+    sleep 1
+    i=$((i + 1))
+  done
+  stop_probe
+  if [ "$started" != 0 ]; then tail -n 5 "$STAGE/probe.log" >&2; fi
+  return "$started"
+}
+
+stop_probe() {
+  [ -n "$PROBE" ] || return 0
+  kill "$PROBE" 2>/dev/null
+  i=0
+  while [ "$i" -lt 10 ] && alive "$PROBE"; do
+    sleep 1
+    i=$((i + 1))
+  done
+  kill -9 "$PROBE" 2>/dev/null
+  wait "$PROBE" 2>/dev/null
+  PROBE=
 }
 
 # The new version must answer before the old one goes. If anything fails after the old one stopped,
@@ -402,6 +440,10 @@ main() {
   # The new version has to run before it replaces the old one
   ELECTRON_RUN_AS_NODE=1 "$new/plenum" "$new/resources/app.asar/out/cli/cli.js" help >/dev/null 2>&1 ||
     die "Die neue Version startet nicht, die bisherige bleibt." "The new version does not start, the previous one stays."
+  say "Probestart der neuen Version …" "Test start of the new version…"
+  probe_server || die "Die neue Version startet nicht als Server, die bisherige bleibt." \
+    "The new version does not start as a server, the previous one stays."
+  rm -rf "$STAGE/probe" "$STAGE/probe.log"
 
   swap_and_start
 

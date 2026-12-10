@@ -39,6 +39,8 @@ export interface ServerAccount {
   screen?: { seq: number }
   // Microsoft hat angemeldet, das Fenster ist zu, Plenum löst den Code noch ein und holt die übrigen Tokens
   signingIn?: boolean
+  // Microsoft hat das Konto seit dem Start im Anmeldefenster angemeldet (Code eingelöst)
+  signedIn?: boolean
 }
 
 // Anmeldeseite als Text für die Anmeldung im Terminal (server-cli.ts, sign-in-form.ts). seq steigt, sobald sich
@@ -236,6 +238,15 @@ export async function handleServerPage(req: IncomingMessage, res: ServerResponse
       case 'remove':
         await deps.removeAccount(known(id))
         return send(200, {})
+      // Abgebrochene Anmeldung eines neuen Kontos: Fenster schließen und das Konto entfernen, außer Microsoft hat es
+      // schon angemeldet. Dann bleibt es, sonst ginge eine fertige Anmeldung verloren, nur weil das Verbinden dauert.
+      case 'abandon': {
+        deps.cancelSignIn(known(id))
+        const a = deps.accounts().find((x) => x.id === id)
+        if (a && (a.signingIn || a.signedIn || a.status === 'ready')) return send(200, { removed: false })
+        await deps.removeAccount(id)
+        return send(200, { removed: true })
+      }
       case 'tenant': {
         const tenantId = body.tenantId
         if (typeof tenantId !== 'string' || !/^[0-9a-f-]{36}$/i.test(tenantId)) throw new HttpError(400, 'Ungültiger Mandant')

@@ -985,7 +985,8 @@ const serverPageDeps: ServerPageDeps = {
         status: info.status,
         statusDetail: info.statusDetail,
         screen: win ? { seq: screenSeq(win) ?? 0 } : undefined,
-        signingIn: a.signingIn || undefined
+        signingIn: a.signingIn || undefined,
+        signedIn: a.signedIn || undefined
       }
     }),
   addAccount,
