@@ -135,8 +135,8 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | --- | --- | --- |
 | `files_listed` | Ort in der Ansicht „Dateien“ oder im Reiter „Dateien“ eines Kanals geöffnet, ohne „Mehr laden“ | `location` (`my`, `recent`, `shared`, `folder`, `channel`, `group`, `site`) |
 | `files_searched` | Dateisuche, höchstens einmal pro Minute, ohne Suchbegriff | `location` (`search`) |
-| `file_opened` | Datei als Kopie geöffnet oder gespeichert (nicht „Im Browser öffnen“) | `mode` (`open`, `download`, `saveAs`) |
-| `file_previewed` | Vorschau einer Datei in der App geöffnet | |
+| `file_opened` | Datei als Kopie geöffnet oder gespeichert (nicht „Im Browser öffnen“) | `mode` (`open`, `download`, `saveAs`), `from` (`drive` aus der Ansicht „Dateien“, `message` aus einer Nachricht) |
+| `file_previewed` | Vorschau einer Datei in der App geöffnet | `from` (`drive`, `message`) |
 | `files_uploaded` | Dateien in einen Ordner hochgeladen | `count` |
 | `files_folder_created` | neuer Ordner | |
 

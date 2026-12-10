@@ -1,19 +1,20 @@
 import { Spinner, Tooltip } from '@fluentui/react-components'
 import { ChevronDown16Regular, ChevronRight16Regular, Dismiss20Regular, LockClosed12Regular, Sparkle20Regular } from '@fluentui/react-icons'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type UIEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { t, tn } from '@shared/i18n'
 import type { Channel, ChannelThread, Message, Person, Team } from '@shared/types'
 import { api, onEvent } from '../api'
 import { AccountChip, PersonAvatar, TeamAvatar } from '../components/Avatars'
 import { Composer, type ComposerHandle } from '../components/Composer'
 import { DriveBrowser } from '../components/DriveBrowser'
-import { MessageItem } from '../components/MessageItem'
+import { MessageItem, startsGroup } from '../components/MessageItem'
 import { PaneResizer } from '../components/PaneResizer'
 import { COLUMNS } from '../lib/pane-width'
 import { draftKey } from '../lib/drafts'
 import { askAgentAbout, setAgentFocus, useAgentLab } from '../lib/agent'
 import type { AgentRef } from '@shared/agent'
 import { matchMentions } from '../lib/mentions'
+import { useStickToBottom } from '../lib/stick-to-bottom'
 import { dayLabel, listTime, sameDay } from '../lib/format'
 import { cacheKey, channelCache, fetchChannel, fetchReplies, prefetchChannel, replyCache, prefetchReplies, useHoverPrefetch } from '../lib/prefetch'
 import { AccountGroups, useAccounts } from '../components/AccountGroups'
@@ -424,8 +425,7 @@ function ThreadPane({
   const rows: JSX.Element[] = []
   let prev: Message | undefined
   for (const m of replies) {
-    const showHeader = !prev || prev.from !== m.from || m.time - prev.time > 5 * 60_000 || prev.kind !== 'text' || !sameDay(prev.time, m.time)
-    rows.push(<MessageItem key={m.id} msg={m} accountId={accountId} myMri={myMri} myName={myName} showHeader={showHeader} names={names} onChanged={onChanged} />)
+    rows.push(<MessageItem key={m.id} msg={m} accountId={accountId} myMri={myMri} myName={myName} showHeader={startsGroup(prev, m)} names={names} onChanged={onChanged} />)
     prev = m
   }
 
@@ -486,30 +486,4 @@ async function searchMentions(accountId: string, teamId: string, channelId: stri
   if (members.length >= 8) return members
   const seen = new Set(members.map((p) => p.mri))
   return [...members, ...(await directory).filter((p) => !seen.has(p.mri))]
-}
-
-// Hält eine Liste unten, solange niemand hochgescrollt hat. Auch wenn sie schmaler wird
-// (Thread geht auf) oder Bilder nachladen.
-function useStickToBottom(content: unknown) {
-  const scroller = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
-  useLayoutEffect(() => {
-    if (stick.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
-  }, [content])
-  useEffect(() => {
-    const el = scroller.current
-    const inner = el?.firstElementChild
-    if (!el || !inner) return
-    const ro = new ResizeObserver(() => {
-      if (stick.current) el.scrollTop = el.scrollHeight
-    })
-    ro.observe(el)
-    ro.observe(inner)
-    return () => ro.disconnect()
-  }, [])
-  const onScroll = (e: UIEvent<HTMLDivElement>) => {
-    const el = e.currentTarget
-    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-  }
-  return { scroller, stick, onScroll }
 }

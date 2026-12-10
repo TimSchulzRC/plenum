@@ -88,5 +88,8 @@ export default {
   'Die Datei ist zu groß für die Vorschau.': 'The file is too large to preview.',
   'OneDrive konnte für diese Datei keine Vorschau erstellen.': 'OneDrive couldn’t create a preview of this file.',
   'Für diesen Dateityp gibt es keine Vorschau.': 'There’s no preview for this file type.',
-  'Schließen (Esc)': 'Close (Esc)'
+  'Schließen (Esc)': 'Close (Esc)',
+
+  // main: drive.ts (Dateien aus Nachrichten)
+  'Nur Dateien aus SharePoint und OneDrive lassen sich in der App öffnen': 'Only files from SharePoint and OneDrive open in the app'
 }

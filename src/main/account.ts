@@ -65,6 +65,7 @@ import type {
   DriveEntry,
   DriveLocation,
   DrivePage,
+  DriveRef,
   DriveSources,
   Gif,
   Message,
@@ -2055,10 +2056,10 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return new Uint8Array(await res.arrayBuffer())
   }
 
-  async getDriveFile(driveId: string, itemId: string): Promise<{ name: string; contentType?: string; data: Uint8Array }> {
+  async getDriveFile(file: DriveRef): Promise<{ name: string; contentType?: string; data: Uint8Array }> {
     const graph = this.driveGraph()
     try {
-      return await downloadDriveItem(graph, (url) => this.presignedBytes(url), driveId, itemId)
+      return await downloadDriveItem(graph, (url) => this.presignedBytes(url), file)
     } catch (e) {
       throw this.driveError(e)
     }
@@ -2074,10 +2075,10 @@ export class AccountService extends EventEmitter<AccountEvents> {
     }
   }
 
-  async previewDriveItem(driveId: string, itemId: string): Promise<LoadedPreview> {
+  async previewDriveItem(file: DriveRef): Promise<LoadedPreview> {
     const graph = this.driveGraph()
     try {
-      return await previewDriveItem(graph, (url) => this.presignedBytes(url), (url) => this.graphRedirect(url), driveId, itemId)
+      return await previewDriveItem(graph, (url) => this.presignedBytes(url), (url) => this.graphRedirect(url), file)
     } catch (e) {
       throw this.driveError(e)
     }

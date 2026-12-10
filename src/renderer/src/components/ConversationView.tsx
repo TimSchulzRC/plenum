@@ -1,6 +1,6 @@
 import { Button, Popover, PopoverSurface, PopoverTrigger, Spinner, Tooltip } from '@fluentui/react-components'
 import { Call20Regular, Video20Regular, People20Regular, Sparkle20Regular, Edit16Regular, Dismiss16Regular, Eye12Regular, CheckmarkCircle12Regular } from '@fluentui/react-icons'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { ChatSummary, Message, Person } from '@shared/types'
 import { api, onEvent } from '../api'
@@ -11,10 +11,11 @@ import { dayLabel, sameDay } from '../lib/format'
 import { editableMentions, matchMentions } from '../lib/mentions'
 import { cacheKey, fetchHorizons, fetchMessages, horizonCache, messageCache, receiptsEnabled as hasReceipts } from '../lib/prefetch'
 import { readReceipt } from '../lib/receipts'
+import { useStickToBottom } from '../lib/stick-to-bottom'
 import { conversationVisible, personName, setConversationFocus, useStore } from '../store'
 import { AccountChip, ChatAvatar, PersonAvatar, presenceLabel } from './Avatars'
 import { Composer, type ComposerHandle, type SendPayload } from './Composer'
-import { MessageItem } from './MessageItem'
+import { MessageItem, startsGroup } from './MessageItem'
 
 function merge(prev: Message[], next: Message[]): Message[] {
   const byId = new Map<string, Message>()
@@ -127,9 +128,7 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
   const { msgs, setMsgs, loading, error, reload, loadOlder } = useMessages(accountId, chat.id)
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   const [editing, setEditing] = useState<Message | null>(null)
-  const scroller = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
-  const prevHeight = useRef(0)
+  const { scroller, stick, onScroll } = useStickToBottom(msgs, loading ? undefined : loadOlder)
   const composer = useRef<ComposerHandle>(null)
   const [, force] = useState(0)
   // Der offene Chat geht als Bezug an den Agenten
@@ -205,40 +204,6 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
     return () => window.removeEventListener('focus', mark)
   }, [msgs, accountId, chat.id, settingsOpen])
 
-  useLayoutEffect(() => {
-    const el = scroller.current
-    if (!el) return
-    if (stick.current) el.scrollTop = el.scrollHeight
-    else if (prevHeight.current && el.scrollHeight > prevHeight.current && el.scrollTop < 200) {
-      el.scrollTop += el.scrollHeight - prevHeight.current
-    }
-    prevHeight.current = el.scrollHeight
-  }, [msgs])
-
-  // Bilder laden erst nach dem Rendern und haben keine feste Größe. Wächst der Inhalt,
-  // während die Ansicht unten klebt, wieder ans Ende scrollen.
-  useEffect(() => {
-    const el = scroller.current
-    const inner = el?.firstElementChild
-    if (!el || !inner) return
-    const ro = new ResizeObserver(() => {
-      if (stick.current) el.scrollTop = el.scrollHeight
-    })
-    ro.observe(inner)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-
-  const onScroll = () => {
-    const el = scroller.current
-    if (!el) return
-    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-    if (el.scrollTop < 120 && !loading) {
-      prevHeight.current = el.scrollHeight
-      void loadOlder()
-    }
-  }
-
   const send = async (p: SendPayload) => {
     if (editing) {
       // Teams hängt Dateien nur an neue Nachrichten
@@ -293,8 +258,6 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
     let prev: Message | undefined
     for (const m of msgs) {
       if (!prev || !sameDay(prev.time, m.time)) out.push(<div key={`d-${m.id}`} className="day-sep">{dayLabel(m.time)}</div>)
-      const showHeader =
-        !prev || prev.from !== m.from || m.time - prev.time > 5 * 60_000 || prev.kind !== 'text' || !sameDay(prev.time, m.time) || !!m.subject
       out.push(
         <MessageItem
           key={m.id}
@@ -302,7 +265,7 @@ export function ConversationView({ chat }: { chat: ChatSummary }): JSX.Element {
           accountId={accountId}
           myMri={me?.mri}
           myName={me?.displayName}
-          showHeader={showHeader}
+          showHeader={startsGroup(prev, m)}
           names={names}
           onReply={(x) => {
             setReplyTo(x)

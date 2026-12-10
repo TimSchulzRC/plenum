@@ -98,8 +98,9 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   showSavedFile: () => ({ event: 'saved_file_shown' }),
   // Dateien: nur die Art des Orts und Anzahlen, nie Namen, Pfade oder IDs. Folgeseiten zählen nicht.
   listDrive: ([, loc, next]) => (next ? null : { event: loc.kind === 'search' ? 'files_searched' : 'files_listed', props: { location: loc.kind }, throttleMs: loc.kind === 'search' ? 60_000 : undefined }),
-  openDriveItem: ([, , , mode]) => ({ event: 'file_opened', props: { mode } }),
-  previewDriveItem: () => ({ event: 'file_previewed' }),
+  // from: Ansicht „Dateien“ (drive) oder Datei aus einer Nachricht (message)
+  openDriveItem: ([, file, mode]) => ({ event: 'file_opened', props: { mode, from: 'url' in file ? 'message' : 'drive' } }),
+  previewDriveItem: ([, file]) => ({ event: 'file_previewed', props: { from: 'url' in file ? 'message' : 'drive' } }),
   uploadDriveFiles: ([, , files]) => ({ event: 'files_uploaded', props: { count: files.length } }),
   createDriveFolder: () => ({ event: 'files_folder_created' }),
   createEvent: ([, ev]) => ({
