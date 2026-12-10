@@ -1785,19 +1785,7 @@ function MailReader({
       </div>
       <div className="mail-head">
         <h2>{m.subject}</h2>
-        {chat ? (
-          (multi && account) || doc.messages > 1 ? (
-            <div className="mail-to">
-              {multi && account && (
-                <span title={account.upn}>
-                  <span className="acct-dot" style={{ background: color(account.id) } as CSSProperties} /> {accountTitle(account).name}
-                </span>
-              )}
-              {multi && account && doc.messages > 1 && <span> · </span>}
-              {doc.messages > 1 && <span>{t('{n} Nachrichten', { n: doc.messages })}</span>}
-            </div>
-          ) : null
-        ) : (
+        {/* Absender und Empfänger auch im Chat: Die Blasen nennen nur den Namen, nicht An und Cc */}
         <div className="mail-sender">
           <MailAvatar accountId={m.accountId} address={m.from} name={t('(Unbekannt)')} size={40} />
           <div className="mail-people">
@@ -1807,14 +1795,19 @@ function MailReader({
             </div>
             {m.to.length > 0 && <Recipients label={t('An:')} list={m.to} accountId={m.accountId} />}
             {m.cc.length > 0 && <Recipients label="Cc:" list={m.cc} accountId={m.accountId} />}
-            {multi && account && (
-              <div className="mail-to" title={account.upn}>
-                <span className="acct-dot" style={{ background: color(account.id) } as CSSProperties} /> {accountTitle(account).name}
+            {((multi && account) || (chat && doc.messages > 1)) && (
+              <div className="mail-to" title={multi ? account?.upn : undefined}>
+                {multi && account && (
+                  <span>
+                    <span className="acct-dot" style={{ background: color(account.id) } as CSSProperties} /> {accountTitle(account).name}
+                  </span>
+                )}
+                {multi && account && chat && doc.messages > 1 && <span> · </span>}
+                {chat && doc.messages > 1 && <span>{t('{n} Nachrichten', { n: doc.messages })}</span>}
               </div>
             )}
           </div>
         </div>
-        )}
         {m.meeting && account?.kind !== 'icloud' && <MailMeeting key={`${m.accountId}|${m.id}`} m={m} account={account} />}
         {m.attachments.length > 0 && <MailAttachments m={m} actions={actions} />}
         {actions.saved && <SavedNotice saved={actions.saved} />}
