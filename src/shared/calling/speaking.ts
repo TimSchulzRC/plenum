@@ -9,17 +9,13 @@ export function isSpeaking(level: number): boolean {
   return level >= SPEAKING_LEVEL
 }
 
-// Höchster Pegel der letzten Messungen. Bei einer Messung alle 300 ms hält size 3 die Anzeige knapp eine Sekunde.
+// Höchster Pegel der letzten drei Messungen. Bei einer Messung alle 300 ms hält das die Anzeige knapp eine Sekunde.
 export class LevelHold {
   private recent: number[] = []
-  private readonly size: number
-  constructor(size = 3) {
-    this.size = size
-  }
 
   push(level: number): number {
     this.recent.push(level)
-    if (this.recent.length > this.size) this.recent.shift()
+    if (this.recent.length > 3) this.recent.shift()
     return Math.max(0, ...this.recent)
   }
 

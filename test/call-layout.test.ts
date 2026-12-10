@@ -87,6 +87,21 @@ test('Sprechanzeige folgt der Teilnehmerliste, nicht dem zuletzt dominanten Stre
   assert.equal(streamSpeaking(self, state.participants), true)
   assert.equal(streamSpeaking(anna, state.participants), false)
   assert.equal(streamSpeaking(cam('sc', 'Müller, Anna (Bildschirm)', 'screen'), state.participants), false)
-  // Ohne passenden Teilnehmer (1:1 mit übersetztem Namen) zählt der Stream
-  assert.equal(streamSpeaking({ ...cam('t9', 'Teilnehmer'), speaking: true }, state.participants), true)
+  // Ohne passenden Teilnehmer bleibt der Rahmen aus, auch wenn der Stream zuletzt dominant war
+  assert.equal(streamSpeaking({ ...cam('t9', 'Teilnehmer'), speaking: true }, state.participants), false)
+})
+
+test('Sprechanzeige ordnet Kameras über die Stream-ID zu, auch bei gleichen Namen', () => {
+  const state = call([
+    { id: 'a1', name: 'Kim Muster', hasVideo: true, streamId: 'r1', speaking: false },
+    { id: 'a2', name: 'Kim Muster', hasVideo: true, streamId: 'r2', speaking: true }
+  ])
+  const m = stageModel(state, [cam('r1', 'Kim Muster'), cam('r2', 'Kim Muster')], 'gallery', null)
+  assert.deepEqual(
+    m.tiles.map((t) => [t.key, t.participant?.id, t.speaking]),
+    [
+      ['r1', 'a1', false],
+      ['r2', 'a2', true]
+    ]
+  )
 })

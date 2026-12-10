@@ -31,13 +31,18 @@ function participantFor(label: string, participants: CallParticipant[]): CallPar
   return participants.find((p) => p.name.toLowerCase() === l) ?? participants.find((p) => l.startsWith(p.name.toLowerCase()))
 }
 
-// Rahmen „spricht gerade“ für die Kachel eines Streams. Die Teilnehmerliste hält der Hauptprozess live. Das
-// speaking des Streams heißt in Besprechungen „zuletzt dominant“ (für die Sprecheransicht) und gilt nur als Rückfall.
+// Person hinter einem Kamera-Stream: über die Stream-ID, die der Hauptprozess zuordnet, sonst über den Namen
+function participantOfStream(stream: BridgeStream, participants: CallParticipant[]): CallParticipant | undefined {
+  const others = participants.filter((p) => !p.isMe)
+  return others.find((p) => p.streamId === stream.streamId) ?? participantFor(stream.label, others)
+}
+
+// Rahmen „spricht gerade“ für die Kachel eines Streams, aus der Teilnehmerliste, die der Hauptprozess live hält.
+// Das speaking am Stream heißt in Besprechungen „zuletzt dominant“ (für die Sprecheransicht) und taugt dafür nicht.
 export function streamSpeaking(stream: BridgeStream, participants: CallParticipant[]): boolean {
   if (stream.kind === 'screen') return false
   if (stream.kind === 'self') return !!participants.find((p) => p.isMe)?.speaking
-  const p = participantFor(stream.label, participants.filter((x) => !x.isMe))
-  return p ? !!p.speaking : !!stream.speaking
+  return !!participantOfStream(stream, participants)?.speaking
 }
 
 // Kacheln mit Avatar für Teilnehmer ohne Video, bis die Galerie so viele Kacheln hat
@@ -61,7 +66,7 @@ export function stageModel(state: CallState, streams: BridgeStream[], view: 'gal
     stream: s,
     label: s.label,
     kind: 'camera',
-    participant: participantFor(s.label, state.participants),
+    participant: participantOfStream(s, state.participants),
     speaking: streamSpeaking(s, state.participants)
   }))
   // Alle ohne eigene Videokachel bekommen eine Avatar-Kachel. Wer laut Teams Video hat, wird nur

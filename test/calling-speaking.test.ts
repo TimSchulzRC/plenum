@@ -10,7 +10,7 @@ test('Leise Sprache zählt, Rauschen nicht', () => {
 })
 
 test('Der Pegel hält über kurze Pausen zwischen Wörtern und fällt danach ab', () => {
-  const h = new LevelHold(3)
+  const h = new LevelHold()
   assert.equal(h.push(0.3), 0.3)
   assert.equal(h.push(0), 0.3)
   assert.equal(h.push(0), 0.3)

@@ -663,13 +663,17 @@ function LobbyBanner({ lobby, onShow, onDismiss }: { lobby: { id: string; name: 
 function CompactView({ state, streams, fit }: { state: CallState | null; streams: BridgeStream[]; fit: VideoFit }): JSX.Element {
   const main = compactMain(streams)
   const now = useNow(!!state?.startedAt)
+  // Ohne Video zeigt die Kompaktansicht, wer gerade spricht
+  const talker = state?.participants.find((p) => !p.isMe && p.speaking)
   return (
     <div className="cw-compact">
       {main ? (
         <VideoTile media={main.media} label={main.label} kind={main.kind} fit={fit} speaking={!!state && streamSpeaking(main, state.participants)} hideActions />
       ) : (
         <div className="cw-compact-empty">
-          <Avatar name={state?.title || t('Besprechung')} size={56} color="colorful" />
+          <span className={`cw-person-avatar${talker ? ' speaking' : ''}`}>
+            <Avatar name={talker?.name ?? (state?.title || t('Besprechung'))} size={56} color="colorful" />
+          </span>
         </div>
       )}
       <div className="cw-compact-top">
