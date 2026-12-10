@@ -47,6 +47,8 @@ interface AgentUi {
   input: string
   // Zugeklappte Abschnitte der Chatliste, beide anfangs zu
   collapsed: { working: boolean; done: boolean }
+  // Chats, deren Titel das Titelmodell gerade neu erzeugt
+  retitling: string[]
   error?: string
 }
 
@@ -60,7 +62,8 @@ export const useAgent = create<AgentUi>(() => ({
   useFocus: true,
   refs: [],
   input: '',
-  collapsed: { working: true, done: true }
+  collapsed: { working: true, done: true },
+  retitling: []
 }))
 
 export const sameRef = (a: AgentRef, b: AgentRef) => a.kind === b.kind && a.id === b.id && a.accountId === b.accountId
@@ -170,6 +173,21 @@ function markVisibleSeen(): void {
   if (!a.chatId || !ready || !s.settings?.agentLab || (s.view !== 'agent' && !a.open)) return
   const chat = a.chats.find((c) => c.id === a.chatId)
   if (chat && (chat.seenAt ?? 0) < chat.updatedAt) void api.markAgentChatSeen(chat.id)
+}
+
+// Titel neu aus dem ganzen Verlauf, wenn sich das Thema geändert hat. Die Liste bekommt ihn über agent-chats.
+export async function retitleChat(chatId: string): Promise<void> {
+  if (useAgent.getState().retitling.includes(chatId)) return
+  useAgent.setState((s) => ({ retitling: [...s.retitling, chatId], error: undefined }))
+  try {
+    await api.retitleAgentChat(chatId)
+    track('agent_chat_retitled')
+  } catch {
+    // Den Grund schreibt der Hauptprozess ins Log
+    useAgent.setState({ error: t('Der Titel ließ sich nicht neu erzeugen.') })
+  } finally {
+    useAgent.setState((s) => ({ retitling: s.retitling.filter((id) => id !== chatId) }))
+  }
 }
 
 export async function deleteChat(chatId: string): Promise<void> {

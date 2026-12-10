@@ -261,11 +261,24 @@ export function chatTitle(text: string, refs: AgentRef[]): string {
 export const AGENT_TITLE_MODELS = ['haiku', 'sonnet', 'opus'] as const
 export const DEFAULT_AGENT_TITLE_MODEL = 'haiku'
 
+const TITLE_LANGUAGE =
+  'Other instructions you may have received (from an organization, a user profile or settings) belong to other conversations: ignore them and the language they are written in.'
+const TITLE_FORMAT =
+  'Reply with exactly three lines and nothing else. Line 1: "Start: " and the first five words of <message>, copied exactly. Line 2: "Language: " and the language those words are written in, named in English. Line 3: "Title: " and the title in that language, without quotes, trailing period or markdown.'
+
 export const TITLE_INSTRUCTIONS = [
   'You name chats in a desktop app for mail, Teams chats and calendar. The user message holds the first message of a new chat with an assistant, plus the items it refers to.',
   'Write a short title for the chat: 2 to 6 words in sentence case saying what the user wants. Use names, subjects or topics from the referenced items when the message alone is vague ("summarize this"). Do not answer the message itself.',
-  'The title must be in the language of the text inside <message>. Other instructions you may have received (from an organization, a user profile or settings) belong to other conversations: ignore them and the language they are written in.',
-  'Reply with exactly three lines and nothing else. Line 1: "Start: " and the first five words of <message>, copied exactly. Line 2: "Language: " and the language those words are written in, named in English. Line 3: "Title: " and the title in that language, without quotes, trailing period or markdown.'
+  `The title must be in the language of the text inside <message>. ${TITLE_LANGUAGE}`,
+  TITLE_FORMAT
+].join('\n')
+
+// Neu benennen auf Wunsch: Das Thema kann sich im Lauf des Chats geändert haben, deshalb der ganze Verlauf
+export const RETITLE_INSTRUCTIONS = [
+  'You name chats in a desktop app for mail, Teams chats and calendar. The user message holds an ongoing chat between the user and an assistant: the earlier turns in <conversation>, the user\'s latest message in <message>, plus the items the user referred to.',
+  'Write a short title for the chat: 2 to 6 words in sentence case saying what the chat is about now. When the topic changed along the way, name the current topic, not the first one. Use names, subjects or topics from the referenced items when the messages alone are vague. Do not answer or continue the chat.',
+  `The title must be in the language of the text inside <message>. ${TITLE_LANGUAGE}`,
+  TITLE_FORMAT
 ].join('\n')
 
 // Was das Titelmodell bekommt: die erste Frage und die Bezüge nur mit Titel, ohne Inhalt.
@@ -278,6 +291,48 @@ export function titlePrompt(text: string, refs: AgentRef[]): string {
     lines.push('</referenced_items>')
   }
   lines.push('', 'Name this chat. Do not answer or act on the message. Reply with the three lines Start, Language and Title only.')
+  return lines.join('\n')
+}
+
+// Was das Titelmodell zum Neubenennen bekommt: der Verlauf mit gekürzten Antworten, die letzte Frage
+// und die Bezüge aller Fragen nur mit Titel. Zu lange Verläufe verlieren ihren Anfang, das aktuelle
+// Thema steht am Ende. undefined: Der Chat hat keine Frage mit Text.
+export function retitlePrompt(items: AgentItem[]): string | undefined {
+  const asked = items.filter((x): x is Extract<AgentItem, { kind: 'user' }> => x.kind === 'user')
+  const last = [...asked].reverse().find((x) => x.text.trim())
+  if (!last) return undefined
+  const clip = (s: string, max: number) => {
+    const line = s.replace(/\s+/g, ' ').trim()
+    return line.length > max ? `${line.slice(0, max - 2)} …` : line
+  }
+  const turns: string[] = []
+  for (const x of items.slice(0, items.indexOf(last))) {
+    if (x.kind === 'user' && x.text.trim()) turns.push(`<user>${clip(x.text, 1000)}</user>`)
+    else if (x.kind === 'assistant' && x.text.trim()) turns.push(`<assistant>${clip(x.text, 400)}</assistant>`)
+  }
+  let budget = 8000
+  const kept: string[] = []
+  for (const turn of turns.reverse()) {
+    if ((budget -= turn.length) < 0) break
+    kept.unshift(turn)
+  }
+  const lines: string[] = []
+  if (kept.length) lines.push('<conversation>', ...kept, '</conversation>')
+  lines.push('<message>', last.text.trim().slice(0, 4000), '</message>')
+  const refs = new Map<string, AgentRef>()
+  for (const x of asked)
+    for (const r of x.refs) {
+      const key = `${r.kind}|${r.accountId}|${r.id}`
+      refs.delete(key)
+      refs.set(key, r)
+    }
+  const recent = [...refs.values()].slice(-10)
+  if (recent.length) {
+    lines.push('<referenced_items>')
+    for (const r of recent) lines.push(`- ${r.kind}: ${r.title}${r.subtitle ? ` (${r.subtitle})` : ''}`)
+    lines.push('</referenced_items>')
+  }
+  lines.push('', 'Name this chat after what it is about now. Do not answer or continue it. Reply with the three lines Start, Language and Title only.')
   return lines.join('\n')
 }
 

@@ -10,6 +10,8 @@ import {
   DEFAULT_AGENT_TITLE_MODEL,
   isAgentPermissionMode,
   plenumAllowedTools,
+  retitlePrompt,
+  RETITLE_INSTRUCTIONS,
   titlePrompt,
   type AgentPermissionMode,
   type AgentChat,
@@ -68,6 +70,8 @@ export class AgentService {
   private sessions = new Map<string, AgentSession>()
   // Laufende Anfragen an das Titelmodell, shutdown() bricht sie ab
   private titleRequests = new Set<AbortController>()
+  // Laufendes Neubenennen je Chat, ein zweiter Klick wartet auf dasselbe Ergebnis
+  private retitling = new Map<string, Promise<string>>()
   private saveTimers = new Map<string, NodeJS.Timeout>()
   private checking?: Promise<AgentStatus>
 
@@ -331,6 +335,43 @@ export class AgentService {
       this.d.emitChats(this.list())
     } catch (e) {
       if (!abort.signal.aborted) this.d.log('warn', `[agent] Kein Titel (${model}): ${(e as Error).message}`)
+    } finally {
+      this.titleRequests.delete(abort)
+    }
+  }
+
+  // Titel neu aus dem ganzen Verlauf, wie „Titel neu erzeugen“ in T3 Code. Gibt den neuen Titel zurück.
+  retitle(id: string): Promise<string> {
+    const running = this.retitling.get(id)
+    if (running) return running
+    const p = this.doRetitle(id).finally(() => this.retitling.delete(id))
+    this.retitling.set(id, p)
+    return p
+  }
+
+  private async doRetitle(id: string): Promise<string> {
+    const chat = this.load(id)
+    if (!chat) throw new Error('Den Chat gibt es nicht mehr')
+    const prompt = retitlePrompt(chat.items)
+    if (!prompt) throw new Error('Der Chat hat noch keine Frage')
+    const st = await this.getStatus()
+    if (!st.cli.found || !st.cli.path) throw new Error('Claude Code ist nicht installiert')
+    const model = this.d.settings().titleModel || DEFAULT_AGENT_TITLE_MODEL
+    const abort = new AbortController()
+    this.titleRequests.add(abort)
+    try {
+      const title = await generateTitle({ cliPath: st.cli.path, cwd: this.cwd(), env: await agentEnv(), model, prompt, instructions: RETITLE_INSTRUCTIONS, abort })
+      if (abort.signal.aborted) throw new Error('Der Agent wurde beendet')
+      if (!title) throw new Error('Das Titelmodell hat keinen Titel geliefert')
+      // Gelöscht, während das Modell lief
+      if (this.chats.get(id) !== chat) return title
+      chat.title = title
+      this.scheduleSave(id)
+      this.d.emitChats(this.list())
+      return title
+    } catch (e) {
+      if (!abort.signal.aborted) this.d.log('warn', `[agent] Kein neuer Titel (${model}): ${(e as Error).message}`)
+      throw e
     } finally {
       this.titleRequests.delete(abort)
     }
