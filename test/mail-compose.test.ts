@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { attachmentPlan, getCompose, loadCompose, recipients, saveCompose, startCompose, type ComposeDraft } from '../src/renderer/src/lib/mail-compose.ts'
+import { attachmentPlan, getCompose, loadCompose, recipients, repliesTo, saveCompose, startCompose, type ComposeDraft } from '../src/renderer/src/lib/mail-compose.ts'
 import type { MailMessage } from '../src/shared/types.ts'
 
 function memoryStorage(limit = Infinity) {
@@ -149,4 +149,22 @@ test('Entwurf des Agenten mit Anhängen: Die Dateien gehen beim ersten Speichern
   assert.equal(d.files[0].name, 'Angebot.pdf')
   assert.ok(d.files[0].key)
   assert.deepEqual(attachmentPlan(d, []).add, [{ key: d.files[0].key, name: 'Angebot.pdf', contentType: 'application/pdf', data: 'JVBE' }])
+})
+
+test('Mehrere Antworten auf eine Mail: alle angefangenen, die neueste zuerst', () => {
+  const items = Object.fromEntries(
+    [
+      draft({ cid: 'alt', updated: NOW - 2000 }),
+      draft({ cid: 'neu', kind: 'forward', updated: NOW }),
+      draft({ cid: 'leer', touched: false, updated: NOW + 1 }),
+      draft({ cid: 'weg', discarded: true }),
+      draft({ cid: 'fremd', sourceId: 'AAMkAndere' }),
+      draft({ cid: 'konto', accountId: 'b' }),
+      draft({ cid: 'ganz', whole: true })
+    ].map((d) => [d.cid, d])
+  )
+  assert.deepEqual(
+    repliesTo(items, 'a', 'AAMkQuelle').map((d) => d.cid),
+    ['neu', 'alt']
+  )
 })
