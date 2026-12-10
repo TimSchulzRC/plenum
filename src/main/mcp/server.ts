@@ -35,6 +35,11 @@ export interface McpServerOptions {
   protocol: McpProtocol
   onChange?: (info: McpInfo) => void
   log?: (level: 'info' | 'warn', msg: string) => void
+  // Weitere Seite unter /<prefix>/<schlüssel>, mit derselben Host-, Origin- und Schlüsselprüfung
+  // (Servermodus, siehe server-page.ts). rest ist der Pfad danach, mindestens „/“.
+  page?: { prefix: string; handle: (req: IncomingMessage, res: ServerResponse, rest: string) => Promise<void> }
+  // Immer an, ohne den Schalter in mcp.json zu ändern (Servermodus mit demselben Datenordner wie die App)
+  alwaysOn?: boolean
 }
 
 export class McpServer {
@@ -75,13 +80,17 @@ export class McpServer {
     }
   }
 
+  private get enabled(): boolean {
+    return this.config.enabled || !!this.opts.alwaysOn
+  }
+
   info(): McpInfo {
     const port = this.port ?? this.config.port
     return {
-      enabled: this.config.enabled,
+      enabled: this.enabled,
       running: !!this.server && this.port !== undefined,
       name: this.opts.name,
-      url: this.config.enabled ? `http://127.0.0.1:${port}/mcp/${this.config.token}` : undefined,
+      url: this.enabled ? `http://127.0.0.1:${port}/mcp/${this.config.token}` : undefined,
       error: this.error
     }
   }
@@ -106,7 +115,7 @@ export class McpServer {
   }
 
   private async doStart(): Promise<void> {
-    if (!this.config.enabled || this.server) return
+    if (!this.enabled || this.server) return
     this.error = undefined
     try {
       await this.listen(this.config.port)
@@ -193,9 +202,15 @@ export class McpServer {
       if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) return send(403, 'Aufrufe aus dem Browser sind nicht erlaubt')
 
       const path = (req.url ?? '').split('?')[0].replace(/\/+$/, '')
+      const page = this.opts.page
+      if (page && path.startsWith(`/${page.prefix}/`)) {
+        const [key = '', ...rest] = path.slice(page.prefix.length + 2).split('/')
+        if (!this.enabled || !sameSecret(key, this.config.token)) return send(404, 'Unbekannte Adresse')
+        return await page.handle(req, res, `/${rest.join('/')}`)
+      }
       const auth = String(req.headers.authorization ?? '')
       const authorized = () =>
-        this.config.enabled &&
+        this.enabled &&
         (path.startsWith('/mcp/')
           ? sameSecret(path.slice(5), this.config.token)
           : path === '/mcp' && /^bearer\s+/i.test(auth) && sameSecret(auth.replace(/^bearer\s+/i, ''), this.config.token))

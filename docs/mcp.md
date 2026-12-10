@@ -5,6 +5,7 @@ Plenum includes a local MCP server. Claude Code, Codex and other MCP clients on 
 ## Connection
 
 - The server listens only on `127.0.0.1`, port 47311 (dev: 47312), and runs while the app is open. If the port is taken, the app picks a free one and shows the new address.
+- On a server, Plenum runs without a window and the MCP server is always on, see [server.md](server.md).
 - The address contains a secret key. "New key" in the settings makes old entries invalid. Afterwards remove the old entry (`claude mcp remove --scope user plenum` or `codex mcp remove plenum`) and run the new command.
 - Servers registered under the old name `teams-everywhere` keep working.
 - iCloud accounts are not available through the server yet.
