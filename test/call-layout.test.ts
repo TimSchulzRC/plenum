@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { shownStreams, stageModel } from '../src/renderer/src/call/layout.ts'
+import { shownStreams, stageModel, streamSpeaking } from '../src/renderer/src/call/layout.ts'
 import type { BridgeStream } from '../src/renderer/src/call/bridge.ts'
 import type { CallParticipant, CallState } from '../src/shared/types.ts'
 
@@ -65,4 +65,43 @@ test('Bei Bildschirmfreigabe: Freigabe plus höchstens acht Videos im Streifen',
   const shown = shownStreams(call([], { cameraOn: false }), streams, 'gallery', null, false)
   assert.equal(shown.length, 9)
   assert.ok(shown.includes('screen'))
+})
+
+test('Sprechanzeige folgt der Teilnehmerliste, nicht dem zuletzt dominanten Stream', () => {
+  const state = call([
+    { id: 'me', name: 'Schulz, Tim', isMe: true, speaking: true },
+    { id: 'a', name: 'Müller, Anna', hasVideo: true, speaking: false },
+    { id: 'b', name: 'Wolf, Hanna', speaking: true }
+  ])
+  // In Besprechungen heißt speaking am Stream „zuletzt dominant“, auch wenn gerade Stille ist
+  const anna = { ...cam('t1', 'Müller, Anna'), speaking: true }
+  const self = cam('s', 'Du', 'self')
+  const m = stageModel(state, [anna, self], 'gallery', null)
+  assert.deepEqual(
+    m.tiles.map((t) => [t.label, t.speaking]),
+    [
+      ['Müller, Anna', false],
+      ['Wolf, Hanna', true]
+    ]
+  )
+  assert.equal(streamSpeaking(self, state.participants), true)
+  assert.equal(streamSpeaking(anna, state.participants), false)
+  assert.equal(streamSpeaking(cam('sc', 'Müller, Anna (Bildschirm)', 'screen'), state.participants), false)
+  // Ohne passenden Teilnehmer bleibt der Rahmen aus, auch wenn der Stream zuletzt dominant war
+  assert.equal(streamSpeaking({ ...cam('t9', 'Teilnehmer'), speaking: true }, state.participants), false)
+})
+
+test('Sprechanzeige ordnet Kameras über die Stream-ID zu, auch bei gleichen Namen', () => {
+  const state = call([
+    { id: 'a1', name: 'Kim Muster', hasVideo: true, streamId: 'r1', speaking: false },
+    { id: 'a2', name: 'Kim Muster', hasVideo: true, streamId: 'r2', speaking: true }
+  ])
+  const m = stageModel(state, [cam('r1', 'Kim Muster'), cam('r2', 'Kim Muster')], 'gallery', null)
+  assert.deepEqual(
+    m.tiles.map((t) => [t.key, t.participant?.id, t.speaking]),
+    [
+      ['r1', 'a1', false],
+      ['r2', 'a2', true]
+    ]
+  )
 })

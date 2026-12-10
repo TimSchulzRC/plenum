@@ -260,12 +260,20 @@ body[data-route='popout'] {
   border-radius: 8px;
   overflow: hidden;
   background: #292929;
-  outline: 2px solid transparent;
-  outline-offset: -2px;
-  transition: outline-color 0.15s;
 }
-.cw-tile.speaking {
-  outline-color: #7f85f5;
+/* Rahmen, solange die Person spricht. Als eigene Ebene, weil Video und Avatar-Fläche absolut liegen und
+   eine Outline des Elternteils überdecken. */
+.cw-tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 3px solid transparent;
+  border-radius: inherit;
+  pointer-events: none;
+  transition: border-color 0.15s;
+}
+.cw-tile.speaking::after {
+  border-color: #7f85f5;
 }
 .cw-tile.screen {
   background: #000000;
@@ -401,6 +409,18 @@ button.cw-person {
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+}
+/* Ring um den Avatar, solange die Person spricht (wie in der Teilnehmerliste von Teams) */
+.cw-person-avatar {
+  display: flex;
+  flex-shrink: 0;
+  border-radius: 50%;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: outline-color 0.15s;
+}
+.cw-person-avatar.speaking {
+  outline-color: #7f85f5;
 }
 .cw-person-tag {
   flex-shrink: 0;

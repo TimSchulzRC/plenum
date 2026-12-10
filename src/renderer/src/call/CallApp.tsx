@@ -50,7 +50,7 @@ import { useBridge, type BridgeStream } from './bridge'
 import { StreamVideo, VideoTile, type VideoFit, type VideoTileProps } from './VideoTile'
 import { PersonPopover } from './PersonCard'
 import { DeviceChevron } from './Effects'
-import { compactMain, OWN_SCREEN_LABEL, shownStreams, stageModel, type TileModel } from './layout'
+import { compactMain, OWN_SCREEN_LABEL, shownStreams, stageModel, streamSpeaking, type TileModel } from './layout'
 import './call.css'
 import { mod } from '../lib/platform'
 
@@ -304,7 +304,7 @@ function Stage({
       fit={fit}
       person={personFor(state, tile.label, tile.kind, tile.stream?.external)}
       muted={tile.participant?.muted}
-      speaking={tile.stream?.speaking || tile.participant?.speaking}
+      speaking={tile.speaking}
       handRaised={tile.participant?.handRaised}
       pinned={!!tile.stream && pinned === tile.stream.streamId}
       onPin={tile.stream ? () => setPinned(pinned === tile.stream!.streamId ? null : tile.stream!.streamId) : undefined}
@@ -313,7 +313,17 @@ function Stage({
 
   const selfTile = (
     <div className="cw-self">
-      <VideoTile media={state.cameraOn ? self?.media ?? null : null} label="Du" kind="self" streamId={self?.streamId} small fit={fit} muted={state.muted} hideActions={!self} />
+      <VideoTile
+        media={state.cameraOn ? self?.media ?? null : null}
+        label="Du"
+        kind="self"
+        streamId={self?.streamId}
+        small
+        fit={fit}
+        muted={state.muted}
+        speaking={!!state.participants.find((p) => p.isMe)?.speaking}
+        hideActions={!self}
+      />
     </div>
   )
 
@@ -328,6 +338,7 @@ function Stage({
             streamId={main.streamId}
             fit={fit}
             person={personFor(state, main.label, main.kind, main.external)}
+            speaking={streamSpeaking(main, state.participants)}
             pinned={pinned === main.streamId}
             onPin={() => setPinned(pinned === main.streamId ? null : main.streamId)}
           />
@@ -595,7 +606,9 @@ function PeoplePanel({ state, onClose, onNotice }: { state: CallState; onClose: 
         {list.map((p) => {
           const row = (
             <>
-              <Avatar name={p.name} size={32} color="colorful" />
+              <span className={`cw-person-avatar${p.speaking ? ' speaking' : ''}`}>
+                <Avatar name={p.name} size={32} color="colorful" />
+              </span>
               <span className="cw-person-name">{p.isMe ? t('{name} (du)', { name: p.name }) : p.name}</span>
               {p.external && <span className="cw-person-tag">{t('Extern')}</span>}
               {p.handRaised && <HandRight16Filled className="cw-hand" />}
@@ -650,13 +663,17 @@ function LobbyBanner({ lobby, onShow, onDismiss }: { lobby: { id: string; name: 
 function CompactView({ state, streams, fit }: { state: CallState | null; streams: BridgeStream[]; fit: VideoFit }): JSX.Element {
   const main = compactMain(streams)
   const now = useNow(!!state?.startedAt)
+  // Ohne Video zeigt die Kompaktansicht, wer gerade spricht
+  const talker = state?.participants.find((p) => !p.isMe && p.speaking)
   return (
     <div className="cw-compact">
       {main ? (
-        <VideoTile media={main.media} label={main.label} kind={main.kind} fit={fit} hideActions />
+        <VideoTile media={main.media} label={main.label} kind={main.kind} fit={fit} speaking={!!state && streamSpeaking(main, state.participants)} hideActions />
       ) : (
         <div className="cw-compact-empty">
-          <Avatar name={state?.title || t('Besprechung')} size={56} color="colorful" />
+          <span className={`cw-person-avatar${talker ? ' speaking' : ''}`}>
+            <Avatar name={talker?.name ?? (state?.title || t('Besprechung'))} size={56} color="colorful" />
+          </span>
         </div>
       )}
       <div className="cw-compact-top">
