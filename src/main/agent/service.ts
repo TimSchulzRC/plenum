@@ -350,18 +350,19 @@ export class AgentService {
   }
 
   private async doRetitle(id: string): Promise<string> {
-    const chat = this.load(id)
-    if (!chat) throw new Error('Den Chat gibt es nicht mehr')
-    const prompt = retitlePrompt(chat.items)
-    if (!prompt) throw new Error('Der Chat hat noch keine Frage')
-    const st = await this.getStatus()
-    if (!st.cli.found || !st.cli.path) throw new Error('Claude Code ist nicht installiert')
     const model = this.d.settings().titleModel || DEFAULT_AGENT_TITLE_MODEL
     const abort = new AbortController()
     this.titleRequests.add(abort)
     try {
+      const chat = this.load(id)
+      if (!chat) throw new Error('Den Chat gibt es nicht mehr')
+      const prompt = retitlePrompt(chat.items)
+      if (!prompt) throw new Error('Der Chat hat noch keine Frage')
+      const st = await this.getStatus()
+      if (!st.cli.found || !st.cli.path) throw new Error('Claude Code ist nicht installiert')
       const title = await generateTitle({ cliPath: st.cli.path, cwd: this.cwd(), env: await agentEnv(), model, prompt, instructions: RETITLE_INSTRUCTIONS, abort })
-      if (abort.signal.aborted) throw new Error('Der Agent wurde beendet')
+      // shutdown() leert titleRequests
+      if (!this.titleRequests.has(abort)) throw new Error('Der Agent wurde beendet')
       if (!title) throw new Error('Das Titelmodell hat keinen Titel geliefert')
       // Gelöscht, während das Modell lief
       if (this.chats.get(id) !== chat) return title
@@ -370,7 +371,8 @@ export class AgentService {
       this.d.emitChats(this.list())
       return title
     } catch (e) {
-      if (!abort.signal.aborted) this.d.log('warn', `[agent] Kein neuer Titel (${model}): ${(e as Error).message}`)
+      // Die Oberfläche zeigt nur einen allgemeinen Hinweis, der Grund steht hier. Beim Beenden still.
+      if (this.titleRequests.has(abort)) this.d.log('warn', `[agent] Kein neuer Titel (${model}): ${(e as Error).message}`)
       throw e
     } finally {
       this.titleRequests.delete(abort)

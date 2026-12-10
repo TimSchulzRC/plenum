@@ -105,9 +105,10 @@ test('retitlePrompt nimmt den Verlauf mit, die letzte Frage als <message>', () =
   const p = retitlePrompt(items)!
   assert.match(p, /<conversation>\n<user>Fass das Angebot zusammen<\/user>\n<assistant>Das Angebot umfasst x+ …<\/assistant>\n<\/conversation>/)
   assert.match(p, /<message>\nGanz anderes Thema: Wann ist Ben im Urlaub\?\n<\/message>/)
-  // Antworten gekürzt, keine Werkzeugzeilen, die Antwort nach der letzten Frage fehlt
+  // Antworten gekürzt, keine Werkzeugzeilen, die Antwort auf die letzte Frage extra
   assert.ok(!p.includes('x'.repeat(400)))
-  assert.doesNotMatch(p, /read_mail|ab Montag/)
+  assert.doesNotMatch(p, /read_mail/)
+  assert.match(p, /<\/message>\n<reply>\nBen ist ab Montag weg\.\n<\/reply>/)
   // Bezüge aller Fragen einmal, der zuletzt genannte zuletzt
   assert.match(p, /<referenced_items>\n- chat: Urlaubsplanung \(Ben\)\n- mail: Angebot Q1\n<\/referenced_items>/)
 })

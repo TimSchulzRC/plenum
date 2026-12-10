@@ -183,8 +183,8 @@ export async function retitleChat(chatId: string): Promise<void> {
     await api.retitleAgentChat(chatId)
     track('agent_chat_retitled')
   } catch {
-    // Den Grund schreibt der Hauptprozess ins Log
-    useAgent.setState({ error: t('Der Titel ließ sich nicht neu erzeugen.') })
+    // Den Grund schreibt der Hauptprozess ins Log. Der Hinweis gehört zur Eingabe dieses Chats.
+    if (useAgent.getState().chatId === chatId) useAgent.setState({ error: t('Der Titel ließ sich nicht neu erzeugen.') })
   } finally {
     useAgent.setState((s) => ({ retitling: s.retitling.filter((id) => id !== chatId) }))
   }

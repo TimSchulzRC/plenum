@@ -275,7 +275,7 @@ export const TITLE_INSTRUCTIONS = [
 
 // Neu benennen auf Wunsch: Das Thema kann sich im Lauf des Chats geändert haben, deshalb der ganze Verlauf
 export const RETITLE_INSTRUCTIONS = [
-  'You name chats in a desktop app for mail, Teams chats and calendar. The user message holds an ongoing chat between the user and an assistant: the earlier turns in <conversation>, the user\'s latest message in <message>, plus the items the user referred to.',
+  'You name chats in a desktop app for mail, Teams chats and calendar. The user message holds an ongoing chat between the user and an assistant: the earlier turns in <conversation>, the user\'s latest message in <message>, the assistant\'s reply to it in <reply>, plus the items the user referred to.',
   'Write a short title for the chat: 2 to 6 words in sentence case saying what the chat is about now. When the topic changed along the way, name the current topic, not the first one. Use names, subjects or topics from the referenced items when the messages alone are vague. Do not answer or continue the chat.',
   `The title must be in the language of the text inside <message>. ${TITLE_LANGUAGE}`,
   TITLE_FORMAT
@@ -294,8 +294,8 @@ export function titlePrompt(text: string, refs: AgentRef[]): string {
   return lines.join('\n')
 }
 
-// Was das Titelmodell zum Neubenennen bekommt: der Verlauf mit gekürzten Antworten, die letzte Frage
-// und die Bezüge aller Fragen nur mit Titel. Zu lange Verläufe verlieren ihren Anfang, das aktuelle
+// Was das Titelmodell zum Neubenennen bekommt: der Verlauf mit gekürzten Antworten, die letzte Frage,
+// die Antwort darauf und die Bezüge aller Fragen nur mit Titel. Zu lange Verläufe verlieren ihren Anfang, das aktuelle
 // Thema steht am Ende. undefined: Der Chat hat keine Frage mit Text.
 export function retitlePrompt(items: AgentItem[]): string | undefined {
   const asked = items.filter((x): x is Extract<AgentItem, { kind: 'user' }> => x.kind === 'user')
@@ -305,11 +305,18 @@ export function retitlePrompt(items: AgentItem[]): string | undefined {
     const line = s.replace(/\s+/g, ' ').trim()
     return line.length > max ? `${line.slice(0, max - 2)} …` : line
   }
+  const at = items.indexOf(last)
   const turns: string[] = []
-  for (const x of items.slice(0, items.indexOf(last))) {
+  for (const x of items.slice(0, at)) {
     if (x.kind === 'user' && x.text.trim()) turns.push(`<user>${clip(x.text, 1000)}</user>`)
     else if (x.kind === 'assistant' && x.text.trim()) turns.push(`<assistant>${clip(x.text, 400)}</assistant>`)
   }
+  // Bei einer vagen letzten Frage („Was haben sie entschieden?“) nennt oft erst die Antwort das Thema
+  const reply = items
+    .slice(at + 1)
+    .filter((x) => x.kind === 'assistant' && x.text.trim())
+    .map((x) => (x as { text: string }).text)
+    .join(' ')
   let budget = 8000
   const kept: string[] = []
   for (const turn of turns.reverse()) {
@@ -319,6 +326,7 @@ export function retitlePrompt(items: AgentItem[]): string | undefined {
   const lines: string[] = []
   if (kept.length) lines.push('<conversation>', ...kept, '</conversation>')
   lines.push('<message>', last.text.trim().slice(0, 4000), '</message>')
+  if (reply) lines.push('<reply>', clip(reply, 600), '</reply>')
   const refs = new Map<string, AgentRef>()
   for (const x of asked)
     for (const r of x.refs) {
