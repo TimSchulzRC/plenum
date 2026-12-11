@@ -519,7 +519,7 @@ function linkify(root: HTMLElement): void {
   const walk = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   const found: Text[] = []
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-    if (/https?:\/\//.test((n as Text).data) && !n.parentElement?.closest('a')) found.push(n as Text)
+    if (/https?:\/\//.test((n as Text).data) && !n.parentElement?.closest('a[href]')) found.push(n as Text)
   }
   for (const node of found) {
     const parts = splitLinks(node.data)
