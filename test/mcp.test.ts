@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createTools, decodeCursor, encodeCursor, imageUrls, localIso as localIsoOf, ToolError, type McpAccount, type McpMail } from '../src/main/mcp/tools.ts'
@@ -820,6 +821,43 @@ test('list_drive_folder: Kanal über das Hauptkonto, auch wenn ein Gast ihn kenn
   await assert.rejects(t.run({ channel_id: '19:k@thread.tacv2' }), /Nicht gefunden/)
   assert.deepEqual(log, ['drive:a1:channel'])
   await assert.rejects(t.run({ channel_id: '19:unbekannt@thread.tacv2' }), /in keinem Hauptkonto/)
+})
+
+test('read_file: große Dateien als Strom direkt in die Datei', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mcp-stream-'))
+  const MB = 1024 * 1024
+  const stream = async function* (count: number, part: Uint8Array) {
+    for (let i = 0; i < count; i++) yield part
+  }
+  const a = fakeAccount({ id: 'a1', upn: 'tim@firma.de', drive: true, chats: [], messages: {} })
+  a.driveFile = async (_drive, itemId) => {
+    if (itemId === 'video') return { name: 'Aufnahme.mp4', contentType: 'video/mp4', data: stream(20, new Uint8Array(MB)) }
+    if (itemId === 'log') return { name: 'server.log', contentType: 'text/plain', data: stream(6, new Uint8Array(MB).fill(65)) }
+    return { name: 'foto.png', contentType: 'image/png', data: stream(2, new Uint8Array([137, 80, 78, 71])) }
+  }
+  const saveFile = async (name: string, data: Uint8Array | AsyncIterable<Uint8Array>) => {
+    const path = join(dir, name)
+    await writeFile(path, data)
+    return path
+  }
+  const read = createTools({ accounts: () => [a], saveFile, now: () => NOW }).find((x) => x.name === 'read_file')!
+  const run = async (item_id: string) => (await read.run({ drive_id: 'b!a1', item_id })) as { content: { type: string; text?: string; data?: string }[] }
+
+  const video = JSON.parse((await run('video')).content[0].text!)
+  assert.equal(video.size, 20 * MB)
+  assert.equal(statSync(video.saved_to).size, 20 * MB)
+  assert.match(video.note, /Binärdatei/)
+
+  // Text: nur der Anfang kommt zurück, mit Hinweis auf die ganze Datei
+  const log = JSON.parse((await run('log')).content[0].text!)
+  assert.equal(log.size, 6 * MB)
+  assert.equal(statSync(log.saved_to).size, 6 * MB)
+  assert.match(log.text, /^A{200000} … \[gekürzt, die ganze Datei liegt unter saved_to\]$/)
+
+  const img = (await run('bild')).content
+  assert.equal(img[1].type, 'image')
+  assert.deepEqual([...Buffer.from(img[1].data!, 'base64')], [137, 80, 78, 71, 137, 80, 78, 71])
+  rmSync(dir, { recursive: true, force: true })
 })
 
 test('search_drive: ohne Microsoft Search mit Hinweis', async () => {

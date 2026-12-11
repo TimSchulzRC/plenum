@@ -897,7 +897,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
 function plenumTools(event: string, extra: (deps: { accounts: () => ReturnType<typeof mcpAccount>[] }) => ToolDef[] = () => []): ToolDef[] {
   const deps = {
     accounts: () => [...accounts.values()].map(mcpAccount),
-    saveFile: (name: string, data: Uint8Array) => saveMcpFile(name, data),
+    saveFile: saveMcpFile,
     callNotes: () => (notesOn() ? (callNotes ?? null) : null)
   }
   return [...createTools(deps), ...extra(deps)].map((t) => ({
