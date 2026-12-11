@@ -343,7 +343,7 @@ export async function presignedStream(url: string): Promise<AsyncIterable<Uint8A
 }
 
 // max: größte Datei, die fetchBody laden darf. Der MCP-Server schreibt den Strom direkt in eine Datei und
-// braucht keine Grenze.
+// braucht keine Grenze (readDriveItem).
 async function originalFile<B>(item: any, fetchBody: (url: string) => Promise<B>, max = MAX_DOWNLOAD): Promise<DriveFile<B>> {
   if (item?.folder) throw new Error(t('Ordner lassen sich nicht herunterladen'))
   if (item?.package) throw new Error(t('Notizbücher lassen sich nur im Browser öffnen'))
@@ -364,15 +364,15 @@ export type ReadFormat = 'auto' | 'original' | 'pdf'
 
 // Datei für den Agenten: im Original oder von Graph in PDF umgewandelt (content?format=pdf). locate liest
 // die Weiterleitung auf die vorsignierte Adresse, ohne ihr mit dem Token zu folgen. Scheitert die
-// Umwandlung bei „auto“, kommt das Original.
+// Umwandlung bei „auto“, kommt das Original. Ohne Größengrenze: der MCP-Server schreibt den Inhalt als
+// Strom direkt in eine Datei.
 export async function readDriveItem<B>(
   graph: GraphRequest,
   fetchBody: (url: string) => Promise<B>,
   locate: (url: string) => Promise<string>,
   driveId: string,
   itemId: string,
-  format: ReadFormat,
-  max = MAX_DOWNLOAD
+  format: ReadFormat
 ): Promise<DriveFile<B> & { convertedFrom?: string }> {
   const item = await graph(itemUrl(driveId, itemId))
   const name = typeof item?.name === 'string' ? item.name : t('Datei')
@@ -389,7 +389,7 @@ export async function readDriveItem<B>(
       if (format === 'pdf' || status === 401 || status === 403 || status === 404 || status === 429 || status === 503) throw e
     }
   }
-  return originalFile(item, fetchBody, max)
+  return originalFile(item, fetchBody, Infinity)
 }
 
 // ---------- Vorschau in der App ----------

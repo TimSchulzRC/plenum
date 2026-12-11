@@ -643,9 +643,8 @@ test('Lesen für den Agenten: Word und PowerPoint als PDF, Tabellen im Original,
     [`${GRAPH}/drives/d/items/big`, () => ({ name: 'Aufnahme.mp4', size: MAX_DOWNLOAD + 1, file: { mimeType: 'video/mp4' }, '@microsoft.graph.downloadUrl': link })]
   ])
 
-  // Große Dateien nur, wenn der Aufrufer sie als Strom auf die Platte schreibt (MCP-Server, max Infinity)
-  await assert.rejects(readDriveItem(graph, fetchBytes, locate, 'd', 'big', 'auto'), /größer als 250 MB/)
-  assert.equal((await readDriveItem(graph, fetchBytes, locate, 'd', 'big', 'auto', Infinity)).name, 'Aufnahme.mp4')
+  // Ohne Größengrenze: der MCP-Server schreibt den Strom direkt in eine Datei
+  assert.equal((await readDriveItem(graph, fetchBytes, locate, 'd', 'big', 'auto')).name, 'Aufnahme.mp4')
   fetched.length = 0
 
   assert.deepEqual(await readDriveItem(graph, fetchBytes, locate, 'd', 'doc', 'auto'), {

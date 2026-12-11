@@ -2089,7 +2089,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
   async readDriveFile(driveId: string, itemId: string, format: ReadFormat): Promise<{ name: string; contentType?: string; data: AsyncIterable<Uint8Array>; convertedFrom?: string }> {
     const graph = this.driveGraph()
     try {
-      return await readDriveItem(graph, presignedStream, (url) => this.graphRedirect(url), driveId, itemId, format, Infinity)
+      return await readDriveItem(graph, presignedStream, (url) => this.graphRedirect(url), driveId, itemId, format)
     } catch (e) {
       throw this.driveError(e)
     }
