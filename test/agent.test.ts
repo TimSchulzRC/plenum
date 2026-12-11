@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -479,7 +479,9 @@ test('each chat has its own folder; delete removes it, old uploads and the Claud
       log: () => undefined
     })
     // Sitzungen, wie Claude Code sie für den Arbeitsordner ablegt
-    const project = join(config, 'projects', agentWorkspace(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+    // Claude Code löst den Pfad auf (auf macOS liegt /var unter /private/var)
+    mkdirSync(agentWorkspace(dir), { recursive: true })
+    const project = join(config, 'projects', realpathSync(agentWorkspace(dir)).replace(/[^a-zA-Z0-9]/g, '-'))
     mkdirSync(join(project, s1, 'subagents'), { recursive: true })
     const line = (sid: string) => JSON.stringify({ type: 'user', sessionId: sid, cwd: agentWorkspace(dir), message: { role: 'user', content: 'hi' } }) + '\n'
     writeFileSync(join(project, `${s1}.jsonl`), line(s1))
