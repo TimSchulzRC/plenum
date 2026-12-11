@@ -1,19 +1,27 @@
 import { app } from 'electron'
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pruneOld } from './prune'
+import type { FileBody } from './tools'
 
 // Dateien, die read_file lädt, landen im Temp-Ordner des Systems, je Abruf in einem eigenen Unterordner.
 // So kann der Agent sie mit seinen eigenen Werkzeugen lesen (PDF, Office, Bilder).
 export const mcpFilesDir = (): string => join(app.getPath('temp'), 'Plenum MCP')
 
-export async function saveMcpFile(name: string, data: Uint8Array): Promise<string> {
+// Ein Strom geht Stück für Stück in die Datei, auch Dateien über 1 GB brauchen so kaum Speicher.
+// Bricht er ab, verschwindet die halbe Datei wieder.
+export async function saveMcpFile(name: string, data: FileBody): Promise<string> {
   const safe = name.replace(/[^\p{L}\p{N} ._()-]/gu, '_').replace(/^\.+/, '').slice(0, 150) || 'datei'
   const base = mcpFilesDir()
   await mkdir(base, { recursive: true, mode: 0o700 })
   const dir = await mkdtemp(join(base, 'datei-'))
   const path = join(dir, safe)
-  await writeFile(path, data, { mode: 0o600 })
+  try {
+    await writeFile(path, data, { mode: 0o600 })
+  } catch (e) {
+    await rm(dir, { recursive: true, force: true }).catch(() => {})
+    throw e
+  }
   return path
 }
 

@@ -35,8 +35,12 @@ export interface Page<T> {
   older?: string
 }
 
+// Inhalt einer geladenen Datei: ganz im Speicher oder als Strom, den saveFile direkt in die Datei
+// schreibt. Große Dateien aus OneDrive und SharePoint kommen als Strom, ohne Größengrenze.
+export type FileBody = Uint8Array | AsyncIterable<Uint8Array>
+
 export interface Download {
-  data: Uint8Array
+  data: FileBody
   contentType: string
 }
 
@@ -65,7 +69,7 @@ export interface McpAccount {
   // vorigen Antwort, sie bleibt im Prozess.
   driveSources(): Promise<DriveSources>
   listDrive(loc: DriveLocation, next?: string): Promise<DrivePage>
-  driveFile(driveId: string, itemId: string, format: ReadFormat): Promise<{ name: string; contentType?: string; data: Uint8Array; convertedFrom?: string }>
+  driveFile(driveId: string, itemId: string, format: ReadFormat): Promise<{ name: string; contentType?: string; data: FileBody; convertedFrom?: string }>
   // Abwesenheit (automatische Antworten) im Postfach des Kontos. set liefert den neuen Stand.
   outOfOffice(): Promise<OutOfOffice>
   setOutOfOffice(o: OutOfOffice): Promise<OutOfOffice>
@@ -77,7 +81,7 @@ export type McpMail = Omit<MailMessage, 'bodyType' | 'body' | 'inlineImages'> & 
 export interface ToolDeps {
   accounts(): McpAccount[]
   // Legt eine heruntergeladene Datei lokal ab und gibt den Pfad zurück
-  saveFile(name: string, data: Uint8Array): Promise<string>
+  saveFile(name: string, data: FileBody): Promise<string>
   // Mitschriften auf dem Mac (Experiment callNotesLab), null, wenn das Experiment aus ist
   callNotes?(): { list(): CallNoteInfo[]; get(id: string): CallNote | null } | null
   now?(): number
@@ -438,23 +442,48 @@ function extFor(type: string): string {
 
 // Datei lokal ablegen und so zurückgeben, wie der Agent sie am besten liest: Text direkt, Bilder als
 // Bild, alles andere als Pfad.
-async function fileResult(deps: ToolDeps, rawName: string, contentType: string, data: Uint8Array, extra: Record<string, unknown> = {}): Promise<ToolResult> {
+async function fileResult(deps: ToolDeps, rawName: string, contentType: string, body: FileBody, extra: Record<string, unknown> = {}): Promise<ToolResult> {
   const type = contentType.split(';')[0].trim().toLowerCase() || 'application/octet-stream'
   let name = rawName.replace(/[/\\:]/g, '_')
   if (!/\.[a-z0-9]{1,6}$/i.test(name)) name += extFor(type)
-  const path = await deps.saveFile(name, data)
-  const info = { name, ...extra, type, size: data.byteLength, saved_to: path }
-  if (type.startsWith('image/') && type !== 'image/svg+xml' && data.byteLength <= MAX_INLINE_IMAGE) {
+  // Ein Strom geht direkt in die Datei. Nebenbei zählt er die Bytes und behält den Anfang für Bild und Text.
+  let size = 0
+  let head: Uint8Array = new Uint8Array()
+  let path: string
+  if (body instanceof Uint8Array) {
+    path = await deps.saveFile(name, body)
+    size = body.byteLength
+    head = body
+  } else {
+    const chunks: Uint8Array[] = []
+    let kept = 0
+    const counted = async function* () {
+      for await (const chunk of body) {
+        size += chunk.byteLength
+        if (kept <= MAX_INLINE_IMAGE) {
+          chunks.push(chunk)
+          kept += chunk.byteLength
+        }
+        yield chunk
+      }
+    }
+    path = await deps.saveFile(name, counted())
+    head = Buffer.concat(chunks)
+  }
+  const info = { name, ...extra, type, size, saved_to: path }
+  if (type.startsWith('image/') && type !== 'image/svg+xml' && size <= MAX_INLINE_IMAGE) {
     return {
       content: [
         { type: 'text', text: JSON.stringify(info) },
-        { type: 'image', data: Buffer.from(data).toString('base64'), mimeType: type }
+        { type: 'image', data: Buffer.from(head).toString('base64'), mimeType: type }
       ]
     }
   }
   if (isText(type, name)) {
-    const text = new TextDecoder('utf-8').decode(data)
-    return { content: [{ type: 'text', text: JSON.stringify({ ...info, text: clip(text, MAX_INLINE_TEXT) }) }] }
+    const text = new TextDecoder('utf-8').decode(head)
+    // Vom Strom liegt nur der Anfang im Speicher (über 4 MB), das sind weit mehr als MAX_INLINE_TEXT Zeichen
+    const shown = head.byteLength < size ? `${text.slice(0, MAX_INLINE_TEXT)} … [gekürzt, die ganze Datei liegt unter saved_to]` : clip(text, MAX_INLINE_TEXT)
+    return { content: [{ type: 'text', text: JSON.stringify({ ...info, text: shown }) }] }
   }
   return { content: [{ type: 'text', text: JSON.stringify({ ...info, note: 'Binärdatei. Den Inhalt unter saved_to mit einem passenden Werkzeug lesen.' }) }] }
 }

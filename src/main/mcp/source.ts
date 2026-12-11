@@ -6,11 +6,12 @@ import type { AccountService } from '../account'
 import { mapCallLog, mapChatsvcMessage } from '../engine/parse'
 import { isAmsView, isChatMessagesPage } from '../engine/hosts'
 import { mailHtmlToText } from '../engine/mail'
-import { driveItemAddress } from '../engine/drive'
+import { driveItemAddress, presignedStream } from '../engine/drive'
 import { isDriveUrl } from '@shared/drive-links'
-import { ToolError, type McpAccount, type Page } from './tools'
+import { ToolError, type Download, type McpAccount, type Page } from './tools'
 import type { CallLogEntry, Message } from '@shared/types'
 
+// Bilder aus Teams-Nachrichten kommen ganz in den Speicher
 const MAX_DOWNLOAD = 50 * 1024 * 1024
 
 // Ältere Seiten holt nur eine Nachrichtenseite des Chat-Dienstes, sonst gingen die Tokens an
@@ -44,7 +45,7 @@ async function readBody(res: Response): Promise<Uint8Array> {
   return buf
 }
 
-async function download(acct: AccountService, url: string): Promise<{ data: Uint8Array; contentType: string }> {
+async function download(acct: AccountService, url: string): Promise<Download> {
   let u: URL
   try {
     u = new URL(url)
@@ -70,11 +71,13 @@ async function download(acct: AccountService, url: string): Promise<{ data: Uint
     }
     const link = item?.['@microsoft.graph.downloadUrl']
     if (typeof link !== 'string' || !link.startsWith('https://')) throw new ToolError('Graph liefert keine Download-Adresse für diese Datei')
-    if (Number(item?.size) > MAX_DOWNLOAD) throw new ToolError(`Datei ist größer als ${MAX_DOWNLOAD / 1024 / 1024} MB`)
-    // Globales fetch statt der Sitzung der Web-App: keine Tokens, keine Cookies
-    const res = await fetch(link)
-    if (!res.ok) throw new ToolError(`Datei nicht abrufbar (HTTP ${res.status})`)
-    return { data: await readBody(res), contentType: item?.file?.mimeType || res.headers.get('content-type') || 'application/octet-stream' }
+    // Ohne Tokens und Cookies. Der Inhalt geht als Strom direkt in die Datei, deshalb ohne Größengrenze.
+    try {
+      return { data: await presignedStream(link), contentType: item?.file?.mimeType || 'application/octet-stream' }
+    } catch (e) {
+      const status = (e as { status?: number }).status
+      throw new ToolError(`Datei nicht abrufbar (${status ? `HTTP ${status}` : (e as Error).message})`)
+    }
   }
 
   if (isAmsView(url)) {

@@ -2,6 +2,7 @@
 // Alles läuft über Graph mit dem eigenen Token (Files.ReadWrite.All, Sites.ReadWrite.All). Der Token geht
 // nie an *.sharepoint.com: Downloads nehmen die vorsignierte Adresse aus Graph, ohne Token und Cookies.
 // Ohne Electron-Abhängigkeit, damit die Tests die Datei direkt laden können.
+import { Readable } from 'node:stream'
 import type { DriveEntry, DriveFolder, DriveLocation, DrivePage, DrivePreviewKind, DrivePreviewNone, DriveRef, DriveSource, DriveSources } from '@shared/types'
 import { t } from '@shared/i18n'
 import { fileNameFromUrl, isDriveUrl } from '@shared/drive-links'
@@ -327,20 +328,29 @@ export async function driveSources(graph: GraphRequest): Promise<DriveSources> {
   return out
 }
 
-type DriveFile = { name: string; contentType?: string; data: Uint8Array }
+type DriveFile<B = Uint8Array> = { name: string; contentType?: string; data: B }
 
 // Datei laden: Graph nennt die vorsignierte Adresse, fetchBytes lädt sie ohne Token und Cookies
 export async function downloadDriveItem(graph: GraphRequest, fetchBytes: (url: string) => Promise<Uint8Array>, file: DriveRef): Promise<DriveFile> {
   return originalFile(await graph(driveItemAddress(file)), fetchBytes)
 }
 
-async function originalFile(item: any, fetchBytes: (url: string) => Promise<Uint8Array>): Promise<DriveFile> {
+// Vorsignierte Adresse in SharePoint als Strom: globales fetch statt der Sitzung, ohne Token und Cookies
+export async function presignedStream(url: string): Promise<AsyncIterable<Uint8Array>> {
+  const res = await fetch(url)
+  if (!res.ok || !res.body) throw Object.assign(new Error(t('Die Datei ließ sich nicht laden (HTTP {status}).', { status: res.status })), { status: res.status })
+  return Readable.fromWeb(res.body as never)
+}
+
+// max: größte Datei, die fetchBody laden darf. Der MCP-Server schreibt den Strom direkt in eine Datei und
+// braucht keine Grenze.
+async function originalFile<B>(item: any, fetchBody: (url: string) => Promise<B>, max = MAX_DOWNLOAD): Promise<DriveFile<B>> {
   if (item?.folder) throw new Error(t('Ordner lassen sich nicht herunterladen'))
   if (item?.package) throw new Error(t('Notizbücher lassen sich nur im Browser öffnen'))
-  if (Number(item?.size) > MAX_DOWNLOAD) throw new Error(t('Die Datei ist größer als {mb} MB. Öffne sie im Browser.', { mb: MAX_DOWNLOAD / 1024 / 1024 }))
+  if (Number(item?.size) > max) throw new Error(t('Die Datei ist größer als {mb} MB. Öffne sie im Browser.', { mb: max / 1024 / 1024 }))
   const link = item?.['@microsoft.graph.downloadUrl']
   if (typeof link !== 'string' || !link.startsWith('https://')) throw new Error(t('OneDrive hat keine Download-Adresse geliefert'))
-  const data = await fetchBytes(link)
+  const data = await fetchBody(link)
   return { name: typeof item?.name === 'string' ? item.name : t('Datei'), contentType: item?.file?.mimeType, data }
 }
 
@@ -355,14 +365,15 @@ export type ReadFormat = 'auto' | 'original' | 'pdf'
 // Datei für den Agenten: im Original oder von Graph in PDF umgewandelt (content?format=pdf). locate liest
 // die Weiterleitung auf die vorsignierte Adresse, ohne ihr mit dem Token zu folgen. Scheitert die
 // Umwandlung bei „auto“, kommt das Original.
-export async function readDriveItem(
+export async function readDriveItem<B>(
   graph: GraphRequest,
-  fetchBytes: (url: string) => Promise<Uint8Array>,
+  fetchBody: (url: string) => Promise<B>,
   locate: (url: string) => Promise<string>,
   driveId: string,
   itemId: string,
-  format: ReadFormat
-): Promise<DriveFile & { convertedFrom?: string }> {
+  format: ReadFormat,
+  max = MAX_DOWNLOAD
+): Promise<DriveFile<B> & { convertedFrom?: string }> {
   const item = await graph(itemUrl(driveId, itemId))
   const name = typeof item?.name === 'string' ? item.name : t('Datei')
   const dot = name.lastIndexOf('.')
@@ -372,13 +383,13 @@ export async function readDriveItem(
     try {
       const link = await locate(`${itemUrl(driveId, itemId)}/content?format=pdf`)
       if (!link.startsWith('https://')) throw new Error(t('OneDrive hat keine Download-Adresse geliefert'))
-      return { name: `${name.slice(0, dot)}.pdf`, contentType: 'application/pdf', data: await fetchBytes(link), convertedFrom: name }
+      return { name: `${name.slice(0, dot)}.pdf`, contentType: 'application/pdf', data: await fetchBody(link), convertedFrom: name }
     } catch (e) {
       const status = (e as { status?: number })?.status
       if (format === 'pdf' || status === 401 || status === 403 || status === 404 || status === 429 || status === 503) throw e
     }
   }
-  return originalFile(item, fetchBytes)
+  return originalFile(item, fetchBody, max)
 }
 
 // ---------- Vorschau in der App ----------

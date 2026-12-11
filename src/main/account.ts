@@ -7,7 +7,7 @@ import { chromeUserAgent, Engine, engineSession } from './engine/engine'
 import { TeamsApi, ApiError, clientMessageId } from './engine/api'
 import { amsImageIds, replaceInlineImages } from './engine/ams'
 import { channelFilesTarget, chatFilesTarget, filesEntry, inviteMembers, inviteRecipients, uploadDriveFile, type UploadTarget } from './engine/chat-files'
-import { createFolder, downloadDriveItem, driveSources, listDrive, MAX_DOWNLOAD, PartialUpload, previewDriveItem, readDriveItem, uploadToFolder, type LoadedPreview, type ReadFormat } from './engine/drive'
+import { createFolder, downloadDriveItem, driveSources, listDrive, MAX_DOWNLOAD, PartialUpload, presignedStream, previewDriveItem, readDriveItem, uploadToFolder, type LoadedPreview, type ReadFormat } from './engine/drive'
 import { inlineToLoad, Limiter, MailImageStore, type ImageEntry } from './engine/mail-images'
 import { contentId, conversationMails, draftPatch, draftTemplate, isTeamsItem, mapAttachment, mapFolder, mapMessage, mapReactions, mapReply, REACTION_GAP_MS, reactionSettled, mapSummary, markReplied, MAX_ATTACHMENT_BYTES, newDraftBody, replyDraftBody, sortFolders, splitThread, WELL_KNOWN, type MailQuery } from './engine/mail'
 import { mailSignatures, parseSignatureBodies, parseSignatureList, signatureBodiesUrl, signatureListUrl } from './engine/outlook-signatures'
@@ -2084,11 +2084,12 @@ export class AccountService extends EventEmitter<AccountEvents> {
     }
   }
 
-  // Für den MCP-Server: Original oder PDF (siehe readDriveItem)
-  async readDriveFile(driveId: string, itemId: string, format: ReadFormat): Promise<{ name: string; contentType?: string; data: Uint8Array; convertedFrom?: string }> {
+  // Für den MCP-Server: Original oder PDF (siehe readDriveItem). Der Inhalt kommt als Strom, den
+  // saveMcpFile direkt in eine Datei schreibt, deshalb ohne Größengrenze.
+  async readDriveFile(driveId: string, itemId: string, format: ReadFormat): Promise<{ name: string; contentType?: string; data: AsyncIterable<Uint8Array>; convertedFrom?: string }> {
     const graph = this.driveGraph()
     try {
-      return await readDriveItem(graph, (url) => this.presignedBytes(url), (url) => this.graphRedirect(url), driveId, itemId, format)
+      return await readDriveItem(graph, presignedStream, (url) => this.graphRedirect(url), driveId, itemId, format, Infinity)
     } catch (e) {
       throw this.driveError(e)
     }
