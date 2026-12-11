@@ -1,6 +1,7 @@
 import DOMPurify from 'dompurify'
 import { t, tn } from '@shared/i18n'
 import type { MailFile, MailMessage, MailThreadFiles } from '@shared/types'
+import { splitLinks } from '@shared/meeting-links'
 import { darkColor, darkCss, lightColor, lightCss } from './mail-dark'
 import { bodyStart, findHeaders, findSignatures, isMe, parseMailDate, partStarts, shortDate, threadParts, type OpenPart, type Person, type SigLine, type SigRange, type ThreadPart } from './mail-signature'
 import { matchThreadFiles, type QuotedPart } from './thread-files'
@@ -512,6 +513,29 @@ const foldCss = (dark: boolean) => {
   return `details.plenum-sig{margin:4px 0 10px}details.plenum-sig>summary{display:inline-block;list-style:none;cursor:pointer;font-size:12px;color:${fg};padding:1px 9px;border:1px solid ${line};border-radius:10px;user-select:none}details.plenum-sig>summary::-webkit-details-marker,details.plenum-head>summary::-webkit-details-marker{display:none}details>summary .plenum-open,details[open]>summary .plenum-closed{display:none}details[open]>summary .plenum-open{display:inline}details.plenum-sig[open]>summary{margin-bottom:6px}details.plenum-head{margin:12px 0 6px}details.plenum-head>summary{list-style:none;cursor:pointer;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,sans-serif;font-size:12px;font-weight:600;color:${fg};user-select:none}details.plenum-head>summary::before{content:"▸ "}details.plenum-head[open]>summary::before{content:"▾ "}details.plenum-head[open]>summary{margin-bottom:4px}`
 }
 
+// Adressen, die nur als Text in der Mail stehen (Textmails, viele Signaturen), klickbar machen wie Outlook
+function linkify(root: HTMLElement): void {
+  const doc = root.ownerDocument
+  const walk = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  const found: Text[] = []
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (/https?:\/\//.test((n as Text).data) && !n.parentElement?.closest('a')) found.push(n as Text)
+  }
+  for (const node of found) {
+    const parts = splitLinks(node.data)
+    if (!parts.some((p) => p.url)) continue
+    node.replaceWith(
+      ...parts.map(({ text, url }) => {
+        if (!url) return text
+        const a = doc.createElement('a')
+        a.setAttribute('href', url)
+        a.textContent = text
+        return a
+      })
+    )
+  }
+}
+
 // Bereinigtes DOM der Mail: Bilder aufgelöst oder blockiert, Links in neuem Fenster, Farben fürs dunkle
 // Theme umgerechnet. head: <style>-Blöcke der Mail.
 export type MailInput = Pick<MailMessage, 'body' | 'bodyType' | 'inlineImages'> & Partial<Pick<MailMessage, 'from' | 'accountId' | 'id'>>
@@ -571,10 +595,6 @@ function mailRoot(m: MailInput, remote: boolean, dark: boolean): { root: HTMLEle
         blocked++
       }
     }
-    for (const a of html.querySelectorAll('a[href]')) {
-      a.setAttribute('target', '_blank')
-      a.setAttribute('rel', 'noopener noreferrer')
-    }
     if (dark) {
       for (const el of html.querySelectorAll('[style]')) el.setAttribute('style', darkCss(el.getAttribute('style') ?? ''))
       for (const el of html.querySelectorAll('style')) el.textContent = darkCss(el.textContent ?? '')
@@ -588,6 +608,11 @@ function mailRoot(m: MailInput, remote: boolean, dark: boolean): { root: HTMLEle
     head = [...html.querySelectorAll('style')].map((s) => s.outerHTML).join('')
     html.querySelectorAll('style').forEach((s) => s.remove())
     root = html.querySelector('body') ?? html
+  }
+  linkify(root)
+  for (const a of root.querySelectorAll('a[href]')) {
+    a.setAttribute('target', '_blank')
+    a.setAttribute('rel', 'noopener noreferrer')
   }
   return { root, head, blocked }
 }
