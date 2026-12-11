@@ -6,7 +6,7 @@
 // Die Videos gehen über die Medienbrücke an das Anruffenster und die Pop-outs: je Empfänger eine
 // lokale WebRTC-Verbindung, auf der dieses Fenster die gewünschten Tracks sendet.
 import { acceptsChannelId, MAIN_CHANNEL_LABEL, MAIN_CHANNEL_OPTIONS, MediaControl } from '@shared/calling/media-control'
-import { cameraConstraints, micConstraints, SHARE_CONSTRAINTS, shareDirection } from '@shared/calling/capture'
+import { answerDirection, cameraConstraints, micConstraints, SHARE_CONSTRAINTS, shareDirection } from '@shared/calling/capture'
 import { LevelHold } from '@shared/calling/speaking'
 import { decodeBotData } from '@shared/calling/transcript'
 import { mungeLocal, videoCodecPreferences } from '@shared/calling/sdp-ngc'
@@ -441,6 +441,10 @@ class CallMedia {
     if (pc.signalingState === 'have-local-offer') await pc.setLocalDescription({ type: 'rollback' })
     await pc.setRemoteDescription({ type: 'offer', sdp })
     this.bindRemoteSlots(media)
+    for (const s of this.slots) {
+      const offered = media.find((m) => m.mid === s.transceiver.mid)
+      if (offered && !offered.disabled) s.transceiver.direction = answerDirection(s.transceiver.direction, offered.direction)
+    }
     // Wie Teams (PluginlessDataChannel): Bietet die Gegenseite einen Datenkanal an, öffnen wir main-channel selbst.
     // Der Medienserver öffnet keinen. Als DTLS-Client bekommt unserer eine gerade ID.
     if (!this.dc && media.some((m) => m.kind === 'application' && !m.disabled && m.direction !== 'inactive')) {

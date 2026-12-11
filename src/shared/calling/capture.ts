@@ -31,3 +31,11 @@ export function shareDirection(sharing: boolean, receivedBefore: boolean): RTCRt
   if (sharing) return 'sendonly'
   return receivedBefore ? 'recvonly' : 'inactive'
 }
+
+// Richtung einer m-Zeile, bevor Plenum ein neues Angebot der Gegenseite beantwortet. Im eigenen 1:1-Angebot sind
+// Video und Freigabe inaktiv. Schaltet die Gegenseite später Kamera oder Freigabe ein, sendet ihr Angebot auf der
+// Zeile, und ein inaktiver Transceiver würde inaktiv antworten: kein Bild. Dann empfängt die Zeile. Eine eigene
+// Freigabe bleibt sendonly (shareDirection).
+export function answerDirection(current: RTCRtpTransceiverDirection, offered: string): RTCRtpTransceiverDirection {
+  return current === 'inactive' && /send/.test(offered) ? 'recvonly' : current
+}
