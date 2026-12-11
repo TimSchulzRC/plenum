@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cameraConstraints, micConstraints, shareDirection } from '../src/shared/calling/capture.ts'
+import { answerDirection, cameraConstraints, micConstraints, shareDirection } from '../src/shared/calling/capture.ts'
 
 test('Mikrofon: gewähltes Gerät und Rauschunterdrückung mit exact, sonst nimmt Chromium die offene Quelle', () => {
   const [first, ...rest] = micConstraints('mic-2', false, false)
@@ -37,4 +37,13 @@ test('Freigabe sendet nur, auch in Besprechungen, wo die Zeile vorher empfängt 
   assert.equal(shareDirection(true, false), 'sendonly')
   assert.equal(shareDirection(false, true), 'recvonly', 'nach dem Teilen wieder fremde Freigaben empfangen')
   assert.equal(shareDirection(false, false), 'inactive')
+})
+
+test('Freigabe oder Kamera der Gegenseite kommt an, auch wenn die Zeile im eigenen Angebot inaktiv war', () => {
+  assert.equal(answerDirection('inactive', 'sendonly'), 'recvonly', 'Gegenseite teilt im selbst begonnenen 1:1-Anruf')
+  assert.equal(answerDirection('inactive', 'sendrecv'), 'recvonly')
+  assert.equal(answerDirection('inactive', 'recvonly'), 'inactive', 'Gegenseite sendet nichts')
+  assert.equal(answerDirection('inactive', 'inactive'), 'inactive')
+  assert.equal(answerDirection('sendonly', 'sendrecv'), 'sendonly', 'eigene Freigabe bleibt sendonly')
+  assert.equal(answerDirection('sendrecv', 'sendonly'), 'sendrecv')
 })
