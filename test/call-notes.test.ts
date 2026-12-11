@@ -522,7 +522,8 @@ test('Mitschrift: Löschen scheitert, die Mitschrift bleibt (auch nach einem Neu
   const json = readFileSync(join(dir, id, 'note.json'))
   rmSync(join(dir, id, 'note.json'))
   writeFileSync(join(dir, id, 'note.json'), json)
-  assert.throws(() => notes.delete(id), /EACCES|EPERM/)
+  // macOS meldet hier ENOTEMPTY statt EACCES
+  assert.throws(() => notes.delete(id), /EACCES|EPERM|ENOTEMPTY/)
   assert.ok(existsSync(join(dir, id, 'note.json')))
   const restarted = new CallNotes({ dir, helper: fakeHelper(), locale: () => 'de-DE', changed: () => {}, log: quiet })
   assert.deepEqual(
