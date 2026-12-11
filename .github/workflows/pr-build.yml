@@ -1,17 +1,24 @@
 name: PR-Build
 
-# Baut zu jedem Pull Request „Plenum (dev)“ für Apple Silicon und als AppImage für Linux (x64)
-# und schreibt die Download-Links als Kommentar in den Pull Request. Der Build ist die Dev-Ausgabe: eigene
-# Bundle-ID, Dev-Icon, Datenordner von `pnpm run dev`, keine Updates. Er stört Stable und
-# Nightly also nicht, und Anmeldungen aus Dev bleiben über neue Builds hinweg erhalten.
+# Baut zu jedem Pull Request „Plenum (dev)“ als AppImage für Linux (x64) und, wenn der Pull
+# Request das Label „mac-build“ hat, für Apple Silicon. Die Download-Links schreibt er als
+# Kommentar in den Pull Request. GitHub hat zu wenige Mac-Runner: Ein Mac-Build wartet oft 5 bis
+# 15 Minuten auf einen Runner oder bricht ohne einen ausgeführten Schritt ab. Darum baut der
+# Mac-Build nur dort, wo jemand die App auf dem Mac testen will.
+#
+# Der Build ist die Dev-Ausgabe: eigene Bundle-ID, Dev-Icon, Datenordner von `pnpm run dev`,
+# keine Updates. Er stört Stable und Nightly also nicht, und Anmeldungen aus Dev bleiben über
+# neue Builds hinweg erhalten.
 # Details: docs/releasing.md
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled]
 
+# Ein anderes Label startet einen Lauf, der nichts baut. Er bekommt eine eigene Gruppe, sonst
+# bricht er einen laufenden Build ab.
 concurrency:
-  group: pr-build-${{ github.event.pull_request.number }}
+  group: pr-build-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && github.event.label.name != 'mac-build' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -20,6 +27,7 @@ permissions:
 jobs:
   build:
     name: Dev-Build für macOS
+    if: contains(github.event.pull_request.labels.*.name, 'mac-build') && (github.event.action != 'labeled' || github.event.label.name == 'mac-build')
     runs-on: macos-latest
     timeout-minutes: 30
     outputs:
@@ -87,6 +95,7 @@ jobs:
 
   build-linux:
     name: Dev-Build für Linux
+    if: github.event.action != 'labeled' || github.event.label.name == 'mac-build'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -136,8 +145,11 @@ jobs:
   comment:
     name: Download-Links in den Pull Request
     needs: [build, build-linux]
-    # Pull Requests aus Forks und von Dependabot bekommen kein Token mit Schreibrecht.
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    # Pull Requests aus Forks und von Dependabot bekommen kein Token mit Schreibrecht. Ohne das
+    # Label „mac-build“ ist der Mac-Build übersprungen, der Kommentar kommt trotzdem.
+    if: >-
+      !cancelled() && needs.build-linux.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.build.result)
+      && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -161,17 +173,21 @@ jobs:
             echo "$marker"
             echo "### Dev-Build zum Testen"
             echo
-            echo "**Mac:** [$FILE herunterladen]($URL) (Apple Silicon, Stand \`${SHA:0:12}\`, Version \`$VERSION\`)"
-            echo
-            echo "Der Build läuft als „Plenum (dev)“ mit Dev-Icon, eigener Bundle-ID und den Daten aus \`~/Library/Application Support/Plenum (dev)\`. Stable und Nightly bleiben unberührt, Anmeldungen aus Dev bleiben erhalten. Er sucht keine Updates, jeder neue Push an diesem Pull Request ersetzt den Link hier."
-            echo
-            echo "1. „Plenum (dev)“ beenden, falls sie läuft (auch \`pnpm run dev\`). Eine alte „Teams Everywhere (dev)“ beenden und löschen, sie heißt jetzt „Plenum (dev)“."
-            echo "2. ZIP laden, entpacken und die App in den Ordner Programme ziehen, die alte ersetzen."
-            echo "3. Die App ist nicht notarisiert. Vor dem Start einmal im Terminal ausführen:"
-            echo
-            echo '   ```sh'
-            echo "   xattr -dr com.apple.quarantine \"$app\""
-            echo '   ```'
+            if [[ -z "$FILE" ]]; then
+              echo "**Mac:** Kein Build. Mit dem Label \`mac-build\` baut dieser Workflow ihn gleich und bei jedem weiteren Push."
+            else
+              echo "**Mac:** [$FILE herunterladen]($URL) (Apple Silicon, Stand \`${SHA:0:12}\`, Version \`$VERSION\`)"
+              echo
+              echo "Der Build läuft als „Plenum (dev)“ mit Dev-Icon, eigener Bundle-ID und den Daten aus \`~/Library/Application Support/Plenum (dev)\`. Stable und Nightly bleiben unberührt, Anmeldungen aus Dev bleiben erhalten. Er sucht keine Updates, jeder neue Push an diesem Pull Request ersetzt den Link hier."
+              echo
+              echo "1. „Plenum (dev)“ beenden, falls sie läuft (auch \`pnpm run dev\`). Eine alte „Teams Everywhere (dev)“ beenden und löschen, sie heißt jetzt „Plenum (dev)“."
+              echo "2. ZIP laden, entpacken und die App in den Ordner Programme ziehen, die alte ersetzen."
+              echo "3. Die App ist nicht notarisiert. Vor dem Start einmal im Terminal ausführen:"
+              echo
+              echo '   ```sh'
+              echo "   xattr -dr com.apple.quarantine \"$app\""
+              echo '   ```'
+            fi
             echo
             echo
             echo "**Linux:** [$LINUX_FILE herunterladen]($LINUX_URL) (x64). Mit \`chmod +x\` ausführbar machen und starten. Daten liegen in \`~/.config/Plenum (dev)\`, Updates sucht auch dieser Build nicht."

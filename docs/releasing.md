@@ -61,7 +61,7 @@ Für Minor- und Major-Sprünge erhöhst du die Version in `package.json` schon v
 
 ## PR-Builds
 
-Zu jedem Pull Request baut [.github/workflows/pr-build.yml](../.github/workflows/pr-build.yml) die App für Apple Silicon und als AppImage für Linux (x64) und schreibt einen Kommentar mit beiden Download-Links in den Pull Request. Vor dem Hochladen startet `scripts/linux-smoke.sh` die AppImage unter Xvfb und wartet auf das Hauptfenster. Jeder neue Push ersetzt Build und Link im selben Kommentar. Die ZIP liegt 14 Tage als Artefakt am Workflow-Lauf, der Link braucht eine Anmeldung bei GitHub.
+Zu jedem Pull Request baut [.github/workflows/pr-build.yml](../.github/workflows/pr-build.yml) die App als AppImage für Linux (x64) und schreibt einen Kommentar mit den Download-Links in den Pull Request. Für Apple Silicon baut er sie nur, wenn der Pull Request das Label `mac-build` hat: sofort beim Setzen und danach bei jedem Push. GitHub hat zu wenige Mac-Runner, ein Mac-Build wartet oft 5 bis 15 Minuten auf einen Runner oder bricht ohne einen ausgeführten Schritt ab („The job was not acquired by Runner of type hosted even after multiple attempts“). Das Label gehört deshalb nur an Pull Requests, die jemand auf dem Mac testen will, und erst dann, wenn der Stand dafür fertig ist. Vor dem Hochladen startet `scripts/linux-smoke.sh` die AppImage unter Xvfb und wartet auf das Hauptfenster. Jeder neue Push ersetzt Build und Link im selben Kommentar. Die ZIP liegt 14 Tage als Artefakt am Workflow-Lauf, der Link braucht eine Anmeldung bei GitHub.
 
 Ein PR-Build ist die Dev-Ausgabe, kein Release:
 
