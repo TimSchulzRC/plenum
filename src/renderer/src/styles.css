@@ -2623,6 +2623,9 @@ button {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+.forward-preview-body p {
+  margin: 0;
+}
 .forward-preview-body img {
   max-width: 100%;
   height: auto;

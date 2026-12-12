@@ -45,7 +45,8 @@ function ForwardForm({ accountId, msg, onClose }: { accountId: string; msg: Mess
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const [listOpen, setListOpen] = useState(false)
+  // Beim Öffnen zeigt die Liste gleich die letzten Chats
+  const [listOpen, setListOpen] = useState(true)
   const inputRef = useRef<HTMLInputElement>(null)
 
   // Verzeichnissuche ab zwei Zeichen, eine überholte Antwort verwerfen
@@ -123,10 +124,13 @@ function ForwardForm({ accountId, msg, onClose }: { accountId: string; msg: Mess
 
   useEffect(() => setActive(0), [q])
 
+  // Nach der Auswahl geht die Liste zu, sonst verdeckt sie das Textfeld darunter. Tippen, Klicken oder
+  // Pfeil nach unten öffnet sie wieder.
   const pick = (p: Pick) => {
     setPicked((x) => [...x, p])
     setQ('')
     setActive(0)
+    setListOpen(false)
     inputRef.current?.focus()
   }
 
@@ -180,7 +184,7 @@ function ForwardForm({ accountId, msg, onClose }: { accountId: string; msg: Mess
                   disabled={busy}
                   aria-label={t('Chat, Kanal oder Person suchen')}
                   placeholder={picked.length ? '' : t('Chat, Kanal oder Person suchen')}
-                  onFocus={() => setListOpen(true)}
+                  onClick={() => setListOpen(true)}
                   onBlur={() => setListOpen(false)}
                   onChange={(e) => {
                     setQ(e.target.value)
@@ -189,13 +193,20 @@ function ForwardForm({ accountId, msg, onClose }: { accountId: string; msg: Mess
                   onKeyDown={(e) => {
                     if (e.key === 'ArrowDown') {
                       e.preventDefault()
-                      setActive(Math.min(active + 1, results.length - 1))
+                      if (!listOpen) setListOpen(true)
+                      else setActive(Math.min(active + 1, results.length - 1))
+                    }
+                    if (e.key === 'Escape' && listOpen) {
+                      // Nur die Liste schließen, nicht den Dialog
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setListOpen(false)
                     }
                     if (e.key === 'ArrowUp') {
                       e.preventDefault()
                       setActive(Math.max(active - 1, 0))
                     }
-                    if (e.key === 'Enter' && results[active]) {
+                    if (e.key === 'Enter' && listOpen && results[active]) {
                       e.preventDefault()
                       pick(results[active])
                     }
