@@ -137,7 +137,7 @@ function ForwardForm({ accountId, msg, onClose }: { accountId: string; msg: Mess
     if (!list || !row) return
     if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop
     else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight
-  }, [active, listOpen])
+  }, [active, listOpen, results])
 
   // Nach der Auswahl geht die Liste zu, sonst verdeckt sie das Textfeld darunter. Tippen, Klicken oder
   // Pfeil nach unten öffnet sie wieder.
