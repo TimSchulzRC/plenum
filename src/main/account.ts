@@ -1379,6 +1379,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
   private toMessage(raw: any): Message {
     const msg = mapChatsvcMessage(raw, this.record.mri ?? '', this.names)
     if (msg.isMine) this.rememberEditProps(msg.conversationId, msg.id, editProperties(raw.properties))
+    // Weitergeleitet: Vom ursprünglichen Absender steht nur die MRI dabei, den Namen nachladen (Chat, Kanal, Thread)
+    if (msg.forwarded && !msg.forwarded.fromName) this.queuePeople([msg.forwarded.from])
     return msg
   }
 
@@ -1405,8 +1407,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     }
     const back = res?._metadata?.backwardLink
     if (back && msgs.length) this.olderLinks.set(conversationId, Math.min(...msgs.map((m) => m.time)), back)
-    // Bei weitergeleiteten Nachrichten auch den ursprünglichen Absender, sein Name steht nur als MRI dabei
-    const unknown = [...new Set(msgs.flatMap((m) => [m.from, m.forwarded?.from ?? '']).filter((f) => f && !this.people.has(f)))]
+    const unknown = [...new Set(msgs.map((m) => m.from).filter((f) => f && !this.people.has(f)))]
     if (unknown.length) this.queuePeople(unknown)
     for (const m of msgs) {
       if (m.from && m.fromName && !this.people.has(m.from)) this.people.set(m.from, { mri: m.from, displayName: m.fromName })

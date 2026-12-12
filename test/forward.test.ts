@@ -41,7 +41,7 @@ test('originalMessageContext als Objekt oder JSON-Text', () => {
     threadType: 'chat',
     messageType: 'RichText/Html'
   }
-  const want = { from: '8:orgid:a', time: Date.parse('2026-12-10T09:30:00.000Z'), messageId: '1796397469671', threadId: '19:quelle@thread.v2' }
+  const want = { from: '8:orgid:a', time: Date.parse('2026-12-10T09:30:00.000Z') }
   assert.deepEqual(parseForwardContext(ctx), want)
   assert.deepEqual(parseForwardContext(JSON.stringify(ctx)), want)
   assert.equal(parseForwardContext('kein json'), undefined)

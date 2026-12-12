@@ -40,7 +40,9 @@ function ForwardForm({ accountId, msg, onClose }: { accountId: string; msg: Mess
   const snapshot = useStore((s) => s.snapshots[accountId])
   const [picked, setPicked] = useState<Pick[]>([])
   const [q, setQ] = useState('')
-  const [people, setPeople] = useState<Person[]>([])
+  // Treffer der Verzeichnissuche mit der Eingabe, zu der sie gehören: Ältere zeigt die Liste nicht mehr,
+  // sonst wählte Enter nach schnellem Weitertippen noch die vorige Person
+  const [found, setFound] = useState<{ q: string; people: Person[] }>({ q: '', people: [] })
   const [active, setActive] = useState(0)
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
@@ -51,16 +53,13 @@ function ForwardForm({ accountId, msg, onClose }: { accountId: string; msg: Mess
 
   // Verzeichnissuche ab zwei Zeichen, eine überholte Antwort verwerfen
   useEffect(() => {
-    if (q.trim().length < 2) {
-      setPeople([])
-      return
-    }
+    if (q.trim().length < 2) return
     let alive = true
     const timer = setTimeout(
       () =>
         void api
           .searchPeople(accountId, q)
-          .then((r) => alive && setPeople(r))
+          .then((r) => alive && setFound({ q, people: r }))
           .catch(() => undefined),
       220
     )
@@ -104,8 +103,10 @@ function ForwardForm({ accountId, msg, onClose }: { accountId: string; msg: Mess
         }
       }
     }
-    const list = out.slice(0, MAX_RESULTS)
+    // Ohne Eingabe nur die letzten Chats, mit Eingabe alle Treffer (die Liste scrollt)
+    const list = needle ? out : out.slice(0, MAX_RESULTS)
     // Personen ohne vorhandenen 1:1-Chat dahinter, mit Chat zeigt die Liste schon den Chat
+    const people = found.q === q && q.trim().length >= 2 ? found.people : []
     for (const p of people) {
       if (p.mri === snapshot.me?.mri) continue
       const one = snapshot.chats.find((c) => c.kind === 'oneOnOne' && c.members.length === 1 && c.members[0] === p.mri)
@@ -120,7 +121,7 @@ function ForwardForm({ accountId, msg, onClose }: { accountId: string; msg: Mess
       })
     }
     return list
-  }, [snapshot, q, picked, people])
+  }, [snapshot, q, picked, found])
 
   useEffect(() => setActive(0), [q])
 

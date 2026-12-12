@@ -46,15 +46,9 @@ export function forwardError(res: unknown): string | undefined {
   return undefined
 }
 
-// Weitergeleitete Nachricht beim Lesen: properties.originalMessageContext kommt als Objekt oder JSON-Text
-export interface ForwardContext {
-  from: string
-  time?: number
-  messageId?: string
-  threadId?: string
-}
-
-export function parseForwardContext(v: unknown): ForwardContext | undefined {
+// Weitergeleitete Nachricht beim Lesen: properties.originalMessageContext kommt als Objekt oder JSON-Text.
+// Gebraucht werden Absender und Zeit für den Kopf des Zitats.
+export function parseForwardContext(v: unknown): { from: string; time?: number } | undefined {
   let o: any = v
   if (typeof v === 'string') {
     try {
@@ -65,10 +59,5 @@ export function parseForwardContext(v: unknown): ForwardContext | undefined {
   }
   if (!o || typeof o !== 'object' || typeof o.originalSender !== 'string') return undefined
   const time = o.originalSentTime ? Date.parse(String(o.originalSentTime)) || Number(o.originalSentTime) || undefined : undefined
-  return {
-    from: o.originalSender,
-    ...(time ? { time } : {}),
-    ...(o.messageId != null ? { messageId: String(o.messageId) } : {}),
-    ...(o.originalThreadId ? { threadId: String(o.originalThreadId) } : {})
-  }
+  return { from: o.originalSender, ...(time ? { time } : {}) }
 }

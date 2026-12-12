@@ -11,8 +11,9 @@ export interface OutgoingMentions {
 }
 
 // Teams ersetzt beim Bearbeiten (PUT) alle properties. Die Web-App schickt deshalb diese mit,
-// sonst gehen z. B. Wichtigkeit, Betreff oder Dateien der Nachricht verloren.
-const EDIT_PROPERTIES = ['importance', 'subject', 'title', 'cards', 'links', 'onbehalfof', 'files', 'formatVariant']
+// sonst gehen z. B. Wichtigkeit, Betreff oder Dateien der Nachricht verloren. Bei weitergeleiteten
+// Nachrichten auch Absender und Zeit des Originals (originalMessageContext).
+const EDIT_PROPERTIES = ['importance', 'subject', 'title', 'cards', 'links', 'onbehalfof', 'files', 'formatVariant', 'originalMessageContext', 'forwardTemplateId']
 
 export function editProperties(props: Record<string, unknown> | undefined): Record<string, unknown> {
   const out: Record<string, unknown> = {}
