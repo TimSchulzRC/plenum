@@ -11,6 +11,7 @@ import type {
   CalendarInfo,
   EventAttendees,
   ChatFile,
+  ForwardTarget,
   DriveEntry,
   DriveFolder,
   DriveLocation,
@@ -92,6 +93,9 @@ export interface ApiMethods {
     opts?: { replyToId?: string; subject?: string; importance?: 'normal' | 'high' | 'urgent'; files?: ChatFile[] }
   ): Message
   editMessage(accountId: string, conversationId: string, messageId: string, html: string): void
+  // Nachricht an jedes Ziel einzeln weiterleiten, comment ist Klartext und steht über dem Zitat.
+  // Je Ziel null oder der Fehler.
+  forwardMessage(accountId: string, message: Pick<Message, 'id' | 'conversationId'>, targets: ForwardTarget[], comment: string): (string | null)[]
   deleteMessage(accountId: string, conversationId: string, messageId: string): void
   setReaction(accountId: string, conversationId: string, messageId: string, key: string, on: boolean): void
   markRead(accountId: string, conversationId: string, messageId: string): void

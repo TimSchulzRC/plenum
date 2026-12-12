@@ -11,7 +11,8 @@ import {
   Important16Filled,
   TextQuote20Regular,
   EmojiAdd20Regular,
-  ChatMultiple20Regular
+  ChatMultiple20Regular,
+  ArrowForward20Regular
 } from '@fluentui/react-icons'
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { intlLocale, t, uses12Hours } from '@shared/i18n'
@@ -23,6 +24,7 @@ import { PersonAvatar } from './Avatars'
 import { ChatPersonPopover } from './ChatPersonPopover'
 import { ReactionPicker } from './EmojiPicker'
 import { FileIcon } from './FileIcon'
+import { openForward } from './ForwardDialog'
 import { openAttachment, openLink } from './FileViewer'
 import { openImage } from './ImageViewer'
 
@@ -40,10 +42,24 @@ interface Props {
   onChanged?: () => void
 }
 
-export const MessageBody = memo(function MessageBody({ msg, accountId, myMri, myName }: { msg: Message; accountId: string; myMri?: string; myName?: string }) {
+export const MessageBody = memo(function MessageBody({
+  msg,
+  accountId,
+  myMri,
+  myName,
+  names
+}: {
+  msg: Message
+  accountId: string
+  myMri?: string
+  myName?: string
+  names?: (mri: string) => string
+}) {
+  const fwd = msg.forwarded
+  const forwardName = fwd ? fwd.fromName || names?.(fwd.from) || '' : ''
   const html = useMemo(
-    () => renderMessageHtml(msg.html, accountId, { myMri, myName, mentions: msg.mentions }),
-    [msg.html, msg.mentions, accountId, myMri, myName]
+    () => renderMessageHtml(msg.html, accountId, { myMri, myName, mentions: msg.mentions, forwarded: fwd ? { name: forwardName, time: fwd.time } : undefined }),
+    [msg.html, msg.mentions, accountId, myMri, myName, fwd, forwardName]
   )
   const body = useRef<HTMLDivElement>(null)
   // Bilder ohne Größenangabe bekommen sie nach dem Laden (siehe fitImage), auch solche aus
@@ -296,7 +312,7 @@ export const MessageItem = memo(function MessageItem({ msg, accountId, myMri, my
           </div>
         )}
         <div className={`bubble ${msg.importance ? 'important' : ''} ${msg.reactions.length ? 'has-reactions' : ''} ${isEmojiOnly(msg) ? 'emoji-only' : ''} ${imageOnly ? 'image-only' : ''}`} style={msg.pending ? { opacity: 0.6 } : undefined}>
-          <MessageBody msg={msg} accountId={accountId} myMri={myMri} myName={myName} />
+          <MessageBody msg={msg} accountId={accountId} myMri={myMri} myName={myName} names={names} />
           {msg.editedTime && msg.kind !== 'deleted' && <span className="edited">{t('Bearbeitet')}</span>}
           {showToolbar && (
             <HoverToolbar>
@@ -353,6 +369,11 @@ export const MessageItem = memo(function MessageItem({ msg, accountId, myMri, my
                     {onReply && (
                       <MenuItem icon={<TextQuote20Regular />} onClick={() => onReply(msg)}>
                         {t('Zitieren')}
+                      </MenuItem>
+                    )}
+                    {msg.kind === 'text' && (
+                      <MenuItem icon={<ArrowForward20Regular />} onClick={() => openForward(accountId, msg)}>
+                        {t('Weiterleiten')}
                       </MenuItem>
                     )}
                     <MenuItem icon={<Copy20Regular />} onClick={() => void navigator.clipboard.writeText(msg.text)}>

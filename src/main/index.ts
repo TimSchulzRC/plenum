@@ -675,6 +675,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     getThreadReplies: (id, channelId, rootId) => get(id).getThreadReplies(channelId, rootId),
     sendMessage: (id, conv, html, opts) => get(id).sendMessage(conv, html, opts),
     editMessage: (id, conv, mid, html) => get(id).editMessage(conv, mid, html),
+    forwardMessage: (id, msg, targets, comment) => get(id).forwardMessage(msg, targets, comment),
     deleteMessage: (id, conv, mid) => get(id).deleteMessage(conv, mid),
     setReaction: (id, conv, mid, key, on) => get(id).setReaction(conv, mid, key, on),
     markRead: (id, conv, mid) => get(id).markRead(conv, mid),

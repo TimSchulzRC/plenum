@@ -167,6 +167,8 @@ export interface Message {
   // Erwähnte Personen: itemid des Markups im HTML → MRI
   mentions?: MessageMention[]
   parentId?: string
+  // Weitergeleitete Nachricht: wer sie ursprünglich geschrieben hat und wann (properties.originalMessageContext)
+  forwarded?: { from: string; fromName?: string; time?: number }
   systemText?: string
   // Aufzeichnung oder Transkript einer Besprechung (RichText/Media_CallRecording)
   recording?: CallRecording
@@ -436,6 +438,10 @@ export interface MailPage {
   // Nächste Seite (nur Graph-Adressen)
   next?: string
 }
+
+// Ziel beim Weiterleiten: ein vorhandener Chat oder Kanal, oder eine Person, mit der Plenum den 1:1-Chat
+// sucht oder anlegt
+export type ForwardTarget = { kind: 'conversation'; id: string } | { kind: 'person'; mri: string }
 
 // Datei, die mit einer Chatnachricht geht. Die Bytes gehen als Uint8Array über IPC.
 export interface ChatFile {

@@ -88,6 +88,12 @@ test('Bearbeiten schickt Wichtigkeit, Betreff und Dateien wieder mit, nicht aber
   assert.deepEqual(editProperties(undefined), {})
 })
 
+test('Bearbeiten einer weitergeleiteten Nachricht behält Absender und Zeit des Originals', () => {
+  const ctx = { originalSender: '8:orgid:a', originalSentTime: '2026-12-10T09:30:00.000Z', messageId: 1 }
+  const props = { forwardTemplateId: 'basic_forward_message_template', originalMessageContext: ctx, languageStamp: 'x' }
+  assert.deepEqual(editProperties(props), { forwardTemplateId: 'basic_forward_message_template', originalMessageContext: ctx })
+})
+
 test('Kanal: Erwähnbare kommen aus dem Team, bei privaten und geteilten Kanälen aus dem Kanal', () => {
   const ch = (membershipType?: 'standard' | 'private' | 'shared') => ({ id: '19:ch@thread.tacv2', teamId: '19:team@thread.tacv2', displayName: 'X', isGeneral: false, unread: false, membershipType })
   assert.equal(mentionMembersThread('19:team@thread.tacv2', '19:ch@thread.tacv2', ch('standard')), '19:team@thread.tacv2')
