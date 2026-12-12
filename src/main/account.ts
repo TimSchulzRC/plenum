@@ -32,6 +32,7 @@ import {
 } from './engine/parse'
 import { editProperties, mentionMembersThread, outgoingMentions, threadMemberMris } from './engine/mentions'
 import { parseGiphys } from './engine/giphy'
+import { forwardBody, forwardError } from './engine/forward'
 import type {
   AccountInfo,
   AccountSnapshot,
@@ -63,6 +64,7 @@ import type {
   ChatFolder,
   ChatSummary,
   DriveEntry,
+  ForwardTarget,
   DriveLocation,
   DrivePage,
   DriveRef,
@@ -1403,7 +1405,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
     }
     const back = res?._metadata?.backwardLink
     if (back && msgs.length) this.olderLinks.set(conversationId, Math.min(...msgs.map((m) => m.time)), back)
-    const unknown = [...new Set(msgs.map((m) => m.from).filter((f) => f && !this.people.has(f)))]
+    // Bei weitergeleiteten Nachrichten auch den ursprünglichen Absender, sein Name steht nur als MRI dabei
+    const unknown = [...new Set(msgs.flatMap((m) => [m.from, m.forwarded?.from ?? '']).filter((f) => f && !this.people.has(f)))]
     if (unknown.length) this.queuePeople(unknown)
     for (const m of msgs) {
       if (m.from && m.fromName && !this.people.has(m.from)) this.people.set(m.from, { mri: m.from, displayName: m.fromName })
@@ -1581,6 +1584,29 @@ export class AccountService extends EventEmitter<AccountEvents> {
       // Teams ersetzt beim Bearbeiten alle properties: die bisherigen mitschicken, dazu die Erwähnungen.
       ...(kept || mentions.entries.length ? { properties: { ...kept, mentions: JSON.stringify(mentions.entries) } } : {})
     })
+  }
+
+  // Weiterleiten an jedes Ziel einzeln, wie die Teams-Web-App (sie schickt nie mehrere Ziele in einem Aufruf).
+  // Eine Person ohne Chat bekommt einen neuen 1:1-Chat. Scheitert ein Ziel, gehen die übrigen trotzdem raus.
+  // Rückgabe: je Ziel null oder der Fehler, damit der Dialog nur die gescheiterten noch einmal anbietet.
+  async forwardMessage(message: { id: string; conversationId: string }, targets: ForwardTarget[], comment: string): Promise<(string | null)[]> {
+    const out: (string | null)[] = []
+    for (const target of targets) {
+      try {
+        const id = target.kind === 'person' ? await this.createChat([target.mri]) : target.id
+        const body = forwardBody(id, message.id, comment, { clientMessageId: clientMessageId(), displayName: this.me?.displayName ?? this.record.displayName ?? '' })
+        const error = forwardError(await this.api.forwardMessages(message.conversationId, body))
+        if (error) throw new Error(error)
+        const chat = this.chats.get(id)
+        if (chat) chat.hidden = false
+        out.push(null)
+      } catch (e) {
+        log.warn(`[forward] Weiterleiten fehlgeschlagen: ${(e as Error).message}`)
+        out.push((e as Error).message || String(e))
+      }
+    }
+    setTimeout(() => void this.deltaSync(), 1500)
+    return out
   }
 
   async deleteMessage(conversationId: string, messageId: string): Promise<void> {

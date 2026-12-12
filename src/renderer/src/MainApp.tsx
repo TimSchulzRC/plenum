@@ -10,6 +10,7 @@ import { FileViewer } from './components/FileViewer'
 import { OutboxBar } from './components/OutboxBar'
 import { Rail } from './components/Rail'
 import { SettingsDialog } from './components/SettingsDialog'
+import { ForwardDialog } from './components/ForwardDialog'
 import { ICloudDialog, openICloudDialog } from './components/ICloudDialog'
 import { UpdateButton } from './components/UpdateButton'
 import { showUpdateButton, updateStatusText } from './update'
@@ -42,6 +43,7 @@ export default function MainApp(): JSX.Element {
     <>
       <MainContent />
       <ICloudDialog />
+      <ForwardDialog />
     </>
   )
 }

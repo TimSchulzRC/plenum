@@ -101,6 +101,13 @@ export default {
   'Zitieren': 'Quote',
   'Weitere Optionen': 'More options',
   'Text kopieren': 'Copy text',
+  'Nachricht weiterleiten': 'Forward message',
+  'Chat, Kanal oder Person suchen': 'Search for a chat, channel or person',
+  'Nachricht hinzufügen (optional)': 'Add a message (optional)',
+  'Wird weitergeleitet …': 'Forwarding…',
+  'Weitergeleitet': 'Forwarded',
+  'Die Nachricht ließ sich nicht weiterleiten ({error}).': 'The message could not be forwarded ({error}).',
+  'An {names} ging die Nachricht nicht ({error}). Die übrigen Ziele haben sie bekommen.': 'The message did not reach {names} ({error}). The other recipients got it.',
   'Nachricht löschen?': 'Delete message?',
   'Löschen': 'Delete',
 

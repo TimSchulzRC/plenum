@@ -15,6 +15,7 @@ import type {
 } from '@shared/types'
 import { intlLocale, t, uses12Hours } from '@shared/i18n'
 import { meetingSubject } from '@shared/attendees'
+import { parseForwardContext } from './forward'
 
 export function mriFromLink(from: string | undefined): string {
   if (!from) return ''
@@ -275,6 +276,11 @@ export function mapChatsvcMessage(raw: any, myMri: string, names: NameLookup): M
   }
   const mentions = parseMentions(props)
   if (mentions.length) msg.mentions = mentions
+  const fwd = kind === 'text' ? parseForwardContext(props.originalMessageContext) : undefined
+  if (fwd) {
+    const name = names(fwd.from)
+    msg.forwarded = { from: fwd.from, ...(name ? { fromName: name } : {}), ...(fwd.time ? { time: fwd.time } : {}) }
+  }
   if (kind === 'system') msg.systemText = systemText(type, content, names)
   if (kind === 'call') {
     msg.systemText = callText(type, content)

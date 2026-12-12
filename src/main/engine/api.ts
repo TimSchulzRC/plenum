@@ -152,6 +152,16 @@ export class TeamsApi {
     })
   }
 
+  // Weiterleiten wie die Teams-Web-App: Die URL nennt den Chat der Originalnachricht, der Server baut im Ziel
+  // die Nachricht mit dem Zitat (blockquote …/Forward) und properties.originalMessageContext. Antwort: ein
+  // Eintrag je Ziel mit statusCode, messageId und error.
+  forwardMessages(sourceConversationId: string, body: { targetThreadIds: string[]; messageIds: string[]; additionalMessage: any; templateId: string }): Promise<any> {
+    return this.json('chatsvc', this.chatsvc(`/v1/users/ME/conversations/${encodeURIComponent(sourceConversationId)}/messages/forward`), {
+      method: 'POST',
+      body
+    })
+  }
+
   editMessage(conversationId: string, messageId: string, body: any): Promise<any> {
     return this.json('chatsvc', this.chatsvc(`/v1/users/ME/conversations/${encodeURIComponent(conversationId)}/messages/${messageId}`), {
       method: 'PUT',

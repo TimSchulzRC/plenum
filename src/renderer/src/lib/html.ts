@@ -1,5 +1,5 @@
 import DOMPurify from 'dompurify'
-import { getLocale, msg, type Msg } from '@shared/i18n'
+import { getLocale, msg, t, type Msg } from '@shared/i18n'
 import type { MessageMention } from '@shared/types'
 import { needsProxy, proxyUrl } from './media'
 import { messageTime } from './format'
@@ -17,6 +17,8 @@ export interface MentionContext {
   myName?: string
   // itemid → MRI aus properties.mentions
   mentions?: MessageMention[]
+  // Weitergeleitete Nachricht: ursprünglicher Absender und Zeit für den Kopf des Zitats
+  forwarded?: { name: string; time?: number }
 }
 
 const MENTION_TYPE = 'http://schema.skype.com/Mention'
@@ -65,6 +67,7 @@ export function renderMessageHtml(html: string, accountId: string, ctx: MentionC
   })
   markMentions(clean, ctx)
   formatQuotes(clean)
+  formatForwards(clean, ctx.forwarded)
   const wrapper = document.createElement('div')
   wrapper.appendChild(clean)
   return wrapper.innerHTML
@@ -153,6 +156,32 @@ function formatQuotes(root: DocumentFragment): void {
     q.querySelectorAll('[itemprop="preview"]').forEach((p) => p.classList.add('quote-text'))
     q.classList.add('quote')
     if (/^\d+$/.test(id)) q.setAttribute('data-mid', id)
+  })
+}
+
+// Weitergeleitete Nachricht (Teams „Weiterleiten“): Der Chat-Service legt das Original in ein
+// <blockquote itemtype="http://schema.skype.com/Forward">. Absender und Zeit stehen nicht darin, sondern in
+// properties.originalMessageContext, sie gelten für das erste Zitat.
+function formatForwards(root: DocumentFragment, info?: { name: string; time?: number }): void {
+  root.querySelectorAll('blockquote[itemtype*="schema.skype.com/Forward"]').forEach((q, i) => {
+    q.classList.add('forward')
+    const label = document.createElement('div')
+    label.className = 'forward-label'
+    label.textContent = t('Weitergeleitet')
+    const head = document.createElement('div')
+    head.className = 'quote-head'
+    if (i === 0 && info?.name) {
+      const b = document.createElement('b')
+      b.textContent = info.name
+      head.appendChild(b)
+    }
+    if (i === 0 && info?.time && info.time > 1e12) {
+      const span = document.createElement('span')
+      span.textContent = messageTime(info.time)
+      head.appendChild(span)
+    }
+    if (head.childNodes.length) q.prepend(head)
+    q.prepend(label)
   })
 }
 
