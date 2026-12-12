@@ -73,13 +73,17 @@ function ForwardForm({ accountId, msg, onClose }: { accountId: string; msg: Mess
     if (!snapshot) return []
     const needle = q.trim().toLowerCase()
     const chosen = new Set(picked.map((p) => p.key))
+    // Eine gewählte Person ohne Chat hat ihn vielleicht schon bekommen (Weiterleiten scheiterte danach):
+    // Ihr neuer 1:1-Chat ist dann dasselbe Ziel
+    const people1 = new Set(picked.flatMap((p) => (p.target.kind === 'person' ? [p.target.mri] : [])))
+    const taken = (c: { kind: string; members: string[] }) => c.kind === 'oneOnOne' && c.members.length === 1 && people1.has(c.members[0])
     const out: Pick[] = []
     const chats = snapshot.chats
       .filter((c) => !c.hidden && (!needle || c.title.toLowerCase().includes(needle)))
       .sort((a, b) => b.lastActivity - a.lastActivity)
     for (const c of chats) {
       const key = `c:${c.id}`
-      if (chosen.has(key)) continue
+      if (chosen.has(key) || taken(c)) continue
       out.push({ key, target: { kind: 'conversation', id: c.id }, title: c.title || t('Chat'), avatar: <ChatAvatar chat={c} size={28} /> })
     }
     if (needle) {
@@ -108,7 +112,7 @@ function ForwardForm({ accountId, msg, onClose }: { accountId: string; msg: Mess
     // Personen ohne vorhandenen 1:1-Chat dahinter, mit Chat zeigt die Liste schon den Chat
     const people = found.q === q && q.trim().length >= 2 ? found.people : []
     for (const p of people) {
-      if (p.mri === snapshot.me?.mri) continue
+      if (p.mri === snapshot.me?.mri || people1.has(p.mri)) continue
       const one = snapshot.chats.find((c) => c.kind === 'oneOnOne' && c.members.length === 1 && c.members[0] === p.mri)
       const key = one ? `c:${one.id}` : `p:${p.mri}`
       if (chosen.has(key) || list.some((x) => x.key === key)) continue
@@ -124,6 +128,16 @@ function ForwardForm({ accountId, msg, onClose }: { accountId: string; msg: Mess
   }, [snapshot, q, picked, found])
 
   useEffect(() => setActive(0), [q])
+  // Mit den Pfeiltasten gewählte Zeile sichtbar halten, Enter nimmt sie. Nur die Liste scrollen:
+  // scrollIntoView nahm im Dialog dem Suchfeld den Fokus.
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const list = listRef.current
+    const row = list?.querySelector<HTMLElement>('.person-row.active')
+    if (!list || !row) return
+    if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop
+    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight
+  }, [active, listOpen])
 
   // Nach der Auswahl geht die Liste zu, sonst verdeckt sie das Textfeld darunter. Tippen, Klicken oder
   // Pfeil nach unten öffnet sie wieder.
@@ -195,7 +209,7 @@ function ForwardForm({ accountId, msg, onClose }: { accountId: string; msg: Mess
                     if (e.key === 'ArrowDown') {
                       e.preventDefault()
                       if (!listOpen) setListOpen(true)
-                      else setActive(Math.min(active + 1, results.length - 1))
+                      else setActive(Math.max(0, Math.min(active + 1, results.length - 1)))
                     }
                     if (e.key === 'Escape' && listOpen) {
                       // Nur die Liste schließen, nicht den Dialog
@@ -215,7 +229,7 @@ function ForwardForm({ accountId, msg, onClose }: { accountId: string; msg: Mess
                   }}
                 />
                 {listOpen && results.length > 0 && (
-                  <div className="search-results forward-results" role="listbox">
+                  <div ref={listRef} className="search-results forward-results" role="listbox">
                     {results.map((p, i) => (
                       <div
                         key={p.key}
