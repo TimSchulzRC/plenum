@@ -5,6 +5,7 @@
 import { Readable } from 'node:stream'
 import type { DriveEntry, DriveFolder, DriveLocation, DrivePage, DrivePreviewKind, DrivePreviewNone, DriveRef, DriveSource, DriveSources } from '@shared/types'
 import { t } from '@shared/i18n'
+import { ExpectedError } from '@shared/analytics'
 import { fileNameFromUrl, isDriveUrl } from '@shared/drive-links'
 import { driveFileName, GRAPH, uploadDriveFile, type GraphRequest, type SessionRequest } from './chat-files'
 
@@ -345,9 +346,9 @@ export async function presignedStream(url: string): Promise<AsyncIterable<Uint8A
 // max: größte Datei, die fetchBody laden darf. Der MCP-Server schreibt den Strom direkt in eine Datei und
 // braucht keine Grenze (readDriveItem).
 async function originalFile<B>(item: any, fetchBody: (url: string) => Promise<B>, max = MAX_DOWNLOAD): Promise<DriveFile<B>> {
-  if (item?.folder) throw new Error(t('Ordner lassen sich nicht herunterladen'))
-  if (item?.package) throw new Error(t('Notizbücher lassen sich nur im Browser öffnen'))
-  if (Number(item?.size) > max) throw new Error(t('Die Datei ist größer als {mb} MB. Öffne sie im Browser.', { mb: max / 1024 / 1024 }))
+  if (item?.folder) throw new ExpectedError(t('Ordner lassen sich nicht herunterladen'))
+  if (item?.package) throw new ExpectedError(t('Notizbücher lassen sich nur im Browser öffnen'))
+  if (Number(item?.size) > max) throw new ExpectedError(t('Die Datei ist größer als {mb} MB. Öffne sie im Browser.', { mb: max / 1024 / 1024 }))
   const link = item?.['@microsoft.graph.downloadUrl']
   if (typeof link !== 'string' || !link.startsWith('https://')) throw new Error(t('OneDrive hat keine Download-Adresse geliefert'))
   const data = await fetchBody(link)
@@ -464,7 +465,7 @@ export async function previewDriveItem(
   const name = typeof item?.name === 'string' ? item.name : t('Datei')
   // Ein Link, der doch auf einen Ordner oder ein Notizbuch zeigt, geht wie bisher an den Browser
   if ('url' in file && (item?.folder || item?.package)) return { kind: 'none', name, reason: 'browser' }
-  if (item?.folder) throw new Error(t('Ordner lassen sich nicht herunterladen'))
+  if (item?.folder) throw new ExpectedError(t('Ordner lassen sich nicht herunterladen'))
   const p = item?.package ? null : previewKind(name)
   if (!p) return { kind: 'none', name, reason: 'type' }
   const size = Number(item?.size)

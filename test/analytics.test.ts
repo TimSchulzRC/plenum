@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFile } from 'node:fs/promises'
-import { SessionClock, Throttle, groupedByAccount, sanitizeProps, scrubError, scrubText, settingsChanges, settingsSnapshot, updateEvents, uuidv7 } from '../src/shared/analytics.ts'
+import { ExpectedError, SessionClock, Throttle, groupedByAccount, isExpectedError, networkErrorCode, sanitizeProps, scrubError, scrubText, settingsChanges, settingsSnapshot, updateEvents, uuidv7 } from '../src/shared/analytics.ts'
 import type { AppSettings, UpdateState } from '../src/shared/types.ts'
 
 test('Fehlertexte verlieren Mailadressen, Personen, Unterhaltungen und Tokens', () => {
@@ -255,4 +255,24 @@ test('Senden verzögern: Sekunden als geänderte Einstellung, der Standard zähl
   assert.deepEqual(settingsChanges(base, { ...base, mailSendDelay: 30 }), [])
   // Eigene Dauer über der Grenze zählt mit dem Wert, den die App nimmt
   assert.deepEqual(settingsChanges(base, { ...base, mailSendDelay: 5000 }), [{ event: 'setting_changed', props: { setting: 'mailSendDelay', value: 600 } }])
+})
+
+test('Netzwerkabbrüche von Chromium erkennt die App am Code, andere Fehler nicht', () => {
+  assert.equal(networkErrorCode(new Error('net::ERR_NETWORK_CHANGED')), 'ERR_NETWORK_CHANGED')
+  assert.equal(networkErrorCode(new Error('net::ERR_INTERNET_DISCONNECTED')), 'ERR_INTERNET_DISCONNECTED')
+  assert.equal(networkErrorCode(new TypeError('net::ERR_TIMED_OUT at foo')), 'ERR_TIMED_OUT')
+  assert.equal(networkErrorCode(new Error('chatsvc 404')), undefined)
+  assert.equal(networkErrorCode(new Error('Fehler: net::ERR_FAILED')), undefined)
+  assert.equal(networkErrorCode('net::ERR_NETWORK_CHANGED'), undefined)
+  assert.equal(networkErrorCode(undefined), undefined)
+})
+
+test('Meldungen für die Person sind erwartete Fehler, auch nach dem Feld wie bei ToolError', () => {
+  const e = new ExpectedError('Die Datei ist größer als 250 MB. Öffne sie im Browser.')
+  assert.ok(e instanceof Error)
+  assert.equal(e.message, 'Die Datei ist größer als 250 MB. Öffne sie im Browser.')
+  assert.equal(isExpectedError(e), true)
+  assert.equal(isExpectedError(Object.assign(new Error('x'), { expected: true })), true)
+  assert.equal(isExpectedError(new Error('x')), false)
+  assert.equal(isExpectedError(null), false)
 })

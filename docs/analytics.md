@@ -245,9 +245,11 @@ Dieselben Werte schreibt die App als Zeile `Ressourcen …` in `logs/main.log` i
 | Ereignis | Wann | Eigenschaften |
 | --- | --- | --- |
 | `$exception` | Fehler im Hauptprozess, in der Oberfläche, bei einer Aktion oder in einem MCP-Werkzeug | `error_source` (`main`, `renderer`, `ipc`, `mcp`), `handled`, `mechanism`, `route`, `method`, `tool` |
-| `api_call_failed` | Aufruf aus der Oberfläche gescheitert, je Methode und Status höchstens alle 10 Minuten | `method`, `status`, `error_type`, `error` |
+| `api_call_failed` | Aufruf aus der Oberfläche gescheitert, je Methode und Status höchstens alle 10 Minuten | `method`, `status`, `error_type`, `error` (Text einer HTTP-Antwort oder Code eines Netzwerkabbruchs wie `ERR_NETWORK_CHANGED`) |
 | `ui_crashed` | Fenster der App abgestürzt | `reason`, `exit_code`, `route` |
 | `child_process_crashed` | GPU- oder anderer Hilfsprozess abgestürzt | `type`, `reason`, `exit_code`, `service` |
+
+Ein `$exception` steht für einen vermutlichen Fehler in der App. HTTP-Fehler der Dienste, Netzwerkabbrüche (offline, WLAN- oder VPN-Wechsel, Ruhezustand) und Meldungen, die für die Person gedacht sind (etwa „Die Datei ist größer als 250 MB“), zählen nur als `api_call_failed`. Bei einem MCP-Werkzeug zählen sie gar nicht.
 
 Derselbe Fehler geht höchstens einmal pro Minute raus. Bei einem unbehandelten Fehler im Hauptprozess zeigt Electron wie bisher einen Fehlerdialog. Der Dialog hält die App an, der Bericht geht erst nach dem Schließen raus.
 

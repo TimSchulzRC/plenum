@@ -82,7 +82,7 @@ import { exchangeMailSearch } from '@shared/mail-search'
 import { unreadChats, unreadTeams } from '@shared/badge'
 import { log } from './log'
 import { analytics } from './analytics'
-import { errorSummary } from '@shared/analytics'
+import { errorSummary, ExpectedError } from '@shared/analytics'
 import { parseRealtimeEvents } from './engine/realtime'
 import { TEAMS_CLIENT_VERSION } from './engine/teams-auth'
 import { CHAT_APP, openSocket, stableEndpointId, Trouter } from './calling/trouter'
@@ -2044,10 +2044,11 @@ export class AccountService extends EventEmitter<AccountEvents> {
   }
 
   // Graph-Fehler in einen Satz für die Oberfläche, ohne Datei- oder Ordnernamen
-  // Der Status bleibt am Fehler, damit der MCP-Server „nicht gefunden“ von anderen Fehlern unterscheidet
+  // Bleibt eine ApiError mit Status: der MCP-Server unterscheidet so „nicht gefunden“ von anderen Fehlern,
+  // und die Fehlerverfolgung lässt sie aus (isAppError)
   private driveError(e: unknown, mine = false): Error {
     if (!(e instanceof ApiError) || e.status === 0) return e instanceof Error ? e : new Error(String(e))
-    const err = (text: string) => Object.assign(new Error(text), { status: e.status })
+    const err = (text: string) => new ApiError(e.status, text)
     if (e.status === 401 || e.status === 403) return err(mine ? t('Dieses Konto hat kein OneDrive.') : t('Dafür fehlt diesem Konto die Berechtigung.'))
     if (e.status === 404) return err(mine ? t('Dieses Konto hat kein OneDrive.') : t('Nicht gefunden. Vielleicht wurde es gelöscht oder verschoben.'))
     if (e.status === 409) return err(t('Das gibt es dort schon.'))
@@ -2079,7 +2080,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
   private async presignedBytes(url: string): Promise<Uint8Array> {
     const res = await fetch(url)
     if (!res.ok) throw Object.assign(new Error(t('Die Datei ließ sich nicht laden (HTTP {status}).', { status: res.status })), { status: res.status })
-    if (Number(res.headers.get('content-length') ?? 0) > MAX_DOWNLOAD) throw new Error(t('Die Datei ist größer als {mb} MB. Öffne sie im Browser.', { mb: MAX_DOWNLOAD / 1024 / 1024 }))
+    if (Number(res.headers.get('content-length') ?? 0) > MAX_DOWNLOAD) throw new ExpectedError(t('Die Datei ist größer als {mb} MB. Öffne sie im Browser.', { mb: MAX_DOWNLOAD / 1024 / 1024 }))
     return new Uint8Array(await res.arrayBuffer())
   }
 
@@ -2145,7 +2146,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
 
   async getMailAttachment(id: string, attachmentId: string): Promise<{ name: string; contentType?: string; data: Uint8Array }> {
     const a = await this.api.mailAttachment(id, attachmentId)
-    if (typeof a?.contentBytes !== 'string') throw new Error(t('Diesen Anhang kann die App nicht öffnen (keine Datei, z. B. eine angehängte Mail oder ein Link)'))
+    if (typeof a?.contentBytes !== 'string') throw new ExpectedError(t('Diesen Anhang kann die App nicht öffnen (keine Datei, z. B. eine angehängte Mail oder ein Link)'))
     return { name: a.name || 'Anhang', contentType: a.contentType || undefined, data: Buffer.from(a.contentBytes, 'base64') }
   }
 
@@ -2237,7 +2238,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
   // trotzdem zurück (mit error), damit die App nicht beim nächsten Speichern einen zweiten anlegt.
   async saveMailDraft(d: MailDraftSave): Promise<MailDraftSaved> {
     const big = d.add.find((f) => Buffer.from(f.data, 'base64').length > MAX_ATTACHMENT_BYTES)
-    if (big) throw new Error(t('{name} ist größer als 3 MB', { name: big.name }))
+    if (big) throw new ExpectedError(t('{name} ist größer als 3 MB', { name: big.name }))
     const reply = d.source && d.kind !== 'new' ? { id: d.source, kind: d.kind } : undefined
     let id = d.id
     let template: string | undefined

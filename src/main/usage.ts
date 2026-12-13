@@ -6,7 +6,7 @@ import { analytics } from './analytics'
 import { ApiError } from './engine/api'
 import { log } from './log'
 import { usageFor, type UsageContext } from './usage-events'
-import { errorSummary, type AnalyticsProps, type UiErrorReport } from '@shared/analytics'
+import { errorSummary, isExpectedError, networkErrorCode, type AnalyticsProps, type UiErrorReport } from '@shared/analytics'
 import type { ApiName } from '@shared/ipc'
 import type { AccountStatus } from '@shared/types'
 
@@ -40,21 +40,28 @@ export function trackApiCall(name: ApiName, args: unknown[], result: unknown, ms
   }
 }
 
-// Gescheiterter Aufruf. Fehler der Teams-Dienste (HTTP) zählen als Ereignis, alles andere
-// ist vermutlich ein Fehler in der App und geht zusätzlich in die Fehlerverfolgung.
-// Der Text einer ApiError stammt von der App selbst („chatsvc 404“), andere Meldungen gehen
-// nur bereinigt in die Fehlerverfolgung.
+// Vermutlich ein Fehler in der App, also etwas für die Fehlerverfolgung. Nicht: Antworten der Dienste
+// (ApiError, HTTP), Abbrüche im Netzwerk und Meldungen, die für die Person gedacht sind (ExpectedError).
+export function isAppError(err: unknown): boolean {
+  return !(err instanceof ApiError) && !networkErrorCode(err) && !isExpectedError(err)
+}
+
+// Gescheiterter Aufruf. Jeder zählt als Ereignis, nur Fehler in der App gehen zusätzlich in die
+// Fehlerverfolgung (isAppError).
+// Der Text einer ApiError stammt von der App selbst („chatsvc 404“), bei Netzwerkabbrüchen geht nur
+// der Code mit. Andere Meldungen gehen nur bereinigt in die Fehlerverfolgung.
 export function trackApiFailure(name: ApiName, err: unknown): void {
   if (name === 'debugRaw') return
   try {
     const status = err instanceof ApiError ? err.status : undefined
+    const network = networkErrorCode(err)
     const errorType = err instanceof Error ? err.name : typeof err
     analytics.track(
       'api_call_failed',
-      { method: name, status, error_type: errorType, error: err instanceof ApiError ? errorSummary(err) : undefined },
-      { throttle: { key: `${name}|${status ?? errorType}`, ms: API_ERROR_THROTTLE } }
+      { method: name, status, error_type: errorType, error: err instanceof ApiError ? errorSummary(err) : network },
+      { throttle: { key: `${name}|${status ?? network ?? errorType}`, ms: API_ERROR_THROTTLE } }
     )
-    if (!(err instanceof ApiError)) analytics.captureError(err, { source: 'ipc', handled: true, props: { method: name } })
+    if (isAppError(err)) analytics.captureError(err, { source: 'ipc', handled: true, props: { method: name } })
   } catch (e) {
     log.warn('Nutzungsdaten', (e as Error).message)
   }
