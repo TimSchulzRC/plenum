@@ -28,7 +28,7 @@ import { refreshNotificationIcon } from './notification-icon'
 import { appVariant, dataName, displayName, legacyDataNames } from './variant'
 import { analytics } from './analytics'
 import { startResourceMonitor } from './resource-monitor'
-import { setupCrashReporting, setupUiAnalytics, trackApiCall, trackApiFailure, trackFocus, usageContext, watchAccount } from './usage'
+import { isAppError, setupCrashReporting, setupUiAnalytics, trackApiCall, trackApiFailure, trackFocus, usageContext, watchAccount } from './usage'
 import { dockBadge } from '@shared/badge'
 import { primaryAccountId } from '@shared/accounts'
 import { McpServer } from './mcp/server'
@@ -913,6 +913,8 @@ function plenumTools(event: string, extra: (deps: { accounts: () => ReturnType<t
 function mcpProtocol(name: string, tools: ToolDef[]): McpProtocol {
   return new McpProtocol({ name, title: appName, version: app.getVersion(), instructions: SERVER_INSTRUCTIONS }, tools, (tool, err) => {
     log.warn(`[mcp] ${tool} fehlgeschlagen`, err.message)
+    // Wie bei den Aufrufen der Oberfläche: HTTP-Fehler der Dienste und Netzwerkabbrüche sind keine Fehler der App
+    if (!isAppError(err)) return
     // Meldungen aus Werkzeugen können Dateinamen oder Inhalte tragen. In die Fehlerberichte gehen
     // nur Werkzeug, Fehlerart, ein Code wie ENOENT und die Stackframes, nie die Meldung.
     const code = (err as NodeJS.ErrnoException).code

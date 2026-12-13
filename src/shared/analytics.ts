@@ -116,6 +116,24 @@ export function errorSummary(err: unknown): string {
   return scrubText(msg, 200)
 }
 
+// Fehler, dessen Meldung für die Person gedacht ist („Die Datei ist größer als 250 MB“): eine Grenze
+// oder ein Fall, den die App bewusst nicht kann, kein Fehler im Code. Geht nicht in die Fehlerverfolgung.
+// Dasselbe Feld wie ToolError, damit der MCP-Server ihn auch ohne instanceof erkennt.
+export class ExpectedError extends Error {
+  readonly expected = true
+}
+
+export function isExpectedError(e: unknown): boolean {
+  return !!e && typeof e === 'object' && (e as { expected?: unknown }).expected === true
+}
+
+// Abbruch im Netzwerk von Chromium: offline, WLAN- oder VPN-Wechsel, Ruhezustand, Zeitüberschreitung.
+// net.fetch meldet ihn als Error mit dem Code als Meldung („net::ERR_NETWORK_CHANGED“). Liefert den Code.
+export function networkErrorCode(err: unknown): string | undefined {
+  const m = err instanceof Error ? /^net::(ERR_[A-Z0-9_]+)/.exec(err.message) : null
+  return m?.[1]
+}
+
 // ---------- Sitzungen ----------
 
 // UUID v7: PostHog liest daraus den Beginn der Sitzung.

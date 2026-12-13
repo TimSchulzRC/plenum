@@ -28,6 +28,10 @@ export function FilePreview({ accountId, file, onClose, onBrowserOnly }: { accou
   const [saving, setSaving] = useState(false)
   const browserOnly = useRef(onBrowserOnly)
   browserOnly.current = onBrowserOnly
+  // Fokus auf „Schließen“ erst im Effekt, nicht mit autoFocus: React setzt autoFocus, bevor der Tooltip
+  // drumherum seine Handler hat, dessen onFocus wirft dann „Cannot call an event handler while rendering“.
+  const closeButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => closeButton.current?.focus(), [])
 
   // Neu laden nur, wenn sich die Datei ändert, nicht bei jedem neuen Objekt mit derselben Datei
   const ref = file.ref
@@ -151,7 +155,7 @@ export function FilePreview({ accountId, file, onClose, onBrowserOnly }: { accou
           </button>
         </Tooltip>
         <Tooltip content={t('Schließen (Esc)')} relationship="label">
-          <button className="icon-btn" onClick={onClose} autoFocus>
+          <button ref={closeButton} className="icon-btn" onClick={onClose}>
             <Dismiss20Regular />
           </button>
         </Tooltip>
