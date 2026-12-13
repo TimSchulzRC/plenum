@@ -2044,10 +2044,11 @@ export class AccountService extends EventEmitter<AccountEvents> {
   }
 
   // Graph-Fehler in einen Satz für die Oberfläche, ohne Datei- oder Ordnernamen
-  // Der Status bleibt am Fehler, damit der MCP-Server „nicht gefunden“ von anderen Fehlern unterscheidet
+  // Bleibt eine ApiError mit Status: der MCP-Server unterscheidet so „nicht gefunden“ von anderen Fehlern,
+  // und die Fehlerverfolgung lässt sie aus (isAppError)
   private driveError(e: unknown, mine = false): Error {
     if (!(e instanceof ApiError) || e.status === 0) return e instanceof Error ? e : new Error(String(e))
-    const err = (text: string) => Object.assign(new Error(text), { status: e.status })
+    const err = (text: string) => new ApiError(e.status, text)
     if (e.status === 401 || e.status === 403) return err(mine ? t('Dieses Konto hat kein OneDrive.') : t('Dafür fehlt diesem Konto die Berechtigung.'))
     if (e.status === 404) return err(mine ? t('Dieses Konto hat kein OneDrive.') : t('Nicht gefunden. Vielleicht wurde es gelöscht oder verschoben.'))
     if (e.status === 409) return err(t('Das gibt es dort schon.'))
