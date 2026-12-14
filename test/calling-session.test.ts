@@ -200,7 +200,7 @@ test('conversationUpdate: ältere Folgenummern werden übergangen, neuere übern
   assert.equal(h.events.filter((e) => e.type === 'conversation').length, 2)
 })
 
-test('Keepalive des Anrufs alle 0,9 × callKeepAliveInterval an callLeg, 404 beendet den Anruf', async () => {
+test('Keepalive des Anrufs alle 0,9 × callKeepAliveInterval an callLeg, nach 404 aus, der Anruf läuft weiter', async () => {
   const h = await connectedOutgoing(60)
   h.fire(54_000)
   await settle()
@@ -209,12 +209,48 @@ test('Keepalive des Anrufs alle 0,9 × callKeepAliveInterval an callLeg, 404 bee
   assert.equal(ka[0].url, CALL_LINKS.callLeg)
   assert.deepEqual(ka[0].body, { callParticipantUpdate: {} })
   assert.equal(h.session.phase, 'connected')
+  assert.ok(h.active(54_000), 'neu geplant')
   h.opts.reply = (s) => (s.name === 'keepAlive' ? { status: 404 } : { status: 200 })
   h.fire(54_000)
   await settle()
-  assert.equal(h.ended()?.reason, 'failed')
-  assert.equal(h.ended()?.end.code, 404)
+  // Wie Teams: nur der Keepalive hört auf
+  assert.equal(h.ended(), undefined)
+  assert.equal(h.session.phase, 'connected')
   assert.equal(h.active(54_000), false)
+  assert.equal(h.named('keepAlive').length, 2)
+})
+
+test('Bestätigung einer Antwort mit neuer callLeg-Adresse: Keepalive geht an die neue (Besprechung nach dem Wartebereich)', async () => {
+  const h = await connectedOutgoing(60)
+  const leg = `${API}/leg-besprechung`
+  h.session.handle(cb('/call/mediaAcknowledgement/'), { mediaAcknowledgement: { links: { callLeg: leg, mediaRenegotiation: `${API}/reneg-neu` } } }, 'mack')
+  await settle()
+  assert.equal(h.session.callLinks.callLeg, leg)
+  assert.equal(h.session.callLinks.mediaRenegotiation, `${API}/reneg-neu`)
+  // Leere Bestätigung ohne Körper: nichts ändern, kein Fehler
+  h.session.handle(cb('/call/mediaAcknowledgement/'), undefined, 'mack-leer')
+  await settle()
+  assert.equal(h.session.callLinks.callLeg, leg)
+  assert.ok(!h.logs.some((l) => l.includes('Rückruf gescheitert')))
+  h.fire(54_000)
+  await settle()
+  assert.equal(h.named('keepAlive')[0]?.url, leg)
+})
+
+test('Neue callLeg-Adresse startet einen gestoppten Keepalive wieder', async () => {
+  const h = await connectedOutgoing(60)
+  h.opts.reply = (s) => (s.name === 'keepAlive' ? { status: 404 } : { status: 200 })
+  h.fire(54_000)
+  await settle()
+  assert.equal(h.active(54_000), false)
+  h.opts.reply = () => ({ status: 200 })
+  h.session.handle(cb('/call/mediaAcknowledgement/'), { links: { callLeg: `${API}/leg-neu` } }, 'mack2')
+  await settle()
+  assert.ok(h.active(54_000))
+  h.fire(54_000)
+  await settle()
+  assert.equal(h.named('keepAlive').at(-1)?.url, `${API}/leg-neu`)
+  assert.equal(h.ended(), undefined)
 })
 
 test('Auflegen im Gespräch: leave mit Code 0', async () => {
@@ -397,7 +433,7 @@ test('Stummschalten vor der Antwort auf start wird nachgereicht', async () => {
   assert.equal(h.named('updateEndpointState')[0]?.body.endpointState.state.isMuted, true)
 })
 
-test('Keepalive der Unterhaltung: nennt die Rückrufe erneut an notificationLinks, 404 beendet', async () => {
+test('Keepalive der Unterhaltung: nennt die Rückrufe erneut an notificationLinks, nach 410 aus, der Anruf läuft weiter', async () => {
   const h = await outgoing()
   // random 0 → 2 700 s × 0,9
   const every = Math.floor(CALL_TIMEOUTS.conversationKeepAlive * 0.9)
@@ -410,8 +446,9 @@ test('Keepalive der Unterhaltung: nennt die Rückrufe erneut an notificationLink
   h.opts.reply = () => ({ status: 410 })
   h.fire(every)
   await settle()
-  assert.equal(h.ended()?.reason, 'failed')
-  assert.equal(h.ended()?.end.code, 410)
+  assert.equal(h.ended(), undefined)
+  assert.equal(h.session.convLinks.notificationLinks, undefined)
+  assert.equal(h.active(every), false)
 })
 
 // ---------- Neuverhandlung ----------

@@ -150,6 +150,8 @@ export function callbackKind(url: string | undefined, body: unknown): CallbackKi
   const key = body && typeof body === 'object' ? BODY_KEYS.find((k) => k in body) : undefined
   if (key) return key
   const path = (url ?? '').split('?')[0]
+  // Bestätigung einer Antwort, auch ohne Schlüssel im Körper (Teams liest dann body.links)
+  if (path.endsWith(CALL_PATHS.mediaAcknowledgement)) return 'mediaAcknowledgement'
   const conversation = (Object.keys(CONVERSATION_PATHS) as ConversationPath[]).find((k) => path.endsWith(CONVERSATION_PATHS[k]))
   return conversation ?? MEDIA_CONTROLLER_LINKS.find((k) => path.endsWith(CALL_PATHS[k])) ?? 'unknown'
 }
