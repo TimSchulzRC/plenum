@@ -123,6 +123,9 @@ export function pickLanguages(results: readonly LocaleSegments[], window = LANGU
   const slots = Math.max(...usable.flatMap((r) => r.segments.map(slot))) + 1
   const segments: NoteSegment[] = []
   const found = new Map<string, number>()
+  // Ende des zuletzt übernommenen Textes und seine Sprache
+  let cursor = -Infinity
+  let last: string | undefined
   for (let i = 0; i < slots; i++) {
     const inSlot = usable.map((r) => ({ locale: r.locale, segs: r.segments.filter((x) => slot(x) === i) }))
     const scored = inSlot.map((r) => ({ locale: r.locale, ...score(r.segs) }))
@@ -131,7 +134,18 @@ export function pickLanguages(results: readonly LocaleSegments[], window = LANGU
     // mit Text, damit ein kurzer Satz in einer anderen Sprache nicht verschwindet.
     const withText = scored.filter((r, k) => inSlot[k].segs.length)
     const winner = enough ? best(scored) : withText.some((r) => r.locale === overall) || !withText.length ? overall : best(withText)
-    const segs = inSlot.find((r) => r.locale === winner)?.segs ?? []
+    let segs = inSlot.find((r) => r.locale === winner)?.segs ?? []
+    if (last !== undefined && winner !== last) {
+      // Sprachwechsel an der Grenze: Jedes Modell schneidet die Phrasen anders, dieselbe Äußerung kann auf beiden
+      // Seiten liegen. Was schon drin ist, nicht noch einmal; was in der neuen Sprache knapp vor der Grenze liegt
+      // und nach dem bisherigen Text kommt, mitnehmen.
+      const edge = usable.find((r) => r.locale === winner)!.segments.filter((x) => slot(x) === i - 1 && mid(x) > cursor)
+      segs = [...edge, ...segs.filter((x) => mid(x) > cursor)]
+    }
+    if (segs.length) {
+      last = winner
+      cursor = Math.max(cursor, ...segs.map((x) => Math.max(x.start, x.end)))
+    }
     segments.push(...segs)
     found.set(winner, (found.get(winner) ?? 0) + textLength(segs))
   }

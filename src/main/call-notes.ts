@@ -81,6 +81,8 @@ const SILENT_PEAK = 100
 const DAY = 86_400_000
 // Endung des komprimierten Tons
 const PACKED = '.m4a'
+// Tondateien eines Stücks: WAV, verkleinert, halb verkleinert
+const AUDIO_FILE = /^p\d+-(me|others)\.(wav|m4a|m4a\.part)$/
 
 function peakOf(pcm: Uint8Array): number {
   const v = new Int16Array(pcm.buffer, pcm.byteOffset, pcm.byteLength >> 1)
@@ -204,7 +206,7 @@ export class CallNotes {
 
   private leftAudio(id: string): boolean {
     try {
-      return readdirSync(this.dirOf(id)).some((f) => /^p\d+-(me|others)\.(wav|m4a)(\.part)?$/.test(f))
+      return this.audioFiles(id).length > 0
     } catch {
       return false
     }
@@ -643,21 +645,28 @@ export class CallNotes {
   }
 
   // Scheitert das Löschen einer Datei, bleibt sie liegen; der nächste Start versucht es wieder
+  // Alle Tondateien im Ordner, auch halb verkleinerte und solche, die ein Absturz nicht mehr in note.json schaffte
+  private audioFiles(id: string): string[] {
+    return readdirSync(this.dirOf(id)).filter((f) => AUDIO_FILE.test(f))
+  }
+
   private dropAudio(n: Stored): void {
     n.audio = false
-    n.parts.forEach((_p, i) => {
-      for (const t of ['me', 'others'] as const) {
-        try {
-          rmSync(this.file(n.id, i, t), { force: true })
-          rmSync(this.file(n.id, i, t).replace(/\.wav$/, PACKED), { force: true })
-          // Halb verkleinert (Ende während des Umwandelns)
-          rmSync(this.file(n.id, i, t).replace(/\.wav$/, `${PACKED}.part`), { force: true })
-        } catch (e) {
-          n.audio = true
-          this.o.log.warn('[notes] Ton nicht gelöscht', (e as NodeJS.ErrnoException).code ?? (e as Error).message?.slice(0, 200))
-        }
+    let files: string[] = []
+    try {
+      files = this.audioFiles(n.id)
+    } catch (e) {
+      // Ordner fehlt: kein Ton mehr da. Sonst beim nächsten Mal wieder versuchen.
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') n.audio = true
+    }
+    for (const f of files) {
+      try {
+        rmSync(join(this.dirOf(n.id), f), { force: true })
+      } catch (e) {
+        n.audio = true
+        this.o.log.warn('[notes] Ton nicht gelöscht', (e as NodeJS.ErrnoException).code ?? (e as Error).message?.slice(0, 200))
       }
-    })
+    }
     // Gescheitert ohne Transkript: Erneut versuchen geht nicht mehr, das soll die Mitschrift sagen
     if (!n.audio && n.status === 'failed' && !n.transcript.length) n.error = 'audio-gone'
   }

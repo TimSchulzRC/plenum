@@ -125,6 +125,19 @@ test('Erkennung: je halbe Minute die Sprache mit der höchsten Konfidenz', () =>
     { locale: 'en-US', segments: [seg(0, 'x', 0.42), seg(10, 'y', 0.42), seg(70, 'thanks a lot', 0.9, 4)] }
   ])
   assert.deepEqual(switched.segments.map((x) => x.text), ['a', 'b', 'thanks a lot'])
+  // Dieselbe Äußerung an der Grenze: im deutschen Modell davor (Mitte 29,8 s), im englischen danach (30,2 s).
+  // Wechsel Deutsch → Englisch: nicht doppelt.
+  const twice = pickLanguages([
+    { locale: 'de-DE', segments: [seg(0, 'a', 0.92), seg(10, 'b', 0.92), seg(27.8, 'U de', 0.92), seg(40, 'z de', 0.5)] },
+    { locale: 'en-US', segments: [seg(0, 'x', 0.42), seg(10, 'y', 0.42), seg(28.2, 'U en', 0.93), seg(40, 'z', 0.93)] }
+  ])
+  assert.deepEqual(twice.segments.map((x) => x.text), ['a', 'b', 'U de', 'z'])
+  // Wechsel Englisch → Deutsch: nicht verloren
+  const lost = pickLanguages([
+    { locale: 'en-US', segments: [seg(0, 'x', 0.93), seg(10, 'y', 0.93), seg(28.2, 'U en', 0.5), seg(40, 'z en', 0.5)] },
+    { locale: 'de-DE', segments: [seg(0, 'a', 0.42), seg(10, 'b', 0.42), seg(27.8, 'U de', 0.92), seg(40, 'z', 0.92)] }
+  ])
+  assert.deepEqual(lost.segments.map((x) => x.text), ['x', 'y', 'U de', 'z'])
   // Eine Sprache oder nur eine mit Text: unverändert
   assert.deepEqual(pickLanguages([de]).segments, de.segments)
   assert.deepEqual(pickLanguages([{ locale: 'en-US', segments: [] }, de]).segments, de.segments)
@@ -871,6 +884,8 @@ test('Ton aufheben: Ablauf während des Verkleinerns wartet, halb verkleinerte D
   const other = await recorded(notes2)
   writeFileSync(join(dir2, other, 'p0-me.m4a.part'), 'aa')
   now2 = T0 + 8 * 86_400_000
+  // Dazu ein Stück, das ein Absturz nicht mehr in note.json schaffte
+  writeFileSync(join(dir2, other, 'p1-me.wav'), Buffer.alloc(44))
   notes2.expire()
   assert.deepEqual(readdirSync(join(dir2, other)), ['note.json'])
   cleanup2()
