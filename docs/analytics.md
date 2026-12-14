@@ -185,6 +185,10 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `mcp_command_copied` | Befehl oder Konfiguration kopiert | `client` (`claude`, `codex`, `json`, `toml`) |
 | `mcp_token_reset` | neuer Schlüssel | |
 | `mcp_tool_called` | ein Agent ruft ein Werkzeug auf, je Werkzeug höchstens alle 10 Minuten | `tool` (nur der Name, nie Argumente oder Ergebnisse) |
+| `$mcp_initialize` | ein Agent verbindet sich (Handshake) | wie bei `$mcp_tool_call`, ohne Werkzeug |
+| `$mcp_tool_call` | jeder Werkzeugaufruf eines Agenten, für [MCP Analytics](https://posthog.com/docs/mcp-analytics) in PostHog | `$mcp_tool_name`, `$mcp_duration_ms`, `$mcp_is_error`, bei Fehlern `$mcp_error_type` (`api_4xx`, `api_5xx`, `validation` oder die Fehlerklasse) und `$mcp_error_status`; Client aus dem Handshake und den Kopfzeilen (`$mcp_client_name`, `$mcp_client_version`, `$mcp_protocol_version`, `$mcp_client_user_agent`, `$mcp_vendor_client`), `$mcp_server_name`, `$mcp_server_version`, `$mcp_source` |
+
+`$mcp_initialize` und `$mcp_tool_call` tragen als `$session_id` die Sitzung des Agenten statt der Sitzung der App: `ses_` und einen Hash der `Mcp-Session-Id`, die der Server beim Handshake vergibt. Ohne Session-ID ist jeder Aufruf eine eigene Sitzung. Nie dabei sind Argumente, Ergebnisse, Fehlermeldungen und die Absicht des Agenten: Plenum bietet kein `context`-Argument an, denn darin stünden Namen, Betreffzeilen oder Suchbegriffe. Die Abbildung steht in [src/main/mcp/analytics.ts](../src/main/mcp/analytics.ts).
 
 ### Agent in der App
 
