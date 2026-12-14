@@ -132,11 +132,11 @@ test('Erster Abgleich: der Server gilt, nur lokal Gesetztes geht hoch, Lokales b
   assert.equal(sent.theme, undefined)
   assert.equal(sent.preferredMic, undefined)
   assert.equal(sent.usageData, undefined)
-  assert.equal(plan.state.pending.mailSendDelay, NOW)
+  assert.deepEqual(plan.state.pending.mailSendDelay, { at: NOW, json: '10' })
 })
 
 test('Jüngere Änderung gewinnt', () => {
-  const state: SettingsSyncState = { known: { theme: { json: '"system"', changedAt: 1 } }, pending: { theme: 10 } }
+  const state: SettingsSyncState = { known: { theme: { json: '"system"', changedAt: 1 } }, pending: { theme: { at: 10, json: '"dark"' } } }
   const older = reconcileSettings({ settings: { ...base, theme: 'dark' }, keys: keys({}), server: [row('theme', 'light', 5)], state, now: NOW })
   assert.deepEqual(older.patch, {})
   assert.deepEqual(sent(older, 'theme'), [row('theme', 'dark', 10)])
@@ -177,7 +177,10 @@ test('Ungültiger Wert vom Server: der lokale gilt und geht hoch', () => {
 test('Lokale Änderung merken und nach der Bestätigung vergessen', () => {
   const state: SettingsSyncState = { known: { theme: { json: '"system"', changedAt: 1 } }, pending: {} }
   const noted = noteLocalSettings(state, localEntries({ ...base, theme: 'dark' }, keys({})), 42)
-  assert.deepEqual(noted.pending, { theme: 42 })
+  assert.deepEqual(noted.pending, { theme: { at: 42, json: '"dark"' } })
+  // Später etwas anderes gespeichert: Die Änderung am Farbschema bleibt so alt, wie sie ist
+  const later = noteLocalSettings(noted, localEntries({ ...base, theme: 'dark', preferredMic: 'USB' }, keys({})), 99)
+  assert.deepEqual(later.pending, { theme: { at: 42, json: '"dark"' } })
   const confirmed = confirmSettings(noted, [row('theme', 'dark', 42)])
   assert.deepEqual(confirmed.pending, {})
   assert.deepEqual(confirmed.known.theme, { json: '"dark"', changedAt: 42 })

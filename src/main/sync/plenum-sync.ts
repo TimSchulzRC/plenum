@@ -267,6 +267,12 @@ export class PlenumSync {
       },
       (authenticated) => {
         if (authenticated) void this.hello(client)
+        // Token nicht abrufbar (etwa offline beim Start): Der Client versucht es selbst nicht
+        // noch einmal, deshalb später neu verbinden. Bei abgelaufener Sitzung ist account weg.
+        else if (client === this.client && this.account) {
+          clearTimeout(this.retryTimer)
+          this.retryTimer = setTimeout(() => this.connect(), RETRY_MS)
+        }
       }
     )
     this.unwatchConnection = client.subscribeToConnectionState((c) => {
@@ -302,6 +308,11 @@ export class PlenumSync {
 
   private disconnect(): void {
     clearTimeout(this.retryTimer)
+    // Ein laufender Abgleich hängt am alten Client (close() beendet offene Mutationen nicht).
+    // Er bricht nach seinem nächsten await ab, der nächste Abgleich wartet nicht auf ihn.
+    this.running = undefined
+    this.again = false
+    this.syncing = false
     this.unsubscribe?.()
     this.unsubscribe = undefined
     this.unwatchConnection?.()
@@ -327,15 +338,20 @@ export class PlenumSync {
       this.again = true
       return
     }
-    this.running = this.run()
-      .catch((e) => this.fail(e))
+    const client = this.client
+    const run: Promise<void> = this.run()
+      .catch((e) => {
+        if (client === this.client) this.fail(e)
+      })
       .finally(() => {
+        if (this.running !== run) return
         this.running = undefined
         if (this.again) {
           this.again = false
           this.schedule()
         }
       })
+    this.running = run
   }
 
   private async run(): Promise<void> {
@@ -358,14 +374,18 @@ export class PlenumSync {
         this.applying = false
       }
     }
+    // Abgemeldet oder neu verbunden, während der Abgleich wartete: nichts mehr anfassen
+    const stale = () => client !== this.client
     if (plan.upload.length) {
       this.setSyncing(true)
       try {
         for (let i = 0; i < plan.upload.length; i += CHUNK) {
           await client.mutation(api.sync.pushAccounts, { deviceId: account.deviceId, changes: plan.upload.slice(i, i + CHUNK) })
+          if (stale()) return
         }
         this.sync = { ...this.sync, accounts: plan.known }
       } catch (e) {
+        if (stale()) return
         this.sync = { ...this.sync, accounts: knownAfterFailedUpload(plan, this.sync.accounts) }
         this.saveSync()
         throw e
@@ -392,6 +412,7 @@ export class PlenumSync {
       for (let i = 0; i < settingsPlan.upload.length; i += CHUNK) {
         const rows = settingsPlan.upload.slice(i, i + CHUNK)
         await client.mutation(api.sync.pushSettings, { deviceId: account.deviceId, changes: rows })
+        if (stale()) return
         this.sync = { ...this.sync, settings: confirmSettings(this.sync.settings, rows) }
         this.saveSync()
       }

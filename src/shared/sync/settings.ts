@@ -87,8 +87,9 @@ export interface SettingRow {
 export interface SettingsSyncState {
   // Letzter gemeinsamer Stand je Eintrag (JSON des Werts)
   known: Record<string, { json: string; changedAt: number }>
-  // Lokal geändert, noch nicht vom Server bestätigt: Zeit der Änderung
-  pending: Record<string, number>
+  // Lokal geändert, noch nicht vom Server bestätigt: Zeit der Änderung und der geänderte Wert. Die Zeit
+  // bleibt, bis sich der Wert wieder ändert, sonst würde jedes Speichern sie verjüngen.
+  pending: Record<string, { at: number; json: string }>
 }
 
 export const entryId = (name: string, account: string) => (account ? `${name}@${account}` : name)
@@ -127,8 +128,10 @@ export function noteLocalSettings(state: SettingsSyncState, entries: ReturnType<
   const pending = { ...state.pending }
   for (const [id, e] of entries) {
     const k = state.known[id]
-    if (k && k.json !== json(e.value)) pending[id] = now
-    else if (k && pending[id] !== undefined && k.json === json(e.value)) delete pending[id]
+    if (!k) continue
+    const value = json(e.value)
+    if (k.json === value) delete pending[id]
+    else if (pending[id]?.json !== value) pending[id] = { at: now, json: value }
   }
   return { known: state.known, pending }
 }
@@ -198,7 +201,7 @@ export function reconcileSettings(input: {
     const r = apply(s)
     if (r === 'applied') known[id] = { json: json(s.value), changedAt: s.changedAt }
     else if (r === 'invalid' && e && e.value !== null) {
-      pending[id] = now
+      pending[id] = { at: now, json: json(e.value) }
       upload.push({ name: e.name, account: e.account, value: e.value, changedAt: now })
     }
   }
@@ -216,7 +219,7 @@ export function reconcileSettings(input: {
       continue
     }
     const localJson = json(e?.value)
-    const p = pending[id]
+    const p = pending[id]?.at
     if (p !== undefined) {
       if (s && s.changedAt > p) {
         delete pending[id]
@@ -243,14 +246,14 @@ export function reconcileSettings(input: {
       }
       // Lokal geändert, ohne dass es bemerkt wurde: als jetzt geändert hochladen
       if (e) {
-        pending[id] = now
+        pending[id] = { at: now, json: localJson }
         upload.push({ name: e.name, account: e.account, value: e.value ?? null, changedAt: now })
       }
       continue
     }
     // Nur lokal: hochladen, wenn gesetzt
     if (e && e.value !== null) {
-      pending[id] = now
+      pending[id] = { at: now, json: localJson }
       upload.push({ name: e.name, account: e.account, value: e.value, changedAt: now })
     }
   }
@@ -266,7 +269,7 @@ export function confirmSettings(state: SettingsSyncState, rows: SettingRow[]): S
   for (const r of rows) {
     const id = entryId(r.name, r.account)
     known[id] = { json: json(r.value), changedAt: r.changedAt }
-    if (pending[id] === r.changedAt) delete pending[id]
+    if (pending[id]?.at === r.changedAt) delete pending[id]
   }
   return { known, pending }
 }
