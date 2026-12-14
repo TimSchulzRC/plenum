@@ -228,6 +228,7 @@ export default {
   'Die Mitschrift ist zu lang für eine Zusammenfassung.': 'The transcript is too long to summarize.',
   'Das Mitschreiben hat zu lange gedauert.': 'Transcribing took too long.',
   'Der Ton dieses Anrufs fehlt. Die Mitschrift lässt sich nicht wiederholen.': 'The audio of this call is missing, so the notes can’t be made again.',
+  'In dieser Sprache war nichts zu verstehen. Versuch eine andere.': 'Nothing could be understood in this language. Try another one.',
   'Die Aufnahme ließ sich nach dem Beenden von Plenum nicht abschließen.': 'The recording couldn’t be finished after Plenum quit.',
   'Das Mitschreiben ist gescheitert.': 'Taking notes failed.',
   '{language}, automatisch erkannt': '{language}, detected automatically',

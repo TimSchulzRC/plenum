@@ -63,6 +63,7 @@ export const CALL_NOTE_ERRORS: Record<string, Msg> = {
   timeout: msg('Das Mitschreiben hat zu lange gedauert.'),
   'audio-missing': msg('Der Ton dieses Anrufs fehlt. Die Mitschrift lässt sich nicht wiederholen.'),
   'audio-gone': msg('Der Ton dieses Anrufs ist schon gelöscht. Neu mitschreiben geht nicht mehr.'),
+  'redo-empty': msg('In dieser Sprache war nichts zu verstehen. Versuch eine andere.'),
   'recover-failed': msg('Die Aufnahme ließ sich nach dem Beenden von Plenum nicht abschließen.'),
   failed: msg('Das Mitschreiben ist gescheitert.')
 }

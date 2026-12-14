@@ -231,7 +231,7 @@ export function CallNoteDialog({ id, onClose }: { id: string; onClose: () => voi
             )}
           </DialogContent>
           <DialogActions position="start">
-            {note && note.audio && (note.status === 'done' || note.status === 'failed') && <RedoMenu note={note} onError={setError} />}
+            {note && note.audio && (note.status === 'done' || note.status === 'failed') && note.error !== 'recover-failed' && <RedoMenu note={note} onError={setError} />}
             {note && note.status !== 'recording' && (
               <Button
                 appearance="subtle"

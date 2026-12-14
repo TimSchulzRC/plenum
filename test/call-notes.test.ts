@@ -557,6 +557,9 @@ test('Mitschrift: Start mit ausgeschaltetem Experiment macht nichts fertig, ein 
   assert.equal(JSON.parse(readFileSync(join(first.dir, open, 'note.json'), 'utf8')).status, 'failed')
   on.retry(open)
   assert.deepEqual([on.list()[0].status, on.list()[0].error], ['failed', 'recover-failed'])
+  // Neu mitschreiben geht erst, wenn die Aufnahme abgeschlossen ist
+  on.redo(open, 'en-US')
+  assert.deepEqual([on.list()[0].status, on.list()[0].error], ['failed', 'recover-failed'])
   rmSync(wav, { recursive: true })
   renameSync(`${wav}.bak`, wav)
   on.retry(open)
@@ -799,6 +802,13 @@ test('Neu mitschreiben scheitert: Transkript, Zusammenfassung und Sprache bleibe
   assert.deepEqual([resumed.status, resumed.language, resumed.redoError], ['done', 'en-US', undefined])
   assert.deepEqual(fresh.calls, ['transcribe:p0-me.m4a:en-US', 'transcribe:p0-others.m4a:en-US'])
   assert.ok(existsSync(join(dir, id, 'p0-me.m4a')))
+  // In der anderen Sprache nichts verstanden: Die bisherige Mitschrift bleibt
+  helper.transcribe = async () => ({ segments: [], found: [] })
+  const kept = notes.get(id)!
+  notes.redo(id, 'fr-FR')
+  const empty = await settled(notes, id)
+  assert.deepEqual([empty.status, empty.redoError, empty.language, empty.lines], ['done', 'redo-empty', 'en-US', kept.lines])
+  assert.deepEqual(notes.get(id)!.summary, kept.summary)
   stopped.cleanup()
   cleanup()
 })
@@ -846,11 +856,14 @@ test('Ton aufheben: Ablauf während des Verkleinerns wartet, halb verkleinerte D
   // Der Konverter läuft noch: erst danach löschen
   notes.expire()
   assert.ok(existsSync(join(dir, id, 'p0-me.m4a.part')))
+  // Auch der Start (Experiment wieder an) löscht nicht unter dem Konverter weg
+  notes.recover()
+  assert.ok(existsSync(join(dir, id, 'p0-me.m4a.part')))
   release()
   await drained()
   release()
   await drained()
-  notes.expire()
+  // Danach prüft das Verkleinern die Frist selbst
   assert.deepEqual(readdirSync(join(dir, id)), ['note.json'])
   // Ende mitten im Verkleinern: Beim Ablauf geht auch die halbe Datei
   let now2 = T0 + 120_000

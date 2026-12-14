@@ -436,7 +436,8 @@ export class CallNotes {
 
   // Fertig oder gescheitert: Ton löschen, wenn er nicht bleiben soll oder seine Zeit um ist, sonst verkleinern
   private settleAudio(n: Stored): void {
-    if (!hasAudio(n) || !settled(n)) return
+    // Wird gerade verkleinert: Danach prüft compressAudio() die Frist selbst
+    if (!hasAudio(n) || !settled(n) || this.packing.has(n.id)) return
     const until = this.audioUntil(n)
     if ((n.status === 'done' && this.keepDays() === 0) || (until !== undefined && until <= (this.o.now?.() ?? Date.now()))) {
       this.dropAudio(n)
@@ -471,6 +472,12 @@ export class CallNotes {
     } finally {
       this.packing.delete(n.id)
     }
+    // Die Frist kann während des Verkleinerns abgelaufen oder verkürzt worden sein
+    try {
+      this.expire()
+    } catch (e) {
+      this.o.log.warn('[notes] Ton nicht gelöscht', (e as Error).message?.slice(0, 200))
+    }
   }
 
   // Mit dem aufgehobenen Ton neu mitschreiben und zusammenfassen, etwa in einer anderen Sprache
@@ -479,6 +486,8 @@ export class CallNotes {
     const n = this.notes.get(id)
     if (!n || this.live.has(id) || this.queued.has(id) || !hasAudio(n)) return
     if (n.status !== 'done' && n.status !== 'failed') return
+    // Aufnahme nach dem Beenden nicht abgeschlossen: erst „Erneut versuchen“, das schließt die WAV-Dateien ab
+    if (n.error === 'recover-failed') return
     // Transkript und Zusammenfassung bleiben, bis das neue Transkript da ist: Scheitert es, ist nichts verloren
     n.redo = { language: n.language, locale: n.locale, status: n.status, error: n.error }
     n.language = language
@@ -600,8 +609,11 @@ export class CallNotes {
       }
       parts.push({ start: p.start, me: await track('me'), others: await track('others') })
     }
-    n.transcript = buildTranscript(parts, { me: n.me, others: n.others, marks: n.marks })
-    n.lines = n.transcript.length
+    const transcript = buildTranscript(parts, { me: n.me, others: n.others, marks: n.marks })
+    // Neu mitgeschrieben und nichts verstanden, vorher aber schon: Die bisherige Mitschrift bleibt
+    if (n.redo && !transcript.length && n.transcript.length) throw new NoteError('redo-empty')
+    n.transcript = transcript
+    n.lines = transcript.length
     // Zusammenfassen in der Sprache, in der am meisten gesagt wurde
     n.locale = dominantLocale(found, locales[0] ?? n.locale)
   }
