@@ -1,5 +1,5 @@
 import { Popover, PopoverSurface, Tag, TagGroup, useFieldControlProps_unstable } from '@fluentui/react-components'
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { Person } from '@shared/types'
 import { t } from '@shared/i18n'
 import { api } from '../api'
@@ -8,6 +8,11 @@ import { MailAvatar, PersonAvatar } from './Avatars'
 
 const MAX = 6
 const address = (p: Person) => [p.email, p.upn].find((a) => a?.includes('@'))
+
+// Ein Chip, der gerade gezogen wird. Wie in Outlook: In einem anderen Feld abgelegt (etwa von An nach Cc)
+// kommt die Person dorthin und fällt im Herkunftsfeld weg.
+const DRAG_TYPE = 'application/x-plenum-attendee'
+let dragging: { attendee: Attendee; from: string; remove: () => void } | null = null
 
 // Ein Eingeladener im Teilnehmerfeld. Aus dem Verzeichnis gewählt mit Name und MRI fürs Bild,
 // accountId ist das Konto, in dessen Verzeichnis die Person stand.
@@ -67,6 +72,8 @@ export function AttendeesInput({
   const [navigated, setNavigated] = useState(false)
   // Mit Escape oder Klick daneben geschlossen: erst die nächste Eingabe öffnet die Liste wieder
   const [dismissed, setDismissed] = useState<string>()
+  // Ein Chip aus einem anderen Feld schwebt über diesem
+  const [dropping, setDropping] = useState(false)
 
   const raw = text.replace(/[,;\s]+$/, '').trim()
   const query = raw.length >= 2 && !/[<>]/.test(raw) ? raw : ''
@@ -129,6 +136,24 @@ export function AttendeesInput({
     inputRef.current?.focus()
   }
 
+  const droppable = (e: DragEvent) => !disabled && !!dragging && dragging.from !== listId && e.dataTransfer.types.includes(DRAG_TYPE)
+  const onDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!droppable(e)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    setDropping(true)
+  }
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    setDropping(false)
+    if (!droppable(e) || !dragging) return
+    e.preventDefault()
+    const { attendee, remove: leave } = dragging
+    dragging = null
+    // Steht die Person hier schon, fällt sie nur im Herkunftsfeld weg
+    add([attendee])
+    leave()
+  }
+
   // Eine fertig getippte Adresse geht vor, außer ein Vorschlag ist mit den Pfeiltasten gewählt. So hängt
   // es nicht davon ab, ob die Suche schon geantwortet hat.
   const typed = takeAddresses(text, true).addresses.length > 0
@@ -163,7 +188,7 @@ export function AttendeesInput({
     <>
       <div
         ref={setBox}
-        className={`attendee-box ${disabled ? 'disabled' : ''}`}
+        className={`attendee-box ${disabled ? 'disabled' : ''} ${dropping ? 'dropping' : ''}`}
         // Klick in die freie Fläche setzt die Einfügemarke ins Textfeld
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) {
@@ -171,6 +196,9 @@ export function AttendeesInput({
             inputRef.current?.focus()
           }
         }}
+        onDragOver={onDragOver}
+        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDropping(false)}
+        onDrop={onDrop}
       >
         {value.length > 0 && (
           <TagGroup className="attendee-chips" size="small" disabled={disabled} onDismiss={(_e, d) => remove(String(d.value))} aria-label={label}>
@@ -184,6 +212,14 @@ export function AttendeesInput({
                 dismissIcon={{ 'aria-label': t('{name} entfernen', { name: a.name ?? a.address }) }}
                 title={a.name ? `${a.name} <${a.address}>` : a.address}
                 media={a.mri ? <PersonAvatar mri={a.mri} name={a.name ?? a.address} size={20} accountId={a.accountId} showPresence={false} /> : undefined}
+                draggable={!disabled}
+                onDragStart={(e) => {
+                  dragging = { attendee: a, from: listId, remove: () => onChange(value.filter((x) => x.address !== a.address)) }
+                  // Nur dieser Typ: Als Text landete der Chip sonst auch im Textfeld oder im Mailtext
+                  e.dataTransfer.setData(DRAG_TYPE, a.address)
+                  e.dataTransfer.effectAllowed = 'move'
+                }}
+                onDragEnd={() => (dragging = null)}
               >
                 {a.name ?? a.address}
               </Tag>
