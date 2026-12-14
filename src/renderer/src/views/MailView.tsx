@@ -69,6 +69,7 @@ import { useMailAccounts, usePrimaryAccount, useStore } from '../store'
 import { useDarkMode } from '../theme'
 import { MailCompose, type SentMail } from '../components/MailCompose'
 import { forgetDraft, getCompose, openServerDraft, outgoingDrafts, repliesTo, resumeReplies, savePending, startCompose, useCompose, type ComposeDraft } from '../lib/mail-compose'
+import { signaturesFor } from '../lib/mail-signatures'
 import { loadReplyShare, ReplySplit } from '../components/ReplySplit'
 import { PaneResizer } from '../components/PaneResizer'
 import { COLUMNS } from '../lib/pane-width'
@@ -580,7 +581,7 @@ export function MailView(): JSX.Element {
     // Entwurf zum Weiterschreiben öffnen, wie in Outlook. Geht das nicht, steht er zum Lesen da.
     if (m.isDraft && senders.some((a) => a.id === m.accountId)) {
       setDraftLoading(true)
-      openServerDraft(m.accountId, m.id)
+      openServerDraft(m.accountId, m.id, () => signaturesFor(m.accountId))
         .then((cid) => showDraft(cid, m.id, () => request === draftRequest.current))
         .catch(() => undefined)
         .finally(() => request === draftRequest.current && setDraftLoading(false))
