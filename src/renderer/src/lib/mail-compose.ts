@@ -318,7 +318,9 @@ export function draftBody(d: ComposeDraft): { body: MailDraftBody; sigFiles: Mai
   if (d.whole && !d.sigSplit) return { body: { whole: wholeForSave(d.html) }, sigFiles: [], signature: false }
   const sig = signatureHtml(d)
   const sent = sig ? signatureForSend(sig) : undefined
-  const html = d.html ? mailHtmlForSend(d.html) : ''
+  // Text eines Entwurfs vom Server ist schon aufbereitet, ein zweiter Durchlauf von mailHtmlForSend verändert
+  // ihn (Einzug eines Zitatblocks). Wie im Ganz-Modus nur bereinigt.
+  const html = d.html ? (d.sigSplit ? wholeForSave(d.html) : mailHtmlForSend(d.html)) : ''
   // Was im fremden Entwurf unter der Signatur stand, kommt wieder darunter, wie das Zitat einer Antwort
   const tail = d.sigSplit?.tail ? { template: `<html><body>${wholeForSave(d.sigSplit.tail)}</body></html>` } : {}
   return { body: { html: html || undefined, text: d.text, signature: sent?.html, ...tail }, sigFiles: sent?.files ?? [], signature: !!sent }
@@ -668,7 +670,7 @@ export function splitSignature(html: string): { before: string; sig: string; tai
   doc.body.innerHTML = html
   const el = doc.body.querySelector('.plenum-signature')
   if (!el) return undefined
-  const quote = doc.body.querySelector('#appendonsend, #divRplyFwdMsg')
+  const quote = doc.body.querySelector('#appendonsend, #divRplyFwdMsg, #x_appendonsend, #x_divRplyFwdMsg')
   if (quote && quote.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) return undefined
   const part = (fill: (r: Range) => void) => {
     const r = doc.createRange()
@@ -716,10 +718,12 @@ function draftSignature(m: MailMessage, sigs: MailSignatures | undefined): Pick<
   const text = sigText(split.sig)
   const match = text ? sigs!.list.find((s) => sigText(cleanSignature(s)) === text) : undefined
   if (!match) return undefined
+  // Die Liste kennt keine Content-ID: Gibt es den Namen mehrfach (etwa ein Bild im Zitat), bleibt der Entwurf ganz
   const uploaded: Record<string, string> = {}
   for (const [, cid, n] of split.sig.matchAll(/src="cid:(signatur-(\d+)-[^"@]+@te)"/g)) {
-    const att = m.attachments.find((a) => a.isInline && a.name.startsWith(`signatur-${n}.`))
-    if (att) uploaded[`sig:${cid}`] = att.id
+    const atts = m.attachments.filter((a) => a.isInline && a.name.startsWith(`signatur-${n}.`))
+    if (atts.length > 1) return undefined
+    if (atts[0]) uploaded[`sig:${cid}`] = atts[0].id
   }
   return {
     html: split.before,
@@ -772,13 +776,17 @@ export async function openServerDraft(accountId: string, draftId: string, sigs?:
       const { state, message } = await serverState(cur)
       if (state === 'same' || state === 'offline') return cur.cid
       drop(cur.cid)
-      if (state === 'changed' && message) return adopt(message, await sigs?.())
+      if (state === 'changed' && message) return adopt(message, mightSplit(message) ? await sigs?.() : undefined)
       throw new Error(t('Den Entwurf gibt es nicht mehr'))
     }
   }
-  const [m, list] = await Promise.all([api.getMail(accountId, draftId), sigs?.()])
-  return adopt(m, list)
+  // Signaturen schon mit dem Entwurf laden, warten aber nur, wenn eine eigene darin stehen kann
+  const loading = sigs?.()
+  const m = await api.getMail(accountId, draftId)
+  return adopt(m, mightSplit(m) ? await loading : undefined)
 }
+
+const mightSplit = (m: MailMessage): boolean => m.bodyType !== 'text' && m.body.includes('plenum-signature')
 
 // Entwurf vom Server als Formular. Zweimal schnell geöffnet: ein Stand je Entwurf.
 function adopt(m: MailMessage, sigs?: MailSignatures): string {
