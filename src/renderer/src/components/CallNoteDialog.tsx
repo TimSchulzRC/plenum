@@ -69,7 +69,7 @@ function loadLanguages(): Promise<{ main: string[]; more: string[] }> {
     (s) => {
       const main = s.candidates.length ? s.candidates : [...CALL_NOTE_LANGUAGES]
       const ui = getLocale()
-      const more = s.languages.filter((l) => !main.includes(l)).sort((a, b) => languageName(a, ui).localeCompare(languageName(b, ui), ui))
+      const more = s.languages.filter((l) => !main.includes(l)).sort((a, b) => languageName(a, ui, true).localeCompare(languageName(b, ui, true), ui))
       return { main, more }
     },
     () => {
@@ -85,9 +85,9 @@ function RedoMenu({ note, onError }: { note: CallNote; onError: (e: string) => v
   const [list, setList] = useState<{ main: string[]; more: string[] } | null>(null)
   const ui = getLocale()
   const redo = (language: string) => void api.redoCallNote(note.id, language).catch((e: unknown) => onError(ipcErrorText(e)))
-  const item = (l: string) => (
+  const item = (l: string, region: boolean) => (
     <MenuItem key={l} onClick={() => redo(l)}>
-      {languageName(l, ui)}
+      {languageName(l, ui, region)}
     </MenuItem>
   )
   return (
@@ -101,14 +101,14 @@ function RedoMenu({ note, onError }: { note: CallNote; onError: (e: string) => v
         <MenuList>
           <MenuItem onClick={() => redo(AUTO_LANGUAGE)}>{t('Sprache automatisch erkennen')}</MenuItem>
           <MenuDivider />
-          {(list?.main ?? CALL_NOTE_LANGUAGES).map(item)}
+          {(list?.main ?? CALL_NOTE_LANGUAGES).map((l) => item(l, false))}
           {list && list.more.length > 0 && (
             <Menu>
               <MenuTrigger disableButtonEnhancement>
                 <MenuItem>{t('Weitere Sprachen')}</MenuItem>
               </MenuTrigger>
               <MenuPopover className="call-note-languages">
-                <MenuList>{list.more.map(item)}</MenuList>
+                <MenuList>{list.more.map((l) => item(l, true))}</MenuList>
               </MenuPopover>
             </Menu>
           )}

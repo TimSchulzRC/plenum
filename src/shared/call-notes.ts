@@ -30,10 +30,10 @@ export function languageCandidates(preferred: readonly string[], ui: Locale): st
   return out.slice(0, 4)
 }
 
-// Name einer Sprache in der Sprache der Oberfläche, etwa „Englisch (Vereinigtes Königreich)“
-export function languageName(locale: string, ui: Locale): string {
+// Name einer Sprache in der Sprache der Oberfläche: „Englisch“, mit region „Englisch (Vereinigtes Königreich)“
+export function languageName(locale: string, ui: Locale, region = false): string {
   try {
-    const name = new Intl.DisplayNames([ui], { type: 'language' }).of(locale)
+    const name = new Intl.DisplayNames([ui], { type: 'language' }).of(region ? locale : code(locale))
     if (name) return name.charAt(0).toLocaleUpperCase(ui) + name.slice(1)
   } catch {
     /* unbekannte Kennung */

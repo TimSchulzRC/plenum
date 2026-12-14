@@ -641,7 +641,7 @@ function CallNotesSettings({ settings, set }: { settings: AppSettings; set: (pat
   const known = status && status !== 'missing' && status.languages.length ? status.languages : CALL_NOTE_LANGUAGES
   // Eine gewählte Sprache, die diese macOS-Version nicht (mehr) kennt, bleibt sichtbar
   const options = [...new Set([...known, ...(auto ? [] : [choice])])]
-    .map((id) => ({ id, name: languageName(id, ui) }))
+    .map((id) => ({ id, name: languageName(id, ui, true) }))
     .sort((a, b) => a.name.localeCompare(b.name, ui))
   const candidates = status && status !== 'missing' ? status.candidates : []
   const language = auto ? (candidates[0] ? languageName(candidates[0], ui) : '') : languageName(choice, ui)
@@ -677,7 +677,7 @@ function CallNotesSettings({ settings, set }: { settings: AppSettings; set: (pat
         </div>
         <Dropdown
           aria-label={t('Gesprochene Sprache')}
-          value={auto ? t('Automatisch erkennen') : languageName(choice, ui)}
+          value={auto ? t('Automatisch erkennen') : languageName(choice, ui, true)}
           selectedOptions={[choice]}
           onOptionSelect={(_e, d) => d.optionValue && set({ callNotesLanguage: d.optionValue })}
         >
