@@ -49,6 +49,7 @@ import type { ApiMethods } from '@shared/ipc'
 import { mailKeyAction } from '@shared/mail-keys'
 import { isSettingsShortcut } from '@shared/platform'
 import { getLocale, resolveLocale, setLocale, setTimeFormat, t, type Locale } from '@shared/i18n'
+import { PresenceSync, SYNC_EVERY } from './presence-sync'
 import { eventReminderFor, type AppSettings, type DebugInfo, type NavigateRequest, type UpdateState } from '@shared/types'
 
 // ---------- Chromium-Schalter (vor app.ready) ----------
@@ -289,6 +290,30 @@ const reminderErrors = new Map<string, string>()
 // Gastmandanten haben im fremden Mandanten keinen eigenen Kalender, der Kalender zeigt sie auch nicht
 function reminderAccounts(): AccountService[] {
   return [...accounts.values()].filter((a) => !a.record.parentId && !a.isDuplicate)
+}
+
+// ---------- Status der Konten abgleichen (siehe presence-sync.ts) ----------
+
+let presenceSync: PresenceSync | undefined
+
+function setupPresenceSync(): void {
+  presenceSync = new PresenceSync(
+    {
+      // Alle laufenden Microsoft-Konten, Gastmandanten eingeschlossen: Jeder hat in Teams seinen eigenen Status
+      accounts: () => [...accounts.values()].filter((a) => !a.isDuplicate && a.engine.status === 'ready' && !!a.record.mri).map((a) => a.id),
+      // Ein Anruf in Plenum zählt sofort als beschäftigt, auch bevor Teams den Status umstellt
+      read: async (id) => {
+        const own = await get(id).ownAvailability()
+        return calls?.inCallAccountId === id && own !== 'DoNotDisturb' ? 'Busy' : own
+      },
+      force: (id, availability) => get(id).setMyPresence(availability ?? 'Reset'),
+      saveForced: (forced) => store.savePresenceSync(forced),
+      log: (line) => log.info(line)
+    },
+    store.loadPresenceSync()
+  )
+  presenceSync.enabled = !!settings.syncPresence
+  setInterval(() => void presenceSync?.tick(), SYNC_EVERY)
 }
 
 // Stand der Einstellungen für die Nutzungsdaten (docs/analytics.md). Hängt auch an Konten
@@ -582,6 +607,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
         accounts.delete(acct.id)
         reminders.drop(acct.id)
         reminderFetched.delete(acct.id)
+        presenceSync?.forget(acct.id)
       }
       for (const acct of gone) {
         await calls.removeAccount(acct.id)
@@ -689,7 +715,10 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     searchGifs: (id, q) => get(id).searchGifs(q),
     getPeople: (id, mris) => get(id).getPeople(mris),
     getPresence: (id, mris) => get(id).getPresence(mris),
-    setMyPresence: (id, av) => get(id).setMyPresence(av),
+    setMyPresence: (id, av) => {
+      presenceSync?.userSet(id)
+      return get(id).setMyPresence(av)
+    },
     getOutOfOffice: (id) => get(id).getOutOfOffice(),
     setOutOfOffice: (id, o) => get(id).setOutOfOffice(o),
     createChat: (id, mris, topic) => get(id).createChat(mris, topic),
@@ -1020,6 +1049,10 @@ function applySettings(patch: Partial<AppSettings>): AppSettings {
   if ('language' in patch) applyLocale()
   if ('timeFormat' in patch) setTimeFormat(settings.timeFormat)
   if ('eventReminders' in patch) fetchAllReminders()
+  if ('syncPresence' in patch && presenceSync) {
+    presenceSync.enabled = !!settings.syncPresence
+    void presenceSync.tick()
+  }
   if ('agentPermissionMode' in patch) agent?.applyPermissionMode()
   // Experiment aus: laufende Chats und eine offene Anmeldung beenden
   if (patch.agentLab === false) agent?.shutdown()
@@ -1259,7 +1292,11 @@ app.on('before-quit', () => {
   for (const a of accounts.values()) void a.engine.ses.cookies.flushStore().catch(() => undefined)
   // Laufenden Anruf beenden und die Endpunkte abmelden, damit Teams nicht weiter hierher klingelt und zustellt.
   // will-quit wartet kurz darauf.
-  shutdownWork = Promise.all([calls?.stopAll(), callNotes?.stopAll(), ...[...accounts.values()].map((a) => a.stop()), ...[...icloud.values()].map((a) => a.stop())]).then(() => undefined)
+  // Vom Abgleich gesetzten Status vorher zurücknehmen, solange die Konten noch Tokens haben. Höchstens eine
+  // Sekunde, sonst holt das der nächste Start nach.
+  const released = Promise.race([presenceSync?.releaseAll(), new Promise((r) => setTimeout(r, 1_000))])
+  const stopAccounts = released.then(() => Promise.all([...accounts.values()].map((a) => a.stop())))
+  shutdownWork = Promise.all([calls?.stopAll(), callNotes?.stopAll(), stopAccounts, ...[...icloud.values()].map((a) => a.stop())]).then(() => undefined)
   void mcp?.stop()
   agent?.shutdown()
   signatureModel.stop()
@@ -1387,6 +1424,7 @@ void app.whenReady().then(() => {
     for (const a of accounts.values()) a.reportActivity(idle, locked)
   }
   setInterval(reportActivity, 30_000)
+  setupPresenceSync()
   setTimeout(reportActivity, 5_000)
   powerMonitor.on('lock-screen', reportActivity)
   powerMonitor.on('unlock-screen', reportActivity)

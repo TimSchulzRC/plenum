@@ -892,6 +892,9 @@ export interface AppSettings {
   // Gesendete Mails erst nach so vielen Sekunden verschicken, bis dahin lässt sich das Senden rückgängig
   // machen (wie in Apple Mail). 0: sofort. Fehlt: DEFAULT_MAIL_SEND_DELAY.
   mailSendDelay?: number
+  // Status aller Microsoft-Konten abgleichen: Ist eins rot (Termin, Anruf, Beschäftigt, Nicht stören), werden
+  // die anderen auch rot, danach wieder frei (main/presence-sync.ts). Fehlt: aus.
+  syncPresence?: boolean
   // Erinnerung an Termine je Hauptkonto: Minuten vor Beginn oder false für aus.
   // Fehlt ein Konto: DEFAULT_EVENT_REMINDER.
   eventReminders?: Record<string, number | false>

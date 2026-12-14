@@ -163,6 +163,16 @@ const FULL_SYNC_INTERVAL = 15 * 60_000
 const DUPLICATE_TEXT = msg('Das ist der Mandant des Hauptkontos. In den Einstellungen entfernen.')
 const PRESENCE_INTERVAL = 60_000
 
+function parsePresence(raw: any): Presence {
+  const p = raw ?? {}
+  return {
+    availability: (p.availability || 'PresenceUnknown') as Availability,
+    activity: p.activity,
+    statusMessage: p.note?.message ? htmlToText(p.note.message) : undefined,
+    outOfOffice: !!p.calendarData?.isOutOfOffice
+  }
+}
+
 export class AccountService extends EventEmitter<AccountEvents> {
   readonly engine: Engine
   readonly api: TeamsApi
@@ -1289,13 +1299,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
       try {
         const res = await this.api.getPresence(targets.slice(i, i + 100))
         for (const r of Array.isArray(res) ? res : res?.value ?? []) {
-          const p = r.presence ?? {}
-          const pres: Presence = {
-            availability: (p.availability || 'PresenceUnknown') as Availability,
-            activity: p.activity,
-            statusMessage: p.note?.message ? htmlToText(p.note.message) : undefined,
-            outOfOffice: !!p.calendarData?.isOutOfOffice
-          }
+          const pres = parsePresence(r.presence)
           this.presence.set(r.mri, pres)
           updates[r.mri] = pres
         }
@@ -1319,6 +1323,24 @@ export class AccountService extends EventEmitter<AccountEvents> {
       if (p) out[m] = p
     }
     return out
+  }
+
+  // Nur der eigene Status, für den Abgleich der Konten (presence-sync.ts) alle 15 s. Meldet Änderungen wie
+  // refreshPresence, damit Profilmenü und Avatare gleich stimmen.
+  async ownAvailability(): Promise<Availability | undefined> {
+    const mri = this.record.mri
+    if (!mri || !this.engine.tokens.has('presence')) return undefined
+    const res = await this.api.getPresence([mri])
+    const r = (Array.isArray(res) ? res : (res?.value ?? [])).find((x: any) => x?.mri === mri)
+    if (!r) return undefined
+    const pres = parsePresence(r.presence)
+    const prev = this.presence.get(mri)
+    this.presence.set(mri, pres)
+    if (JSON.stringify(prev) !== JSON.stringify(pres)) {
+      this.emit('presence', { [mri]: pres })
+      this.emit('changed')
+    }
+    return pres.availability
   }
 
   async setMyPresence(availability: Availability | 'Reset'): Promise<void> {
