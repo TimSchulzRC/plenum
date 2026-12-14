@@ -660,15 +660,16 @@ export function editorHtml(m: Pick<MailMessage, 'body' | 'bodyType'>): string {
   return DOMPurify.sanitize(m.body, { FORBID_TAGS: ['style', 'link', 'meta', 'title', 'base'] })
 }
 
-// Signatur in einem Entwurf aus dem Ordner: die eigene Markierung (draftBodyHtml im Hauptprozess), sonst die
-// von Outlook im Web. before: Text darüber ohne die Leerzeile, die beim Speichern davor kommt, tail: was
-// darunter steht (Zitat einer Antwort), sig: die Signatur selbst.
-const SIGNATURE_BLOCK = '.plenum-signature, .x_plenum-signature, #Signature, #x_Signature'
+// Signatur, die die App in einen Entwurf geschrieben hat (draftBodyHtml im Hauptprozess). Nur vor dem Zitat:
+// Darin kann eine ältere Mail mit Signatur stehen. before: Text darüber ohne die Leerzeile, die beim Speichern
+// davor kommt, tail: was darunter steht (Zitat einer Antwort), sig: die Signatur selbst.
 export function splitSignature(html: string): { before: string; sig: string; tail: string } | undefined {
   const doc = document.implementation.createHTMLDocument('')
   doc.body.innerHTML = html
-  const el = doc.body.querySelector(SIGNATURE_BLOCK)
+  const el = doc.body.querySelector('.plenum-signature')
   if (!el) return undefined
+  const quote = doc.body.querySelector('#appendonsend, #divRplyFwdMsg')
+  if (quote && quote.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) return undefined
   const part = (fill: (r: Range) => void) => {
     const r = doc.createRange()
     fill(r)
@@ -695,7 +696,7 @@ export function splitSignature(html: string): { before: string; sig: string; tai
     r.setStartAfter(el)
     r.setEnd(doc.body, doc.body.childNodes.length)
   })
-  return { before: before.innerHTML.trim(), sig: el.innerHTML, tail: tail.textContent?.trim() || tail.querySelector('img') ? tail.innerHTML.trim() : '' }
+  return { before: before.innerHTML.trim(), sig: el.innerHTML, tail: tail.textContent?.trim() || tail.querySelector('img, hr, table') ? tail.innerHTML.trim() : '' }
 }
 
 // Klartext zum Vergleich: Exchange und Outlook ändern Leerraum und Markup, der Text bleibt
@@ -748,8 +749,11 @@ export function fromServer(m: MailMessage, sigs?: MailSignatures): ComposeDraft 
   }
   const own = draftSignature(m, sigs)
   if (own) Object.assign(d, own, { uploaded: { ...d.uploaded, ...own.uploaded } })
-  // So wie er ist, gilt er als gespeichert: Erst eine Änderung schreibt ihn neu
-  d.savedBody = JSON.stringify(draftBody(d).body)
+  // So wie er ist, gilt er als gespeichert: Erst eine Änderung schreibt ihn neu. Hat sich das Logo der Signatur
+  // in Outlook geändert, kommen neue Bilder an den Entwurf, dann muss auch der Text mit ihren cid: neu hin.
+  const { body, sigFiles } = draftBody(d)
+  const plan = attachmentPlan(d, sigFiles)
+  d.savedBody = plan.add.length || plan.remove.length ? undefined : JSON.stringify(body)
   d.savedHead = JSON.stringify(head(d))
   d.savedRev = d.rev
   return d
