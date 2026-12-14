@@ -726,7 +726,8 @@ function draftSignature(m: MailMessage, sigs: MailSignatures | undefined, images
   const match = same.length > 1 ? same.filter((s) => sent(s).join() === cids.join()) : same
   if (match.length !== 1) return undefined
   // Ein Bild, auf das auch das Zitat verweist (Antwort auf eine eigene Mail), ginge mit der Signatur verloren
-  if (cids.some((cid) => split.before.includes(`cid:${cid}`) || split.tail.includes(`cid:${cid}`))) return undefined
+  const outside = `${split.before} ${split.tail}`.toLowerCase()
+  if (cids.some((cid) => outside.includes(`cid:${cid.toLowerCase()}`))) return undefined
   const uploaded: Record<string, string> = {}
   for (const cid of cids) {
     const id = Object.keys(images!).find((a) => images![a] === cid)
