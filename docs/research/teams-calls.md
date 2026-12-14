@@ -261,8 +261,8 @@ The acknowledgement of `callAcceptance` goes back synchronously as the body of t
 | Mute state | `POST links.updateEndpointState` | `{from, endpointState:{state:{isMuted}, endpointStateSequenceNumber: n+1}}` |
 | Hold, resume, camera on/off, start/stop sharing | `POST links.mediaRenegotiation` | `{mediaNegotiation:{callModalities, sender, links:{mediaAnswer, rejection}, mediaContent}}`; answer arrives as `mediaAnswer` with `links.mediaAcknowledgement`, then `POST mediaAcknowledgement` |
 | Renegotiation from the other side | Trouter `mediaNegotiation` | answer with `POST mediaAnswer`, refuse with `POST rejection {mediaNegotiationFailure}`; glare is 491 |
-| Call keepalive | `POST links.callLeg` every 0.9 × `callKeepAliveInterval` | `{callParticipantUpdate:{}}`; 404 ends the call |
-| Conversation keepalive | `POST links.notificationLinks` every 2700 s × 0.8–0.9 | `{participants:{from}, roster, links: all conversation callbacks}`; also re-sends callbacks after a Trouter URL change |
+| Call keepalive | `POST links.callLeg` every 0.9 × `callKeepAliveInterval` | `{callParticipantUpdate:{}}`; a 404 stops the keepalive, not the call (`restartKeepAliveInterval`). A `mediaAcknowledgement` callback can bring a new `links.callLeg` (`saveUpdatedCallLinksIfAny`). After a meeting lobby, the `callLeg` from the first acceptance returns 404 after about 40 min |
+| Conversation keepalive | `POST links.notificationLinks` every 2700 s × 0.8–0.9 | `{participants:{from}, roster, links: all conversation callbacks}`; also re-sends callbacks after a Trouter URL change. A non-retryable error drops `notificationLinks` and stops this keepalive, the call goes on |
 
 End codes: 0 success, 408 timeout, 410 media error, 480 no endpoint, 487 cancelled, 603 declined; the `callEnd` body may also carry `subCode`, `phrase`, `resultCategories` and `callControllerTransactionEnd`.
 

@@ -130,6 +130,8 @@ interface AttachReply {
 
 interface Callback {
   callAcceptance?: Acceptance
+  mediaAcknowledgement?: { links?: Links }
+  links?: Links
   callAcceptanceAcknowledgement?: Acceptance
   mediaAnswer?: MediaAnswer
   mediaNegotiation?: MediaNegotiation
@@ -207,6 +209,7 @@ export class CallSession {
   private queue: Promise<void> = Promise.resolve()
   private cancelSetup?: () => void
   private keepAlive?: () => void
+  private keepAliveMs?: number
   private convKeepAlive?: () => void
   private convKeepAliveMs?: number
   private conversationSeq = -1
@@ -489,7 +492,7 @@ export class CallSession {
         if (this.renegotiation) this.failRenegotiation(`rejected-${b.mediaNegotiationFailure?.code ?? ''}`)
         return
       case 'mediaAcknowledgement':
-        return
+        return this.onMediaAcknowledgement(b)
       case 'callEnd':
       case 'conversationEnd':
         return this.onRemoteEnd(body)
@@ -559,6 +562,20 @@ export class CallSession {
     this.sendPendingMute()
   }
 
+  // Bestätigung unserer Antwort auf ein Angebot des Dienstes. Sie kann neue Adressen des Anrufs bringen, Teams
+  // übernimmt sie (saveUpdatedCallLinksIfAny). Nach dem Wartebereich kennt der Dienst die callLeg-Adresse aus
+  // der ersten Annahme nach gut 40 Minuten nicht mehr (Keepalive → 404).
+  private onMediaAcknowledgement(b: Callback | undefined): void {
+    const links = b?.mediaAcknowledgement?.links ?? b?.links
+    if (!links || typeof links !== 'object') return
+    const before = this.callLinks.callLeg
+    adoptLinks(this.callLinks, links)
+    if (this.callLinks.callLeg === before) return
+    this.deps.log('Anruf: neue Adresse für den Keepalive des Anrufs')
+    // Hatte die alte Adresse schon 404 geliefert, mit der neuen wieder anfangen
+    if (this.keepAliveMs && !this.keepAlive && !this.ended) this.armKeepAlive()
+  }
+
   private async onRemoteOffer(n: MediaNegotiation | undefined): Promise<void> {
     const blob = str(n?.mediaContent?.blob)
     const answerUrl = str(n?.links?.mediaAnswer)
@@ -621,20 +638,35 @@ export class CallSession {
   private scheduleKeepAlive(intervalS: unknown): void {
     const s = Number(intervalS)
     if (!Number.isFinite(s) || s <= 0) return
+    this.keepAliveMs = Math.max(5_000, 0.9 * s * 1000)
+    this.armKeepAlive()
+  }
+
+  private armKeepAlive(): void {
     this.keepAlive?.()
-    const every = Math.max(5_000, 0.9 * s * 1000)
-    const tick = () => {
-      if (this.ended) return
-      this.keepAlive = this.setTimer(tick, every)
-      const url = this.callLinks.callLeg
-      if (!url) return
-      this.http('POST', url, keepAliveBody(), 'keepAlive')
-        .then((r) => {
-          if (r.status === 404 || r.status === 410) this.end('failed', { code: r.status, phrase: 'keepalive', acceptedElsewhere: false })
-        })
-        .catch((e) => this.deps.log(`Anruf: Keepalive gescheitert (${(e as Error).message})`))
+    this.keepAlive = this.setTimer(() => {
+      this.keepAlive = undefined
+      void this.sendKeepAlive()
+    }, this.keepAliveMs ?? 0)
+  }
+
+  // Wie Teams (restartKeepAliveInterval): Kennt der Dienst die Adresse nicht (404, 410), hört nur der Keepalive
+  // auf, der Anruf läuft weiter. Ist der Anruf wirklich vorbei, kommt callEnd oder die Medien brechen ab.
+  private async sendKeepAlive(): Promise<void> {
+    if (this.ended) return
+    const url = this.callLinks.callLeg
+    if (url) {
+      try {
+        const r = await this.http('POST', url, keepAliveBody(), 'keepAlive')
+        if (r.status === 404 || r.status === 410) {
+          this.deps.log(`Anruf: Keepalive-Adresse unbekannt (HTTP ${r.status}), Keepalive aus, Anruf läuft weiter`)
+          return
+        }
+      } catch (e) {
+        this.deps.log(`Anruf: Keepalive gescheitert (${(e as Error).message})`)
+      }
     }
-    this.keepAlive = this.setTimer(tick, every)
+    if (!this.ended && !this.keepAlive) this.armKeepAlive()
   }
 
   private scheduleConversationKeepAlive(): void {
@@ -655,7 +687,9 @@ export class CallSession {
     try {
       const res = await this.http('POST', this.convLinks.notificationLinks, conversationKeepAliveBody(this.surl(), this.sessionId, this.deps.self), 'updateConversationLinks')
       if (res.status === 404 || res.status === 410) {
-        this.end('failed', { code: res.status, phrase: 'conversation-gone', acceptedElsewhere: false })
+        // Wie Teams: Adresse vergessen, Keepalive der Unterhaltung aus, Anruf läuft weiter
+        this.deps.log(`Anruf: Keepalive der Unterhaltung unbekannt (HTTP ${res.status}), aus`)
+        delete this.convLinks.notificationLinks
         return
       }
       if ((res.json as Conversation | undefined)?.links) this.processConversation(res.json, false)
