@@ -4,3 +4,6 @@ dist/
 release/
 .DS_Store
 *.log
+
+# Eigenes Convex-Dev-Deployment, angelegt von `npx convex dev`
+.env.local

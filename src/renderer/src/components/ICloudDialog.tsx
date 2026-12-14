@@ -9,21 +9,23 @@ import { ipcErrorText } from '../lib/calendar'
 // Wo Apple app-spezifische Passwörter anlegt (Anmelden und Sicherheit)
 const APPLE_PASSWORDS = 'https://account.apple.com/account/manage/section/security'
 
-// Offen mit null (neues Konto) oder der Apple-ID eines Kontos, dessen Passwort nicht mehr gilt
-const useICloudDialog = create<{ appleId?: string | null }>(() => ({}))
+// Offen mit null (neues Konto) oder der Apple-ID eines Kontos, dessen Passwort nicht mehr gilt oder
+// (missing) auf diesem Gerät noch fehlt, weil das Konto vom Plenum-Konto kam
+const useICloudDialog = create<{ appleId?: string | null; missing?: boolean }>(() => ({}))
 
-export function openICloudDialog(appleId: string | null = null): void {
-  useICloudDialog.setState({ appleId })
+export function openICloudDialog(appleId: string | null = null, missing = false): void {
+  useICloudDialog.setState({ appleId, missing })
 }
 
 // iCloud-Konto hinzufügen oder sein Passwort ersetzen. Die App prüft die Anmeldung, bevor sie es speichert.
 export function ICloudDialog(): JSX.Element | null {
   const appleId = useICloudDialog((s) => s.appleId)
+  const missing = useICloudDialog((s) => !!s.missing)
   if (appleId === undefined) return null
-  return <ICloudForm key={appleId ?? ''} renew={appleId} onClose={() => useICloudDialog.setState({ appleId: undefined })} />
+  return <ICloudForm key={appleId ?? ''} renew={appleId} missing={missing} onClose={() => useICloudDialog.setState({ appleId: undefined, missing: false })} />
 }
 
-function ICloudForm({ renew, onClose }: { renew: string | null; onClose: () => void }): JSX.Element {
+function ICloudForm({ renew, missing, onClose }: { renew: string | null; missing: boolean; onClose: () => void }): JSX.Element {
   const [appleId, setAppleId] = useState(renew ?? '')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -51,12 +53,14 @@ function ICloudForm({ renew, onClose }: { renew: string | null; onClose: () => v
           }}
         >
           <DialogBody>
-            <DialogTitle>{renew ? t('Neues Passwort für iCloud') : t('iCloud-Konto hinzufügen')}</DialogTitle>
+            <DialogTitle>{renew && missing ? t('Passwort für iCloud') : renew ? t('Neues Passwort für iCloud') : t('iCloud-Konto hinzufügen')}</DialogTitle>
             <DialogContent className="icloud-form">
               <p>
-                {renew
-                  ? t('iCloud nimmt das gespeicherte Passwort nicht mehr an. Leg ein neues app-spezifisches Passwort an und gib es hier ein.')
-                  : t('Plenum zeigt dann deine iCloud-Mails und deinen iCloud-Kalender neben den Microsoft-Konten. Senden geht mit iCloud noch nicht.')}
+                {renew && missing
+                  ? t('Das Konto kommt aus deinem Plenum-Konto. Passwörter gleicht Plenum nicht ab, gib das app-spezifische Passwort deshalb auf diesem Gerät ein. Ein vorhandenes geht, du kannst auch ein neues anlegen.')
+                  : renew
+                    ? t('iCloud nimmt das gespeicherte Passwort nicht mehr an. Leg ein neues app-spezifisches Passwort an und gib es hier ein.')
+                    : t('Plenum zeigt dann deine iCloud-Mails und deinen iCloud-Kalender neben den Microsoft-Konten. Senden geht mit iCloud noch nicht.')}
               </p>
               <p>
                 {t('Apple lässt andere Apps nur mit einem app-spezifischen Passwort zu, nicht mit dem Passwort deiner Apple-ID. Du legst es unter account.apple.com › Anmelden und Sicherheit › App-spezifische Passwörter an, zum Beispiel mit dem Namen „Plenum“.')}

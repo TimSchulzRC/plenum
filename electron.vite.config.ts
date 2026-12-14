@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
@@ -9,10 +10,26 @@ const posthog = {
   __POSTHOG_HOST__: JSON.stringify(process.env.POSTHOG_HOST?.trim() ?? '')
 }
 
+// Plenum-Server (Convex) für das optionale Plenum-Konto: Adresse beim Bauen aus PLENUM_SERVER_URL, im
+// Release-Workflow aus der Repository-Variablen. Lokal ohne Variable das Dev-Deployment, das
+// `npx convex dev` in .env.local einträgt. Ohne Adresse gibt es kein Plenum-Konto in der App.
+// PLENUM_SERVER_SITE_URL nur für selbst gehostete Server, bei Convex Cloud folgt sie aus der Adresse.
+function devConvexUrl(): string {
+  try {
+    return readFileSync('.env.local', 'utf8').match(/^VITE_CONVEX_URL=(.+)$/m)?.[1].trim() ?? ''
+  } catch {
+    return ''
+  }
+}
+const server = {
+  __PLENUM_SERVER_URL__: JSON.stringify(process.env.PLENUM_SERVER_URL?.trim() || devConvexUrl()),
+  __PLENUM_SERVER_SITE_URL__: JSON.stringify(process.env.PLENUM_SERVER_SITE_URL?.trim() ?? '')
+}
+
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
-    define: posthog,
+    define: { ...posthog, ...server },
     resolve: { alias: { '@shared': resolve('src/shared') } },
     build: {
       rollupOptions: {

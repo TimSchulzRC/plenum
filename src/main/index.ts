@@ -1,6 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, safeStorage, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { basename, join } from 'node:path'
 import { AccountService, type AccountRecord, type MeetingStarted, type NotifyPayload } from './account'
 import { EventReminders, fetchRange, joinLink, reminderBody, REMINDER_FETCH_INTERVAL, REMINDER_TICK, startedBody } from './event-reminders'
@@ -17,6 +18,10 @@ import { CallNotes } from './call-notes'
 import { compressAudio, NotesHelper } from './call-notes-helper'
 import { AUTO_LANGUAGE, callNotesLanguage, languageCandidates } from '@shared/call-notes'
 import { store } from './store'
+import { PlenumSync } from './sync/plenum-sync'
+import { serverEndpoints } from './sync/server-config'
+import type { PlenumAccountState } from '@shared/sync/state'
+import type { SyncedAccountData } from '@shared/sync/accounts'
 import { createMainWindow, uiWindows, windowIcon } from './windows'
 import { AppTray } from './tray'
 import { MainWindow, releaseSeconds } from './main-window'
@@ -135,6 +140,8 @@ let sounds: TeamsSounds
 let updater: Updater
 let mcp: McpServer
 let agent: AgentService
+// Optionales Plenum-Konto: Abgleich von Konten und Einstellungen mit dem Plenum-Server
+let plenum: PlenumSync | undefined
 let quitting = false
 let focusContext: { accountId?: string; conversationId?: string } = {}
 
@@ -166,6 +173,7 @@ function emitAccounts(): void {
 
 function saveRecords(): void {
   store.saveAccounts([...accounts.values()].map((a) => a.record))
+  plenum?.localChanged()
 }
 
 // ---------- iCloud ----------
@@ -193,6 +201,7 @@ function emitICloud(): void {
 
 function saveICloudRecords(): void {
   saveICloud([...icloud.values()].map((a) => ({ record: a.record, password: a.password })))
+  plenum?.localChanged()
 }
 
 function addICloudService(acct: ICloudAccount): void {
@@ -274,6 +283,120 @@ function addAccountService(rec: AccountRecord, autoShowLogin: boolean, start = t
   })
   if (start) acct.start()
   return acct
+}
+
+// Konten entfernen, in den Einstellungen oder auf einem anderen Gerät (Plenum-Konto). Nimmt sie sofort aus
+// den Listen und der gespeicherten Liste, aufgeräumt wird danach. Gastmandanten melden sich über ihr
+// Hauptkonto an und gehen mit ihm. Ein gleichzeitiges addTenant findet das Konto dann nicht mehr.
+async function removeAccounts(ids: string[]): Promise<void> {
+  const icl = ids.flatMap((id) => icloud.get(id) ?? [])
+  for (const ic of icl) icloud.delete(ic.id)
+  const gone: AccountService[] = []
+  for (const id of ids) {
+    const a = accounts.get(id)
+    if (!a) continue
+    for (const acct of [a, ...[...accounts.values()].filter((c) => c.record.parentId === id)]) if (!gone.includes(acct)) gone.push(acct)
+  }
+  for (const acct of gone) {
+    accounts.delete(acct.id)
+    reminders.drop(acct.id)
+    reminderFetched.delete(acct.id)
+  }
+  if (icl.length) saveICloudRecords()
+  if (gone.length) saveRecords()
+  for (const ic of icl) await ic.stop()
+  if (icl.length) emitICloud()
+  // Vom Abgleich gesetzten Status zurücknehmen, solange die Konten noch angemeldet sind
+  await Promise.all(gone.map((acct) => presenceSync?.drop(acct.id, () => acct.setMyPresence('Reset'))))
+  for (const acct of gone) {
+    await calls.removeAccount(acct.id)
+    await acct.stop()
+    await acct.engine.clearData().catch(() => undefined)
+  }
+  if (gone.length) emitAccounts()
+}
+
+// Konten, die ein anderes Gerät ins Plenum-Konto gebracht hat. Microsoft-Konten warten auf die Anmeldung
+// (die Adresse ist schon eingetragen), iCloud-Konten auf das app-spezifische Passwort.
+function addSyncedAccounts(list: { key: string; data: SyncedAccountData }[]): void {
+  const mainByKey = new Map<string, string>()
+  for (const a of accounts.values()) if (!a.record.parentId && a.record.upn) mainByKey.set(`ms:${a.record.upn.trim().toLowerCase()}`, a.id)
+  let ms = false
+  let ic = false
+  for (const { key, data } of list) {
+    if (data.kind === 'icloud') {
+      // Ohne Schlüsselbund lässt sich auch das Passwort später nicht speichern
+      if (!canStorePasswords()) continue
+      if ([...icloud.values()].some((a) => a.record.appleId.toLowerCase() === data.appleId.toLowerCase())) continue
+      const rec: ICloudRecord = { id: randomUUID().slice(0, 8), appleId: data.appleId, displayName: data.displayName, address: data.address, mailUser: data.mailUser, createdAt: Date.now() }
+      const acct = new ICloudAccount(rec, '', icloudServers())
+      addICloudService(acct)
+      acct.start()
+      ic = true
+      continue
+    }
+    const parentId = data.parentKey ? mainByKey.get(data.parentKey) : undefined
+    if (data.parentKey && !parentId) continue
+    if (!data.parentKey && mainByKey.has(key)) continue
+    const rec: AccountRecord = {
+      id: randomUUID().slice(0, 8),
+      upn: data.upn,
+      tenantId: data.tenantId,
+      homeTenantId: data.parentKey ? undefined : data.homeTenantId,
+      tenantName: data.tenantName,
+      displayName: data.displayName,
+      mri: data.parentKey ? undefined : data.mri,
+      parentId,
+      createdAt: Date.now()
+    }
+    addAccountService(rec, false)
+    if (!data.parentKey) mainByKey.set(key, rec.id)
+    ms = true
+  }
+  if (ms) {
+    markDuplicates()
+    saveRecords()
+    emitAccounts()
+  }
+  if (ic) {
+    saveICloudRecords()
+    emitICloud()
+  }
+}
+
+// ---------- Plenum-Konto (siehe sync/plenum-sync.ts) ----------
+
+function startPlenum(): void {
+  plenum = new PlenumSync({
+    dir: app.getPath('userData'),
+    server: serverEndpoints(process.env, app.isPackaged),
+    host: {
+      microsoftRecords: () => [...accounts.values()].map((a) => a.record),
+      icloudRecords: () => [...icloud.values()].map((a) => a.record),
+      settings: () => settings,
+      addAccounts: (list) => addSyncedAccounts(list),
+      removeAccounts: (ids) => void removeAccounts(ids),
+      patchSettings: (patch) => void applySettings(patch)
+    },
+    secrets: {
+      available: () => canStorePasswords(),
+      encrypt: (text) => safeStorage.encryptString(text).toString('base64'),
+      decrypt: (data) => safeStorage.decryptString(Buffer.from(data, 'base64'))
+    },
+    device: { name: hostname(), platform: process.platform, appVersion: app.getVersion() },
+    emit: (state) => broadcast('plenum-account', state),
+    log
+  })
+  plenum.start()
+}
+
+function plenumState(): PlenumAccountState {
+  return plenum?.current ?? { status: 'unavailable' }
+}
+
+function requirePlenum(): PlenumSync {
+  if (!plenum) throw new Error(t('Kein Plenum-Server eingerichtet.'))
+  return plenum
 }
 
 // ---------- Terminerinnerungen (siehe event-reminders.ts) ----------
@@ -589,35 +712,12 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       emitAccounts()
       return rec.id
     },
-    removeAccount: async (id) => {
-      const ic = icloud.get(id)
-      if (ic) {
-        icloud.delete(id)
-        await ic.stop()
-        saveICloudRecords()
-        emitICloud()
-        return
-      }
-      const a = accounts.get(id)
-      if (!a) return
-      // Gastmandanten melden sich über das Konto an und gehen mit ihm. Erst aus der Liste nehmen,
-      // dann aufräumen: Ein gleichzeitiges addTenant findet das Konto dann nicht mehr.
-      const gone = [a, ...[...accounts.values()].filter((c) => c.record.parentId === id)]
-      for (const acct of gone) {
-        accounts.delete(acct.id)
-        reminders.drop(acct.id)
-        reminderFetched.delete(acct.id)
-      }
-      // Vom Abgleich gesetzten Status zurücknehmen, solange die Konten noch angemeldet sind
-      await Promise.all(gone.map((acct) => presenceSync?.drop(acct.id, () => acct.setMyPresence('Reset'))))
-      for (const acct of gone) {
-        await calls.removeAccount(acct.id)
-        await acct.stop()
-        await acct.engine.clearData().catch(() => undefined)
-      }
-      saveRecords()
-      emitAccounts()
-    },
+    removeAccount: (id) => removeAccounts([id]),
+    getPlenumAccount: () => plenumState(),
+    requestPlenumCode: (email) => requirePlenum().requestCode(email),
+    verifyPlenumCode: (email, code) => requirePlenum().verifyCode(email, code),
+    cancelPlenumCode: () => plenum?.cancelCode(),
+    signOutPlenum: () => requirePlenum().signOut(),
     listTenants: (id) => get(id).listTenants(),
     addTenant: async (id, tenantId, tenantName) => {
       const parent = get(id)
@@ -1075,6 +1175,7 @@ function applySettings(patch: Partial<AppSettings>): AppSettings {
   }
   broadcast('settings', settings)
   pushPrefs()
+  plenum?.localChanged()
   return settings
 }
 
@@ -1313,6 +1414,7 @@ app.on('before-quit', () => {
   const stopAccounts = released.then(() => Promise.all([...accounts.values()].map((a) => a.stop())))
   shutdownWork = Promise.all([calls?.stopAll(), callNotes?.stopAll(), stopAccounts, ...[...icloud.values()].map((a) => a.stop())]).then(() => undefined)
   void mcp?.stop()
+  void plenum?.stop()
   agent?.shutdown()
   signatureModel.stop()
   notesHelper.close()
@@ -1420,6 +1522,7 @@ void app.whenReady().then(() => {
     addICloudService(acct)
     acct.start()
   }
+  startPlenum()
   startMcp()
   startAgent()
   showMain()

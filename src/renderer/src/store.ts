@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import type { AccountInfo, AccountSnapshot, AppSettings, CallState, NavigateRequest, Presence, SettingsPage, UpdateState } from '@shared/types'
 import { api, onEvent } from './api'
 import { primaryAccountId } from '@shared/accounts'
+import type { PlenumAccountState } from '@shared/sync/state'
 import { groupedByAccount } from '@shared/analytics'
 import { t } from '@shared/i18n'
 import { track } from './analytics'
@@ -23,6 +24,8 @@ interface MainState extends NavState {
   // Offener Bereich des Einstellungsfensters, null: Fenster zu
   settingsPage: SettingsPage | null
   update: UpdateState | null
+  // Optionales Plenum-Konto für den Abgleich mit dem Plenum-Server
+  plenum: PlenumAccountState
   typing: Record<string, { name: string; until: number }>
   // Zeitpunkt, den der Kalender beim nächsten Öffnen zeigt (showInCalendar), danach wieder leer
   calendarAt?: number
@@ -52,6 +55,7 @@ export const useStore = create<MainState>((set, get) => ({
   callEndedAt: null,
   settingsPage: null,
   update: null,
+  plenum: { status: 'unavailable' },
   typing: {},
   back: [],
   forward: [],
@@ -263,6 +267,8 @@ export function initStore(): void {
   )
   void api.getUpdateState().then((update) => useStore.setState({ update }))
   onEvent('update-state', (update) => useStore.setState({ update }))
+  void api.getPlenumAccount().then((plenum) => useStore.setState({ plenum }))
+  onEvent('plenum-account', (plenum) => useStore.setState({ plenum }))
   onEvent('settings', (settings) => useStore.setState({ settings }))
   onEvent('call-state', (callState) => useStore.setState((s) => ({ callState, callEndedAt: s.callState && !callState ? Date.now() : s.callEndedAt })))
   onEvent('typing', (t) => {

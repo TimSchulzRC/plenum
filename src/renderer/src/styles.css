@@ -4091,6 +4091,21 @@ button {
   color: var(--brand-fg);
 }
 
+/* Plenum-Konto */
+.settings .plenum-form .fui-Input {
+  width: 240px;
+}
+.settings .plenum-form .fui-Input.plenum-code {
+  width: 120px;
+}
+.settings .plenum-form .fui-Input.plenum-code input {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+}
+.settings .hint.plenum-status-error {
+  color: var(--danger-fg);
+}
+
 /* Berechtigungen */
 .settings .permission-icon {
   display: flex;

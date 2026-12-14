@@ -62,9 +62,16 @@ import type { Locale } from './i18n'
 import type { AnalyticsProps, FeedbackKind, UiErrorReport } from './analytics'
 import type { MediaCommand, MediaHostMessage } from './calling/media-host'
 import type { TeamsSound } from './teams-sounds'
+import type { PlenumAccountState } from './sync/state'
 
 // Methoden, die die Oberfläche über ipcRenderer.invoke('api', name, ...args) aufruft.
 export interface ApiMethods {
+  // Plenum-Konto (optional): Anmeldung per Code an die Mailadresse, danach Abgleich von Konten und Einstellungen
+  getPlenumAccount(): PlenumAccountState
+  requestPlenumCode(email: string): void
+  verifyPlenumCode(email: string, code: string): void
+  cancelPlenumCode(): void
+  signOutPlenum(): void
   listAccounts(): AccountInfo[]
   addAccount(): string
   removeAccount(accountId: string): void
@@ -302,6 +309,7 @@ export type ApiName = keyof ApiMethods
 
 // Ereignisse vom Hauptprozess an die Oberfläche.
 export interface EventMap {
+  'plenum-account': PlenumAccountState
   accounts: AccountInfo[]
   'icloud-accounts': AccountInfo[]
   snapshot: AccountSnapshot

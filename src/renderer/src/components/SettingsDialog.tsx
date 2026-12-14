@@ -4,6 +4,7 @@ import {
   ArrowLeft20Regular,
   ArrowSync20Regular,
   Beaker20Regular,
+  CloudSync20Regular,
   Headset20Regular,
   LockClosed20Regular,
   Mail20Regular,
@@ -22,6 +23,7 @@ import { api } from '../api'
 import { USAGE_DATA_DOC } from '../analytics'
 import { PersonAvatar } from './Avatars'
 import { McpSettings } from './McpSettings'
+import { PlenumAccountSettings } from './PlenumAccountSettings'
 import { AgentSettings } from './AgentSettings'
 import { ClaudeInstall } from './ClaudeInstall'
 import { refreshStatus, setAgentOpen, useAgent } from '../lib/agent'
@@ -54,6 +56,12 @@ const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
     label: msg('Allgemein'),
     pages: [
       { id: 'accounts', label: msg('Konten'), icon: PersonCircle20Regular },
+      {
+        id: 'plenum',
+        label: msg('Plenum-Konto'),
+        icon: CloudSync20Regular,
+        intro: msg('Optional. Mit einem Plenum-Konto sichert die App deine verbundenen Konten und Einstellungen auf dem Plenum-Server und bringt sie auf deine anderen Geräte.')
+      },
       { id: 'appearance', label: msg('Darstellung'), icon: PaintBrush20Regular },
       { id: 'mail', label: msg('E-Mail'), icon: Mail20Regular },
       { id: 'notifications', label: msg('Benachrichtigungen'), icon: Alert20Regular }
@@ -106,6 +114,7 @@ export function SettingsDialog(): JSX.Element | null {
   const page = useStore((s) => s.settingsPage)
   const update = useStore((s) => s.update)
   const agentLab = useStore((s) => !!s.settings?.agentLab)
+  const plenum = useStore((s) => s.plenum.status)
   const [analyticsInfo, setAnalyticsInfo] = useState<{ available: boolean; installId?: string } | null>(null)
   const [perms, setPerms] = usePermissions(page !== null, page === 'permissions')
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -138,7 +147,7 @@ export function SettingsDialog(): JSX.Element | null {
 
   if (!page) return null
 
-  const hidden = (id: SettingsPage) => (id === 'updates' && !update) || ((id === 'privacy' || id === 'feedback') && !analyticsInfo?.available) || (id === 'agent' && !agentLab)
+  const hidden = (id: SettingsPage) => (id === 'updates' && !update) || ((id === 'privacy' || id === 'feedback') && !analyticsInfo?.available) || (id === 'agent' && !agentLab) || (id === 'plenum' && plenum === 'unavailable')
   const groups = GROUPS.map((g) => ({ ...g, pages: g.pages.filter((p) => !hidden(p.id)) }))
   const all = groups.flatMap((g) => g.pages)
   const current = all.find((p) => p.id === page) ?? all[0]
@@ -171,6 +180,7 @@ export function SettingsDialog(): JSX.Element | null {
                   <Icon />
                   <span className="grow">{t(label)}</span>
                   {id === 'permissions' && permissionMissing(perms) && <span className="settings-nav-dot" title={t('Eine Freigabe fehlt')} />}
+                  {id === 'plenum' && plenum === 'error' && <span className="settings-nav-dot" title={t('Abgleich fehlgeschlagen')} />}
                 </button>
               ))}
             </Fragment>
@@ -181,6 +191,7 @@ export function SettingsDialog(): JSX.Element | null {
           <h1>{t(current.label)}</h1>
           {current.intro && <p className="settings-intro">{t(current.intro)}</p>}
           {current.id === 'accounts' && <AccountsPage />}
+          {current.id === 'plenum' && <PlenumAccountSettings />}
           {current.id === 'appearance' && <AppearancePage />}
           {current.id === 'mail' && <MailPage />}
           {current.id === 'notifications' && <NotificationsPage />}
@@ -289,7 +300,7 @@ function AccountsPage(): JSX.Element {
             </div>
             <div className="acct-actions">
               {a.status === 'login-required' && (
-                <Button size="small" appearance="primary" onClick={() => openICloudDialog(a.appleId ?? a.label)}>
+                <Button size="small" appearance="primary" onClick={() => openICloudDialog(a.appleId ?? a.label, !!a.needsPassword)}>
                   {t('Passwort eingeben')}
                 </Button>
               )}

@@ -157,10 +157,14 @@ function ICloudBanner({ account }: { account: AccountInfo }): JSX.Element {
     <div className="banner warn">
       <Warning20Regular />
       <span style={{ flex: 1 }}>
-        {login ? t('iCloud ({account}) nimmt das gespeicherte Passwort nicht mehr an.', { account: account.upn ?? account.label }) : `iCloud: ${account.statusDetail ?? t('iCloud nicht erreichbar.')}`}
+        {login && account.needsPassword
+          ? t('iCloud ({account}) braucht auf diesem Gerät noch das app-spezifische Passwort.', { account: account.upn ?? account.label })
+          : login
+            ? t('iCloud ({account}) nimmt das gespeicherte Passwort nicht mehr an.', { account: account.upn ?? account.label })
+            : `iCloud: ${account.statusDetail ?? t('iCloud nicht erreichbar.')}`}
       </span>
       {login ? (
-        <Button size="small" appearance="primary" onClick={() => openICloudDialog(account.appleId ?? account.label)}>
+        <Button size="small" appearance="primary" onClick={() => openICloudDialog(account.appleId ?? account.label, !!account.needsPassword)}>
           {t('Passwort eingeben')}
         </Button>
       ) : (
@@ -232,6 +236,7 @@ function Loading(): JSX.Element {
 }
 
 function Welcome(): JSX.Element {
+  const plenum = useStore((s) => s.plenum.status !== 'unavailable')
   return (
     <div className="app" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <div className="drag" style={{ position: 'fixed', top: 0, left: 0, right: 0, height: 48 }} />
@@ -250,6 +255,11 @@ function Welcome(): JSX.Element {
         <Button appearance="subtle" onClick={() => openICloudDialog()}>
           {t('Oder ein iCloud-Konto hinzufügen (Mail und Kalender)')}
         </Button>
+        {plenum && (
+          <Button appearance="subtle" onClick={() => useStore.getState().openSettings('plenum')}>
+            {t('Konten von einem anderen Gerät über das Plenum-Konto holen')}
+          </Button>
+        )}
         <LeftoverNotes />
       </div>
       <SettingsDialog />
