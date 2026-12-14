@@ -13,6 +13,7 @@ import type { SignatureChoice } from '../components/ComposeSignature'
 import { ipcErrorText, parseAttendees } from './calendar'
 import { replyDraft } from './mail'
 import { mailHtmlForSend } from './mail-editor'
+import { noteMailChange } from './mail-lists'
 import { cleanSignature, signatureForSend } from './mail-html'
 
 export type ComposeKind = 'new' | MailReplyKind
@@ -152,7 +153,8 @@ export function saveCompose(s: Storage | undefined, items: Record<string, Compos
   }
 }
 
-export const useCompose = create<{ items: Record<string, ComposeDraft>; created: { accountId: string; n: number } | null }>(() => ({
+// created: Ein Entwurf kam dazu oder ist weg, sent: der gerade verschickte (MailView nimmt ihn aus der Liste)
+export const useCompose = create<{ items: Record<string, ComposeDraft>; created: { accountId: string; n: number; sent?: string } | null }>(() => ({
   items: loadCompose(storage),
   created: null
 }))
@@ -473,6 +475,8 @@ export async function sendCompose(cid: string, delay = 0, onSent?: () => void): 
   })
 }
 
+const SENT_GRACE = 30_000
+
 async function deliverNow(d: ComposeDraft): Promise<void> {
   const { to, cc } = recipients(d)
   const stats: MailSendStats = {
@@ -483,8 +487,11 @@ async function deliverNow(d: ComposeDraft): Promise<void> {
     delay: Math.round((d.outbox?.delay ?? 0) / 1000)
   }
   await api.sendMailDraft(d.accountId, d.draftId!, stats)
+  // Exchange verschiebt die Mail erst Sekunden später nach „Gesendete Elemente“, bis dahin liefert der Ordner
+  // „Entwürfe“ sie noch. Antworten aus den nächsten 30 s zeigen sie daher nicht mehr.
+  setTimeout(noteMailChange(d.accountId, d.draftId!, { deleted: true }, true), SENT_GRACE)
   drop(d.cid)
-  useCompose.setState((s) => ({ created: { accountId: d.accountId, n: (s.created?.n ?? 0) + 1 } }))
+  useCompose.setState((s) => ({ created: { accountId: d.accountId, n: (s.created?.n ?? 0) + 1, sent: d.draftId } }))
 }
 
 // ---------- Postausgang: gesendet, aber noch in der Wartezeit ----------
@@ -517,6 +524,15 @@ export function outboxItems(items: Record<string, ComposeDraft>): ComposeDraft[]
   return Object.values(items)
     .filter((d) => d.outbox && !d.discarded)
     .sort((a, b) => a.outbox!.at - b.outbox!.at)
+}
+
+// Entwürfe, die gerade rausgehen oder im Postausgang warten, als „konto|id“: Unter „Entwürfe“ stehen sie nicht
+// mehr, Rückgängig oder ein Fehler beim sofortigen Senden holt sie zurück. Ein Text, damit Tippen nichts neu zeichnet.
+export function outgoingDrafts(items: Record<string, ComposeDraft>): string {
+  return Object.values(items)
+    .filter((d) => d.draftId && (d.outbox || d.sending) && !d.discarded)
+    .map((d) => `${d.accountId}|${d.draftId}`)
+    .join(' ')
 }
 
 // Ist die Wartezeit um, geht die Mail raus. Undo und Verschicken laufen in derselben Warteschlange wie das

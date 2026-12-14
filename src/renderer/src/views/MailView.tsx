@@ -68,7 +68,7 @@ import { track } from '../analytics'
 import { useMailAccounts, usePrimaryAccount, useStore } from '../store'
 import { useDarkMode } from '../theme'
 import { MailCompose, type SentMail } from '../components/MailCompose'
-import { forgetDraft, getCompose, openServerDraft, repliesTo, resumeReplies, savePending, startCompose, useCompose, type ComposeDraft } from '../lib/mail-compose'
+import { forgetDraft, getCompose, openServerDraft, outgoingDrafts, repliesTo, resumeReplies, savePending, startCompose, useCompose, type ComposeDraft } from '../lib/mail-compose'
 import { loadReplyShare, ReplySplit } from '../components/ReplySplit'
 import { PaneResizer } from '../components/PaneResizer'
 import { COLUMNS } from '../lib/pane-width'
@@ -148,11 +148,16 @@ export function MailView(): JSX.Element {
     kept.open = open
     kept.compose = compose
   }, [open, compose])
-  // Neuer Entwurf, gesendet oder verworfen: Ordner „Entwürfe“ neu laden
+  // Neuer Entwurf, gesendet oder verworfen: Ordner „Entwürfe“ neu laden. Ein gesendeter verschwindet gleich,
+  // auch wenn Exchange ihn beim Neuladen noch liefert (lib/mail-compose).
   const draftsChanged = useCompose((s) => s.created)
   useEffect(() => {
-    if (draftsChanged) refreshFolder(draftsChanged.accountId, 'drafts')
+    if (!draftsChanged) return
+    if (draftsChanged.sent) hideItem({ accountId: draftsChanged.accountId, id: draftsChanged.sent })
+    refreshFolder(draftsChanged.accountId, 'drafts')
   }, [draftsChanged])
+  // Mails im Postausgang: nicht mehr in der Liste, Rückgängig holt sie zurück
+  const outgoing = useCompose((s) => outgoingDrafts(s.items))
   // Beim Antworten bleibt die beantwortete Mail der Bezug für den Agenten
   const replyDraftOpen = useCompose((st) => (compose ? st.items[compose] : undefined))
   const replyRef = useMemo<AgentRef | null>(
@@ -313,7 +318,10 @@ export function MailView(): JSX.Element {
 
   // gone: weggewischte Mails, ausgeblendet, bis der Server das Löschen oder Archivieren bestätigt
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
-  const items = useMemo(() => mergeMail((sources ?? []).map((s) => s.items)).filter((m) => !gone.has(key(m))), [sources, gone])
+  const items = useMemo(() => {
+    const out = new Set(outgoing.split(' '))
+    return mergeMail((sources ?? []).map((s) => s.items)).filter((m) => !gone.has(key(m)) && !out.has(key(m)))
+  }, [sources, gone, outgoing])
   // Verläufe, die mit meiner Antwort enden: kleines Symbol in der Zeile
   const replied = useMemo(() => repliedLast(items), [items])
   // Unterhaltungen wie in Outlook (lib/mail-conversations): je Unterhaltung eine Zeile, aufklappbar.
@@ -466,6 +474,10 @@ export function MailView(): JSX.Element {
   const removeItem = (m: Open) => {
     noteMailChange(m.accountId, m.id, { deleted: true })
     forgetDraft(m.accountId, m.id)
+    hideItem(m)
+  }
+  // Nur aus der Ansicht, auch aus aufgeklappten Unterhaltungen
+  const hideItem = (m: Open) => {
     const fn = (items: MailSummary[]) => items.filter((i) => i.id !== m.id)
     setSources((prev) => prev && prev.map((s) => (s.accountId !== m.accountId ? s : { ...s, items: fn(s.items), older: s.older && fn(s.older) })))
     patchConversations(fn)
