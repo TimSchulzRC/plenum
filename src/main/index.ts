@@ -603,13 +603,13 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       // Gastmandanten melden sich über das Konto an und gehen mit ihm. Erst aus der Liste nehmen,
       // dann aufräumen: Ein gleichzeitiges addTenant findet das Konto dann nicht mehr.
       const gone = [a, ...[...accounts.values()].filter((c) => c.record.parentId === id)]
-      // Vom Abgleich gesetzten Status zurücknehmen, solange die Konten noch angemeldet sind
-      await Promise.all(gone.map((acct) => presenceSync?.drop(acct.id)))
       for (const acct of gone) {
         accounts.delete(acct.id)
         reminders.drop(acct.id)
         reminderFetched.delete(acct.id)
       }
+      // Vom Abgleich gesetzten Status zurücknehmen, solange die Konten noch angemeldet sind
+      await Promise.all(gone.map((acct) => presenceSync?.drop(acct.id, () => acct.setMyPresence('Reset'))))
       for (const acct of gone) {
         await calls.removeAccount(acct.id)
         await acct.stop()

@@ -198,7 +198,10 @@ test('Beim Beenden alles zurücknehmen', async () => {
 test('Konto entfernen: erst den gesetzten Status zurücknehmen', async () => {
   const h = harness({ a: 'Busy', b: 'Available' })
   await h.later()
-  await h.sync.drop('b')
-  assert.deepEqual(h.calls, ['b:Busy', 'b:Reset'])
+  const resets: string[] = []
+  await h.sync.drop('b', async () => void resets.push('b'))
+  await h.sync.drop('a', async () => void resets.push('a'))
+  assert.deepEqual(h.calls, ['b:Busy'])
+  assert.deepEqual(resets, ['b'])
   assert.deepEqual(h.stored.at(-1), {})
 })

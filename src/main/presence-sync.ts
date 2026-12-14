@@ -73,10 +73,11 @@ export class PresenceSync {
     if (this.forced.delete(id)) this.save()
   }
 
-  // Konto wird entfernt: gesetzten Status zurücknehmen, solange es noch angemeldet ist, dann vergessen
-  async drop(id: string): Promise<void> {
+  // Konto wird entfernt (schon aus der Kontoliste, deshalb reset vom Aufrufer): gesetzten Status zurücknehmen,
+  // solange es noch angemeldet ist, dann vergessen. Scheitert das, bleibt es dabei: Danach sind die Anmeldedaten weg.
+  async drop(id: string, reset: () => Promise<void>): Promise<void> {
     await this.running?.catch(() => undefined)
-    if (this.forced.has(id)) await this.release(id)
+    if (this.forced.has(id)) await reset().catch((e) => this.deps.log(`Status abgleichen: ${id} beim Entfernen nicht zurückgesetzt (${(e as Error).message})`))
     this.releasedAt.delete(id)
     this.last.delete(id)
     this.userChosen.delete(id)
