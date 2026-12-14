@@ -725,6 +725,8 @@ function draftSignature(m: MailMessage, sigs: MailSignatures | undefined, images
   const sent = (s: (typeof same)[number]) => sigCids(signatureForSend(cleanSignature({ html: cleanSignature(s), text: '' })).html)
   const match = same.length > 1 ? same.filter((s) => sent(s).join() === cids.join()) : same
   if (match.length !== 1) return undefined
+  // Ein Bild, auf das auch das Zitat verweist (Antwort auf eine eigene Mail), ginge mit der Signatur verloren
+  if (cids.some((cid) => split.before.includes(`cid:${cid}`) || split.tail.includes(`cid:${cid}`))) return undefined
   const uploaded: Record<string, string> = {}
   for (const cid of cids) {
     const id = Object.keys(images!).find((a) => images![a] === cid)
@@ -796,6 +798,10 @@ export async function openServerDraft(accountId: string, draftId: string, sigs?:
 // Was fromServer zum Abtrennen der Signatur braucht, nur wenn der Entwurf eine eigene enthalten kann
 async function splitInfo(m: MailMessage, sigs: Promise<MailSignatures | undefined> | undefined): Promise<[MailSignatures?, Record<string, string>?]> {
   if (m.bodyType === 'text' || !m.body.includes('plenum-signature')) return []
+  // Bilder am Entwurf nur, wenn die Signatur welche hat: Der Index lädt alle eingebetteten, auch die im Zitat
+  const split = splitSignature(editorHtml(m))
+  if (!split) return []
+  if (!sigCids(split.sig).length) return [await sigs, {}]
   return Promise.all([sigs, api.getMailImageIndex(m.accountId, m.id).catch(() => undefined)])
 }
 
