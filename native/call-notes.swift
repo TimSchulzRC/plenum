@@ -489,8 +489,10 @@ final class LiveTrack {
   let converter: AVAudioConverter?
   let results: Task<Void, Never>
 
+  // fastResults: Ohne sammelt Speech gut 4 s (Englisch) bis 12 s Ton (Deutsch), bevor das erste vorläufige
+  // Ergebnis kommt (macOS 27.2). Mit nach rund einer Sekunde, danach alle 0,25 bis 1 s.
   init(name: String, locale: Locale) async throws {
-    let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [.audioTimeRange])
+    let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [.audioTimeRange])
     let analyzer = SpeechAnalyzer(modules: [transcriber])
     let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) ?? liveInput
     let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
@@ -571,7 +573,7 @@ final class LiveSession {
     guard let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
       throw Failure(code: "locale-unsupported", message: "No speech model for \(locale.identifier)")
     }
-    let probe = SpeechTranscriber(locale: supported, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [.audioTimeRange])
+    let probe = SpeechTranscriber(locale: supported, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [.audioTimeRange])
     if let request = try await AssetInventory.assetInstallationRequest(supporting: [probe]) {
       onDownload()
       try await request.downloadAndInstall()
