@@ -235,6 +235,18 @@ function AccountsPage(): JSX.Element {
           </div>
         </section>
       )}
+      {/* Gastmandanten zählen mit: Jeder hat in Teams seinen eigenen Status */}
+      {accounts.length > 1 && (
+        <section className="acct-card">
+          <div className="row">
+            <div className="grow">
+              {t('Status abgleichen')}
+              <div className="hint">{t('Bist du in einem Konto im Termin oder Anruf, zeigen die anderen Konten auch „Beschäftigt“. Danach zeigen sie wieder ihren eigenen Status.')}</div>
+            </div>
+            <Switch aria-label={t('Status abgleichen')} checked={!!settings?.syncPresence} onChange={(_e, d) => set({ syncPresence: d.checked })} />
+          </div>
+        </section>
+      )}
       {/* Eine Karte je Konto, die Gastmandanten darunter in derselben Karte */}
       {top.map((a) => (
         <section key={a.id} className="acct-card">

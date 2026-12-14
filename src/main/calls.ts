@@ -430,6 +430,11 @@ export class CallManager {
   }
 
   // Konto entfernt oder App beendet: abmelden
+  // Konto, in dem gerade ein Anruf oder eine Besprechung läuft (für den Abgleich des Status)
+  get inCallAccountId(): string | undefined {
+    return this.call?.phase === 'in-call' ? this.call.acct.id : undefined
+  }
+
   async removeAccount(accountId: string): Promise<void> {
     const e = this.engines.get(accountId)
     this.engines.delete(accountId)

@@ -85,6 +85,9 @@ export default {
   'Eine Freigabe fehlt': 'A permission is missing',
   'Konto hinzufügen': 'Add account',
   'Vorausgewählt für neue Mails, Termine und Chats.': 'Preselected for new emails, events and chats.',
+  'Status abgleichen': 'Sync status',
+  'Bist du in einem Konto im Termin oder Anruf, zeigen die anderen Konten auch „Beschäftigt“. Danach zeigen sie wieder ihren eigenen Status.':
+    'When you are in a meeting or call in one account, your other accounts show Busy too. Afterwards each shows its own status again.',
   'Benachrichtigungen anzeigen': 'Show notifications',
   'Ton abspielen': 'Play sound',
   'Nachrichtenvorschau anzeigen': 'Show message preview',

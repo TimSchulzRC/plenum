@@ -47,6 +47,7 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `setting_mailSendDelay` | Sekunden bis zum Verschicken einer gesendeten Mail, `0` heißt sofort (Standard `30`) |
 | `setting_mailChatLab` | Experiment Mail als Chat an (`true`, `false`) |
 | `setting_agentLab` | Experiment Agent an (`true`, `false`) |
+| `setting_syncPresence` | Status aller Microsoft-Konten abgleichen (`true`, `false`) |
 | `setting_callNotesLab` | Experiment Mitschrift von Anrufen an (`true`, `false`) |
 | `setting_callNotesMode` | Mitschrift bei jedem Anruf (`always`) oder nur auf Knopfdruck (`manual`) |
 | `setting_mailSignatureModel` | `true`, `false` |

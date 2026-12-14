@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { migrateAccountSettings } from '@shared/accounts'
 import type { AppSettings } from '@shared/types'
 import type { AccountRecord } from './account'
+import type { ForcedStatus } from './presence-sync'
 
 const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
@@ -44,5 +45,12 @@ export const store = {
   },
   saveSettings(s: AppSettings): void {
     writeJson('settings.json', s)
+  },
+  // Konten, deren Status der Abgleich gerade auf rot gesetzt hat (presence-sync.ts)
+  loadPresenceSync(): Record<string, ForcedStatus> {
+    return readJson<Record<string, ForcedStatus>>('presence-sync.json', {})
+  },
+  savePresenceSync(forced: Record<string, ForcedStatus>): void {
+    writeJson('presence-sync.json', forced)
   }
 }
