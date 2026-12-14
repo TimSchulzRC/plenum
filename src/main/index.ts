@@ -15,6 +15,7 @@ import { chooseFolder, deliverAttachment, downloadsDir, saveAttachmentsTo, showS
 import { SignatureModel } from './signature-model'
 import { CallNotes } from './call-notes'
 import { NotesHelper } from './call-notes-helper'
+import { LiveNotes } from './call-notes-live'
 import { callNotesLocale } from '@shared/call-notes'
 import { store } from './store'
 import { createMainWindow, uiWindows, windowIcon } from './windows'
@@ -835,6 +836,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     // Nur die Oberfläche des Hauptfensters (MainApp) ruft das auf
     restoreMainState: () => mainWindow.restore(),
     getCallTranscript: () => calls.transcript,
+    getCallNotesTranscript: () => calls.notesTranscript,
     getIncomingCall: () => calls.incoming,
     teamsSound: (sound) => sounds.get(sound),
     answerIncoming: (call, mode) => calls.answer(call, mode),
@@ -1278,7 +1280,8 @@ const signatureModel = new SignatureModel(
   { log }
 )
 // Mitschriften mit Speech und Apple Intelligence (native/call-notes.swift), ebenso gebaut
-const notesHelper = new NotesHelper(app.isPackaged ? join(process.resourcesPath, 'native', 'call-notes') : join(app.getAppPath(), 'out', 'native', 'call-notes'), { log })
+const notesBin = app.isPackaged ? join(process.resourcesPath, 'native', 'call-notes') : join(app.getAppPath(), 'out', 'native', 'call-notes')
+const notesHelper = new NotesHelper(notesBin, { log })
 // Experiment an und ein Mac mit dem Hilfsprogramm
 const notesOn = (): boolean => !!settings?.callNotesLab && notesHelper.present
 const notesLocale = (): string => callNotesLocale(settings.callNotesLanguage, getLocale())
@@ -1380,7 +1383,14 @@ void app.whenReady().then(() => {
     locale: notesLocale,
     changed: (list) => broadcast('call-notes', notesOn() ? list : []),
     log,
-    processed: (r) => analytics.track('call_notes_processed', { status: r.status, error: r.error ?? null, minutes: r.minutes, lines: r.lines, summary: r.summary })
+    processed: (r) => analytics.track('call_notes_processed', { status: r.status, error: r.error ?? null, minutes: r.minutes, lines: r.lines, summary: r.summary }),
+    // Text schon im Anruf, aus einem eigenen Prozess desselben Hilfsprogramms
+    live: notesHelper.present ? (locale, h) => new LiveNotes(notesBin, locale, h, { log }) : undefined,
+    liveChanged: (id, changed) => calls.onNotesLive(id, changed),
+    liveStatus: (id, status) => {
+      if (status.state === 'failed') analytics.track('call_notes_live_failed', { error: status.error ?? 'failed' })
+      calls.onNotesLiveStatus(id, status)
+    }
   })
   calls.notes = { enabled: notesOn, mode: () => settings.callNotesMode ?? 'manual', store: callNotes }
   // Mitschriften, die beim letzten Beenden noch liefen oder warteten; Ton fertiger Mitschriften löschen

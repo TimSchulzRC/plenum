@@ -166,6 +166,16 @@ export default {
   'Transkript kopieren': 'Copy transcript',
   'Transkript kopiert.': 'Transcript copied.',
   'Transkription starten': 'Start transcription',
+  // Mitschrift auf dem Mac im Transkript-Bereich
+  'Auf dem Mac': 'On this Mac',
+  'macOS lädt das Sprachmodell …': 'macOS is downloading the speech model…',
+  'Spracherkennung startet …': 'Starting speech recognition…',
+  'Der Text im Anruf ist ausgefallen. Die Aufnahme läuft weiter, die Mitschrift kommt nach dem Anruf.':
+    'Live text stopped working. Recording continues, and the notes arrive after the call.',
+  'Plenum schreibt auf diesem Mac mit. Sobald jemand spricht, erscheint der Text hier. Die anderen sehen davon nichts.':
+    'Plenum is taking notes on this Mac. Text appears here as soon as someone speaks. Nobody else can see it.',
+  'Plenum schreibt den Anruf auf diesem Mac mit, ohne dass die anderen es sehen. Nach dem Anruf fasst Apple Intelligence ihn zusammen.':
+    'Plenum takes notes of the call on this Mac without anyone else seeing it. After the call, Apple Intelligence summarizes it.',
   'Transkription beenden': 'Stop transcription',
   'Transkription wird gestartet …': 'Starting transcription…',
   'Transkription wird beendet …': 'Stopping transcription…',

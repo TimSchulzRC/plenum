@@ -6,7 +6,8 @@ import { BrowserWindow, desktopCapturer, dialog, ipcMain, screen, session, shell
 import { randomUUID } from 'node:crypto'
 import { release } from 'node:os'
 import type { AccountService } from './account'
-import type { BridgeMessage, CallAction, CallDevices, CallNoteInfo, CallNotesMode, CallParticipant, CallState, IncomingCall, MediaStreamInfo, Person, TranscriptEntry } from '@shared/types'
+import type { BridgeMessage, CallAction, CallDevices, CallNoteInfo, CallNotesLive, CallNotesMode, CallParticipant, CallState, IncomingCall, MediaStreamInfo, Person, TranscriptEntry } from '@shared/types'
+import { mergeNotesTranscript } from '@shared/transcript'
 import type { CallNotes, NoteMeta } from './call-notes'
 import { createCallWindow, createIncomingWindow, createMediaWindow, createPopoutWindow, uiWindows } from './windows'
 import { log } from './log'
@@ -172,6 +173,9 @@ interface Call {
   notes?: { id: string; on: boolean }
   // Im Anruf beendet: „Immer mitschreiben“ startet sie in diesem Anruf nicht wieder
   notesStopped?: boolean
+  // Text der Mitschrift während des Anrufs, getrennt vom Transkript von Teams (transcript). Bleibt nach
+  // dem Beenden der Mitschrift bis zum Ende des Anrufs stehen.
+  notesLive?: { id: string; entries: TranscriptEntry[]; status?: CallNotesLive }
 }
 
 // Mitschrift auf dem Mac (Experiment callNotesLab), gesetzt in index.ts
@@ -1374,6 +1378,7 @@ export class CallManager {
       transcribing: rec.transcribing,
       transcriptPending: call.transcribe?.action,
       notes: notes ? !!call.notes?.on : undefined,
+      notesLive: notes ? call.notesLive?.status : undefined,
       consent: call.roster.consentMissing()
     }
     this.state = state
@@ -1468,6 +1473,8 @@ export class CallManager {
       else {
         const meta = this.noteMeta(call)
         call.notes = { id: host.store.start(meta), on: true }
+        // Zeilen und Zustand der Live-Sitzung kommen schon während start(), deshalb dort nachgetragen (onNotesLive)
+        call.notesLive ??= { id: call.notes.id, entries: [] }
         // 1:1: Die Gegenseite ist das Gegenüber, bis der Anruf zur Gruppe wird und die dominanten Sprecher übernehmen
         if (meta.kind === 'call' && call.remote) host.store.speaker(call.notes.id, call.remote.name, meta.start)
       }
@@ -1514,6 +1521,40 @@ export class CallManager {
     if (!n?.on || !this.notes?.enabled() || !ArrayBuffer.isView(m.me) || !ArrayBuffer.isView(m.others)) return
     const bytes = (v: ArrayBufferView) => new Uint8Array(v.buffer, v.byteOffset, v.byteLength)
     this.notes?.store.audio(n.id, bytes(m.me), bytes(m.others), typeof m.at === 'number' ? m.at : Date.now())
+  }
+
+  // Text der Mitschrift während des Anrufs (aus CallNotes, index.ts). Zeilen einer früheren Mitschrift fallen weg.
+  get notesTranscript(): TranscriptEntry[] {
+    return this.call?.notesLive?.entries ?? []
+  }
+
+  onNotesLive(id: string, changed: TranscriptEntry[]): void {
+    const live = this.notesLiveFor(id)
+    if (!live || !changed.length) return
+    live.entries = mergeNotesTranscript(live.entries, changed)
+    this.broadcast('call-notes-transcript', changed)
+  }
+
+  onNotesLiveStatus(id: string, status: CallNotesLive): void {
+    const live = this.notesLiveFor(id)
+    if (!live) return
+    live.status = status
+    // Nicht gleich: Der erste Zustand kommt aus store.start(), also mitten aus publish() (autoNotes)
+    const call = this.call
+    queueMicrotask(() => {
+      if (this.call === call) this.publish()
+    })
+  }
+
+  // Während store.start() steht die ID noch nicht am Anruf: Dann gehört die neue Mitschrift zu ihm
+  private notesLiveFor(id: string): Call['notesLive'] {
+    const call = this.call
+    if (!call) return undefined
+    if (!call.notesLive) {
+      if (call.notes) return undefined
+      call.notesLive = { id, entries: [] }
+    }
+    return call.notesLive.id === id ? call.notesLive : undefined
   }
 
   // Anruf zu Ende: Aufnahme schließen, danach schreibt der Mac mit
@@ -1800,6 +1841,7 @@ export class CallManager {
       this.streams = []
       this.sound.muted = false
       if (call.transcript.entries.length) this.broadcast('call-transcript', [])
+      if (call.notesLive?.entries.length) this.broadcast('call-notes-transcript', [])
       this.state = null
       this.broadcast('call-state', null)
       clearTimeout(this.closeTimer)

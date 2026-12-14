@@ -11,7 +11,8 @@
 //   ← {"id":"3","summary":{"overview":"…","points":[],"decisions":[],"tasks":[]}}
 //
 // Fehler: {"id":"…","error":"<Code>","message":"…"}, auch auf unlesbare Zeilen (id dann leer, wenn sie
-// fehlt). Beim Start meldet er {"ready":true}.
+// fehlt). Beim Start meldet er {"ready":true}. Mit --live schreibt er stattdessen während des Anrufs mit
+// (Abschnitt „Live“ unten).
 // Ton und Text verlassen das Gerät nicht.
 import AVFoundation
 import Foundation
@@ -67,9 +68,13 @@ struct Failure: Error {
 }
 
 let encoder = JSONEncoder()
+// Im Live-Modus schreiben beide Spuren aus eigenen Tasks: eine Zeile nach der anderen
+let emitLock = NSLock()
 
 func emit<T: Encodable>(_ value: T) {
   guard let data = try? encoder.encode(value), let text = String(data: data, encoding: .utf8) else { return }
+  emitLock.lock()
+  defer { emitLock.unlock() }
   print(text)
   fflush(stdout)
 }
@@ -425,9 +430,214 @@ func errorCode(_ error: Error) -> (String, String) {
   return ("failed", String(describing: error))
 }
 
+// ---------- Live (Aufruf mit --live) ----------
+//
+// Eigener Prozess für den Text während des Anrufs. Der Hauptmodus arbeitet eine Anfrage nach der
+// anderen ab und nähme während einer Mitschrift keinen Ton an. Hier kommen beide Spuren als Strom,
+// Speech liefert vorläufige Ergebnisse, während jemand spricht, und das endgültige nach einer Pause.
+//
+//   → {"id":"1","op":"start","locale":"de-DE"}
+//   ← {"id":"1","progress":"download"}                     nur, wenn erst das Sprachmodell lädt
+//   ← {"id":"1","live":true}
+//   → {"op":"audio","me":"<Base64>","others":"<Base64>"}   16 kHz, 16 Bit, mono, gleich lang; keine Antwort
+//   ← {"track":"me","final":false,"segments":[{"start":0.4,"end":1.2,"text":"Hallo"}]}
+//   → {"id":"2","op":"stop"}
+//   ← {"id":"2","live":false}                              nach den letzten endgültigen Ergebnissen
+//
+// Zeiten in Sekunden ab dem ersten Ton nach dem Start. Fehler wie im Hauptmodus.
+
+struct LiveRequest: Decodable {
+  let id: String?
+  let op: String
+  let locale: String?
+  let me: String?
+  let others: String?
+}
+
+struct LiveReply: Encodable {
+  let id: String
+  var live: Bool?
+  var progress: String?
+  var error: String?
+  var message: String?
+}
+
+struct LiveResult: Encodable {
+  let track: String
+  let final: Bool
+  let segments: [Segment]
+}
+
+// So kommt der Ton aus der App
+let liveInput = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)!
+
+// Vorläufiges Ergebnis: ein Segment über alles, Satzgrenzen kommen erst mit dem endgültigen
+func whole(_ result: SpeechTranscriber.Result) -> [Segment] {
+  let text = tidy(String(result.text.characters))
+  guard !text.isEmpty else { return [] }
+  let s = result.range.start.seconds
+  let e = result.range.end.seconds
+  let start = s.isFinite ? s : 0
+  return [Segment(start: start, end: e.isFinite ? max(e, start) : start, text: text)]
+}
+
+final class LiveTrack {
+  let name: String
+  let analyzer: SpeechAnalyzer
+  let input: AsyncStream<AnalyzerInput>.Continuation
+  let format: AVAudioFormat
+  let converter: AVAudioConverter?
+  let results: Task<Void, Never>
+
+  // fastResults: Ohne sammelt Speech gut 4 s (Englisch) bis 12 s Ton (Deutsch), bevor das erste vorläufige
+  // Ergebnis kommt (macOS 27.2). Mit nach rund einer Sekunde, danach alle 0,25 bis 1 s.
+  init(name: String, locale: Locale) async throws {
+    let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [.audioTimeRange])
+    let analyzer = SpeechAnalyzer(modules: [transcriber])
+    let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) ?? liveInput
+    let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
+    if format == liveInput {
+      converter = nil
+    } else {
+      guard let c = AVAudioConverter(from: liveInput, to: format) else { throw Failure(code: "failed", message: "No converter to \(format)") }
+      // Ohne Vorlauf: Sonst fehlen bei jedem Stück ein paar Samples am Anfang
+      c.primeMethod = .none
+      converter = c
+    }
+    // Ergebnisse lesen, während der Ton kommt. Eigener Task außerhalb des Main Actors: Die Schleife
+    // dort wartet blockierend auf die nächste Zeile.
+    results = Task.detached {
+      do {
+        for try await result in transcriber.results {
+          emit(LiveResult(track: name, final: result.isFinal, segments: result.isFinal ? sentences(of: result) : whole(result)))
+        }
+      } catch {
+        let (code, message) = errorCode(error)
+        emit(LiveReply(id: "", error: code, message: "\(name): \(message)"))
+      }
+    }
+    try await analyzer.start(inputSequence: stream)
+    self.name = name
+    self.analyzer = analyzer
+    self.input = input
+    self.format = format
+  }
+
+  func feed(_ pcm: Data) {
+    let frames = AVAudioFrameCount(pcm.count / 2)
+    guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: liveInput, frameCapacity: frames) else { return }
+    buffer.frameLength = frames
+    pcm.withUnsafeBytes { raw in
+      guard let src = raw.baseAddress, let dst = buffer.int16ChannelData?[0] else { return }
+      memcpy(dst, src, Int(frames) * 2)
+    }
+    guard let converter else {
+      input.yield(AnalyzerInput(buffer: buffer))
+      return
+    }
+    let capacity = AVAudioFrameCount((Double(frames) * format.sampleRate / liveInput.sampleRate).rounded(.up)) + 32
+    guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return }
+    var given = false
+    var error: NSError?
+    let status = converter.convert(to: out, error: &error) { _, state in
+      if given {
+        state.pointee = .noDataNow
+        return nil
+      }
+      given = true
+      state.pointee = .haveData
+      return buffer
+    }
+    if status != .error, out.frameLength > 0 { input.yield(AnalyzerInput(buffer: out)) }
+  }
+
+  // Stille am Ende, sonst verliert Speech das letzte Wort (wie padWav in der App), dann abschließen
+  func finish() async {
+    feed(Data(count: 16_000 * 2))
+    input.finish()
+    do {
+      try await analyzer.finalizeAndFinishThroughEndOfInput()
+    } catch {
+      await analyzer.cancelAndFinishNow()
+    }
+    await results.value
+  }
+}
+
+final class LiveSession {
+  let me: LiveTrack
+  let others: LiveTrack
+
+  init(locale: Locale, onDownload: () -> Void) async throws {
+    guard SpeechTranscriber.isAvailable else { throw Failure(code: "speech-unavailable", message: "SpeechTranscriber is not available on this Mac") }
+    guard let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
+      throw Failure(code: "locale-unsupported", message: "No speech model for \(locale.identifier)")
+    }
+    let probe = SpeechTranscriber(locale: supported, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [.audioTimeRange])
+    if let request = try await AssetInventory.assetInstallationRequest(supporting: [probe]) {
+      onDownload()
+      try await request.downloadAndInstall()
+    }
+    me = try await LiveTrack(name: "me", locale: supported)
+    others = try await LiveTrack(name: "others", locale: supported)
+  }
+
+  func finish() async {
+    async let a: Void = me.finish()
+    async let b: Void = others.finish()
+    _ = await (a, b)
+  }
+}
+
+func liveMain() async {
+  emit(Hello(ready: true))
+  var session: LiveSession?
+  while let line = readLine() {
+    let data = Data(line.utf8)
+    guard let request = try? JSONDecoder().decode(LiveRequest.self, from: data) else {
+      let id = (try? JSONDecoder().decode(RequestId.self, from: data))?.id ?? ""
+      emit(LiveReply(id: id, error: "bad-request", message: "invalid request"))
+      continue
+    }
+    switch request.op {
+    case "audio":
+      // Ton vor dem Start oder nach dem Ende: übergehen, die App schickt ihn erst nach „live“
+      guard let session, let me = request.me.flatMap({ Data(base64Encoded: $0) }), let others = request.others.flatMap({ Data(base64Encoded: $0) }) else { continue }
+      session.me.feed(me)
+      session.others.feed(others)
+    case "start":
+      let id = request.id ?? ""
+      if let old = session {
+        await old.finish()
+        session = nil
+      }
+      do {
+        session = try await LiveSession(locale: Locale(identifier: request.locale ?? "de-DE")) {
+          emit(LiveReply(id: id, progress: "download"))
+        }
+        emit(LiveReply(id: id, live: true))
+      } catch {
+        let (code, message) = errorCode(error)
+        emit(LiveReply(id: id, error: code, message: message))
+      }
+    case "stop":
+      await session?.finish()
+      session = nil
+      emit(LiveReply(id: request.id ?? "", live: false))
+    default:
+      emit(LiveReply(id: request.id ?? "", error: "bad-request", message: "unknown op \(request.op)"))
+    }
+  }
+  await session?.finish()
+}
+
 @main
 struct CallNotes {
   static func main() async {
+    if CommandLine.arguments.contains("--live") {
+      await liveMain()
+      return
+    }
     emit(Hello(ready: true))
     while let line = readLine() {
       let data = Data(line.utf8)

@@ -215,6 +215,8 @@ export interface ApiMethods {
   restoreMainState(): MainRestore
   // Live-Transkript des laufenden Anrufs, soweit es angekommen ist
   getCallTranscript(): TranscriptEntry[]
+  // Text der Mitschrift auf dem Mac während des Anrufs (callNotesLab), getrennt vom Transkript von Teams
+  getCallNotesTranscript(): TranscriptEntry[]
   getIncomingCall(): IncomingCall | null
   // Klassischer Teams-Ton (src/shared/teams-sounds.ts) als MP3, null ohne Datei
   teamsSound(sound: TeamsSound): Uint8Array | null
@@ -317,6 +319,8 @@ export interface EventMap {
   'call-notice': string
   // Neue oder gewachsene Zeilen des Live-Transkripts. Leer: neuer Anruf, Liste leeren.
   'call-transcript': TranscriptEntry[]
+  // Geänderte Zeilen der Mitschrift auf dem Mac; leer: neuer Anruf
+  'call-notes-transcript': TranscriptEntry[]
   // Mitschriften auf dem Mac haben sich geändert (neu, fertig, gelöscht)
   'call-notes': CallNoteInfo[]
   typing: { accountId: string; conversationId: string; mri: string; name: string }

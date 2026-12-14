@@ -43,7 +43,8 @@ import {
   ScaleFit24Regular
 } from '@fluentui/react-icons'
 import type { CallAction, CallState, Person, TranscriptEntry } from '@shared/types'
-import { mergeTranscript, transcriptText } from '@shared/transcript'
+import { mergeNotesTranscript, mergeTranscript, transcriptText } from '@shared/transcript'
+import { callNoteError } from '@shared/call-notes'
 import { compareText, msg, t, type Msg } from '@shared/i18n'
 import { api, onEvent } from '../api'
 import { clock, duration } from '../lib/format'
@@ -445,31 +446,125 @@ function AddPeople({ state, onAdded }: { state: CallState; onAdded: (text: strin
 }
 
 // Live-Transkript: was schon da ist, dann jede Änderung. Eine leere Liste heißt: neuer Anruf.
-function useTranscript(): TranscriptEntry[] {
+// Zwei getrennte Quellen: Teams (Aufnahme-Bot, alle sehen es) und die Mitschrift auf dem Mac (nur hier).
+type TranscriptSource = 'teams' | 'mac'
+
+const TRANSCRIPT_SOURCES = {
+  teams: { load: () => api.getCallTranscript(), event: 'call-transcript', merge: mergeTranscript },
+  mac: { load: () => api.getCallNotesTranscript(), event: 'call-notes-transcript', merge: mergeNotesTranscript }
+} as const
+
+function useTranscript(source: TranscriptSource): TranscriptEntry[] {
   const [entries, setEntries] = useState<TranscriptEntry[]>([])
   useEffect(() => {
+    const { load, event, merge } = TRANSCRIPT_SOURCES[source]
+    // Anderer Reiter: nichts von der vorigen Quelle mitnehmen
+    setEntries([])
     let alive = true
-    void api.getCallTranscript().then((list) => alive && setEntries((cur) => mergeTranscript(list, cur)))
-    const off = onEvent('call-transcript', (changed) => setEntries((cur) => (changed.length ? mergeTranscript(cur, changed) : [])))
+    void load().then((list) => alive && setEntries((cur) => merge(list, cur)))
+    const off = onEvent(event, (changed) => setEntries((cur) => (changed.length ? merge(cur, changed) : [])))
     return () => {
       alive = false
       off()
     }
-  }, [])
+  }, [source])
   return entries
 }
 
-function TranscriptPanel({ state, entries, onClose, onNotice }: { state: CallState; entries: TranscriptEntry[]; onClose: () => void; onNotice: (text: string) => void }): JSX.Element {
+// Steuerung über der Liste: Teams-Transkription starten und beenden
+function TeamsTranscriptActions({ state }: { state: CallState }): JSX.Element {
+  const pending = state.transcriptPending
+  return (
+    <div className="cw-transcript-actions">
+      {pending ? (
+        <Spinner size="tiny" labelPosition="after" label={pending === 'start' ? t('Transkription wird gestartet …') : t('Transkription wird beendet …')} />
+      ) : state.transcribing ? (
+        <Button size="small" appearance="secondary" disabled={!state.available.stopTranscript} onClick={() => act('stopTranscript')}>
+          {t('Transkription beenden')}
+        </Button>
+      ) : (
+        <Button size="small" appearance="primary" disabled={!state.available.startTranscript} onClick={() => act('startTranscript')}>
+          {t('Transkription starten')}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+// Gründe, aus denen auch die Mitschrift nach dem Anruf scheitert: dann dieser Grund. Sonst (Absturz,
+// Zeitüberschreitung) fehlt nur der Text im Anruf.
+const LIVE_FAILS_LATER = new Set(['unsupported', 'speech-unavailable', 'locale-unsupported'])
+
+// Mitschrift auf dem Mac starten und beenden, dazu der Zustand der Spracherkennung im Anruf
+function MacTranscriptActions({ state }: { state: CallState }): JSX.Element {
+  const live = state.notesLive
+  const loading = state.notes && (live?.state === 'starting' || live?.state === 'download')
+  return (
+    <div className="cw-transcript-actions">
+      {state.notes ? (
+        <Button size="small" appearance="secondary" disabled={!state.available.stopNotes} onClick={() => act('stopNotes')}>
+          {t('Mitschrift beenden')}
+        </Button>
+      ) : (
+        <Button size="small" appearance="primary" disabled={!state.available.startNotes} onClick={() => act('startNotes')}>
+          {t('Auf dem Mac mitschreiben')}
+        </Button>
+      )}
+      {loading && (
+        <Spinner
+          className="cw-transcript-status"
+          size="tiny"
+          labelPosition="after"
+          label={live?.state === 'download' ? t('macOS lädt das Sprachmodell …') : t('Spracherkennung startet …')}
+        />
+      )}
+      {live?.state === 'failed' && (
+        <p className="cw-transcript-status cw-transcript-error">
+          {LIVE_FAILS_LATER.has(live.error ?? '') ? t(callNoteError(live.error)) : t('Der Text im Anruf ist ausgefallen. Die Aufnahme läuft weiter, die Mitschrift kommt nach dem Anruf.')}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function TranscriptPanel({
+  state,
+  source,
+  onSource,
+  onClose,
+  onNotice
+}: {
+  state: CallState
+  source: TranscriptSource
+  onSource: (s: TranscriptSource) => void
+  onClose: () => void
+  onNotice: (text: string) => void
+}): JSX.Element {
   const body = useRef<HTMLDivElement>(null)
   // Unten bleiben, solange man nicht selbst nach oben gescrollt hat
   const atBottom = useRef(true)
-  const running = !!state.transcribing
-  const pending = state.transcriptPending
+  const entries = useTranscript(source)
+  // Die Mitschrift auf dem Mac gibt es nur mit dem Experiment
+  const mac = state.notes !== undefined
 
   useLayoutEffect(() => {
     const el = body.current
     if (el && atBottom.current) el.scrollTop = el.scrollHeight
   }, [entries])
+
+  useLayoutEffect(() => {
+    atBottom.current = true
+  }, [source])
+
+  let empty: string
+  if (source === 'mac')
+    empty = state.notes
+      ? t('Plenum schreibt auf diesem Mac mit. Sobald jemand spricht, erscheint der Text hier. Die anderen sehen davon nichts.')
+      : t('Plenum schreibt den Anruf auf diesem Mac mit, ohne dass die anderen es sehen. Nach dem Anruf fasst Apple Intelligence ihn zusammen.')
+  else
+    empty = state.transcribing
+      ? t('Die Transkription läuft. Sobald jemand spricht, erscheint der Text hier.')
+      : t('Teams schreibt mit, wer was sagt. Alle Teilnehmer sehen, dass transkribiert wird, und Teams legt das Transkript nach dem Meeting im Besprechungschat ab.')
 
   let last: string | undefined
   return (
@@ -487,19 +582,17 @@ function TranscriptPanel({ state, entries, onClose, onNotice }: { state: CallSta
           <Dismiss20Regular />
         </button>
       </div>
-      <div className="cw-transcript-actions">
-        {pending ? (
-          <Spinner size="tiny" labelPosition="after" label={pending === 'start' ? t('Transkription wird gestartet …') : t('Transkription wird beendet …')} />
-        ) : running ? (
-          <Button size="small" appearance="secondary" disabled={!state.available.stopTranscript} onClick={() => act('stopTranscript')}>
-            {t('Transkription beenden')}
-          </Button>
-        ) : (
-          <Button size="small" appearance="primary" disabled={!state.available.startTranscript} onClick={() => act('startTranscript')}>
-            {t('Transkription starten')}
-          </Button>
-        )}
-      </div>
+      {mac && (
+        <div className="cw-seg" role="tablist" aria-label={t('Transkript')}>
+          {(['teams', 'mac'] as const).map((s) => (
+            <button key={s} role="tab" aria-selected={source === s} className={source === s ? 'active' : undefined} onClick={() => onSource(s)}>
+              {s === 'teams' ? 'Teams' : t('Auf dem Mac')}
+              {(s === 'teams' ? state.transcribing : state.notes) && <span className="cw-seg-dot" aria-hidden />}
+            </button>
+          ))}
+        </div>
+      )}
+      {source === 'mac' && mac ? <MacTranscriptActions state={state} /> : <TeamsTranscriptActions state={state} />}
       <div
         className="cw-panel-body cw-transcript"
         ref={body}
@@ -508,13 +601,7 @@ function TranscriptPanel({ state, entries, onClose, onNotice }: { state: CallSta
           atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
         }}
       >
-        {entries.length === 0 && (
-          <p className="cw-muted">
-            {running
-              ? t('Die Transkription läuft. Sobald jemand spricht, erscheint der Text hier.')
-              : t('Teams schreibt mit, wer was sagt. Alle Teilnehmer sehen, dass transkribiert wird, und Teams legt das Transkript nach dem Meeting im Besprechungschat ab.')}
-          </p>
-        )}
+        {entries.length === 0 && <p className="cw-muted">{empty}</p>}
         {entries.map((e) => {
           if (e.event) {
             last = undefined
@@ -534,7 +621,8 @@ function TranscriptPanel({ state, entries, onClose, onNotice }: { state: CallSta
                   {e.at && <span>{clock(e.at)}</span>}
                 </div>
               )}
-              <div>{e.text}</div>
+              {/* Vorläufig: Speech kann den Text noch ändern */}
+              <div className={e.volatile ? 'cw-transcript-volatile' : undefined}>{e.text}</div>
             </div>
           )
         })}
@@ -719,7 +807,9 @@ export default function CallApp(): JSX.Element {
   const [pinned, setPinned] = useState<string | null>(null)
   const [showPeople, setShowPeople] = useState(false)
   const [showTranscript, setShowTranscript] = useState(false)
-  const transcript = useTranscript()
+  // Gewählter Reiter im Transkript. Ohne Wahl: die Mitschrift auf dem Mac, wenn nur sie läuft.
+  const [transcriptSource, setTranscriptSource] = useState<TranscriptSource | null>(null)
+  const shownSource: TranscriptSource = state?.notes === undefined ? 'teams' : (transcriptSource ?? (state.notes && !state.transcribing ? 'mac' : 'teams'))
   const [sources, setSources] = useState<DisplaySource[] | 'loading' | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [fit, setFit] = useVideoFit()
@@ -851,11 +941,20 @@ export default function CallApp(): JSX.Element {
             </Tooltip>
           )}
           {state?.notes && (
-            <Tooltip content={t('Plenum schreibt diesen Anruf auf diesem Mac mit. Die anderen sehen davon nichts.')} relationship="label">
-              <span className="cw-rec cw-notes">
+            <Tooltip content={t('Plenum schreibt diesen Anruf auf diesem Mac mit. Die anderen sehen davon nichts.')} relationship="description">
+              {/* Öffnet den Text der Mitschrift */}
+              <button
+                className="cw-rec cw-notes"
+                disabled={!inCall}
+                onClick={() => {
+                  setShowPeople(false)
+                  setTranscriptSource('mac')
+                  setShowTranscript(true)
+                }}
+              >
                 <NotepadPerson16Regular />
                 {t('Mitschrift')}
-              </span>
+              </button>
             </Tooltip>
           )}
         </div>
@@ -1051,7 +1150,9 @@ export default function CallApp(): JSX.Element {
       <main className="cw-main">
         {body}
         {showPeople && state && <PeoplePanel state={state} onClose={() => setShowPeople(false)} onNotice={setNotice} />}
-        {showTranscript && state && inCall && <TranscriptPanel state={state} entries={transcript} onClose={() => setShowTranscript(false)} onNotice={setNotice} />}
+        {showTranscript && state && inCall && (
+          <TranscriptPanel state={state} source={shownSource} onSource={setTranscriptSource} onClose={() => setShowTranscript(false)} onNotice={setNotice} />
+        )}
       </main>
       {sources && <ScreenPicker key={sources === 'loading' ? 'loading' : 'list'} sources={sources} onDone={pickSource} />}
     </div>
