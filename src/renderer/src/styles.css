@@ -2687,6 +2687,11 @@ button {
   border-color: var(--colorNeutralStrokeDisabled);
   cursor: default;
 }
+/* Ein Chip aus dem anderen Feld wird hierher gezogen */
+.attendee-box.dropping {
+  border-color: var(--colorCompoundBrandStroke);
+  background: var(--colorBrandBackground2);
+}
 .attendee-chips.attendee-chips {
   display: contents;
 }
