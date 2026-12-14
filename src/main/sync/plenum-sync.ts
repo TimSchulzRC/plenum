@@ -110,6 +110,9 @@ export class PlenumSync {
   private again = false
   private timer?: NodeJS.Timeout
   private retryTimer?: NodeJS.Timeout
+  // Neu verbinden, wenn der Client die Anmeldung aufgegeben hat. Getrennt von retryTimer, den ein
+  // Fehler beim Abgleich sonst überschreibt.
+  private authTimer?: NodeJS.Timeout
   private online = false
   private syncing = false
   private lastSyncedAt?: number
@@ -270,8 +273,8 @@ export class PlenumSync {
         // Token nicht abrufbar (etwa offline beim Start): Der Client versucht es selbst nicht
         // noch einmal, deshalb später neu verbinden. Bei abgelaufener Sitzung ist account weg.
         else if (client === this.client && this.account) {
-          clearTimeout(this.retryTimer)
-          this.retryTimer = setTimeout(() => this.connect(), RETRY_MS)
+          clearTimeout(this.authTimer)
+          this.authTimer = setTimeout(() => this.connect(), RETRY_MS)
         }
       }
     )
@@ -308,6 +311,7 @@ export class PlenumSync {
 
   private disconnect(): void {
     clearTimeout(this.retryTimer)
+    clearTimeout(this.authTimer)
     // Ein laufender Abgleich hängt am alten Client (close() beendet offene Mutationen nicht).
     // Er bricht nach seinem nächsten await ab, der nächste Abgleich wartet nicht auf ihn.
     this.running = undefined

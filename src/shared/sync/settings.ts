@@ -128,10 +128,12 @@ export function noteLocalSettings(state: SettingsSyncState, entries: ReturnType<
   const pending = { ...state.pending }
   for (const [id, e] of entries) {
     const k = state.known[id]
-    if (!k) continue
+    const p = pending[id]
+    // Weder abgeglichen noch unterwegs: entscheidet der erste Abgleich
+    if (!k && !p) continue
     const value = json(e.value)
-    if (k.json === value) delete pending[id]
-    else if (pending[id]?.json !== value) pending[id] = { at: now, json: value }
+    if (k?.json === value) delete pending[id]
+    else if (p?.json !== value) pending[id] = { at: now, json: value }
   }
   return { known: state.known, pending }
 }

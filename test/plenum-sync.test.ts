@@ -181,6 +181,9 @@ test('Lokale Änderung merken und nach der Bestätigung vergessen', () => {
   // Später etwas anderes gespeichert: Die Änderung am Farbschema bleibt so alt, wie sie ist
   const later = noteLocalSettings(noted, localEntries({ ...base, theme: 'dark', preferredMic: 'USB' }, keys({})), 99)
   assert.deepEqual(later.pending, { theme: { at: 42, json: '"dark"' } })
+  // Noch nie abgeglichen, aber schon unterwegs: eine weitere Änderung bekommt ihre eigene Zeit
+  const first: SettingsSyncState = { known: {}, pending: { mailSendDelay: { at: 5, json: '10' } } }
+  assert.deepEqual(noteLocalSettings(first, localEntries({ ...base, mailSendDelay: 20 }, keys({})), 50).pending.mailSendDelay, { at: 50, json: '20' })
   const confirmed = confirmSettings(noted, [row('theme', 'dark', 42)])
   assert.deepEqual(confirmed.pending, {})
   assert.deepEqual(confirmed.known.theme, { json: '"dark"', changedAt: 42 })
