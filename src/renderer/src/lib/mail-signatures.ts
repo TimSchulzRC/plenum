@@ -18,6 +18,12 @@ export function refreshSignatures(accountId: string): Promise<MailSignatures> {
 // Ältere Einstellungen haben unter mailSignatures noch die aus gesendeten Mails gelesene Signatur
 const valid = (v: unknown): MailSignatures | undefined => (v && Array.isArray((v as MailSignatures).list) ? (v as MailSignatures) : undefined)
 
+// Signaturen eines Kontos ohne Komponente, etwa um sie in einem Entwurf aus dem Ordner zu erkennen: frisch aus
+// Outlook (anderswo geändert), sonst die gespeicherte Fassung. undefined, wenn beides fehlt.
+export function signaturesFor(accountId: string): Promise<MailSignatures | undefined> {
+  return refreshSignatures(accountId).catch(() => valid(useStore.getState().settings?.mailSignatures?.[accountId]))
+}
+
 export type SignatureStatus = 'loading' | 'done' | 'error'
 
 // Kurz nach dem Start kann der Outlook-Token noch fehlen: still weiter versuchen, solange Entwurf oder

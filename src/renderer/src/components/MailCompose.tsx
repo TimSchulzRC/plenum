@@ -16,7 +16,7 @@ import { ComposeSignature, type SignatureChoice } from './ComposeSignature'
 import { AttendeesInput, attendeeAddresses } from './AttendeesInput'
 import { shortcut } from '../lib/platform'
 import { useStore } from '../store'
-import { changeComposeAccount, discardCompose, releaseCompose, sendCompose, updateCompose, useCompose, type ComposeFile, type ComposeKind } from '../lib/mail-compose'
+import { changeComposeAccount, discardCompose, hasSignature, releaseCompose, sendCompose, updateCompose, useCompose, type ComposeFile, type ComposeKind } from '../lib/mail-compose'
 
 // Was gesendet wurde, damit die Chat-Ansicht die Antwort sofort zeigt
 export interface SentMail {
@@ -103,12 +103,13 @@ function ComposeForm({
   const [error, setError] = useState<string>()
   const picker = useRef<HTMLInputElement>(null)
   // Signatur aus Outlook: der Standard für neue Mails oder für Antworten, für diese Mail änderbar.
-  // Ein fremder Entwurf hat seine Signatur schon im Text.
+  // Ein fremder Entwurf hat seine Signatur schon im Text, außer die App hat sie abgetrennt (sigSplit).
   const reply = kind !== 'new'
-  const { sigs, status: sigStatus, retry: retrySigs } = useMailSignatures(accountId, account?.status === 'ready' && !d.whole)
+  const withSig = hasSignature(d)
+  const { sigs, status: sigStatus, retry: retrySigs } = useMailSignatures(accountId, account?.status === 'ready' && withSig)
   const setSig = (v: typeof sig) => updateCompose(cid, { sig: v }, false)
   useEffect(() => {
-    if (d.whole) return
+    if (!withSig) return
     if (!sigs) {
       // Anderes Konto, dessen Signaturen noch nicht da sind: Die des alten Kontos gilt nicht mehr
       if (sig && sig.accountId !== accountId) setSig(undefined)
@@ -137,7 +138,7 @@ function ComposeForm({
     // Nach Zurücksetzen gilt wieder der aktuelle Standard, auch wenn er sich beim Bearbeiten geändert hat
   }, [sigs, accountId, sig?.chosen, sig?.edited])
   // Noch nie geladen: kurz warten, sonst ginge die erste Mail ohne Signatur raus
-  const sigPending = !d.whole && !sigs && sigStatus === 'loading' && account?.status === 'ready'
+  const sigPending = withSig && !sigs && sigStatus === 'loading' && account?.status === 'ready'
 
   const toList = attendeeAddresses(to, toText)
   const ccList = attendeeAddresses(cc, ccText)
@@ -191,7 +192,7 @@ function ComposeForm({
     setError(undefined)
     try {
       // Was rausgeht, für die Chat-Ansicht: nur die Signatur dieses Kontos
-      const sigHtml = !d.whole && sig?.name && sig.accountId === accountId ? cleanSignature({ html: sig.html, text: '' }) : ''
+      const sigHtml = withSig && sig?.name && sig.accountId === accountId ? cleanSignature({ html: sig.html, text: '' }) : ''
       const sentHtml = html ? mailHtmlForSend(html) : ''
       const names = new Map([...to, ...cc].map((a) => [a.address.toLowerCase(), a.name]))
       const forward = kind === 'forward' ? [...toList, ...ccList].map((a) => names.get(a.toLowerCase()) || a) : undefined
@@ -354,7 +355,7 @@ function ComposeForm({
           placeholder={reply && !d.whole ? (docked ? t('Deine Antwort. Der bisherige Verlauf kommt automatisch darunter.') : t('Deine Nachricht. Die ursprüngliche Mail hängt die App darunter.')) : t('Deine Nachricht')}
         />
       </div>
-      {!d.whole && (
+      {withSig && (
         <fieldset className="compose-lock" disabled={busy}>
           <ComposeSignature sigs={sigs} status={sigStatus} value={sig} onChange={(v) => set({ sig: v })} onRetry={retrySigs} disabled={busy} />
         </fieldset>

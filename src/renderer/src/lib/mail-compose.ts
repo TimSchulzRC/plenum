@@ -5,7 +5,7 @@
 
 import { create } from 'zustand'
 import DOMPurify from 'dompurify'
-import type { MailAddress, MailDraftBody, MailDraftSave, MailFile, MailMessage, MailReplyKind, MailSendStats } from '@shared/types'
+import type { MailAddress, MailDraftBody, MailDraftSave, MailFile, MailMessage, MailReplyKind, MailSendStats, MailSignatures } from '@shared/types'
 import { t } from '@shared/i18n'
 import { api } from '../api'
 import type { Attendee } from '../components/AttendeesInput'
@@ -42,6 +42,9 @@ export interface ComposeDraft {
   template?: string
   // Entwurf, der nicht aus der App stammt: Der ganze Text samt Zitat steht im Feld
   whole?: boolean
+  // Fremder Entwurf, dessen Signatur die App abgetrennt hat (splitSignature): Sie steht in sig wie beim
+  // Verfassen, im Feld nur der Text darüber. tail: was unter der Signatur kam (Zitat einer Antwort).
+  sigSplit?: { tail: string }
   // Stand auf dem Server nach dem letzten Speichern (ms)
   modified?: number
   to: Attendee[]
@@ -300,20 +303,27 @@ export function saveDraft(cid: string): Promise<void> {
   return queue(cid, () => saveOnce(cid))
 }
 
+// Signatur wie beim Verfassen: eigene Mails und fremde Entwürfe, deren Signatur die App abgetrennt hat
+export const hasSignature = (d: Pick<ComposeDraft, 'whole' | 'sigSplit'>): boolean => !d.whole || !!d.sigSplit
+
 // Was unter dem Text als Signatur steht: nur die dieses Kontos
 function signatureHtml(d: ComposeDraft): string {
-  return !d.whole && d.sig?.name && d.sig.accountId === d.accountId ? cleanSignature({ html: d.sig.html, text: '' }) : ''
+  return hasSignature(d) && d.sig?.name && d.sig.accountId === d.accountId ? cleanSignature({ html: d.sig.html, text: '' }) : ''
 }
 
 // Ganzer Text eines fremden Entwurfs: so wie im Feld, ohne Skripte
 export const wholeForSave = (html: string): string => DOMPurify.sanitize(html)
 
 export function draftBody(d: ComposeDraft): { body: MailDraftBody; sigFiles: MailFile[]; signature: boolean } {
-  if (d.whole) return { body: { whole: wholeForSave(d.html) }, sigFiles: [], signature: false }
+  if (d.whole && !d.sigSplit) return { body: { whole: wholeForSave(d.html) }, sigFiles: [], signature: false }
   const sig = signatureHtml(d)
   const sent = sig ? signatureForSend(sig) : undefined
-  const html = d.html ? mailHtmlForSend(d.html) : ''
-  return { body: { html: html || undefined, text: d.text, signature: sent?.html }, sigFiles: sent?.files ?? [], signature: !!sent }
+  // Text eines Entwurfs vom Server ist schon aufbereitet, ein zweiter Durchlauf von mailHtmlForSend verändert
+  // ihn (Einzug eines Zitatblocks). Wie im Ganz-Modus nur bereinigt.
+  const html = d.html ? (d.sigSplit ? wholeForSave(d.html) : mailHtmlForSend(d.html)) : ''
+  // Was im fremden Entwurf unter der Signatur stand, kommt wieder darunter, wie das Zitat einer Antwort
+  const tail = d.sigSplit?.tail ? { template: `<html><body>${wholeForSave(d.sigSplit.tail)}</body></html>` } : {}
+  return { body: { html: html || undefined, text: d.text, signature: sent?.html, ...tail }, sigFiles: sent?.files ?? [], signature: !!sent }
 }
 
 export function recipients(d: Pick<ComposeDraft, 'to' | 'cc' | 'toText' | 'ccText'>): { to: string[]; cc: string[] } {
@@ -652,7 +662,88 @@ export function editorHtml(m: Pick<MailMessage, 'body' | 'bodyType'>): string {
   return DOMPurify.sanitize(m.body, { FORBID_TAGS: ['style', 'link', 'meta', 'title', 'base'] })
 }
 
-export function fromServer(m: MailMessage): ComposeDraft {
+// Signatur, die die App in einen Entwurf geschrieben hat (draftBodyHtml im Hauptprozess). Nur vor dem Zitat:
+// Darin kann eine ältere Mail mit Signatur stehen. before: Text darüber ohne die Leerzeile, die beim Speichern
+// davor kommt, tail: was darunter steht (Zitat einer Antwort), sig: die Signatur selbst.
+export function splitSignature(html: string): { before: string; sig: string; tail: string } | undefined {
+  const doc = document.implementation.createHTMLDocument('')
+  doc.body.innerHTML = html
+  const el = doc.body.querySelector('.plenum-signature')
+  if (!el) return undefined
+  const quote = doc.body.querySelector('#appendonsend, #divRplyFwdMsg, #x_appendonsend, #x_divRplyFwdMsg')
+  if (quote && quote.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) return undefined
+  const part = (fill: (r: Range) => void) => {
+    const r = doc.createRange()
+    fill(r)
+    const box = doc.createElement('div')
+    box.append(r.cloneContents())
+    return box
+  }
+  const before = part((r) => {
+    r.setStart(doc.body, 0)
+    r.setEndBefore(el)
+  })
+  // Leere Elemente am Ende, die der Schnitt hinterlässt, und die eine Leerzeile vor der Signatur
+  const blank = (n: ChildNode | null) => n instanceof Element && !n.textContent?.trim() && !n.querySelector('img')
+  let last = before.lastChild
+  while (last && (blank(last) || (last.nodeType === Node.TEXT_NODE && !last.textContent?.trim()))) {
+    const prev = last.previousSibling
+    // Nur genau eine Leerzeile weg, mehr hat man selbst getippt. Was der Schnitt leer zurücklässt (Hüllen ohne Inhalt), ganz.
+    const spacer = last instanceof Element && last.innerHTML.replace(/\s/g, '') === '<br>'
+    last.remove()
+    if (spacer) break
+    last = prev
+  }
+  const tail = part((r) => {
+    r.setStartAfter(el)
+    r.setEnd(doc.body, doc.body.childNodes.length)
+  })
+  return { before: before.innerHTML.trim(), sig: el.innerHTML, tail: tail.textContent?.trim() || tail.querySelector('img, hr, table') ? tail.innerHTML.trim() : '' }
+}
+
+// Klartext zum Vergleich: Exchange und Outlook ändern Leerraum und Markup, der Text bleibt
+const sigText = (html: string): string => {
+  const doc = document.implementation.createHTMLDocument('')
+  doc.body.innerHTML = html
+  return (doc.body.textContent ?? '').replace(/[\u200b-\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim()
+}
+
+// cid:-Verweise einer Signatur, wie signatureForSend sie vergibt
+const sigCids = (html: string): string[] => [...html.matchAll(/src="cid:([^"]+)"/g)].map((x) => x[1])
+
+// Abgetrennte Signatur eines Entwurfs: die Outlook-Signatur mit demselben Text, bei gleichem Text die mit denselben
+// Bildern. Ihre Bilder kommen aus Outlook, die schon am Entwurf hängenden gelten als hochgeladen. images: Anhang →
+// Content-ID (getMailImageIndex). Ohne eindeutigen Treffer oder ohne jedes Bild der Signatur am Entwurf (von Hand
+// geändert, Hochladen gescheitert) bleibt der Entwurf ganz im Feld.
+function draftSignature(m: MailMessage, sigs: MailSignatures | undefined, images: Record<string, string> | undefined): Pick<ComposeDraft, 'html' | 'sig' | 'sigSplit' | 'uploaded'> | undefined {
+  const html = editorHtml(m)
+  const split = sigs?.list.length && images ? splitSignature(html) : undefined
+  if (!split) return undefined
+  const text = sigText(split.sig)
+  const cids = sigCids(split.sig)
+  const same = text ? sigs!.list.filter((s) => sigText(cleanSignature(s)) === text) : []
+  const sent = (s: (typeof same)[number]) => sigCids(signatureForSend(cleanSignature({ html: cleanSignature(s), text: '' })).html)
+  const match = same.length > 1 ? same.filter((s) => sent(s).join() === cids.join()) : same
+  if (match.length !== 1) return undefined
+  // Ein Bild, auf das auch das Zitat verweist (Antwort auf eine eigene Mail), ginge mit der Signatur verloren
+  const outside = `${split.before} ${split.tail}`.toLowerCase()
+  if (cids.some((cid) => outside.includes(`cid:${cid.toLowerCase()}`))) return undefined
+  const uploaded: Record<string, string> = {}
+  for (const cid of cids) {
+    const id = Object.keys(images!).find((a) => images![a] === cid)
+    if (!id) return undefined
+    uploaded[`sig:${cid}`] = id
+  }
+  return {
+    html: split.before,
+    sigSplit: { tail: split.tail },
+    sig: { accountId: m.accountId, name: match[0].name, html: cleanSignature(match[0]), edited: false, chosen: true },
+    uploaded
+  }
+}
+
+// sigs: Signaturen des Kontos aus Outlook, um die im Entwurf zu erkennen, images: Anhang → Content-ID
+export function fromServer(m: MailMessage, sigs?: MailSignatures, images?: Record<string, string>): ComposeDraft {
   const chips = (list: MailAddress[]): Attendee[] => list.filter((a) => a.address).map((a) => ({ address: a.address, name: a.name }))
   const files = m.attachments.filter((a) => !a.isInline).map((a) => ({ key: `srv:${a.id}`, name: a.name, contentType: a.contentType ?? 'application/octet-stream', size: a.size }))
   const d: ComposeDraft = {
@@ -669,8 +760,13 @@ export function fromServer(m: MailMessage): ComposeDraft {
     uploaded: Object.fromEntries(files.map((f) => [f.key, f.key.slice(4)])),
     touched: true
   }
-  // So wie er ist, gilt er als gespeichert: Erst eine Änderung schreibt ihn neu
-  d.savedBody = JSON.stringify(draftBody(d).body)
+  const own = draftSignature(m, sigs, images)
+  if (own) Object.assign(d, own, { uploaded: { ...d.uploaded, ...own.uploaded } })
+  // So wie er ist, gilt er als gespeichert: Erst eine Änderung schreibt ihn neu. Hat sich das Logo der Signatur
+  // in Outlook geändert, kommen neue Bilder an den Entwurf, dann muss auch der Text mit ihren cid: neu hin.
+  const { body, sigFiles } = draftBody(d)
+  const plan = attachmentPlan(d, sigFiles)
+  d.savedBody = plan.add.length || plan.remove.length ? undefined : JSON.stringify(body)
   d.savedHead = JSON.stringify(head(d))
   d.savedRev = d.rev
   return d
@@ -678,7 +774,7 @@ export function fromServer(m: MailMessage): ComposeDraft {
 
 // Entwurf aus dem Ordner „Entwürfe“ zum Weiterschreiben: der eigene Stand, wenn er noch der auf dem
 // Server ist, sonst der Entwurf, wie er auf dem Server liegt
-export async function openServerDraft(accountId: string, draftId: string): Promise<string> {
+export async function openServerDraft(accountId: string, draftId: string, sigs?: () => Promise<MailSignatures | undefined>): Promise<string> {
   const own = Object.values(useCompose.getState().items).find((d) => d.accountId === accountId && d.draftId === draftId && !d.discarded)
   // Wartet noch im Postausgang: Öffnen holt die Mail zurück, wie „Rückgängig“
   if (own?.outbox && !undoSend(own.cid)) throw new Error(t('Die Mail wird gerade gesendet'))
@@ -689,18 +785,32 @@ export async function openServerDraft(accountId: string, draftId: string): Promi
       const { state, message } = await serverState(cur)
       if (state === 'same' || state === 'offline') return cur.cid
       drop(cur.cid)
-      if (state === 'changed' && message) return adopt(message)
+      if (state === 'changed' && message) return adopt(message, ...(await splitInfo(message, sigs?.())))
       throw new Error(t('Den Entwurf gibt es nicht mehr'))
     }
   }
-  return adopt(await api.getMail(accountId, draftId))
+  // Signaturen schon mit dem Entwurf laden, warten aber nur, wenn eine eigene darin stehen kann
+  const mail = api.getMail(accountId, draftId)
+  const loading = sigs?.()
+  const m = await mail
+  return adopt(m, ...(await splitInfo(m, loading)))
+}
+
+// Was fromServer zum Abtrennen der Signatur braucht, nur wenn der Entwurf eine eigene enthalten kann
+async function splitInfo(m: MailMessage, sigs: Promise<MailSignatures | undefined> | undefined): Promise<[MailSignatures?, Record<string, string>?]> {
+  if (m.bodyType === 'text' || !m.body.includes('plenum-signature')) return []
+  // Bilder am Entwurf nur, wenn die Signatur welche hat: Der Index lädt alle eingebetteten, auch die im Zitat
+  const split = splitSignature(editorHtml(m))
+  if (!split) return []
+  if (!sigCids(split.sig).length) return [await sigs, {}]
+  return Promise.all([sigs, api.getMailImageIndex(m.accountId, m.id).catch(() => undefined)])
 }
 
 // Entwurf vom Server als Formular. Zweimal schnell geöffnet: ein Stand je Entwurf.
-function adopt(m: MailMessage): string {
+function adopt(m: MailMessage, sigs?: MailSignatures, images?: Record<string, string>): string {
   const again = Object.values(useCompose.getState().items).find((x) => x.accountId === m.accountId && x.draftId === m.id && !x.discarded)
   if (again) return again.cid
-  const d = fromServer(m)
+  const d = fromServer(m, sigs, images)
   put(d)
   return d.cid
 }
