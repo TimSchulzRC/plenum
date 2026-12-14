@@ -950,6 +950,24 @@ test('Ältere Mitschriften: beendet zwischen „fertig“ und dem Löschen, der 
   rmSync(dir, { recursive: true, force: true })
 })
 
+test('Ton aufheben: lässt sich eine Mitschrift beim Ablauf nicht sichern, laufen die anderen trotzdem ab', { skip: process.getuid?.() === 0 }, async () => {
+  let now = T0 + 120_000
+  const warnings: unknown[][] = []
+  const { dir, notes, cleanup } = store(fakeHelper(), { keepAudioDays: () => 7, now: () => now, log: { ...quiet, warn: (...a: unknown[]) => warnings.push(a) } })
+  const first = await recorded(notes)
+  const second = await recorded(notes, T0 + 60_000)
+  await drained()
+  // note.json der ersten lässt sich nicht mehr schreiben
+  mkdirSync(join(dir, first, 'note.json.tmp'))
+  writeFileSync(join(dir, first, 'note.json.tmp', 'x'), '')
+  now = T0 + 9 * 86_400_000
+  assert.doesNotThrow(() => notes.expire())
+  assert.deepEqual(readdirSync(join(dir, second)), ['note.json'])
+  assert.deepEqual(readdirSync(join(dir, first)).sort(), ['note.json', 'note.json.tmp'])
+  assert.equal(warnings.at(-1)![0], '[notes] Mitschrift nicht gesichert')
+  cleanup()
+})
+
 test('Ton aufheben: nicht abgeschlossene Aufnahme bleibt WAV, nach der Frist ist sie weg', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'notes-'))
   const bad = { id: 'bad', accountId: 'a1', kind: 'call', title: 'Kim', start: T0, participants: [], status: 'failed', error: 'recover-failed', transcript: [], lines: 0, locale: 'de-DE', parts: [{ start: T0, samples: 16000, peak: { me: 3000, others: 3000 } }], marks: [], me: 'Tim', others: 'Kim', updatedAt: 0 }

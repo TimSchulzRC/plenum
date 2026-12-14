@@ -447,8 +447,13 @@ export class CallNotes {
       const until = this.audioUntil(n)
       if (until === undefined || until > now) continue
       this.dropAudio(n)
-      this.save(n, false)
       changed = true
+      try {
+        this.save(n, false)
+      } catch (e) {
+        // Der Ton ist trotzdem weg; steht in note.json noch „da“, holt recover() das beim nächsten Start nach
+        this.o.log.warn('[notes] Mitschrift nicht gesichert', (e as NodeJS.ErrnoException).code ?? (e as Error).message?.slice(0, 200))
+      }
     }
     if (changed) this.o.changed(this.list())
   }
