@@ -35,3 +35,12 @@ export function transcriptText(entries: readonly TranscriptEntry[], clock: (ms: 
   }
   return lines.join('\n')
 }
+
+// Mitschrift auf dem Mac während des Anrufs: Zeilen beider Spuren nach ihrem Beginn. Eine Zeile ohne
+// Text fällt weg (Speech hat ein vorläufiges Ergebnis zurückgenommen).
+export function mergeNotesTranscript(list: readonly TranscriptEntry[], changed: readonly TranscriptEntry[]): TranscriptEntry[] {
+  if (changed.length === 0) return list as TranscriptEntry[]
+  return mergeTranscript(list, changed)
+    .filter((e) => e.text)
+    .sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
+}

@@ -1,15 +1,18 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { buildTranscript, transcriptForModel, type NoteSegment, type SpeakerMark } from '@shared/call-notes'
-import type { CallNote, CallNoteInfo, CallNoteSummaryText } from '@shared/types'
+import { buildTranscript, speakerAt, transcriptForModel, type NoteSegment, type SpeakerMark } from '@shared/call-notes'
+import type { CallNote, CallNoteInfo, CallNotesLive, CallNoteSummaryText, TranscriptEntry } from '@shared/types'
 import { NoteError, type NotesHelper } from './call-notes-helper'
+import type { LiveHandlers, LiveResult, LiveSession } from './call-notes-live'
 import { finishWav, padWav, WAV_RATE, WavWriter } from './wav'
 
 // Mitschriften von Anrufen und Besprechungen (Experiment callNotesLab, nur macOS). Während des Anrufs
 // kommen Mikrofon und Ton der Gegenseite als 16-kHz-PCM aus dem Medienfenster, je Spur eine WAV-Datei.
 // Nach dem Anruf schreibt der Hilfsprozess beide mit und fasst zusammen. Danach bleiben nur Text und
 // Zusammenfassung, der Ton wird gelöscht. Alles liegt unter <userData>/call-notes/<id>/.
+// Nebenher geht der Ton an einen eigenen Live-Prozess (call-notes-live.ts), damit der Text schon im
+// Anruf zu sehen ist. Gespeichert wird nur die Mitschrift nach dem Anruf, sie ist genauer.
 
 export interface NoteMeta {
   accountId: string
@@ -44,6 +47,8 @@ interface Stored extends CallNote {
 interface Live {
   id: string
   writers?: { me: WavWriter; others: WavWriter; part: StoredPart }
+  // Text während des Anrufs, je Stück eine Sitzung
+  session?: LiveSession
   // Dateien früherer Stücke, die noch geschlossen werden (Pause). finish() wartet darauf, damit der
   // Helfer keine Datei mit leerem Kopf liest.
   closing?: Promise<void>
@@ -59,7 +64,14 @@ export interface CallNotesOptions {
   log: { info(...a: unknown[]): void; warn(...a: unknown[]): void }
   // Mitschrift fertig oder gescheitert (Nutzungsdaten, nur Zahlen)
   processed?: (r: { status: 'done' | 'failed'; error?: string; minutes: number; lines: number; summary: boolean }) => void
+  // Text während des Anrufs: Sitzung starten (fehlt ohne Hilfsprogramm), geänderte Zeilen, Zustand
+  live?: (locale: string, h: LiveHandlers) => LiveSession
+  liveChanged?: (id: string, changed: TranscriptEntry[]) => void
+  liveStatus?: (id: string, status: CallNotesLive) => void
 }
+
+// Offene, also vorläufige Zeile je Spur einer Live-Sitzung
+type LiveOpen = Partial<Record<LiveResult['track'], TranscriptEntry>>
 
 // Unter einer Sekunde Ton lohnt keine Mitschrift
 const MIN_SAMPLES = WAV_RATE
@@ -98,6 +110,8 @@ function info(n: Stored): CallNoteInfo {
 export class CallNotes {
   private readonly notes = new Map<string, Stored>()
   private readonly live = new Map<string, Live>()
+  // Laufende Nummer der Live-Zeilen je Mitschrift, über alle Stücke
+  private liveSeq = new Map<string, number>()
   private queue: Promise<void> = Promise.resolve()
   private queued = new Set<string>()
   private loaded = false
@@ -177,6 +191,7 @@ export class CallNotes {
     rmSync(join(dir, 'note.json'), { force: true })
     this.notes.delete(id)
     this.queued.delete(id)
+    this.liveSeq.delete(id)
     // Der leere Ordner ist kein Inhalt mehr: Scheitert sein Löschen, ist die Mitschrift trotzdem weg
     try {
       rmSync(dir, { recursive: true, force: true })
@@ -210,6 +225,7 @@ export class CallNotes {
     mkdirSync(this.dirOf(id), { recursive: true })
     l.writers = { me: new WavWriter(this.file(id, index, 'me')), others: new WavWriter(this.file(id, index, 'others')), part }
     this.save(n, false)
+    l.session = this.startLive(n)
   }
 
   // Pause: Das laufende Stück endet, der Anruf geht ohne Aufnahme weiter
@@ -217,6 +233,7 @@ export class CallNotes {
     const n = this.notes.get(id)
     const l = this.live.get(id)
     if (!n || !l?.writers) return
+    this.stopLive(l)
     this.close(l).then(() => this.save(n, false))
   }
 
@@ -234,8 +251,10 @@ export class CallNotes {
 
   // Ein Stück Ton beider Spuren, gleich lang. at: Zeitpunkt am Ende des Stücks.
   audio(id: string, me: Uint8Array, others: Uint8Array, at: number): void {
-    const w = this.live.get(id)?.writers
+    const l = this.live.get(id)
+    const w = l?.writers
     if (!w || me.byteLength !== others.byteLength || me.byteLength % 2) return
+    l.session?.audio(me, others, at)
     const samples = me.byteLength >> 1
     if (w.part.start === undefined) {
       w.part.start = at - (samples / WAV_RATE) * 1000
@@ -266,12 +285,77 @@ export class CallNotes {
     if (add.length) n.participants.push(...add)
   }
 
+  // ---------- Text während des Anrufs ----------
+
+  private startLive(n: Stored): LiveSession | undefined {
+    if (!this.o.live) return undefined
+    const open: LiveOpen = {}
+    // Endet die Sitzung ohne endgültiges Ergebnis (Fehler, Pause während einer Phrase), bleibt der
+    // vorläufige Text als Zeile stehen
+    const close = () => {
+      const rest = [open.me, open.others].filter((e): e is TranscriptEntry => !!e).map(({ volatile: _v, ...e }) => e)
+      delete open.me
+      delete open.others
+      if (rest.length) this.o.liveChanged?.(n.id, rest)
+    }
+    let session: LiveSession | undefined
+    try {
+      session = this.o.live(n.locale, {
+        result: (r) => {
+          const changed = this.liveLines(n, open, r)
+          if (changed.length) this.o.liveChanged?.(n.id, changed)
+        },
+        status: (s) => {
+          if (s.state === 'stopped' || s.state === 'failed') close()
+          // Das Ende einer früheren Sitzung meldet nichts mehr, wenn nach einer Pause schon die nächste läuft
+          const current = this.live.get(n.id)?.session
+          if (!current || !session || current === session) this.o.liveStatus?.(n.id, s)
+        }
+      })
+      return session
+    } catch (e) {
+      this.o.log.warn('[notes] Live-Text nicht gestartet', (e as Error).message?.slice(0, 200))
+      this.o.liveStatus?.(n.id, { state: 'failed', error: 'failed' })
+      return undefined
+    }
+  }
+
+  private stopLive(l: Live): void {
+    const s = l.session
+    l.session = undefined
+    s?.stop().catch((e: Error) => this.o.log.warn('[notes] Live-Text nicht beendet', e.message))
+  }
+
+  // Ergebnis einer Spur als Zeilen. Vorläufig: eine Zeile, die jedes neue vorläufige Ergebnis ersetzt.
+  // Endgültig: Die vorläufige Zeile wird zum ersten Satz, jeder weitere Satz eine eigene Zeile.
+  private liveLines(n: Stored, open: LiveOpen, r: LiveResult): TranscriptEntry[] {
+    const segs = r.segments.filter((s) => s.text.trim())
+    const name = (from: number, to: number) => (r.track === 'me' ? n.me : (speakerAt(n.marks, from, to) ?? n.others))
+    const next = () => {
+      const seq = (this.liveSeq.get(n.id) ?? 0) + 1
+      this.liveSeq.set(n.id, seq)
+      return `live-${seq}`
+    }
+    const prev = open[r.track]
+    delete open[r.track]
+    if (!segs.length) return prev ? [{ id: prev.id, text: '' }] : []
+    if (!r.final) {
+      const from = segs[0].from
+      const to = segs[segs.length - 1].to
+      const e: TranscriptEntry = { id: prev?.id ?? next(), speaker: name(from, to), at: from, text: segs.map((s) => s.text).join(' '), volatile: true }
+      open[r.track] = e
+      return [e]
+    }
+    return segs.map((s, i) => ({ id: i === 0 && prev ? prev.id : next(), speaker: name(s.from, s.to), at: s.from, text: s.text }))
+  }
+
   // Anruf zu Ende: Aufnahme schließen und mitschreiben
   async finish(id: string, end: number): Promise<void> {
     const n = this.notes.get(id)
     const l = this.live.get(id)
     if (!n || !l) return
     this.live.delete(id)
+    this.stopLive(l)
     await this.close(l)
     n.end = end
     if (n.parts.reduce((s, p) => s + p.samples, 0) < MIN_SAMPLES) {
@@ -451,6 +535,7 @@ export class CallNotes {
     this.stopping = true
     await Promise.all(
       [...this.live.values()].map(async (l) => {
+        this.stopLive(l)
         await this.close(l)
         const n = this.notes.get(l.id)
         if (n) this.save(n, false)

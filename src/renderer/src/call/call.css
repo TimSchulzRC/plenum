@@ -495,9 +495,19 @@ button.cw-person:disabled {
   color: #f1707b;
   font-size: 12px;
 }
-/* Mitschrift auf dem Mac: nur hier zu sehen, nicht bei den anderen */
+/* Mitschrift auf dem Mac: nur hier zu sehen, nicht bei den anderen. Ein Klick zeigt den Text. */
 .cw-rec.cw-notes {
   color: #c8c6f5;
+  border: none;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.cw-rec.cw-notes:hover:not(:disabled) {
+  background: #4a4a4a;
+}
+.cw-rec.cw-notes:disabled {
+  cursor: default;
 }
 .cw-person-name {
   flex: 1;
@@ -975,8 +985,63 @@ button.cw-person:disabled {
 }
 
 /* ---------- Transkript ---------- */
+/* Zwei Quellen: Teams und die Mitschrift auf dem Mac */
+.cw-seg {
+  display: flex;
+  gap: 2px;
+  margin: 0 16px 10px;
+  padding: 2px;
+  border-radius: 6px;
+  background: #141414;
+}
+.cw-seg button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 26px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #adadad;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.cw-seg button:hover {
+  color: #ffffff;
+}
+.cw-seg button.active {
+  background: #3d3d3d;
+  color: #ffffff;
+  font-weight: 600;
+}
+/* Läuft gerade */
+.cw-seg-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f1707b;
+}
 .cw-transcript-actions {
   padding: 0 16px 10px;
+}
+.cw-transcript-status {
+  display: flex;
+  margin-top: 8px;
+}
+p.cw-transcript-status {
+  margin-bottom: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+.cw-transcript-error {
+  color: #f1707b;
+}
+/* Vorläufiger Text der Mitschrift auf dem Mac */
+.cw-transcript-volatile {
+  color: #adadad;
 }
 .cw-transcript {
   font-size: 13px;

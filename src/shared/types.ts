@@ -748,6 +748,8 @@ export interface CallState {
   transcribing?: boolean
   // Mitschrift auf dem Mac (callNotesLab): läuft gerade. Fehlt, wenn das Experiment aus ist.
   notes?: boolean
+  // Text der Mitschrift während des Anrufs (callNotesLab). Fehlt, solange in diesem Anruf keine lief.
+  notesLive?: CallNotesLive
   // Plenum startet oder beendet gerade die Transkription
   transcriptPending?: 'start' | 'stop'
   // Die Besprechung verlangt die ausdrückliche Zustimmung zur Aufzeichnung, und sie fehlt (needed) oder wurde
@@ -787,6 +789,14 @@ export interface TranscriptEntry {
   at?: number
   text: string
   event?: boolean
+  // Mitschrift auf dem Mac während des Anrufs: vorläufig, Speech kann den Text noch ändern
+  volatile?: boolean
+}
+
+// Text der Mitschrift auf dem Mac während des Anrufs. error: Code aus CALL_NOTE_ERRORS.
+export interface CallNotesLive {
+  state: 'starting' | 'download' | 'running' | 'stopping' | 'stopped' | 'failed'
+  error?: string
 }
 
 export interface IncomingCall {
