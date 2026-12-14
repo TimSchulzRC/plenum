@@ -1,12 +1,13 @@
 // Eine laufende Unterhaltung mit Claude Code über das Agent SDK. Der Prozess bleibt zwischen den Fragen
 // offen (Eingaben über eine Warteschlange), nach einer Weile Ruhe geht er zu und setzt beim nächsten Mal
 // mit resume fort. Übersetzt die Nachrichten des SDK in Einträge für den Verlauf (AgentItem).
-import { query, type CanUseTool, type PermissionResult, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { type CanUseTool, type PermissionResult, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { AGENT_SERVER, sdkPermissionMode, toolLabel, toolNeedsPermission, type AgentItem, type AgentPermissionAnswer, type AgentPermissionMode } from '@shared/agent'
 import { t } from '@shared/i18n'
 import type { InProcessServer } from './inprocess'
+import { plainQuery, type AgentQuery } from './observability'
 
 export interface SessionOptions {
   cliPath: string
@@ -30,6 +31,8 @@ export interface SessionOptions {
   // Der Prozess ist zu. error: warum, wenn unerwartet
   onClose(error?: string): void
   log(level: 'info' | 'warn', msg: string): void
+  // query() des SDK, mit Messung für PostHog (observability.ts). Standard: ohne
+  query?: AgentQuery
 }
 
 export interface SessionImage {
@@ -100,7 +103,7 @@ export class AgentSession {
 
   private begin(): void {
     const input = this.input()
-    this.q = query({
+    this.q = (this.o.query ?? plainQuery)({
       prompt: input,
       options: {
         pathToClaudeCodeExecutable: this.o.cliPath,
@@ -137,7 +140,7 @@ export class AgentSession {
           return child
         }
       }
-    })
+    }, 'chat')
     void this.loop()
   }
 

@@ -41,9 +41,10 @@ import type { ToolDef } from './mcp/protocol'
 import { agentWorkspace, AgentService } from './agent/service'
 import { createAppTools, draftMailTool } from './agent/app-tools'
 import { inProcessServer } from './agent/inprocess'
+import { observedQuery } from './agent/observability'
 import { AGENT_SERVER, type AgentAction } from '@shared/agent'
 import { openPermissionSettings, permissions, requestPermission } from './permissions'
-import { settingsChanges, settingsSnapshot, updateEvents } from '@shared/analytics'
+import { scrubText, settingsChanges, settingsSnapshot, updateEvents } from '@shared/analytics'
 import type { ApiMethods } from '@shared/ipc'
 import { mailKeyAction } from '@shared/mail-keys'
 import { isSettingsShortcut } from '@shared/platform'
@@ -995,7 +996,11 @@ function startAgent(): void {
     emitChats: (list) => broadcast('agent-chats', list),
     emitItem: (chatId, item) => broadcast('agent-item', { chatId, item }),
     openExternal: (url) => void shell.openExternal(url),
-    log: (level, msg) => log[level](msg)
+    log: (level, msg) => log[level](msg),
+    query: observedQuery(
+      () => analytics.aiSink(),
+      (e) => log.warn('PostHog AI', scrubText(e instanceof Error ? e.message : String(e), 300))
+    )
   })
 }
 

@@ -203,6 +203,16 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `agent_chat_done` | Chat als erledigt markiert oder wieder geöffnet | `done` |
 | `agent_permission_mode_changed` | Rechte nur für einen Chat geändert | `mode` (`auto`, `bypass`, `ask`, `default` für wieder wie in den Einstellungen), `scope` (`chat`) |
 
+Dazu misst PostHogs AI Observability jede Antwort des Agenten und jeden Titel ([src/main/agent/observability.ts](../src/main/agent/observability.ts), Paket `@posthog/ai`). Die Ereignisse stehen in PostHog unter AI Observability, nicht bei den übrigen Ereignissen, und hängen an derselben ID der Installation. Der Wrapper läuft immer im Privacy-Modus, und Plenum entfernt vor dem Senden zusätzlich alle Inhaltsfelder (`$ai_input`, `$ai_output_choices`, `$ai_input_state`, `$ai_output_state`, `$ai_tools`). Es gibt also nie Fragen, Antworten, Werkzeugeingaben oder Ergebnisse.
+
+| Ereignis | Wann | Eigenschaften |
+| --- | --- | --- |
+| `$ai_generation` | ein Modellaufruf von Claude Code | `$ai_model`, Tokens (Eingabe, Ausgabe, Cache, Denken), `$ai_latency`, `$ai_time_to_first_token`, `$ai_stop_reason`, `$ai_http_status`, bei Fehlern `$ai_error` (nur Art und Status, nie die Meldung) |
+| `$ai_span` | ein Werkzeugaufruf | `$ai_span_name` (Name des Werkzeugs; Claude Codes eigene wie `Bash` und Plenums `mcp__plenum__*` mit Namen, die anderer MCP-Server nur als `mcp`), `$ai_latency`, `$ai_is_error` |
+| `$ai_trace` | eine Antwort ist fertig | `$ai_latency`, `$ai_total_cost_usd` (wie Claude Code sie meldet, beim Abo nur ein Schätzwert), `$ai_is_error` |
+
+Alle drei tragen `$ai_trace_name` und `agent_feature` (`chat` für Antworten, `title` für Titel), `$ai_session_id` (ID der Claude-Code-Sitzung, zufällig) und die App-Eigenschaften von oben. Der Schalter unter Einstellungen › Datenschutz gilt auch hier, auch für schon laufende Chats.
+
 ### Mitteilungen und Updates
 
 | Ereignis | Wann | Eigenschaften |

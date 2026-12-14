@@ -13,6 +13,7 @@ import { PostHog } from 'posthog-node'
 import { log } from './log'
 import { FEEDBACK_MAX_LENGTH, SessionClock, Throttle, sanitizeProps, scrubError, scrubText, type AnalyticsProps, type AnalyticsValue, type FeedbackKind } from '@shared/analytics'
 import type { AppVariant } from './variant'
+import type { AiSink } from './agent/observability'
 
 // Von electron.vite.config.ts beim Bauen ersetzt
 declare const __POSTHOG_KEY__: string
@@ -171,6 +172,25 @@ class Analytics {
       $session_id: this.session.current(Date.now(), false)
     }
     this.send({ kind: 'error', error, properties, level: opts.level ?? (opts.handled ? 'error' : 'fatal') })
+  }
+
+  // Ziel für die AI-Ereignisse des Agenten (agent/observability.ts). null in Ausgaben ohne Schlüssel.
+  // Den Schalter unter Datenschutz prüft capture bei jedem Ereignis, so gilt er auch in laufenden Chats,
+  // in beide Richtungen.
+  aiSink(): AiSink | null {
+    if (!this.available || this.shutDown || !this.state) return null
+    return {
+      distinctId: this.state.installId,
+      properties: () => ({ ...this.base, ...sanitizeProps(this.dynamic()) }),
+      capture: (m) => {
+        if (!this.available || !this.enabled || this.shutDown || !this.state) return
+        try {
+          this.ensureClient().captureAi(m)
+        } catch (e) {
+          log.warn('AI-Ereignis nicht gesendet', (e as Error).message)
+        }
+      }
+    }
   }
 
   // Feedback aus den Einstellungen, mit der ID der Installation
