@@ -1,8 +1,8 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { existsSync, renameSync, rmSync } from 'node:fs'
 import { release } from 'node:os'
 import { createInterface } from 'node:readline'
-import type { NoteSegment } from '@shared/call-notes'
+import { pickLanguages, type LocaleSegments, type NoteSegment } from '@shared/call-notes'
 import type { CallNoteSummaryText } from '@shared/types'
 
 // Fehler mit Code aus CALL_NOTE_ERRORS (src/shared/call-notes.ts)
@@ -30,9 +30,28 @@ export interface NotesStatus {
   speech: string
   // ready oder der Grund, warum Apple Intelligence fehlt
   model: string
+  // Sprachen, die Speech mitschreiben kann (BCP 47)
+  languages: string[]
 }
 
-type Reply = { id?: string; ready?: boolean; progress?: string; error?: string; message?: string; speech?: string; model?: string; segments?: NoteSegment[]; summary?: CallNoteSummaryText }
+export interface Transcribed {
+  segments: NoteSegment[]
+  // Zeichen Text je Sprache (wie angefragt geschrieben), für die Sprache der Zusammenfassung
+  found: { locale: string; text: number }[]
+}
+
+type Reply = {
+  id?: string
+  ready?: boolean
+  progress?: string
+  error?: string
+  message?: string
+  speech?: string
+  model?: string
+  languages?: string[]
+  results?: LocaleSegments[]
+  summary?: CallNoteSummaryText
+}
 
 type Pending = { resolve: (r: Reply) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; onProgress?: (p: string) => void }
 
@@ -164,14 +183,22 @@ export class NotesHelper {
     })
   }
 
+  // locale: Sprache, für die speech und model gelten ('auto': die erste der Erkennung)
   async status(locale: string): Promise<NotesStatus> {
     const r = await this.request({ op: 'status', locale }, 30_000)
-    return { speech: r.speech ?? 'unavailable', model: r.model ?? 'unavailable' }
+    const languages = Array.isArray(r.languages) ? r.languages.filter((l): l is string => typeof l === 'string' && !!l) : []
+    return { speech: r.speech ?? 'unavailable', model: r.model ?? 'unavailable', languages }
   }
 
-  async transcribe(file: string, locale: string, timeoutMs: number, onProgress?: (p: string) => void): Promise<NoteSegment[]> {
-    const r = await this.request({ op: 'transcribe', file, locale }, timeoutMs, onProgress)
-    return (r.segments ?? []).filter((s) => typeof s.text === 'string' && Number.isFinite(s.start))
+  // Mit mehreren Sprachen schreibt der Helfer in jeder mit, pickLanguages wählt je Abschnitt die passende
+  async transcribe(file: string, locales: string[], timeoutMs: number, onProgress?: (p: string) => void): Promise<Transcribed> {
+    const r = await this.request({ op: 'transcribe', file, locales }, timeoutMs, onProgress)
+    const ok = (s: NoteSegment) => typeof s?.text === 'string' && Number.isFinite(s.start)
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+    const results = (Array.isArray(r.results) ? r.results : [])
+      .filter((x) => typeof x?.locale === 'string' && locales.includes(x.locale) && Array.isArray(x.segments))
+      .map((x) => ({ locale: x.locale, segments: x.segments.filter(ok).map((s) => ({ start: s.start, end: num(s.end) ?? s.start, text: s.text, conf: num(s.conf), words: num(s.words) })) }))
+    return pickLanguages(results)
   }
 
   async summarize(text: string, locale: string, timeoutMs: number): Promise<CallNoteSummaryText> {
@@ -206,4 +233,23 @@ export class NotesHelper {
     this.rejectAll('stopped')
     proc?.kill()
   }
+}
+
+// Aufgehobenen Ton verkleinern: AAC (M4A) über afconvert, das zu macOS gehört. Gut ein Zehntel der WAV-Datei,
+// Speech liest es genauso. Erst vollständig schreiben, dann umbenennen: Die .m4a-Datei ist immer ganz.
+export function compressAudio(wav: string, bin = '/usr/bin/afconvert'): Promise<string> {
+  const out = wav.replace(/\.wav$/, '.m4a')
+  const tmp = `${out}.part`
+  return new Promise((resolve, reject) => {
+    execFile(bin, ['-f', 'm4af', '-d', 'aac', '-b', '24000', wav, tmp], { timeout: 10 * 60_000 }, (err) => {
+      try {
+        if (err) throw err
+        renameSync(tmp, out)
+        resolve(out)
+      } catch (e) {
+        rmSync(tmp, { force: true })
+        reject(e as Error)
+      }
+    })
+  })
 }

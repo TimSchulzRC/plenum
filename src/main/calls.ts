@@ -178,7 +178,9 @@ interface Call {
 export interface NotesHost {
   enabled(): boolean
   mode(): CallNotesMode
-  store: Pick<CallNotes, 'start' | 'resume' | 'pause' | 'audio' | 'speaker' | 'participants' | 'finish'>
+  // Sprachen zur Auswahl im Anruf (BCP 47), neben „automatisch“
+  languages(): string[]
+  store: Pick<CallNotes, 'start' | 'resume' | 'pause' | 'audio' | 'speaker' | 'participants' | 'finish' | 'setLanguage' | 'languageOf'>
 }
 
 interface Transcribing {
@@ -1364,7 +1366,8 @@ export class CallManager {
         startTranscript: !rec.transcribing && !call.transcribe && this.mayTranscribe(call) && call.roster.transcriptionAllowed() && (!!bot || !!s?.canAddParticipants()),
         stopTranscript: rec.transcribing && !call.transcribe && this.mayTranscribe(call) && !!bot,
         startNotes: notes && connected && !call.notes?.on,
-        stopNotes: notes && !!call.notes?.on
+        stopNotes: notes && !!call.notes?.on,
+        notesLanguage: notes && !!call.notes
       },
       conversationId: call.conversationId,
       error: call.error,
@@ -1374,6 +1377,7 @@ export class CallManager {
       transcribing: rec.transcribing,
       transcriptPending: call.transcribe?.action,
       notes: notes ? !!call.notes?.on : undefined,
+      ...this.notesLanguage(call, notes),
       consent: call.roster.consentMissing()
     }
     this.state = state
@@ -1431,6 +1435,12 @@ export class CallManager {
       case 'stopNotes':
         if (this.setNotes(call, action === 'startNotes', 'manual')) this.publish()
         return
+      case 'notesLanguage':
+        if (!call.notes || !arg) return
+        this.notes?.store.setLanguage(call.notes.id, arg)
+        analytics.track('call_notes_language_changed', { language: arg })
+        this.publish()
+        return
       default:
         return
     }
@@ -1482,6 +1492,14 @@ export class CallManager {
     }
     this.media.cmd({ op: 'notes', on }).catch((e: Error) => log.warn('call notes', e.message))
     return true
+  }
+
+  // Sprache der Mitschrift und Auswahl fürs Menü im Anruf, sobald es eine Mitschrift gibt
+  private notesLanguage(call: Call, enabled: boolean): Pick<CallState, 'notesLanguage' | 'notesLanguages'> {
+    const language = enabled && call.notes ? this.notes?.store.languageOf(call.notes.id) : undefined
+    if (!language) return {}
+    const languages = this.notes?.languages() ?? []
+    return { notesLanguage: language, notesLanguages: language === 'auto' || languages.includes(language) ? languages : [...languages, language] }
   }
 
   // „Jeden Anruf mitschreiben“: sobald man im Anruf ist (nicht im Wartebereich)

@@ -1,15 +1,16 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { buildTranscript, transcriptForModel, type NoteSegment, type SpeakerMark } from '@shared/call-notes'
+import { AUTO_LANGUAGE, buildTranscript, dominantLocale, transcriptForModel, type NoteSegment, type SpeakerMark } from '@shared/call-notes'
 import type { CallNote, CallNoteInfo, CallNoteSummaryText } from '@shared/types'
 import { NoteError, type NotesHelper } from './call-notes-helper'
 import { finishWav, padWav, WAV_RATE, WavWriter } from './wav'
 
 // Mitschriften von Anrufen und Besprechungen (Experiment callNotesLab, nur macOS). Während des Anrufs
 // kommen Mikrofon und Ton der Gegenseite als 16-kHz-PCM aus dem Medienfenster, je Spur eine WAV-Datei.
-// Nach dem Anruf schreibt der Hilfsprozess beide mit und fasst zusammen. Danach bleiben nur Text und
-// Zusammenfassung, der Ton wird gelöscht. Alles liegt unter <userData>/call-notes/<id>/.
+// Nach dem Anruf schreibt der Hilfsprozess beide mit und fasst zusammen. Den Ton hebt Plenum danach
+// eine Weile auf (komprimiert), damit sich die Mitschrift in einer anderen Sprache neu machen lässt, dann
+// bleiben nur Text und Zusammenfassung. Alles liegt unter <userData>/call-notes/<id>/.
 
 export interface NoteMeta {
   accountId: string
@@ -34,6 +35,8 @@ interface StoredPart {
 }
 
 interface Stored extends CallNote {
+  // Ton liegt noch auf der Platte. Fehlt (ältere Mitschriften): nur, solange sie nicht fertig ist.
+  audio?: boolean
   parts: StoredPart[]
   marks: SpeakerMark[]
   me: string
@@ -52,8 +55,16 @@ interface Live {
 export interface CallNotesOptions {
   dir: string
   helper: Pick<NotesHelper, 'transcribe' | 'summarize' | 'present'>
-  // Sprache, in der gerade gesprochen wird (BCP 47)
-  locale: () => string
+  // Sprache neuer Mitschriften: 'auto' (erkennen) oder BCP 47
+  language: () => string
+  // Unter diesen Sprachen wählt die Erkennung (BCP 47, die erste gilt bei Gleichstand)
+  candidates: () => string[]
+  // So viele Tage bleibt der Ton nach dem Anruf: 0 gleich löschen, -1 bis die Mitschrift gelöscht wird. Fehlt: 0.
+  keepAudioDays?: () => number
+  // Macht aus einer WAV-Datei eine kleinere (macOS: AAC) und gibt deren Pfad zurück; die WAV-Datei löscht
+  // CallNotes. Fehlt: Der Ton bleibt als WAV.
+  compress?: (wav: string) => Promise<string>
+  now?: () => number
   // Liste geändert (an die Oberfläche)
   changed: (list: CallNoteInfo[]) => void
   log: { info(...a: unknown[]): void; warn(...a: unknown[]): void }
@@ -65,6 +76,9 @@ export interface CallNotesOptions {
 const MIN_SAMPLES = WAV_RATE
 // Stille: Pegel unter rund -50 dBFS
 const SILENT_PEAK = 100
+const DAY = 86_400_000
+// Endung des komprimierten Tons
+const PACKED = '.m4a'
 
 function peakOf(pcm: Uint8Array): number {
   const v = new Int16Array(pcm.buffer, pcm.byteOffset, pcm.byteLength >> 1)
@@ -76,7 +90,8 @@ function peakOf(pcm: Uint8Array): number {
   return max
 }
 
-function info(n: Stored): CallNoteInfo {
+function info(n: Stored, audioUntil: number | undefined): CallNoteInfo {
+  const audio = hasAudio(n)
   return {
     id: n.id,
     accountId: n.accountId,
@@ -91,8 +106,15 @@ function info(n: Stored): CallNoteInfo {
     status: n.status,
     error: n.error,
     summary: n.summary,
-    lines: n.transcript.length
+    lines: n.transcript.length,
+    language: n.language ?? n.locale,
+    audio,
+    audioUntil: audio ? audioUntil : undefined
   }
+}
+
+function hasAudio(n: Stored): boolean {
+  return n.audio ?? n.status !== 'done'
 }
 
 export class CallNotes {
@@ -117,6 +139,27 @@ export class CallNotes {
 
   private file(id: string, part: number, track: 'me' | 'others'): string {
     return join(this.dirOf(id), `p${part}-${track}.wav`)
+  }
+
+  // Ton eines Stücks: komprimiert, wenn es die Datei schon gibt (sie entsteht erst vollständig, dann
+  // per Umbenennen), sonst die WAV-Datei. undefined: keins von beiden.
+  private audioFile(id: string, part: number, track: 'me' | 'others'): string | undefined {
+    const wav = this.file(id, part, track)
+    const packed = wav.replace(/\.wav$/, PACKED)
+    if (existsSync(packed)) return packed
+    return existsSync(wav) ? wav : undefined
+  }
+
+  private keepDays(): number {
+    const d = this.o.keepAudioDays?.() ?? 0
+    return Number.isFinite(d) ? d : 0
+  }
+
+  // Wann der Ton einer fertigen Mitschrift wegkommt; undefined: nie (bis sie gelöscht wird) oder noch nicht fertig
+  private audioUntil(n: Stored): number | undefined {
+    const days = this.keepDays()
+    if (n.status !== 'done' || days < 0) return undefined
+    return (n.end ?? n.start) + days * DAY
   }
 
   private load(): void {
@@ -153,15 +196,15 @@ export class CallNotes {
 
   list(): CallNoteInfo[] {
     this.load()
-    return [...this.notes.values()].map(info).sort((a, b) => b.start - a.start)
+    return [...this.notes.values()].map((n) => info(n, this.audioUntil(n))).sort((a, b) => b.start - a.start)
   }
 
   get(id: string): CallNote | null {
     this.load()
     const n = this.notes.get(id)
     if (!n) return null
-    const { parts: _p, marks: _m, me: _me, others: _o, updatedAt: _u, ...note } = n
-    return note
+    const { parts: _p, marks: _m, me: _me, others: _o, updatedAt: _u, ...rest } = n
+    return { ...rest, ...info(n, this.audioUntil(n)) }
   }
 
   delete(id: string): void {
@@ -191,7 +234,9 @@ export class CallNotes {
   start(meta: NoteMeta): string {
     this.load()
     const id = `${new Date(meta.start).toISOString().slice(0, 10)}-${randomUUID().slice(0, 8)}`
-    const n: Stored = { id, ...meta, participants: [], status: 'recording', transcript: [], lines: 0, locale: this.o.locale(), parts: [], marks: [], updatedAt: 0 }
+    const language = this.o.language()
+    const locale = language === AUTO_LANGUAGE ? (this.o.candidates()[0] ?? 'en-US') : language
+    const n: Stored = { id, ...meta, participants: [], status: 'recording', transcript: [], lines: 0, language, locale, audio: true, parts: [], marks: [], updatedAt: 0 }
     this.notes.set(id, n)
     this.live.set(id, { id })
     this.resume(id)
@@ -259,6 +304,20 @@ export class CallNotes {
     n.marks.push({ at, name })
   }
 
+  languageOf(id: string): string | undefined {
+    const n = this.notes.get(id)
+    return n ? (n.language ?? n.locale) : undefined
+  }
+
+  // Sprache der laufenden Mitschrift ändern (im Anruf): gilt für den ganzen Anruf
+  setLanguage(id: string, language: string): void {
+    const n = this.notes.get(id)
+    if (!n || !this.live.has(id) || n.language === language) return
+    n.language = language
+    if (language !== AUTO_LANGUAGE) n.locale = language
+    this.save(n)
+  }
+
   participants(id: string, names: string[]): void {
     const n = this.notes.get(id)
     if (!n || !this.live.has(id)) return
@@ -293,8 +352,15 @@ export class CallNotes {
     this.load()
     for (const n of this.notes.values()) {
       if (this.live.has(n.id)) continue
-      // Ende zwischen „fertig“ und dem Löschen des Tons: Eine fertige Mitschrift braucht ihn nie wieder
-      if (n.status === 'done') this.dropAudio(n)
+      // Fertig, aber der Ton ist noch nicht verkleinert (Ende mitten darin) oder seine Zeit ist um
+      if (n.status === 'done' && hasAudio(n)) {
+        this.settleAudio(n)
+        try {
+          this.save(n, false)
+        } catch {
+          /* Ton ist trotzdem weg oder wird verkleinert, der nächste Start sieht wieder nach */
+        }
+      }
       if (!resume) continue
       this.resumeOrFail(n)
     }
@@ -340,6 +406,72 @@ export class CallNotes {
     if (n.status === 'transcribing' || n.status === 'summarizing') this.enqueue(n.id)
   }
 
+  // Ton fertiger Mitschriften löschen, deren Zeit um ist (beim Start und regelmäßig)
+  expire(): void {
+    this.load()
+    const now = this.o.now?.() ?? Date.now()
+    let changed = false
+    for (const n of this.notes.values()) {
+      if (n.status !== 'done' || !hasAudio(n) || this.queued.has(n.id)) continue
+      const until = this.audioUntil(n)
+      if (until === undefined || until > now) continue
+      this.dropAudio(n)
+      this.save(n, false)
+      changed = true
+    }
+    if (changed) this.o.changed(this.list())
+  }
+
+  // Fertige Mitschrift: Ton löschen, wenn er nicht bleiben soll oder seine Zeit um ist, sonst verkleinern
+  private settleAudio(n: Stored): void {
+    if (!hasAudio(n)) return
+    const until = this.audioUntil(n)
+    if (this.keepDays() === 0 || (until !== undefined && until <= (this.o.now?.() ?? Date.now()))) {
+      this.dropAudio(n)
+      return
+    }
+    n.audio = true
+    // Hinter der Warteschlange: Nicht verkleinern, während der Helfer die Datei liest
+    const run = () => this.compressAudio(n)
+    this.queue = this.queue.then(run, run)
+  }
+
+  private async compressAudio(n: Stored): Promise<void> {
+    const compress = this.o.compress
+    if (!compress) return
+    for (let i = 0; i < n.parts.length; i++) {
+      for (const t of ['me', 'others'] as const) {
+        const wav = this.file(n.id, i, t)
+        if (!existsSync(wav) || this.notes.get(n.id) !== n) continue
+        try {
+          // Schon verkleinert, nur die WAV-Datei blieb (Ende zwischen Umbenennen und Löschen)
+          if (!existsSync(wav.replace(/\.wav$/, PACKED))) await compress(wav)
+          rmSync(wav, { force: true })
+        } catch (e) {
+          // Bleibt als WAV, neu mitschreiben geht trotzdem
+          this.o.log.warn('[notes] Ton nicht verkleinert', (e as Error).message?.slice(0, 200))
+        }
+      }
+    }
+  }
+
+  // Mit dem aufgehobenen Ton neu mitschreiben und zusammenfassen, etwa in einer anderen Sprache
+  redo(id: string, language: string): void {
+    this.load()
+    const n = this.notes.get(id)
+    if (!n || this.live.has(id) || this.queued.has(id) || !hasAudio(n)) return
+    if (n.status !== 'done' && n.status !== 'failed') return
+    n.language = language
+    if (language !== AUTO_LANGUAGE) n.locale = language
+    n.transcript = []
+    n.lines = 0
+    n.summary = undefined
+    n.error = undefined
+    n.status = 'transcribing'
+    this.save(n)
+    this.enqueue(id)
+  }
+
   retry(id: string): void {
     const n = this.notes.get(id)
     if (!n || this.live.has(id) || this.queued.has(id)) return
@@ -352,10 +484,10 @@ export class CallNotes {
       this.o.changed(this.list())
       return
     }
+    // Ton schon gelöscht: Mitschreiben geht nicht mehr, nur noch Zusammenfassen
+    if (!n.transcript.length && !hasAudio(n)) return
     n.error = undefined
     n.status = n.transcript.length ? 'summarizing' : 'transcribing'
-    // Neu mitschreiben in der Sprache, die jetzt eingestellt ist (etwa nach „Sprache nicht unterstützt“)
-    if (n.status === 'transcribing') n.locale = this.o.locale()
     this.save(n)
     this.enqueue(id)
   }
@@ -390,9 +522,11 @@ export class CallNotes {
       }
       // Abgebrochen, weil die App endet: Status bleibt, der Ton auch
       if (!this.notes.has(id) || this.stopping) return
+      // Erst als fertig sichern, dann den Ton löschen oder verkleinern: Ein Ende dazwischen holt recover() nach
       n.status = 'done'
       this.save(n)
-      this.dropAudio(n)
+      this.settleAudio(n)
+      this.save(n, false)
       this.o.processed?.({ status: 'done', error: n.error, minutes, lines: n.transcript.length, summary: !!n.summary })
     } catch (e) {
       // Beim Beenden bricht der Helfer ab: kein Fehler, der nächste Start macht weiter
@@ -406,25 +540,33 @@ export class CallNotes {
   }
 
   private async transcribe(n: Stored): Promise<void> {
-    const locale = n.locale
+    const language = n.language ?? n.locale
+    const locales = language === AUTO_LANGUAGE ? this.o.candidates() : [language]
+    const found: { locale: string; text: number }[] = []
     const parts: { start: number; me: NoteSegment[]; others: NoteSegment[] }[] = []
     for (let i = 0; i < n.parts.length; i++) {
       const p = n.parts[i]
       if (!p.samples || p.start === undefined) continue
       const seconds = p.samples / WAV_RATE
-      // Erstes Mal lädt macOS das Sprachmodell, danach deutlich schneller als Echtzeit
-      const timeout = 10 * 60_000 + seconds * 1000
+      // Erstes Mal lädt macOS das Sprachmodell, danach deutlich schneller als Echtzeit. Die Erkennung schreibt
+      // je weitere Sprache eine Probe mit (und lädt womöglich deren Modell).
+      const timeout = 10 * 60_000 * locales.length + seconds * 1000
       const track = async (t: 'me' | 'others') => {
         if (p.peak[t] < SILENT_PEAK) return []
-        const f = this.file(n.id, i, t)
-        if (!existsSync(f)) throw new NoteError('audio-missing')
-        padWav(f)
-        return this.o.helper.transcribe(f, locale, timeout, (step) => this.o.log.info('[notes] Helfer', step))
+        const f = this.audioFile(n.id, i, t)
+        if (!f) throw new NoteError(hasAudio(n) ? 'audio-missing' : 'audio-gone')
+        if (f.endsWith('.wav')) padWav(f)
+        const r = await this.o.helper.transcribe(f, locales, timeout, (step) => this.o.log.info('[notes] Helfer', step))
+        found.push(...r.found)
+        // Nur Zeit und Text ins Transkript
+        return r.segments.map(({ start, end, text }) => ({ start, end, text }))
       }
       parts.push({ start: p.start, me: await track('me'), others: await track('others') })
     }
     n.transcript = buildTranscript(parts, { me: n.me, others: n.others, marks: n.marks })
     n.lines = n.transcript.length
+    // Zusammenfassen in der Sprache, in der am meisten gesagt wurde
+    n.locale = dominantLocale(found, locales[0] ?? n.locale)
   }
 
   private summarize(n: Stored): Promise<CallNoteSummaryText> {
@@ -435,11 +577,14 @@ export class CallNotes {
 
   // Scheitert das Löschen einer Datei, bleibt sie liegen; der nächste Start versucht es wieder
   private dropAudio(n: Stored): void {
+    n.audio = false
     n.parts.forEach((_p, i) => {
       for (const t of ['me', 'others'] as const) {
         try {
           rmSync(this.file(n.id, i, t), { force: true })
+          rmSync(this.file(n.id, i, t).replace(/\.wav$/, PACKED), { force: true })
         } catch (e) {
+          n.audio = true
           this.o.log.warn('[notes] Ton nicht gelöscht', (e as NodeJS.ErrnoException).code ?? (e as Error).message?.slice(0, 200))
         }
       }

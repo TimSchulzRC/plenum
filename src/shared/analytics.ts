@@ -221,7 +221,8 @@ export function settingsChanges(prev: AppSettings, next: AppSettings): TrackedEv
   if ((prev.agentPermissionMode ?? 'auto') !== (next.agentPermissionMode ?? 'auto')) add('agentPermissionMode', next.agentPermissionMode ?? 'auto')
   if ((prev.agentTitleModel ?? 'haiku') !== (next.agentTitleModel ?? 'haiku')) add('agentTitleModel', next.agentTitleModel ?? 'haiku')
   if ((prev.callNotesMode ?? 'manual') !== (next.callNotesMode ?? 'manual')) add('callNotesMode', next.callNotesMode ?? 'manual')
-  if ((prev.callNotesLanguage ?? 'ui') !== (next.callNotesLanguage ?? 'ui')) add('callNotesLanguage', next.callNotesLanguage ?? 'ui')
+  if ((prev.callNotesLanguage ?? 'auto') !== (next.callNotesLanguage ?? 'auto')) add('callNotesLanguage', next.callNotesLanguage ?? 'auto')
+  if ((prev.callNotesKeepAudio ?? 30) !== (next.callNotesKeepAudio ?? 30)) add('callNotesKeepAudio', next.callNotesKeepAudio ?? 30)
   // Fehlt der Wert, ist die Signatursuche mit Apple Intelligence an
   if ((prev.mailSignatureModel !== false) !== (next.mailSignatureModel !== false)) add('mailSignatureModel', next.mailSignatureModel !== false)
   // Ebenso die Emoji-Kürzel
@@ -290,6 +291,8 @@ export function settingsSnapshot(s: AppSettings, ctx: SettingsContext): Record<s
     setting_callNotesLab: !!s.callNotesLab,
     setting_syncPresence: !!s.syncPresence,
     setting_callNotesMode: s.callNotesMode ?? 'manual',
+    setting_callNotesLanguage: s.callNotesLanguage ?? 'auto',
+    setting_callNotesKeepAudio: s.callNotesKeepAudio ?? 30,
     setting_mailSignatureModel: s.mailSignatureModel !== false,
     // Eine Outlook-Signatur ist bei mindestens einem Konto als Standard gewählt
     setting_mailSignature: signatures.some((m) => !!m.newDefault || !!m.replyDefault),

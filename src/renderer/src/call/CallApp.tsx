@@ -10,6 +10,7 @@ import {
   Copy20Regular,
   Emoji24Regular,
   Grid24Regular,
+  LocalLanguage24Regular,
   HandRight24Filled,
   HandRight24Regular,
   Mic20Regular,
@@ -44,7 +45,8 @@ import {
 } from '@fluentui/react-icons'
 import type { CallAction, CallState, Person, TranscriptEntry } from '@shared/types'
 import { mergeTranscript, transcriptText } from '@shared/transcript'
-import { compareText, msg, t, type Msg } from '@shared/i18n'
+import { compareText, getLocale, msg, t, type Msg } from '@shared/i18n'
+import { AUTO_LANGUAGE, languageName } from '@shared/call-notes'
 import { api, onEvent } from '../api'
 import { clock, duration } from '../lib/format'
 import { PersonAvatar } from '../components/Avatars'
@@ -956,6 +958,31 @@ export default function CallApp(): JSX.Element {
                   >
                     {state.notes ? t('Mitschrift beenden') : t('Auf dem Mac mitschreiben')}
                   </MenuItem>
+                )}
+                {state?.notesLanguage && (
+                  // Gilt für den ganzen Anruf: Nach dem Auflegen schreibt der Mac alles in dieser Sprache mit
+                  <Menu
+                    checkedValues={{ notesLanguage: [state.notesLanguage] }}
+                    onCheckedValueChange={(_e, d) => d.checkedItems[0] && act('notesLanguage', d.checkedItems[0])}
+                  >
+                    <MenuTrigger disableButtonEnhancement>
+                      <MenuItem icon={<LocalLanguage24Regular />} disabled={!can('notesLanguage')}>
+                        {t('Sprache der Mitschrift')}
+                      </MenuItem>
+                    </MenuTrigger>
+                    <MenuPopover>
+                      <MenuList>
+                        <MenuItemRadio name="notesLanguage" value={AUTO_LANGUAGE}>
+                          {t('Automatisch erkennen')}
+                        </MenuItemRadio>
+                        {(state.notesLanguages ?? []).map((l) => (
+                          <MenuItemRadio key={l} name="notesLanguage" value={l}>
+                            {languageName(l, getLocale())}
+                          </MenuItemRadio>
+                        ))}
+                      </MenuList>
+                    </MenuPopover>
+                  </Menu>
                 )}
                 <MenuItem icon={<ArrowMinimize24Regular />} onClick={() => void api.setCallCompact(true)}>
                   {t('Kompaktansicht')}

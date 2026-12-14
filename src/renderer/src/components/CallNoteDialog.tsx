@@ -1,15 +1,15 @@
 // Mitschrift eines Anrufs oder einer Besprechung (Experiment callNotesLab): Zusammenfassung von Apple
 // Intelligence und das Transkript mit Sprecher und Uhrzeit. Öffnet sich aus der Anrufliste.
-import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Spinner } from '@fluentui/react-components'
-import { ArrowClockwise20Regular, Copy20Regular, Delete20Regular } from '@fluentui/react-icons'
+import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner } from '@fluentui/react-components'
+import { ArrowClockwise20Regular, Copy20Regular, Delete20Regular, LocalLanguage20Regular } from '@fluentui/react-icons'
 import { useEffect, useState, type JSX } from 'react'
-import { callNoteError } from '@shared/call-notes'
-import { t } from '@shared/i18n'
+import { AUTO_LANGUAGE, CALL_NOTE_LANGUAGES, callNoteError, languageName } from '@shared/call-notes'
+import { getLocale, t } from '@shared/i18n'
 import { transcriptText } from '@shared/transcript'
 import type { CallNote, CallNoteInfo } from '@shared/types'
 import { api, onEvent } from '../api'
 import { ipcErrorText } from '../lib/calendar'
-import { clock, dayLabel, duration } from '../lib/format'
+import { clock, dayLabel, duration, fmt } from '../lib/format'
 
 export function noteKindLabel(n: Pick<CallNoteInfo, 'kind' | 'direction'>): string {
   if (n.kind === 'meeting') return t('Besprechung')
@@ -53,6 +53,69 @@ function noteText(n: CallNote): string {
   }
   if (n.transcript.length) out.push('', t('Transkript'), '', transcriptText(n.transcript, clock))
   return out.join('\n')
+}
+
+// Sprache, in der mitgeschrieben wurde, für die Kopfzeile
+function languageLine(n: CallNote): string | null {
+  if (n.status !== 'done' || !n.lines) return null
+  const name = languageName(n.locale, getLocale())
+  return n.language === AUTO_LANGUAGE ? t('{language}, automatisch erkannt', { language: name }) : name
+}
+
+// Sprachen fürs Menü „Neu mitschreiben“: zuerst die der Erkennung, dann alle, die der Mac kann
+let languageList: Promise<{ main: string[]; more: string[] }> | undefined
+function loadLanguages(): Promise<{ main: string[]; more: string[] }> {
+  languageList ??= api.callNotesStatus().then(
+    (s) => {
+      const main = s.candidates.length ? s.candidates : [...CALL_NOTE_LANGUAGES]
+      const ui = getLocale()
+      const more = s.languages.filter((l) => !main.includes(l)).sort((a, b) => languageName(a, ui).localeCompare(languageName(b, ui), ui))
+      return { main, more }
+    },
+    () => {
+      languageList = undefined
+      return { main: [...CALL_NOTE_LANGUAGES], more: [] }
+    }
+  )
+  return languageList
+}
+
+// Mit dem aufgehobenen Ton neu mitschreiben, automatisch oder in einer gewählten Sprache
+function RedoMenu({ note, onError }: { note: CallNote; onError: (e: string) => void }): JSX.Element {
+  const [list, setList] = useState<{ main: string[]; more: string[] } | null>(null)
+  const ui = getLocale()
+  const redo = (language: string) => void api.redoCallNote(note.id, language).catch((e: unknown) => onError(ipcErrorText(e)))
+  const item = (l: string) => (
+    <MenuItem key={l} onClick={() => redo(l)}>
+      {languageName(l, ui)}
+    </MenuItem>
+  )
+  return (
+    <Menu onOpenChange={(_e, d) => d.open && void loadLanguages().then(setList)}>
+      <MenuTrigger disableButtonEnhancement>
+        <Button appearance="subtle" icon={<LocalLanguage20Regular />}>
+          {t('Neu mitschreiben')}
+        </Button>
+      </MenuTrigger>
+      <MenuPopover>
+        <MenuList>
+          <MenuItem onClick={() => redo(AUTO_LANGUAGE)}>{t('Sprache automatisch erkennen')}</MenuItem>
+          <MenuDivider />
+          {(list?.main ?? CALL_NOTE_LANGUAGES).map(item)}
+          {list && list.more.length > 0 && (
+            <Menu>
+              <MenuTrigger disableButtonEnhancement>
+                <MenuItem>{t('Weitere Sprachen')}</MenuItem>
+              </MenuTrigger>
+              <MenuPopover className="call-note-languages">
+                <MenuList>{list.more.map(item)}</MenuList>
+              </MenuPopover>
+            </Menu>
+          )}
+        </MenuList>
+      </MenuPopover>
+    </Menu>
+  )
 }
 
 export function CallNoteDialog({ id, onClose }: { id: string; onClose: () => void }): JSX.Element {
@@ -104,6 +167,8 @@ export function CallNoteDialog({ id, onClose }: { id: string; onClose: () => voi
                     {noteKindLabel(note)} · {range(note)}
                   </span>
                   {note.participants.length > 0 && <span>{t('Dabei: {names}', { names: note.participants.join(', ') })}</span>}
+                  {languageLine(note) && <span>{t('Sprache: {language}', { language: languageLine(note)! })}</span>}
+                  {note.audio && note.audioUntil && !busy && <span>{t('Ton bleibt bis {date}, so lange lässt sich neu mitschreiben.', { date: fmt(note.audioUntil, 'longDay') })}</span>}
                 </div>
                 {busy && (
                   <div className="call-note-status">
@@ -118,7 +183,7 @@ export function CallNoteDialog({ id, onClose }: { id: string; onClose: () => voi
                 {note.status === 'failed' && (
                   <div className="call-note-status error">
                     {t(callNoteError(note.error))}
-                    {note.error !== 'audio-missing' && (
+                    {note.error !== 'audio-missing' && note.error !== 'audio-gone' && (
                       <Button size="small" icon={<ArrowClockwise20Regular />} onClick={() => void api.retryCallNote(note.id)}>
                         {t('Erneut versuchen')}
                       </Button>
@@ -180,6 +245,7 @@ export function CallNoteDialog({ id, onClose }: { id: string; onClose: () => voi
             )}
           </DialogContent>
           <DialogActions position="start">
+            {note && note.audio && (note.status === 'done' || note.status === 'failed') && <RedoMenu note={note} onError={setError} />}
             {note && note.status !== 'recording' && (
               <Button
                 appearance="subtle"

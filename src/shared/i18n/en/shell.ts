@@ -300,7 +300,7 @@ export default {
   'Sek.': 'sec',
   // Experimente: Mitschrift von Anrufen
   'Anrufe und Besprechungen mitschreiben': 'Take notes of calls and meetings',
-  'Nimmt dein Mikrofon und den Ton der anderen getrennt auf. Nach dem Anruf schreibt der Mac mit, wer was gesagt hat, und Apple Intelligence fasst es zusammen, beides auf dem Mac. Danach löscht Plenum den Ton. Die Mitschrift steht unter Anrufe. Der Agent, Claude Code und Codex können sie lesen und geben sie dann wie Mails und Chats an ihr Sprachmodell weiter. Die anderen erfahren von der Mitschrift nichts, sag ihnen vorher Bescheid.': 'Records your mic and the others’ audio separately. After the call the Mac transcribes who said what, and Apple Intelligence summarizes it, both on the Mac. Then Plenum deletes the audio. The notes appear under Calls. The agent, Claude Code and Codex can read them and then pass them to their language model, like emails and chats. The others aren’t told about the notes, so let them know first.',
+  'Nimmt dein Mikrofon und den Ton der anderen getrennt auf. Nach dem Anruf schreibt der Mac mit, wer was gesagt hat, und Apple Intelligence fasst es zusammen, beides auf dem Mac. Den Ton hebt Plenum eine Weile auf, damit du neu mitschreiben kannst. Die Mitschrift steht unter Anrufe. Der Agent, Claude Code und Codex können sie lesen und geben sie dann wie Mails und Chats an ihr Sprachmodell weiter. Die anderen erfahren von der Mitschrift nichts, sag ihnen vorher Bescheid.': 'Records your mic and the others’ audio separately. After the call the Mac transcribes who said what, and Apple Intelligence summarizes it, both on the Mac. Plenum keeps the audio for a while so you can redo the notes. The notes appear under Calls. The agent, Claude Code and Codex can read them and then pass them to their language model, like emails and chats. The others aren’t told about the notes, so let them know first.',
   'Apple Intelligence ist aus oder noch nicht bereit. Dann gibt es nur das Transkript, keine Zusammenfassung.': 'Apple Intelligence is off or not ready yet. You’ll get the transcript without a summary.',
   'Apple Intelligence kann {language} nicht zusammenfassen. Dann gibt es nur das Transkript.': 'Apple Intelligence can’t summarize {language}. You’ll get the transcript without a summary.',
   'Bei jedem Anruf und jeder Besprechung': 'In every call and meeting',
@@ -311,5 +311,15 @@ export default {
   'macOS kann {language} nicht mitschreiben.': 'macOS can’t transcribe {language}.',
   'Nur, wenn ich es im Anruf starte (Mehr › Auf dem Mac mitschreiben)': 'Only when I start it in the call (More › Take notes on this Mac)',
   'Plenum sieht nach, ob dieser Mac mitschreiben kann …': 'Checking whether this Mac can take notes …',
-  'Wann mitschreiben': 'When to take notes'
+  'Wann mitschreiben': 'When to take notes',
+  'Automatisch erkennen': 'Detect automatically',
+  'Der Mac schreibt in {languages} mit und nimmt je halbe Minute die Sprache, die er am sichersten versteht. Weitere Sprachen kommen aus den Systemeinstellungen (Allgemein › Sprache & Region).':
+    'The Mac transcribes in {languages} and, for every half minute, keeps the language it understands best. More languages come from System Settings (General › Language & Region).',
+  'Ton aufheben': 'Keep audio',
+  'Mit dem Ton lässt sich eine Mitschrift später in einer anderen Sprache neu machen. Plenum speichert ihn komprimiert, rund 20 MB je Stunde.':
+    'With the audio you can redo the notes later in another language. Plenum stores it compressed, about 20 MB per hour.',
+  'Nicht aufheben': 'Don’t keep',
+  '7 Tage': '7 days',
+  '30 Tage': '30 days',
+  'Bis ich die Mitschrift lösche': 'Until I delete the notes'
 } satisfies Record<string, string>

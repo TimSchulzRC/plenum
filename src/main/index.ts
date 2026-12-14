@@ -14,8 +14,8 @@ import { imageAction } from './image-actions'
 import { chooseFolder, deliverAttachment, downloadsDir, saveAttachmentsTo, showSavedFile, type AttachmentFile } from './mail-files'
 import { SignatureModel } from './signature-model'
 import { CallNotes } from './call-notes'
-import { NotesHelper } from './call-notes-helper'
-import { callNotesLocale } from '@shared/call-notes'
+import { compressAudio, NotesHelper } from './call-notes-helper'
+import { AUTO_LANGUAGE, callNotesLanguage, languageCandidates } from '@shared/call-notes'
 import { store } from './store'
 import { createMainWindow, uiWindows, windowIcon } from './windows'
 import { AppTray } from './tray'
@@ -820,7 +820,12 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     getCallNote: (id) => (notesOn() ? (callNotes?.get(id) ?? null) : null),
     deleteCallNote: (id) => callNotes?.delete(id),
     retryCallNote: (id) => (notesOn() ? callNotes?.retry(id) : undefined),
-    callNotesStatus: () => notesHelper.status(notesLocale()),
+    redoCallNote: (id, language) => (notesOn() ? callNotes?.redo(id, language) : undefined),
+    callNotesStatus: async () => {
+      const candidates = notesCandidates()
+      const s = await notesHelper.status(notesLanguage() === AUTO_LANGUAGE ? (candidates[0] ?? 'en-US') : notesLanguage())
+      return { ...s, candidates }
+    },
     // Termine aus iCloud: Teams-Besprechungen über das Hauptkonto, andere Links öffnet calls im Browser
     joinMeeting: (id, url) => {
       if (!icloud.has(id)) return calls.joinMeeting(get(id), url)
@@ -1063,6 +1068,11 @@ function applySettings(patch: Partial<AppSettings>): AppSettings {
     if (notesOn()) callNotes?.recover()
     broadcast('call-notes', notesOn() ? (callNotes?.list() ?? []) : [])
   }
+  // Kürzer aufheben: älterer Ton geht gleich, die Liste zeigt die neuen Fristen
+  if ('callNotesKeepAudio' in patch && callNotes) {
+    callNotes.expire()
+    broadcast('call-notes', notesOn() ? callNotes.list() : [])
+  }
   broadcast('settings', settings)
   pushPrefs()
   return settings
@@ -1281,7 +1291,10 @@ const signatureModel = new SignatureModel(
 const notesHelper = new NotesHelper(app.isPackaged ? join(process.resourcesPath, 'native', 'call-notes') : join(app.getAppPath(), 'out', 'native', 'call-notes'), { log })
 // Experiment an und ein Mac mit dem Hilfsprogramm
 const notesOn = (): boolean => !!settings?.callNotesLab && notesHelper.present
-const notesLocale = (): string => callNotesLocale(settings.callNotesLanguage, getLocale())
+const notesLanguage = (): string => callNotesLanguage(settings.callNotesLanguage)
+// Für die automatische Erkennung: Sprachen des Macs, der Oberfläche, Deutsch und Englisch
+const notesCandidates = (): string[] => languageCandidates(app.getPreferredSystemLanguages(), getLocale())
+const notesKeepDays = (): number => settings.callNotesKeepAudio ?? 30
 
 // Bei SIGTERM sauber beenden, damit Cookies und Speicher geschrieben werden
 process.on('SIGTERM', () => app.quit())
@@ -1377,14 +1390,19 @@ void app.whenReady().then(() => {
   callNotes = new CallNotes({
     dir: join(app.getPath('userData'), 'call-notes'),
     helper: notesHelper,
-    locale: notesLocale,
+    language: notesLanguage,
+    candidates: notesCandidates,
+    keepAudioDays: notesKeepDays,
+    compress: compressAudio,
     changed: (list) => broadcast('call-notes', notesOn() ? list : []),
     log,
     processed: (r) => analytics.track('call_notes_processed', { status: r.status, error: r.error ?? null, minutes: r.minutes, lines: r.lines, summary: r.summary })
   })
-  calls.notes = { enabled: notesOn, mode: () => settings.callNotesMode ?? 'manual', store: callNotes }
+  calls.notes = { enabled: notesOn, mode: () => settings.callNotesMode ?? 'manual', languages: () => notesCandidates(), store: callNotes }
   // Mitschriften, die beim letzten Beenden noch liefen oder warteten; Ton fertiger Mitschriften löschen
   callNotes.recover(notesOn())
+  // Aufgehobenen Ton löschen, sobald seine Zeit um ist
+  setInterval(() => callNotes?.expire(), 60 * 60_000)
   sounds = new TeamsSounds({ dir: join(app.getPath('userData'), 'sounds'), fetch: (url) => net.fetch(url), log: (text) => log.info(text) })
   setTimeout(() => void sounds.warm(), 20_000)
   pushPrefs()

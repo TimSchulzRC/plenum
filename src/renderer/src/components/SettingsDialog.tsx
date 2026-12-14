@@ -38,7 +38,7 @@ import { isMac, shortcut } from '../lib/platform'
 import { ACCENTS, accentChoice, type AccentName } from '../lib/accent'
 import { useDarkMode } from '../theme'
 import { accountTitle, primaryAccountId } from '@shared/accounts'
-import { CALL_NOTE_LANGUAGES, callNotesLocale } from '@shared/call-notes'
+import { AUTO_LANGUAGE, CALL_NOTE_LANGUAGES, callNotesLanguage, languageName } from '@shared/call-notes'
 import { LOCALES, getLocale, intlLocale, msg, t, tn, type LanguageSetting, type Locale, type Msg, type TimeFormat } from '@shared/i18n'
 
 interface PageInfo {
@@ -602,7 +602,7 @@ function LabsPage(): JSX.Element | null {
           <div className="grow">
             {t('Anrufe und Besprechungen mitschreiben')}
             <div className="hint">
-              {t('Nimmt dein Mikrofon und den Ton der anderen getrennt auf. Nach dem Anruf schreibt der Mac mit, wer was gesagt hat, und Apple Intelligence fasst es zusammen, beides auf dem Mac. Danach löscht Plenum den Ton. Die Mitschrift steht unter Anrufe. Der Agent, Claude Code und Codex können sie lesen und geben sie dann wie Mails und Chats an ihr Sprachmodell weiter. Die anderen erfahren von der Mitschrift nichts, sag ihnen vorher Bescheid.')}
+              {t('Nimmt dein Mikrofon und den Ton der anderen getrennt auf. Nach dem Anruf schreibt der Mac mit, wer was gesagt hat, und Apple Intelligence fasst es zusammen, beides auf dem Mac. Den Ton hebt Plenum eine Weile auf, damit du neu mitschreiben kannst. Die Mitschrift steht unter Anrufe. Der Agent, Claude Code und Codex können sie lesen und geben sie dann wie Mails und Chats an ihr Sprachmodell weiter. Die anderen erfahren von der Mitschrift nichts, sag ihnen vorher Bescheid.')}
             </div>
           </div>
           <Switch checked={!!settings.callNotesLab} onChange={(_e, d) => set({ callNotesLab: d.checked })} />
@@ -613,12 +613,20 @@ function LabsPage(): JSX.Element | null {
   )
 }
 
-// Unter dem Schalter: wann mitgeschrieben wird, in welcher Sprache, und ob der Mac das kann
+// Unter dem Schalter: wann mitgeschrieben wird, in welcher Sprache, wie lange der Ton bleibt, und ob der Mac das kann
+const KEEP_AUDIO: { days: number; label: () => string }[] = [
+  { days: 0, label: () => t('Nicht aufheben') },
+  { days: 7, label: () => t('7 Tage') },
+  { days: 30, label: () => t('30 Tage') },
+  { days: -1, label: () => t('Bis ich die Mitschrift lösche') }
+]
+
 function CallNotesSettings({ settings, set }: { settings: AppSettings; set: (patch: Partial<AppSettings>) => void }): JSX.Element {
-  const locale = callNotesLocale(settings.callNotesLanguage, getLocale())
-  const language = CALL_NOTE_LANGUAGES.find((l) => l.id === locale)?.name ?? locale
+  const ui = getLocale()
+  const choice = callNotesLanguage(settings.callNotesLanguage)
+  const auto = choice === AUTO_LANGUAGE
   // null, solange der Hilfsprozess nachsieht; 'missing', wenn es ihn nicht gibt (macOS vor 26, Intel)
-  const [status, setStatus] = useState<{ speech: string; model: string } | 'missing' | null>(null)
+  const [status, setStatus] = useState<{ speech: string; model: string; languages: string[]; candidates: string[] } | 'missing' | null>(null)
   useEffect(() => {
     let alive = true
     setStatus(null)
@@ -629,7 +637,15 @@ function CallNotesSettings({ settings, set }: { settings: AppSettings; set: (pat
     return () => {
       alive = false
     }
-  }, [locale])
+  }, [choice])
+  const known = status && status !== 'missing' && status.languages.length ? status.languages : CALL_NOTE_LANGUAGES
+  // Eine gewählte Sprache, die diese macOS-Version nicht (mehr) kennt, bleibt sichtbar
+  const options = [...new Set([...known, ...(auto ? [] : [choice])])]
+    .map((id) => ({ id, name: languageName(id, ui) }))
+    .sort((a, b) => a.name.localeCompare(b.name, ui))
+  const candidates = status && status !== 'missing' ? status.candidates : []
+  const language = auto ? (candidates[0] ? languageName(candidates[0], ui) : '') : languageName(choice, ui)
+  const keep = settings.callNotesKeepAudio ?? 30
   const problems: string[] = []
   if (status === 'missing') problems.push(t('Braucht macOS 26 oder neuer auf einem Mac mit Apple-Chip.'))
   else if (status) {
@@ -649,16 +665,44 @@ function CallNotesSettings({ settings, set }: { settings: AppSettings; set: (pat
         </RadioGroup>
       </div>
       <div className="row">
-        <div className="grow">{t('Gesprochene Sprache')}</div>
+        <div className="grow">
+          {t('Gesprochene Sprache')}
+          {auto && candidates.length > 0 && (
+            <div className="hint">
+              {t('Der Mac schreibt in {languages} mit und nimmt je halbe Minute die Sprache, die er am sichersten versteht. Weitere Sprachen kommen aus den Systemeinstellungen (Allgemein › Sprache & Region).', {
+                languages: new Intl.ListFormat(ui, { type: 'disjunction' }).format(candidates.map((c) => languageName(c, ui)))
+              })}
+            </div>
+          )}
+        </div>
         <Dropdown
           aria-label={t('Gesprochene Sprache')}
-          value={language}
-          selectedOptions={[locale]}
+          value={auto ? t('Automatisch erkennen') : languageName(choice, ui)}
+          selectedOptions={[choice]}
           onOptionSelect={(_e, d) => d.optionValue && set({ callNotesLanguage: d.optionValue })}
         >
-          {CALL_NOTE_LANGUAGES.map((l) => (
+          <Option value={AUTO_LANGUAGE}>{t('Automatisch erkennen')}</Option>
+          {options.map((l) => (
             <Option key={l.id} value={l.id}>
               {l.name}
+            </Option>
+          ))}
+        </Dropdown>
+      </div>
+      <div className="row">
+        <div className="grow">
+          {t('Ton aufheben')}
+          <div className="hint">{t('Mit dem Ton lässt sich eine Mitschrift später in einer anderen Sprache neu machen. Plenum speichert ihn komprimiert, rund 20 MB je Stunde.')}</div>
+        </div>
+        <Dropdown
+          aria-label={t('Ton aufheben')}
+          value={(KEEP_AUDIO.find((k) => k.days === keep) ?? KEEP_AUDIO[2]).label()}
+          selectedOptions={[String(keep)]}
+          onOptionSelect={(_e, d) => d.optionValue !== undefined && set({ callNotesKeepAudio: Number(d.optionValue) })}
+        >
+          {KEEP_AUDIO.map((k) => (
+            <Option key={k.days} value={String(k.days)}>
+              {k.label()}
             </Option>
           ))}
         </Dropdown>
