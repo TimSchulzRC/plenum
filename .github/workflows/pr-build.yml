@@ -61,6 +61,9 @@ jobs:
           # In Pull Requests lässt electron-builder das Signieren sonst weg. Ohne gültige
           # Signatur lehnt macOS die Mitteilungen ab. Ad hoc braucht keine Secrets.
           CSC_FOR_PULL_REQUEST: "true"
+          # Plenum-Server für das optionale Plenum-Konto, siehe docs/server.md
+          PLENUM_SERVER_URL: ${{ vars.PLENUM_SERVER_URL }}
+          PLENUM_SERVER_SITE_URL: ${{ vars.PLENUM_SERVER_SITE_URL }}
         run: pnpm run dist
 
       # ditto behält Symlinks und Signatur der Electron-Frameworks.
@@ -120,6 +123,9 @@ jobs:
           echo "file=Plenum-$version-linux-x86_64.AppImage" >> "$GITHUB_OUTPUT"
 
       - name: AppImage bauen (x64)
+        env:
+          PLENUM_SERVER_URL: ${{ vars.PLENUM_SERVER_URL }}
+          PLENUM_SERVER_SITE_URL: ${{ vars.PLENUM_SERVER_SITE_URL }}
         run: pnpm run dist:linux
 
       - name: AppImage starten

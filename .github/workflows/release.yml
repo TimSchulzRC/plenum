@@ -218,6 +218,9 @@ jobs:
           # Forks, baut die App ohne Schlüssel und sendet nichts.
           POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
           POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
+          # Plenum-Server für das optionale Plenum-Konto, siehe docs/server.md. Ohne Variable kein Plenum-Konto.
+          PLENUM_SERVER_URL: ${{ vars.PLENUM_SERVER_URL }}
+          PLENUM_SERVER_SITE_URL: ${{ vars.PLENUM_SERVER_SITE_URL }}
         run: pnpm run dist:release
 
       - name: Signatur prüfen
@@ -301,6 +304,8 @@ jobs:
         env:
           POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
           POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
+          PLENUM_SERVER_URL: ${{ vars.PLENUM_SERVER_URL }}
+          PLENUM_SERVER_SITE_URL: ${{ vars.PLENUM_SERVER_SITE_URL }}
         run: pnpm run dist:linux:release
 
       # Startet die AppImage ohne Konto und wartet auf den Willkommensbildschirm. Prüft dabei auch

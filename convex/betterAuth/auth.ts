@@ -35,6 +35,8 @@ async function sendCode(email: string, otp: string): Promise<void> {
   }
   const key = process.env.RESEND_API_KEY
   const from = process.env.MAIL_FROM
+  // Better Auth fängt die Fehler ab und antwortet trotzdem mit Erfolg, sie landen nur im Log.
+  // Ob Mails gehen, fragt die App vorher über server:info.
   if (!key || !from) {
     console.error('Mailversand nicht eingerichtet: RESEND_API_KEY und MAIL_FROM fehlen')
     throw APIError.fromStatus('SERVICE_UNAVAILABLE', { message: 'mail-not-configured' })

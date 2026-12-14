@@ -68,7 +68,7 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `app_started` | Start | `launch_ms`, `first_launch`, `updated_from`, `notifications`, `language` (Sprache der Oberfläche: `de`, `en`), `language_setting` (`system`, `de`, `en`) |
 | `app_updated` | erster Start nach einem Update | `from_version` |
 | `app_focused` | ein Fenster der App bekommt den Fokus, höchstens alle 30 Minuten | `route` |
-| `$screen` | Ansicht gewechselt | `$screen_name`: `welcome`, `chat`, `teams`, `activity`, `mail`, `calendar`, `calls`, `files`, `settings`; bei `settings` zusätzlich `settings_page` (`accounts`, `appearance`, `notifications`, `devices`, `permissions`, `updates`, `mcp`, `privacy`, `feedback`, `diagnostics`); bei `activity` und `calls` mit mehreren Konten zusätzlich `grouped_by_account` (Liste nach Konto gruppiert) |
+| `$screen` | Ansicht gewechselt | `$screen_name`: `welcome`, `chat`, `teams`, `activity`, `mail`, `calendar`, `calls`, `files`, `settings`; bei `settings` zusätzlich `settings_page` (`accounts`, `plenum`, `appearance`, `notifications`, `devices`, `permissions`, `updates`, `mcp`, `privacy`, `feedback`, `diagnostics`); bei `activity` und `calls` mit mehreren Konten zusätzlich `grouped_by_account` (Liste nach Konto gruppiert) |
 | `keyboard_shortcut` | Tastenkürzel im Hauptfenster | `shortcut` |
 | `setting_changed` | Einstellung geändert (z. B. `language` mit `system`, `de`, `en`), auch der Schalter „Nach Konto gruppieren“ in Aktivität und Anrufen (`groupActivityByAccount`, `groupCallsByAccount`) und die Wischaktionen der Mailliste (`mailSwipeLeft`, `mailSwipeRight` mit `delete`, `archive`, `read`, `flag`, `none`), die Verzögerung beim Senden von Mails (`mailSendDelay` mit den Sekunden, `0` für sofort), das Hauptkonto in Einstellungen › Konten (`primaryAccount` mit `changed`, ohne das Konto), die Terminerinnerung eines Kontos (`eventReminder` mit den Minuten vor Beginn oder `off`, ohne das Konto), das neue Design (`orbisDesign`) und seine Akzentfarbe (`orbisAccent` mit dem Namen der Farbe), die Rechte des Agenten (`agentPermissionMode` mit `auto`, `bypass`, `ask`), die Mitschrift von Anrufen (`callNotesMode` mit `always`, `manual`, `callNotesLanguage` mit `de-DE`, `en-US`, `ui`), das Wiedereinschalten der Nutzungsdaten (`usageData` mit `true`) | `setting`, `value` |
 | `feedback_sent` | Feedback abgeschickt | `kind`, `message`, `message_length` |
@@ -87,6 +87,7 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `sign_in_needed` | stille Anmeldung geht nicht, höchstens alle 30 Minuten je Konto und Grund | `reason` (`interaction`: Microsoft will eine Eingabe, `config`: Anmeldung abgelehnt, `denied`: Teams lehnt ab, `identity`: Token aus einem anderen Mandanten), `guest` |
 | `sync_failed` | Synchronisierung gescheitert, höchstens alle 30 Minuten | `kind`, `status`, `error` |
 | `sign_in_window_opened`, `account_reconnect_clicked`, `connection_details_opened` | Knöpfe in Einstellungen und Menü | |
+| `plenum_code_requested`, `plenum_signed_in`, `plenum_signed_out` | Plenum-Konto: Code angefordert, angemeldet, abgemeldet (ohne Adresse) | |
 
 ### Chats und Kanäle
 

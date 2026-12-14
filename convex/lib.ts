@@ -7,6 +7,12 @@ import type { MutationCtx, QueryCtx } from './_generated/server'
 // Version gleichen dann nicht mehr ab und melden „App zu alt“ oder „Server zu alt“.
 export const API_VERSION = 1
 
+// Kann der Server Anmeldecodes verschicken? Better Auth meldet Fehler beim Senden nicht an die App
+// (sonst ließe sich abfragen, welche Adressen es gibt), deshalb fragt sie vorher hier.
+export function mailConfigured(): boolean {
+  return process.env.AUTH_LOG_OTP === '1' || (!!process.env.RESEND_API_KEY && !!process.env.MAIL_FROM)
+}
+
 // Better-Auth-ID des angemeldeten Nutzers (subject im JWT)
 export async function userId(ctx: QueryCtx | MutationCtx): Promise<string | null> {
   const identity = await ctx.auth.getUserIdentity()

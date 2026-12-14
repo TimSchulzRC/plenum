@@ -1535,7 +1535,7 @@ void app.whenReady().then(() => {
     { launch_ms: Math.round(process.uptime() * 1000), first_launch: launch.firstLaunch, updated_from: launch.updatedFrom, notifications: settings.notifications, language: getLocale(), language_setting: settings.language ?? 'system' },
     {
       active: true,
-      set: { app_version: app.getVersion(), app_channel: variant, os_version: process.getSystemVersion(), arch: process.arch, account_count: accounts.size, ...settingsProps() },
+      set: { app_version: app.getVersion(), app_channel: variant, os_version: process.getSystemVersion(), arch: process.arch, account_count: accounts.size, plenum_account: plenum?.signedIn ?? false, ...settingsProps() },
       setOnce: { first_version: app.getVersion() }
     }
   )

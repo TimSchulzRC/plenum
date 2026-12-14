@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ConvexClient } from 'convex/browser'
+import { ConvexClient, ConvexHttpClient } from 'convex/browser'
 import { ConvexError } from 'convex/values'
 import { api } from '../../../convex/_generated/api'
 import { t } from '@shared/i18n'
@@ -162,6 +162,7 @@ export class PlenumSync {
     if (!this.auth) throw new Error(t('Kein Plenum-Server eingerichtet.'))
     if (!EMAIL.test(email)) throw new Error(t('Bitte gib eine gültige Mailadresse ein.'))
     try {
+      await this.checkServer()
       await this.auth.requestCode(email)
     } catch (e) {
       throw new Error(this.message(e))
@@ -226,12 +227,27 @@ export class PlenumSync {
 
   // ---------- Verbindung ----------
 
+  // Vor dem Anmelden: passende Version, und kann der Server Codes senden? Fehler beim Senden selbst
+  // erfährt die App nicht (Better Auth antwortet immer mit Erfolg).
+  private async checkServer(): Promise<void> {
+    const server = this.deps.server
+    if (!server) return
+    let info: { apiVersion: number; mail?: boolean }
+    try {
+      info = await new ConvexHttpClient(server.url, { skipConvexDeploymentUrlCheck: selfHosted(server.url) }).query(api.server.info, {})
+    } catch (e) {
+      throw new ServerAuthError('network', (e as Error).message)
+    }
+    if (info.apiVersion !== API_VERSION) throw new VersionError(info.apiVersion)
+    if (info.mail === false) throw new ServerAuthError('mail', 'mail-not-configured')
+  }
+
   private connect(): void {
     const server = this.deps.server
     if (!server || !this.account) return
     this.disconnect()
     this.set({ status: 'connecting', email: this.account.email })
-    const client = new ConvexClient(server.url, { skipConvexDeploymentUrlCheck: !/\.convex\.cloud$/.test(new URL(server.url).hostname) })
+    const client = new ConvexClient(server.url, { skipConvexDeploymentUrlCheck: selfHosted(server.url) })
     this.client = client
     client.setAuth(
       async () => {
@@ -486,6 +502,11 @@ export class PlenumSync {
     writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 })
     renameSync(tmp, target)
   }
+}
+
+// Convex Cloud prüft der Client auf ….convex.cloud, selbst gehostete Server haben andere Adressen
+function selfHosted(url: string): boolean {
+  return !/\.convex\.cloud$/.test(new URL(url).hostname)
 }
 
 function emptySync(userId: string): StoredSync {

@@ -52,6 +52,9 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   showLogin: () => ({ event: 'sign_in_window_opened' }),
   reloadAccount: () => ({ event: 'account_reconnect_clicked' }),
   getDebugInfo: () => ({ event: 'connection_details_opened' }),
+  requestPlenumCode: () => ({ event: 'plenum_code_requested' }),
+  verifyPlenumCode: () => ({ event: 'plenum_signed_in' }),
+  signOutPlenum: () => ({ event: 'plenum_signed_out' }),
 
   sendMessage: ([accountId, conversationId, html, opts], ctx) => ({
     event: 'message_sent',
