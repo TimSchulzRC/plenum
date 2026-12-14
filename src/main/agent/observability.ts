@@ -64,7 +64,7 @@ function sinkClient(sink: AiSink): PostHog {
   return client as unknown as PostHog
 }
 
-// sink: null, wenn gerade nichts gesendet werden darf. Dann läuft query() des SDK unverändert.
+// sink: null in Ausgaben ohne PostHog-Schlüssel. Dann läuft query() des SDK unverändert.
 export function observedQuery(sink: () => AiSink | null, onError: (e: unknown) => void): AgentQuery {
   return (p, feature) => {
     const s = sink()

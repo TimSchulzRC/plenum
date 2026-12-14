@@ -174,10 +174,11 @@ class Analytics {
     this.send({ kind: 'error', error, properties, level: opts.level ?? (opts.handled ? 'error' : 'fatal') })
   }
 
-  // Ziel für die AI-Ereignisse des Agenten (agent/observability.ts). null, solange nichts gesendet werden darf.
-  // Wird es später ausgeschaltet, verwirft capture, was eine laufende Sitzung noch meldet.
+  // Ziel für die AI-Ereignisse des Agenten (agent/observability.ts). null in Ausgaben ohne Schlüssel.
+  // Den Schalter unter Datenschutz prüft capture bei jedem Ereignis, so gilt er auch in laufenden Chats,
+  // in beide Richtungen.
   aiSink(): AiSink | null {
-    if (!this.available || !this.enabled || this.shutDown || !this.state) return null
+    if (!this.available || this.shutDown || !this.state) return null
     return {
       distinctId: this.state.installId,
       properties: () => ({ ...this.base, ...sanitizeProps(this.dynamic()) }),
