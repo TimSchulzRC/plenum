@@ -708,33 +708,39 @@ const sigText = (html: string): string => {
   return (doc.body.textContent ?? '').replace(/[\u200b-\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim()
 }
 
-// Abgetrennte Signatur eines Entwurfs: die Outlook-Signatur mit demselben Text. Ihre Bilder kommen aus Outlook,
-// die schon am Entwurf hängenden (signatur-<n>.<ext>, cid:signatur-<n>-…@te, siehe signatureForSend) gelten als
-// hochgeladen. Ohne Treffer (von Hand geändert, fremde Signatur) bleibt der Entwurf ganz im Feld.
-function draftSignature(m: MailMessage, sigs: MailSignatures | undefined): Pick<ComposeDraft, 'html' | 'sig' | 'sigSplit' | 'uploaded'> | undefined {
+// cid:-Verweise einer Signatur, wie signatureForSend sie vergibt
+const sigCids = (html: string): string[] => [...html.matchAll(/src="cid:([^"]+)"/g)].map((x) => x[1])
+
+// Abgetrennte Signatur eines Entwurfs: die Outlook-Signatur mit demselben Text, bei gleichem Text die mit denselben
+// Bildern. Ihre Bilder kommen aus Outlook, die schon am Entwurf hängenden gelten als hochgeladen. images: Anhang →
+// Content-ID (getMailImageIndex). Ohne eindeutigen Treffer oder ohne jedes Bild der Signatur am Entwurf (von Hand
+// geändert, Hochladen gescheitert) bleibt der Entwurf ganz im Feld.
+function draftSignature(m: MailMessage, sigs: MailSignatures | undefined, images: Record<string, string> | undefined): Pick<ComposeDraft, 'html' | 'sig' | 'sigSplit' | 'uploaded'> | undefined {
   const html = editorHtml(m)
-  const split = sigs?.list.length ? splitSignature(html) : undefined
+  const split = sigs?.list.length && images ? splitSignature(html) : undefined
   if (!split) return undefined
   const text = sigText(split.sig)
-  const match = text ? sigs!.list.find((s) => sigText(cleanSignature(s)) === text) : undefined
-  if (!match) return undefined
-  // Die Liste kennt keine Content-ID: Gibt es den Namen mehrfach (etwa ein Bild im Zitat), bleibt der Entwurf ganz
+  const cids = sigCids(split.sig)
+  const same = text ? sigs!.list.filter((s) => sigText(cleanSignature(s)) === text) : []
+  const sent = (s: (typeof same)[number]) => sigCids(signatureForSend(cleanSignature({ html: cleanSignature(s), text: '' })).html)
+  const match = same.length > 1 ? same.filter((s) => sent(s).join() === cids.join()) : same
+  if (match.length !== 1) return undefined
   const uploaded: Record<string, string> = {}
-  for (const [, cid, n] of split.sig.matchAll(/src="cid:(signatur-(\d+)-[^"@]+@te)"/g)) {
-    const atts = m.attachments.filter((a) => a.isInline && a.name.startsWith(`signatur-${n}.`))
-    if (atts.length > 1) return undefined
-    if (atts[0]) uploaded[`sig:${cid}`] = atts[0].id
+  for (const cid of cids) {
+    const id = Object.keys(images!).find((a) => images![a] === cid)
+    if (!id) return undefined
+    uploaded[`sig:${cid}`] = id
   }
   return {
     html: split.before,
     sigSplit: { tail: split.tail },
-    sig: { accountId: m.accountId, name: match.name, html: cleanSignature(match), edited: false, chosen: true },
+    sig: { accountId: m.accountId, name: match[0].name, html: cleanSignature(match[0]), edited: false, chosen: true },
     uploaded
   }
 }
 
-// sigs: Signaturen des Kontos aus Outlook, um die im Entwurf zu erkennen
-export function fromServer(m: MailMessage, sigs?: MailSignatures): ComposeDraft {
+// sigs: Signaturen des Kontos aus Outlook, um die im Entwurf zu erkennen, images: Anhang → Content-ID
+export function fromServer(m: MailMessage, sigs?: MailSignatures, images?: Record<string, string>): ComposeDraft {
   const chips = (list: MailAddress[]): Attendee[] => list.filter((a) => a.address).map((a) => ({ address: a.address, name: a.name }))
   const files = m.attachments.filter((a) => !a.isInline).map((a) => ({ key: `srv:${a.id}`, name: a.name, contentType: a.contentType ?? 'application/octet-stream', size: a.size }))
   const d: ComposeDraft = {
@@ -751,7 +757,7 @@ export function fromServer(m: MailMessage, sigs?: MailSignatures): ComposeDraft 
     uploaded: Object.fromEntries(files.map((f) => [f.key, f.key.slice(4)])),
     touched: true
   }
-  const own = draftSignature(m, sigs)
+  const own = draftSignature(m, sigs, images)
   if (own) Object.assign(d, own, { uploaded: { ...d.uploaded, ...own.uploaded } })
   // So wie er ist, gilt er als gespeichert: Erst eine Änderung schreibt ihn neu. Hat sich das Logo der Signatur
   // in Outlook geändert, kommen neue Bilder an den Entwurf, dann muss auch der Text mit ihren cid: neu hin.
@@ -776,23 +782,28 @@ export async function openServerDraft(accountId: string, draftId: string, sigs?:
       const { state, message } = await serverState(cur)
       if (state === 'same' || state === 'offline') return cur.cid
       drop(cur.cid)
-      if (state === 'changed' && message) return adopt(message, mightSplit(message) ? await sigs?.() : undefined)
+      if (state === 'changed' && message) return adopt(message, ...(await splitInfo(message, sigs?.())))
       throw new Error(t('Den Entwurf gibt es nicht mehr'))
     }
   }
   // Signaturen schon mit dem Entwurf laden, warten aber nur, wenn eine eigene darin stehen kann
+  const mail = api.getMail(accountId, draftId)
   const loading = sigs?.()
-  const m = await api.getMail(accountId, draftId)
-  return adopt(m, mightSplit(m) ? await loading : undefined)
+  const m = await mail
+  return adopt(m, ...(await splitInfo(m, loading)))
 }
 
-const mightSplit = (m: MailMessage): boolean => m.bodyType !== 'text' && m.body.includes('plenum-signature')
+// Was fromServer zum Abtrennen der Signatur braucht, nur wenn der Entwurf eine eigene enthalten kann
+async function splitInfo(m: MailMessage, sigs: Promise<MailSignatures | undefined> | undefined): Promise<[MailSignatures?, Record<string, string>?]> {
+  if (m.bodyType === 'text' || !m.body.includes('plenum-signature')) return []
+  return Promise.all([sigs, api.getMailImageIndex(m.accountId, m.id).catch(() => undefined)])
+}
 
 // Entwurf vom Server als Formular. Zweimal schnell geöffnet: ein Stand je Entwurf.
-function adopt(m: MailMessage, sigs?: MailSignatures): string {
+function adopt(m: MailMessage, sigs?: MailSignatures, images?: Record<string, string>): string {
   const again = Object.values(useCompose.getState().items).find((x) => x.accountId === m.accountId && x.draftId === m.id && !x.discarded)
   if (again) return again.cid
-  const d = fromServer(m, sigs)
+  const d = fromServer(m, sigs, images)
   put(d)
   return d.cid
 }
