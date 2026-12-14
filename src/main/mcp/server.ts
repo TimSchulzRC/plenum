@@ -3,7 +3,7 @@
 // oder als „Authorization: Bearer <schlüssel>“ auf /mcp.
 // Ohne Electron-Abhängigkeiten, damit `pnpm test` den Server direkt starten kann.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { McpInfo } from '@shared/mcp'
@@ -218,9 +218,27 @@ export class McpServer {
       }
       // Schlüssel neu erzeugt oder Server abgeschaltet, während die Anfrage lief
       if (!authorized()) return send(404, 'Unbekannte Adresse')
-      const out = await this.opts.protocol.handle(body)
-      if (out === null) return send(202)
-      send(200, out)
+      // Session-ID beim initialize, der Client schickt sie danach mit. Sie fasst die Aufrufe eines Chats
+      // in den Nutzungsdaten zusammen. Der Server prüft sie nicht: nach einem Neustart der App gilt die alte weiter.
+      const header = (name: string) => {
+        const v = req.headers[name]
+        return typeof v === 'string' && v ? v.slice(0, 256) : undefined
+      }
+      const isInit = (b: unknown) => !!b && typeof b === 'object' && (b as { method?: unknown }).method === 'initialize' && (b as { id?: unknown }).id !== undefined
+      let sessionId = header('mcp-session-id')
+      const headers: Record<string, string> = {}
+      if (!sessionId && (Array.isArray(body) ? body.some(isInit) : isInit(body))) {
+        sessionId = randomUUID()
+        headers['mcp-session-id'] = sessionId
+      }
+      const out = await this.opts.protocol.handle(body, {
+        sessionId,
+        userAgent: header('user-agent'),
+        vendorClient: header('x-anthropic-client'),
+        protocolVersion: header('mcp-protocol-version')
+      })
+      if (out === null) return send(202, undefined, headers)
+      send(200, out, headers)
     } catch (e) {
       this.opts.log?.('warn', `[mcp] Anfrage fehlgeschlagen: ${(e as Error).message}`)
       send(500, { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Interner Fehler' } })

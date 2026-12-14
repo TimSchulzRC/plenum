@@ -34,6 +34,10 @@ interface TrackOptions {
   throttle?: { key: string; ms: number }
   set?: Record<string, AnalyticsValue>
   setOnce?: Record<string, AnalyticsValue>
+  // Eigene Sitzung statt der Sitzung der App, etwa die eines Agenten am MCP-Server
+  sessionId?: string
+  // Zeitpunkt des Ereignisses, wenn er vor dem Senden liegt (Beginn eines Werkzeugaufrufs)
+  timestamp?: number
 }
 
 export interface ErrorOptions {
@@ -142,11 +146,11 @@ class Analytics {
       ...this.base,
       ...sanitizeProps(this.dynamic()),
       ...sanitizeProps(props),
-      $session_id: this.session.current(now, opts.active ?? false)
+      $session_id: opts.sessionId ?? this.session.current(now, opts.active ?? false)
     }
     if (opts.set) properties.$set = sanitizeProps(opts.set)
     if (opts.setOnce) properties.$set_once = sanitizeProps(opts.setOnce)
-    this.send({ kind: 'event', event, properties, timestamp: new Date(now) })
+    this.send({ kind: 'event', event, properties, timestamp: new Date(opts.timestamp ?? now) })
   }
 
   // Eigenschaften der Installation ändern, ohne dass ein Nutzungsereignis zählt

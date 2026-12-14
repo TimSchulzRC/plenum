@@ -32,7 +32,8 @@ import { isAppError, setupCrashReporting, setupUiAnalytics, trackApiCall, trackA
 import { dockBadge } from '@shared/badge'
 import { primaryAccountId } from '@shared/accounts'
 import { McpServer } from './mcp/server'
-import { McpProtocol } from './mcp/protocol'
+import { McpProtocol, type McpObserver } from './mcp/protocol'
+import { initializeEvent, toolCallEvent, type McpEvent } from './mcp/analytics'
 import { createTools, SERVER_INSTRUCTIONS } from './mcp/tools'
 import { mcpAccount } from './mcp/source'
 import { mcpFilesDir, pruneMcpFiles, saveMcpFile } from './mcp/files'
@@ -910,7 +911,17 @@ function plenumTools(event: string, extra: (deps: { accounts: () => ReturnType<t
   }))
 }
 
-function mcpProtocol(name: string, tools: ToolDef[]): McpProtocol {
+// PostHog MCP Analytics: Handshakes und Werkzeugaufrufe externer Agenten, nur Werkzeug, Client, Dauer und Fehlerart
+function mcpObserver(name: string): McpObserver {
+  const server = { name, version: app.getVersion() }
+  const send = (e: McpEvent) => analytics.track(e.event, e.props, { sessionId: e.sessionId, timestamp: e.timestamp })
+  return {
+    initialize: (client) => send(initializeEvent(server, client)),
+    toolCall: (call) => send(toolCallEvent(server, call))
+  }
+}
+
+function mcpProtocol(name: string, tools: ToolDef[], observer?: McpObserver): McpProtocol {
   return new McpProtocol({ name, title: appName, version: app.getVersion(), instructions: SERVER_INSTRUCTIONS }, tools, (tool, err) => {
     log.warn(`[mcp] ${tool} fehlgeschlagen`, err.message)
     // Wie bei den Aufrufen der Oberfläche: HTTP-Fehler der Dienste und Netzwerkabbrüche sind keine Fehler der App
@@ -923,7 +934,7 @@ function mcpProtocol(name: string, tools: ToolDef[]): McpProtocol {
     const frames = (err.stack ?? '').split('\n').filter((l) => /^\s+at /.test(l))
     safe.stack = [`${safe.name}: ${safe.message}`, ...frames].join('\n')
     analytics.captureError(safe, { source: 'mcp', handled: true, props: { tool } })
-  })
+  }, observer)
 }
 
 // Lokaler MCP-Server: Claude Code, Codex & Co. lesen darüber Chats, Dateien, Anrufe und Kalender aller Konten.
@@ -943,7 +954,8 @@ function startMcp(): void {
           { accounts: deps.accounts, act: openDraft, primary: primaryId, fileRoots: () => [mcpFilesDir()] },
           { files: `saved_to aus read_mail_attachment oder read_file. Andere lokale Dateien erst in den Ordner ${mcpFilesDir()} kopieren (anlegen, falls er fehlt).` }
         )
-      ])
+      ]),
+      mcpObserver(name)
     ),
     onChange: (info) => broadcast('mcp', info),
     log: (level, msg) => log[level](msg)
