@@ -3,10 +3,14 @@
 // Läuft als Hilfsprozess der App: eine Anfrage je Zeile auf stdin, eine Antwort je Zeile auf stdout.
 //
 //   → {"id":"1","op":"status","locale":"de-DE"}
-//   ← {"id":"1","speech":"ready|download|unsupported|unavailable","model":"ready|language|<Grund>"}
-//   → {"id":"2","op":"transcribe","file":"/…/me.wav","locale":"de-DE"}
-//   ← {"id":"2","progress":"download"}                     nur, wenn erst das Sprachmodell lädt
-//   ← {"id":"2","segments":[{"start":1.2,"end":3.4,"text":"…"}]}
+//   ← {"id":"1","speech":"ready|download|unsupported|unavailable","model":"ready|language|<Grund>","languages":["de-DE",…]}
+//   → {"id":"2","op":"transcribe","file":"/…/me.wav","locales":["de-DE","en-US"]}
+//   ← {"id":"2","progress":"download"}                     nur, wenn erst ein Sprachmodell lädt
+//   ← {"id":"2","results":[{"locale":"de-DE","segments":[{"start":1.2,"end":3.4,"text":"…","conf":0.93,"words":7}]},…]}
+//
+// Mit mehreren Sprachen schreibt er die Datei in jeder mit (Sprachen, die Speech nicht kann, fallen weg).
+// Welche Sprache wann gesprochen wurde, entscheidet die App über die Konfidenz (conf, Mittel der Wörter).
+// Die Datei darf WAV oder AAC (M4A) sein.
 //   → {"id":"3","op":"summarize","text":"Kim: …\nTim: …","locale":"de-DE"}
 //   ← {"id":"3","summary":{"overview":"…","points":[],"decisions":[],"tasks":[]}}
 //
@@ -24,6 +28,7 @@ struct Request: Decodable {
   let id: String
   let op: String
   let locale: String?
+  let locales: [String]?
   let file: String?
   let text: String?
 }
@@ -37,6 +42,14 @@ struct Segment: Codable {
   let start: Double
   let end: Double
   let text: String
+  // Mittlere Konfidenz der Wörter (0…1) und ihre Zahl, fehlt ohne Angabe von Speech
+  var conf: Double? = nil
+  var words: Int? = nil
+}
+
+struct LocaleResult: Encodable {
+  let locale: String
+  let segments: [Segment]
 }
 
 struct Summary: Codable {
@@ -51,6 +64,8 @@ struct Reply: Encodable {
   var speech: String?
   var model: String?
   var progress: String?
+  var languages: [String]?
+  var results: [LocaleResult]?
   var segments: [Segment]?
   var summary: Summary?
   var error: String?
@@ -92,7 +107,9 @@ func transcribe(file: String, locale: Locale, onDownload: () -> Void) async thro
   guard let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
     throw Failure(code: "locale-unsupported", message: "No speech model for \(locale.identifier)")
   }
-  let transcriber = SpeechTranscriber(locale: supported, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
+  // transcriptionConfidence: Daran erkennt die App die Sprache. Im falschen Modell liegt sie deutlich
+  // niedriger (macOS 27.2, deutscher Ton: de-DE 0,92, en-US 0,42; englischer Ton: en-US 0,93, de-DE 0,87).
+  let transcriber = SpeechTranscriber(locale: supported, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange, .transcriptionConfidence])
   // Sprachmodell laden, falls es noch fehlt (einmalig, das System verwaltet es danach)
   if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
     onDownload()
@@ -143,19 +160,31 @@ func sentences(of result: SpeechTranscriber.Result) -> [Segment] {
   var text = ""
   var from: Double?
   var to: Double?
+  var confSum = 0.0
+  var confCount = 0
+  var allSum = 0.0
+  var allCount = 0
   func flush() {
     let t = tidy(text)
     if !t.isEmpty {
       let f = from ?? out.last?.end ?? start
-      out.append(Segment(start: f, end: max(f, to ?? f), text: t))
+      out.append(Segment(start: f, end: max(f, to ?? f), text: t, conf: confCount > 0 ? confSum / Double(confCount) : nil, words: confCount > 0 ? confCount : nil))
     }
     text = ""
     from = nil
     to = nil
+    confSum = 0
+    confCount = 0
   }
   for run in result.text.runs {
     let word = String(result.text[run.range].characters)
     text += word
+    if let c = run.transcriptionConfidence, c.isFinite, !word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      confSum += c
+      confCount += 1
+      allSum += c
+      allCount += 1
+    }
     if let r = run.audioTimeRange {
       let s = r.start.seconds
       let e = r.end.seconds
@@ -167,7 +196,7 @@ func sentences(of result: SpeechTranscriber.Result) -> [Segment] {
   flush()
   // Keine Wortzeiten: ein Segment wie bisher
   if out.count <= 1 || out.allSatisfy({ $0.end <= $0.start }) {
-    return [Segment(start: start, end: end, text: whole)]
+    return [Segment(start: start, end: end, text: whole, conf: allCount > 0 ? allSum / Double(allCount) : nil, words: allCount > 0 ? allCount : nil)]
   }
   return out
 }
@@ -443,15 +472,29 @@ struct CallNotes {
         switch request.op {
         case "status":
           reply.speech = await speechStatus(locale)
+          reply.languages = await SpeechTranscriber.supportedLocales.map { $0.identifier(.bcp47) }.sorted()
           switch summaryModel.availability {
           case .available: reply.model = summaryModel.supportsLocale(locale) ? "ready" : "language"
           case .unavailable(let why): reply.model = String(describing: why)
           }
         case "transcribe":
           guard let file = request.file else { throw Failure(code: "bad-request", message: "file missing") }
-          reply.segments = try await transcribe(file: file, locale: locale) {
-            emit(Reply(id: request.id, progress: "download"))
+          let wanted = request.locales ?? [request.locale ?? "de-DE"]
+          var results: [LocaleResult] = []
+          var lastError: Error?
+          for name in wanted {
+            do {
+              let segments = try await transcribe(file: file, locale: Locale(identifier: name)) {
+                emit(Reply(id: request.id, progress: "download"))
+              }
+              results.append(LocaleResult(locale: name, segments: segments))
+            } catch let f as Failure where f.code == "locale-unsupported" && wanted.count > 1 {
+              // Eine der Sprachen zur Auswahl kann Speech nicht: ohne sie weiter
+              lastError = f
+            }
           }
+          if results.isEmpty { throw lastError ?? Failure(code: "locale-unsupported", message: "No speech model for \(wanted)") }
+          reply.results = results
         case "summarize":
           guard let text = request.text else { throw Failure(code: "bad-request", message: "text missing") }
           reply.summary = try await summarize(text, locale: locale)

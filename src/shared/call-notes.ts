@@ -4,29 +4,66 @@
 import { msg, type Locale, type Msg } from './i18n'
 import type { CallLogEntry, CallNoteInfo, TranscriptEntry } from './types'
 
-// Sprachen, in denen gesprochen wird. Beide kann Speech auf dem Mac mitschreiben und Apple
-// Intelligence zusammenfassen.
-export const CALL_NOTE_LANGUAGES: readonly { id: string; name: string }[] = [
-  { id: 'de-DE', name: 'Deutsch' },
-  { id: 'en-US', name: 'English' }
-]
+// Sprache der Mitschrift: automatisch erkennen oder fest (BCP 47, etwa de-DE). Welche Sprachen Speech
+// mitschreiben kann, sagt der Hilfsprozess (status → languages).
+export const AUTO_LANGUAGE = 'auto'
 
-export function callNotesLocale(setting: string | undefined, ui: Locale): string {
-  if (setting && CALL_NOTE_LANGUAGES.some((l) => l.id === setting)) return setting
-  return ui === 'de' ? 'de-DE' : 'en-US'
+// Bevor der Hilfsprozess die Liste geliefert hat (und als Rückfall ohne ihn)
+export const CALL_NOTE_LANGUAGES: readonly string[] = ['de-DE', 'en-US']
+
+// Einstellung callNotesLanguage: fehlt sie, erkennt der Mac die Sprache selbst
+export function callNotesLanguage(setting: string | undefined): string {
+  return setting && setting !== AUTO_LANGUAGE ? setting : AUTO_LANGUAGE
+}
+
+const code = (locale: string) => locale.split(/[-_]/)[0].toLowerCase()
+
+// Unter diesen Sprachen wählt die automatische Erkennung: die Sprachen des Systems, die der Oberfläche,
+// Deutsch und Englisch. Je Sprache nur eine Region (en-GB und en-US klingen für die Erkennung gleich), höchstens
+// vier, weil der Mac jede einmal zur Probe mitschreibt.
+export function languageCandidates(preferred: readonly string[], ui: Locale): string[] {
+  const out: string[] = []
+  for (const l of [...preferred, ui === 'de' ? 'de-DE' : 'en-US', 'de-DE', 'en-US']) {
+    if (!l || out.some((x) => code(x) === code(l))) continue
+    out.push(l)
+  }
+  return out.slice(0, 4)
+}
+
+// Name einer Sprache in der Sprache der Oberfläche: „Englisch“, mit region „Englisch (Vereinigtes Königreich)“
+export function languageName(locale: string, ui: Locale, region = false): string {
+  try {
+    const name = new Intl.DisplayNames([ui], { type: 'language' }).of(region ? locale : code(locale))
+    if (name) return name.charAt(0).toLocaleUpperCase(ui) + name.slice(1)
+  } catch {
+    /* unbekannte Kennung */
+  }
+  return locale
+}
+
+// Sprache für die Zusammenfassung: die, in der am meisten Text herauskam
+export function dominantLocale(results: readonly { locale: string; text: number }[], fallback: string): string {
+  const sum = new Map<string, number>()
+  for (const r of results) sum.set(r.locale, (sum.get(r.locale) ?? 0) + r.text)
+  let best = fallback
+  let most = 0
+  for (const [l, n] of sum) if (n > most) [best, most] = [l, n]
+  return best
 }
 
 // Warum eine Mitschrift fehlt oder unvollständig ist (Codes aus dem Hilfsprozess und dem Hauptprozess)
 export const CALL_NOTE_ERRORS: Record<string, Msg> = {
   unsupported: msg('Mitschriften gibt es nur auf einem Mac mit macOS 26 oder neuer.'),
   'speech-unavailable': msg('Die Spracherkennung von macOS ist auf diesem Mac nicht verfügbar.'),
-  'locale-unsupported': msg('macOS kann diese Sprache nicht mitschreiben. Wähl unter Einstellungen › Experimente eine andere.'),
+  'locale-unsupported': msg('macOS kann diese Sprache nicht mitschreiben. Schreib sie in einer anderen Sprache neu mit.'),
   'model-unavailable': msg('Apple Intelligence ist aus oder noch nicht bereit. Die Zusammenfassung fehlt deshalb.'),
   'model-language': msg('Apple Intelligence kann in dieser Sprache nicht zusammenfassen.'),
   guardrail: msg('Apple Intelligence hat die Zusammenfassung abgelehnt.'),
   context: msg('Die Mitschrift ist zu lang für eine Zusammenfassung.'),
   timeout: msg('Das Mitschreiben hat zu lange gedauert.'),
   'audio-missing': msg('Der Ton dieses Anrufs fehlt. Die Mitschrift lässt sich nicht wiederholen.'),
+  'audio-gone': msg('Der Ton dieses Anrufs ist schon gelöscht. Neu mitschreiben geht nicht mehr.'),
+  'redo-empty': msg('In dieser Sprache war nichts zu verstehen. Versuch eine andere.'),
   'recover-failed': msg('Die Aufnahme ließ sich nach dem Beenden von Plenum nicht abschließen.'),
   failed: msg('Das Mitschreiben ist gescheitert.')
 }
@@ -40,6 +77,83 @@ export interface NoteSegment {
   start: number
   end: number
   text: string
+  // Mittlere Konfidenz der Wörter (0…1) und ihre Zahl, für die Erkennung der Sprache
+  conf?: number
+  words?: number
+}
+
+// Eine Tonspur, in mehreren Sprachen mitgeschrieben
+export interface LocaleSegments {
+  locale: string
+  segments: NoteSegment[]
+}
+
+// So lang ist ein Abschnitt, für den die Erkennung je eine Sprache wählt
+export const LANGUAGE_WINDOW = 30
+// Weniger Wörter in einem Abschnitt sagen nichts über die Sprache: Dort gilt die der ganzen Spur
+const MIN_WORDS = 6
+
+// Automatische Erkennung: Der Hilfsprozess hat die Spur in jeder Sprache zur Auswahl mitgeschrieben. Im
+// falschen Modell ist die Konfidenz deutlich niedriger. Je Abschnitt von 30 s gewinnt die Sprache mit der
+// höchsten mittleren Konfidenz, so bleibt auch eine Besprechung richtig, in der die Sprache wechselt. Eine
+// Phrase gehört zu dem Abschnitt, in dem ihre Mitte liegt. found: Zeichen Text je Sprache.
+export function pickLanguages(results: readonly LocaleSegments[], window = LANGUAGE_WINDOW): { segments: NoteSegment[]; found: { locale: string; text: number }[] } {
+  const usable = results.filter((r) => r.segments.length)
+  if (usable.length <= 1) {
+    const only = usable[0] ?? results[0]
+    const segments = only?.segments ?? []
+    return { segments, found: only ? [{ locale: only.locale, text: textLength(segments) }] : [] }
+  }
+  const mid = (x: NoteSegment) => (x.start + Math.max(x.start, x.end)) / 2
+  const slot = (x: NoteSegment) => Math.max(0, Math.floor(mid(x) / window))
+  const weight = (x: NoteSegment) => x.words ?? 0
+  // Konfidenz über die ganze Spur, für Abschnitte mit zu wenig Wörtern
+  const score = (segs: readonly NoteSegment[]) => {
+    let sum = 0
+    let words = 0
+    for (const x of segs) {
+      if (x.conf === undefined || !weight(x)) continue
+      sum += x.conf * weight(x)
+      words += weight(x)
+    }
+    return { conf: words ? sum / words : -1, words }
+  }
+  const best = (scored: { locale: string; conf: number }[]) => scored.reduce((a, b) => (b.conf > a.conf ? b : a)).locale
+  const overall = best(usable.map((r) => ({ locale: r.locale, conf: score(r.segments).conf })))
+  const slots = Math.max(...usable.flatMap((r) => r.segments.map(slot))) + 1
+  const segments: NoteSegment[] = []
+  const found = new Map<string, number>()
+  // Ende des zuletzt übernommenen Textes und seine Sprache
+  let cursor = -Infinity
+  let last: string | undefined
+  for (let i = 0; i < slots; i++) {
+    const inSlot = usable.map((r) => ({ locale: r.locale, segs: r.segments.filter((x) => slot(x) === i) }))
+    const scored = inSlot.map((r) => ({ locale: r.locale, ...score(r.segs) }))
+    const enough = Math.max(...scored.map((r) => r.words)) >= MIN_WORDS
+    // Wenige Wörter: die Sprache der ganzen Spur, wenn sie hier etwas verstanden hat. Sonst die beste Sprache
+    // mit Text, damit ein kurzer Satz in einer anderen Sprache nicht verschwindet.
+    const withText = scored.filter((r, k) => inSlot[k].segs.length)
+    const winner = enough ? best(scored) : withText.some((r) => r.locale === overall) || !withText.length ? overall : best(withText)
+    let segs = inSlot.find((r) => r.locale === winner)?.segs ?? []
+    if (last !== undefined && winner !== last) {
+      // Sprachwechsel an der Grenze: Jedes Modell schneidet die Phrasen anders, dieselbe Äußerung kann auf beiden
+      // Seiten liegen. Was schon drin ist, nicht noch einmal; was in der neuen Sprache knapp vor der Grenze liegt
+      // und nach dem bisherigen Text kommt, mitnehmen.
+      const edge = usable.find((r) => r.locale === winner)!.segments.filter((x) => slot(x) === i - 1 && mid(x) > cursor)
+      segs = [...edge, ...segs.filter((x) => mid(x) > cursor)]
+    }
+    if (segs.length) {
+      last = winner
+      cursor = Math.max(cursor, ...segs.map((x) => Math.max(x.start, x.end)))
+    }
+    segments.push(...segs)
+    found.set(winner, (found.get(winner) ?? 0) + textLength(segs))
+  }
+  return { segments, found: [...found].map(([locale, text]) => ({ locale, text })) }
+}
+
+function textLength(segs: readonly NoteSegment[]): number {
+  return segs.reduce((sum, x) => sum + x.text.length, 0)
 }
 
 // Wer in einer Besprechung gerade spricht (dominanter Sprecher aus dem Datenkanal). Gilt bis zur

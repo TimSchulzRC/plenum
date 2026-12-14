@@ -142,6 +142,8 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   getCallNote: () => ({ event: 'call_notes_opened' }),
   deleteCallNote: () => ({ event: 'call_notes_deleted' }),
   retryCallNote: () => ({ event: 'call_notes_retried' }),
+  // Sprache als Kennung ('auto', de-DE …), nichts aus der Mitschrift
+  redoCallNote: ([, language]) => ({ event: 'call_notes_redone', props: { language } }),
   // Ergebnis: ob Teams die Person angerufen hat, sonst der Schritt, an dem es scheiterte
   addCallParticipant: () => ({
     event: 'call_participant_added',

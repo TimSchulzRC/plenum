@@ -203,8 +203,12 @@ export interface ApiMethods {
   deleteCallNote(id: string): void
   // Gescheiterte Mitschrift oder fehlende Zusammenfassung noch einmal versuchen
   retryCallNote(id: string): void
-  // Kann dieser Mac mitschreiben (speech) und zusammenfassen (model)? Startet den Hilfsprozess.
-  callNotesStatus(): { speech: string; model: string }
+  // Mit dem aufgehobenen Ton neu mitschreiben und zusammenfassen, in dieser Sprache ('auto' oder BCP 47)
+  redoCallNote(id: string, language: string): void
+  // Kann dieser Mac mitschreiben (speech) und zusammenfassen (model)? languages: Sprachen, die Speech
+  // mitschreiben kann (BCP 47). Startet den Hilfsprozess.
+  // candidates: unter diesen wählt die automatische Erkennung
+  callNotesStatus(): { speech: string; model: string; languages: string[]; candidates: string[] }
 
   joinMeeting(accountId: string, joinUrl: string, opts: { video: boolean; audio: boolean }): void
   startCall(accountId: string, target: { mris?: string[]; conversationId?: string }, video: boolean): void

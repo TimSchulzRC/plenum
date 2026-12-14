@@ -677,10 +677,18 @@ export interface CallNoteInfo {
   summary?: CallNoteSummaryText
   // Zahl der Zeilen im Transkript
   lines: number
+  // Gewünschte Sprache: 'auto' (erkennen) oder BCP 47. Fehlt bei älteren Mitschriften: wie locale.
+  language?: string
+  // Neu mitschreiben ist gescheitert (Fehlercode wie error), die bisherige Mitschrift ist unverändert
+  redoError?: string
+  // Der Ton ist noch da, die Mitschrift lässt sich in einer anderen Sprache neu machen
+  audio?: boolean
+  // Dann löscht Plenum den Ton (ms seit 1970). Fehlt bei audio: bleibt, bis die Mitschrift gelöscht wird.
+  audioUntil?: number
 }
 
 export interface CallNote extends CallNoteInfo {
-  // BCP 47, in dieser Sprache wurde mitgeschrieben
+  // BCP 47, in dieser Sprache wurde mitgeschrieben (bei automatischer Erkennung die meistgesprochene)
   locale: string
   transcript: TranscriptEntry[]
 }
@@ -748,6 +756,9 @@ export interface CallState {
   transcribing?: boolean
   // Mitschrift auf dem Mac (callNotesLab): läuft gerade. Fehlt, wenn das Experiment aus ist.
   notes?: boolean
+  // Sprache dieser Mitschrift: 'auto' oder BCP 47 (gilt für den ganzen Anruf), dazu die Sprachen zur Auswahl
+  notesLanguage?: string
+  notesLanguages?: string[]
   // Plenum startet oder beendet gerade die Transkription
   transcriptPending?: 'start' | 'stop'
   // Die Besprechung verlangt die ausdrückliche Zustimmung zur Aufzeichnung, und sie fehlt (needed) oder wurde
@@ -777,6 +788,8 @@ export type CallAction =
   // Mitschrift auf dem Mac (callNotesLab)
   | 'startNotes'
   | 'stopNotes'
+  // Sprache der laufenden Mitschrift (Argument: 'auto' oder BCP 47)
+  | 'notesLanguage'
 
 // Eine Zeile aus dem Live-Transkript. event: Hinweis wie „… hat die Transkription gestartet“.
 // Die letzte Zeile einer Person wächst, solange sie noch spricht.
@@ -878,8 +891,11 @@ export interface AppSettings {
   callNotesLab?: boolean
   // Jeden Anruf mitschreiben oder nur, wenn man es im Anruf startet. Fehlt: manual.
   callNotesMode?: CallNotesMode
-  // Sprache, in der gesprochen wird (BCP 47, CALL_NOTE_LANGUAGES). Fehlt: wie die Oberfläche.
+  // Sprache, in der gesprochen wird: 'auto' oder BCP 47. Fehlt: automatisch erkennen.
   callNotesLanguage?: string
+  // So viele Tage bleibt der Ton nach dem Anruf, damit sich die Mitschrift neu machen lässt. 0: gleich löschen,
+  // -1: bis die Mitschrift gelöscht wird. Fehlt: 30.
+  callNotesKeepAudio?: number
   // Signaturen in Mails zusätzlich mit Apple Intelligence (auf dem Gerät) suchen, nur mit mailChatLab.
   // Fehlt: an.
   mailSignatureModel?: boolean

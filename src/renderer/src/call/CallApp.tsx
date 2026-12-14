@@ -10,6 +10,7 @@ import {
   Copy20Regular,
   Emoji24Regular,
   Grid24Regular,
+  LocalLanguage24Regular,
   HandRight24Filled,
   HandRight24Regular,
   Mic20Regular,
@@ -44,9 +45,11 @@ import {
 } from '@fluentui/react-icons'
 import type { CallAction, CallState, Person, TranscriptEntry } from '@shared/types'
 import { mergeTranscript, transcriptText } from '@shared/transcript'
-import { compareText, msg, t, type Msg } from '@shared/i18n'
+import { compareText, getLocale, msg, t, type Msg } from '@shared/i18n'
+import { AUTO_LANGUAGE, languageName } from '@shared/call-notes'
 import { api, onEvent } from '../api'
 import { clock, duration } from '../lib/format'
+import { loadNoteLanguages, type NoteLanguages } from '../lib/note-languages'
 import { PersonAvatar } from '../components/Avatars'
 import { useBridge, type BridgeStream } from './bridge'
 import { StreamVideo, VideoTile, type VideoFit, type VideoTileProps } from './VideoTile'
@@ -783,6 +786,9 @@ export default function CallApp(): JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // Alle Sprachen, die macOS mitschreiben kann; geladen, sobald das Menü der Mitschrift aufgeht
+  const [noteLanguages, setNoteLanguages] = useState<NoteLanguages | null>(null)
+
   const pickSource = useCallback((id: string | null) => {
     setSources(null)
     void api.pickDisplaySource(id)
@@ -791,6 +797,7 @@ export default function CallApp(): JSX.Element {
   if (compact) return <CompactView state={state} streams={streams} fit={fit} />
 
   const can = (a: CallAction): boolean => !!state && state.available?.[a] !== false
+  const moreNoteLanguages = (noteLanguages?.more ?? []).filter((l) => !state?.notesLanguages?.includes(l))
   const inCall = state?.phase === 'in-call'
   const ownShare = state?.sharing
 
@@ -956,6 +963,51 @@ export default function CallApp(): JSX.Element {
                   >
                     {state.notes ? t('Mitschrift beenden') : t('Auf dem Mac mitschreiben')}
                   </MenuItem>
+                )}
+                {state?.notesLanguage && (
+                  // Gilt für den ganzen Anruf: Nach dem Auflegen schreibt der Mac alles in dieser Sprache mit
+                  <Menu
+                    checkedValues={{ notesLanguage: [state.notesLanguage] }}
+                    onCheckedValueChange={(_e, d) => d.checkedItems[0] && act('notesLanguage', d.checkedItems[0])}
+                    onOpenChange={(_e, d) => d.open && void loadNoteLanguages().then(setNoteLanguages)}
+                  >
+                    <MenuTrigger disableButtonEnhancement>
+                      <MenuItem icon={<LocalLanguage24Regular />} disabled={!can('notesLanguage')}>
+                        {t('Sprache der Mitschrift')}
+                      </MenuItem>
+                    </MenuTrigger>
+                    <MenuPopover>
+                      <MenuList>
+                        <MenuItemRadio name="notesLanguage" value={AUTO_LANGUAGE}>
+                          {t('Automatisch erkennen')}
+                        </MenuItemRadio>
+                        {(state.notesLanguages ?? []).map((l) => (
+                          <MenuItemRadio key={l} name="notesLanguage" value={l}>
+                            {languageName(l, getLocale())}
+                          </MenuItemRadio>
+                        ))}
+                        {moreNoteLanguages.length > 0 && (
+                          <Menu
+                            checkedValues={{ notesLanguage: [state.notesLanguage] }}
+                            onCheckedValueChange={(_e, d) => d.checkedItems[0] && act('notesLanguage', d.checkedItems[0])}
+                          >
+                            <MenuTrigger disableButtonEnhancement>
+                              <MenuItem>{t('Weitere Sprachen')}</MenuItem>
+                            </MenuTrigger>
+                            <MenuPopover>
+                              <MenuList>
+                                {moreNoteLanguages.map((l) => (
+                                  <MenuItemRadio key={l} name="notesLanguage" value={l}>
+                                    {languageName(l, getLocale(), true)}
+                                  </MenuItemRadio>
+                                ))}
+                              </MenuList>
+                            </MenuPopover>
+                          </Menu>
+                        )}
+                      </MenuList>
+                    </MenuPopover>
+                  </Menu>
                 )}
                 <MenuItem icon={<ArrowMinimize24Regular />} onClick={() => void api.setCallCompact(true)}>
                   {t('Kompaktansicht')}

@@ -3,9 +3,9 @@ import { test } from 'node:test'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildTranscript, callNotesLocale, speakerAt, transcriptForModel, withNotes, type NoteSegment } from '../src/shared/call-notes.ts'
+import { buildTranscript, callNotesLanguage, dominantLocale, languageCandidates, pickLanguages, speakerAt, transcriptForModel, withNotes, type NoteSegment } from '../src/shared/call-notes.ts'
 import { CallNotes, type NoteMeta } from '../src/main/call-notes.ts'
-import { NoteError, NotesHelper } from '../src/main/call-notes-helper.ts'
+import { compressAudio, NoteError, NotesHelper, type Transcribed } from '../src/main/call-notes-helper.ts'
 import { finishWav, padWav, WAV_TAIL_SAMPLES, wavHeader, WavWriter } from '../src/main/wav.ts'
 import { createTools } from '../src/main/mcp/tools.ts'
 import type { CallLogEntry, CallNoteInfo, CallNoteSummaryText } from '../src/shared/types.ts'
@@ -79,11 +79,75 @@ test('Text fürs Sprachmodell: aufeinanderfolgende Phrasen einer Person in einer
   assert.equal(text, 'Tim: Hallo. Wie geht es?\nKim: Gut.\nTim: Schön.')
 })
 
-test('Sprache der Mitschrift: Einstellung oder wie die Oberfläche', () => {
-  assert.equal(callNotesLocale(undefined, 'de'), 'de-DE')
-  assert.equal(callNotesLocale(undefined, 'en'), 'en-US')
-  assert.equal(callNotesLocale('en-US', 'de'), 'en-US')
-  assert.equal(callNotesLocale('fr-FR', 'de'), 'de-DE')
+test('Sprache der Mitschrift: ohne Einstellung automatisch, sonst die gewählte', () => {
+  assert.equal(callNotesLanguage(undefined), 'auto')
+  assert.equal(callNotesLanguage('auto'), 'auto')
+  assert.equal(callNotesLanguage('en-US'), 'en-US')
+  assert.equal(callNotesLanguage('fr-FR'), 'fr-FR')
+})
+
+test('Erkennung: Sprachen des Systems, der Oberfläche, Deutsch und Englisch, je Sprache eine Region, höchstens vier', () => {
+  assert.deepEqual(languageCandidates(['en-US', 'de-DE'], 'de'), ['en-US', 'de-DE'])
+  assert.deepEqual(languageCandidates([], 'en'), ['en-US', 'de-DE'])
+  assert.deepEqual(languageCandidates(['en-GB', 'en-US', 'fr-FR'], 'de'), ['en-GB', 'fr-FR', 'de-DE'])
+  assert.deepEqual(languageCandidates(['fr', 'it-IT', 'es-ES', 'pt-BR'], 'de'), ['fr', 'it-IT', 'es-ES', 'pt-BR'])
+})
+
+test('Erkennung: je halbe Minute die Sprache mit der höchsten Konfidenz', () => {
+  const seg = (start: number, text: string, conf: number, words = 8): NoteSegment => ({ start, end: start + 4, text, conf, words })
+  // Zahlen wie auf dem Mac gemessen: deutscher Ton de 0,92 / en 0,42, englischer Ton en 0,93 / de 0,87
+  const de = { locale: 'de-DE', segments: [seg(0, 'Guten Morgen', 0.92), seg(10, 'Budget', 0.95), seg(40, 'Good morning (de)', 0.87), seg(50, 'budget (de)', 0.86)] }
+  const en = { locale: 'en-US', segments: [seg(0, 'Guten morgen (en)', 0.42), seg(10, 'Bildre (en)', 0.4), seg(40, 'Good morning', 0.93), seg(50, 'budget', 0.94)] }
+  const mixed = pickLanguages([de, en])
+  assert.deepEqual(
+    mixed.segments.map((x) => x.text),
+    ['Guten Morgen', 'Budget', 'Good morning', 'budget']
+  )
+  assert.deepEqual(mixed.found, [
+    { locale: 'de-DE', text: 18 },
+    { locale: 'en-US', text: 18 }
+  ])
+  // Nur Deutsch: alles aus dem deutschen Modell, auch in der zweiten halben Minute
+  const onlyDe = pickLanguages([
+    { locale: 'en-US', segments: [seg(0, 'x', 0.42), seg(35, 'y', 0.45)] },
+    { locale: 'de-DE', segments: [seg(0, 'a', 0.92), seg(35, 'b', 0.9)] }
+  ])
+  assert.deepEqual(onlyDe.segments.map((x) => x.text), ['a', 'b'])
+  // Zu wenig Wörter in einem Abschnitt: Dort gilt die Sprache der ganzen Spur, nicht ein Zufallstreffer
+  const short = pickLanguages([
+    { locale: 'de-DE', segments: [seg(0, 'a', 0.92), seg(10, 'b', 0.92), seg(70, 'ja', 0.5, 1)] },
+    { locale: 'en-US', segments: [seg(0, 'x', 0.42), seg(10, 'y', 0.42), seg(70, 'yeah', 0.9, 1)] }
+  ])
+  assert.deepEqual(short.segments.map((x) => x.text), ['a', 'b', 'ja'])
+  // Ein kurzer englischer Satz, den das deutsche Modell gar nicht versteht: bleibt erhalten
+  const switched = pickLanguages([
+    { locale: 'de-DE', segments: [seg(0, 'a', 0.92), seg(10, 'b', 0.92)] },
+    { locale: 'en-US', segments: [seg(0, 'x', 0.42), seg(10, 'y', 0.42), seg(70, 'thanks a lot', 0.9, 4)] }
+  ])
+  assert.deepEqual(switched.segments.map((x) => x.text), ['a', 'b', 'thanks a lot'])
+  // Dieselbe Äußerung an der Grenze: im deutschen Modell davor (Mitte 29,8 s), im englischen danach (30,2 s).
+  // Wechsel Deutsch → Englisch: nicht doppelt.
+  const twice = pickLanguages([
+    { locale: 'de-DE', segments: [seg(0, 'a', 0.92), seg(10, 'b', 0.92), seg(27.8, 'U de', 0.92), seg(40, 'z de', 0.5)] },
+    { locale: 'en-US', segments: [seg(0, 'x', 0.42), seg(10, 'y', 0.42), seg(28.2, 'U en', 0.93), seg(40, 'z', 0.93)] }
+  ])
+  assert.deepEqual(twice.segments.map((x) => x.text), ['a', 'b', 'U de', 'z'])
+  // Wechsel Englisch → Deutsch: nicht verloren
+  const lost = pickLanguages([
+    { locale: 'en-US', segments: [seg(0, 'x', 0.93), seg(10, 'y', 0.93), seg(28.2, 'U en', 0.5), seg(40, 'z en', 0.5)] },
+    { locale: 'de-DE', segments: [seg(0, 'a', 0.42), seg(10, 'b', 0.42), seg(27.8, 'U de', 0.92), seg(40, 'z', 0.92)] }
+  ])
+  assert.deepEqual(lost.segments.map((x) => x.text), ['x', 'y', 'U de', 'z'])
+  // Eine Sprache oder nur eine mit Text: unverändert
+  assert.deepEqual(pickLanguages([de]).segments, de.segments)
+  assert.deepEqual(pickLanguages([{ locale: 'en-US', segments: [] }, de]).segments, de.segments)
+  assert.deepEqual(pickLanguages([{ locale: 'en-US', segments: [] }]), { segments: [], found: [{ locale: 'en-US', text: 0 }] })
+  // Ohne Konfidenz (älteres macOS): die erste Sprache
+  const plain = (locale: string) => ({ locale, segments: [{ start: 0, end: 2, text: locale }] })
+  assert.deepEqual(pickLanguages([plain('de-DE'), plain('en-US')]).segments.map((x) => x.text), ['de-DE'])
+  // Zusammenfassung in der Sprache mit dem meisten Text
+  assert.equal(dominantLocale([{ locale: 'de-DE', text: 10 }, { locale: 'en-US', text: 30 }, { locale: 'de-DE', text: 15 }], 'fr-FR'), 'en-US')
+  assert.equal(dominantLocale([], 'fr-FR'), 'fr-FR')
 })
 
 function note(id: string, extra: Partial<CallNoteInfo>): CallNoteInfo {
@@ -231,20 +295,24 @@ test('WAV: Stille am Ende fürs letzte Wort, nur einmal, auch nach einem Absturz
 interface FakeHelper {
   present: boolean
   calls: string[]
-  transcribe(file: string, locale: string): Promise<NoteSegment[]>
+  transcribe(file: string, locales: string[]): Promise<Transcribed>
   summarize(text: string, locale: string): Promise<CallNoteSummaryText>
 }
 
-function fakeHelper(o: { failTranscribe?: string; failSummary?: string; wavs?: { file: string; samples: number }[] } = {}): FakeHelper {
+// heard: welche Sprache die „Erkennung“ je Spur findet (sonst die erste angefragte)
+function fakeHelper(o: { failTranscribe?: string; failSummary?: string; wavs?: { file: string; samples: number }[]; heard?: Record<'me' | 'others', string> } = {}): FakeHelper {
   const h: FakeHelper = {
     present: true,
     calls: [],
-    async transcribe(file, locale) {
-      h.calls.push(`transcribe:${file.split('/').pop()}:${locale}`)
+    async transcribe(file, locales) {
+      const name = file.split('/').pop()!
+      h.calls.push(`transcribe:${name}:${locales.join('+')}`)
       if (o.failTranscribe) throw new NoteError(o.failTranscribe)
-      const buf = readFileSync(file)
-      o.wavs?.push({ file: file.split('/').pop()!, samples: buf.readUInt32LE(40) / 2 })
-      return file.endsWith('me.wav') ? [{ start: 0.5, end: 1.5, text: 'Hallo Kim' }] : [{ start: 1, end: 2, text: 'Hallo Tim' }]
+      if (name.endsWith('.wav')) o.wavs?.push({ file: name, samples: readFileSync(file).readUInt32LE(40) / 2 })
+      const track = /-me\./.test(name) ? 'me' : 'others'
+      const locale = o.heard?.[track] ?? locales[0]
+      const text = track === 'me' ? 'Hallo Kim' : 'Hallo Tim'
+      return { segments: [{ start: track === 'me' ? 0.5 : 1, end: track === 'me' ? 1.5 : 2, text }], found: [{ locale, text: text.length }] }
     },
     async summarize(text, locale) {
       h.calls.push(`summarize:${locale}:${text}`)
@@ -255,16 +323,23 @@ function fakeHelper(o: { failTranscribe?: string; failSummary?: string; wavs?: {
   return h
 }
 
+const LANG = { language: () => 'de-DE', candidates: () => ['de-DE', 'en-US'] }
 const meta: NoteMeta = { accountId: 'a1', kind: 'call', title: 'Kim', direction: 'outgoing', peerMri: '8:orgid:kim', start: T0, me: 'Tim', others: 'Kim' }
 // Eine Sekunde Ton je Spur in vier Stücken: ich laut, Gegenseite laut
 const chunk = (value: number) => new Uint8Array(new Int16Array(4000).fill(value).buffer)
 
-function store(helper: FakeHelper) {
+function store(helper: FakeHelper, extra: Partial<ConstructorParameters<typeof CallNotes>[0]> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'notes-'))
   const changes: CallNoteInfo[][] = []
   const processed: unknown[] = []
-  const notes = new CallNotes({ dir, helper, locale: () => 'de-DE', changed: (l) => changes.push(l), log: quiet, processed: (r) => processed.push(r) })
+  const notes = new CallNotes({ dir, helper, ...LANG, now: () => T0 + 120_000, changed: (l) => changes.push(l), log: quiet, processed: (r) => processed.push(r), ...extra })
   return { dir, notes, changes, processed, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
+}
+
+// note.json wie direkt nach dem Speichern als „fertig“, bevor der Ton gelöscht war
+function withAudio(dir: string, id: string): void {
+  const f = join(dir, id, 'note.json')
+  writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, 'utf8')), audio: true }))
 }
 
 async function settled(notes: CallNotes, id: string): Promise<CallNoteInfo> {
@@ -411,7 +486,7 @@ test('Mitschrift: nach einem Absturz mitten im Anruf macht der nächste Start si
   const helper = fakeHelper({ wavs })
   // Die Datei wurde viel später zuletzt geändert: Das Ende ergibt sich trotzdem aus Beginn und Länge (1 s)
   utimesSync(f, new Date(T0 + 3 * 86_400_000), new Date(T0 + 3 * 86_400_000))
-  const second = new CallNotes({ dir: first.dir, helper, locale: () => 'en-US', changed: () => {}, log: quiet })
+  const second = new CallNotes({ dir: first.dir, helper, language: () => 'en-US', candidates: () => ['en-US', 'de-DE'], changed: () => {}, log: quiet })
   second.recover()
   const done = await settled(second, id)
   assert.equal(done.status, 'done')
@@ -429,7 +504,7 @@ test('Mitschrift: Absturz ohne Beenden, der Beginn des Stücks steht schon auf d
   for (let i = 1; i <= 4; i++) first.notes.audio(id, chunk(3000), chunk(3000), T0 + i * 250)
   // Daten auf der Platte, aber weder finish() noch stopAll(): wie ein Absturz mitten im Anruf
   await new Promise((r) => setTimeout(r, 100))
-  const second = new CallNotes({ dir: first.dir, helper: fakeHelper(), locale: () => 'de-DE', changed: () => {}, log: quiet })
+  const second = new CallNotes({ dir: first.dir, helper: fakeHelper(), ...LANG, changed: () => {}, log: quiet })
   second.recover()
   const done = await settled(second, id)
   assert.equal(done.status, 'done')
@@ -444,11 +519,12 @@ test('Mitschrift: Ende zwischen „fertig“ und dem Löschen des Tons, der näc
   for (let i = 1; i <= 4; i++) first.notes.audio(id, chunk(3000), chunk(3000), T0 + i * 250)
   await first.notes.finish(id, T0 + 5000)
   assert.equal((await settled(first.notes, id)).status, 'done')
-  // Ton wie nach einem Ende direkt nach dem Speichern
+  // Ton wie nach einem Ende direkt nach dem Speichern als „fertig“, vor dem Löschen
   writeFileSync(join(first.dir, id, 'p0-me.wav'), Buffer.alloc(44))
   writeFileSync(join(first.dir, id, 'p0-others.wav'), Buffer.alloc(44))
+  withAudio(first.dir, id)
   // Auch mit ausgeschaltetem Experiment (recover(false))
-  const second = new CallNotes({ dir: first.dir, helper: fakeHelper(), locale: () => 'de-DE', changed: () => {}, log: quiet })
+  const second = new CallNotes({ dir: first.dir, helper: fakeHelper(), ...LANG, changed: () => {}, log: quiet })
   second.recover(false)
   assert.deepEqual(readdirSync(join(first.dir, id)), ['note.json'])
   assert.equal(second.list()[0].status, 'done')
@@ -470,14 +546,15 @@ test('Mitschrift: Start mit ausgeschaltetem Experiment macht nichts fertig, ein 
   mkdirSync(join(done.dir, id, 'p0-me.wav'))
   writeFileSync(join(done.dir, id, 'p0-me.wav', 'x'), '')
   writeFileSync(join(done.dir, id, 'p0-others.wav'), Buffer.alloc(44))
+  withAudio(done.dir, id)
   const warnings: unknown[][] = []
   const log = { ...quiet, warn: (...a: unknown[]) => warnings.push(a) }
   const helper = fakeHelper()
-  const off = new CallNotes({ dir: first.dir, helper, locale: () => 'de-DE', changed: () => {}, log })
+  const off = new CallNotes({ dir: first.dir, helper, ...LANG, changed: () => {}, log })
   off.recover(false)
   assert.equal(off.list()[0].status, 'recording')
   assert.equal(helper.calls.length, 0)
-  const again = new CallNotes({ dir: done.dir, helper, locale: () => 'de-DE', changed: () => {}, log })
+  const again = new CallNotes({ dir: done.dir, helper, ...LANG, changed: () => {}, log })
   assert.doesNotThrow(() => again.recover())
   assert.deepEqual(readdirSync(join(done.dir, id)).sort(), ['note.json', 'p0-me.wav'])
   assert.equal(warnings[0][0], '[notes] Ton nicht gelöscht')
@@ -486,12 +563,15 @@ test('Mitschrift: Start mit ausgeschaltetem Experiment macht nichts fertig, ein 
   const wav = join(first.dir, open, 'p0-me.wav')
   renameSync(wav, `${wav}.bak`)
   mkdirSync(wav)
-  const on = new CallNotes({ dir: first.dir, helper, locale: () => 'de-DE', changed: () => {}, log })
+  const on = new CallNotes({ dir: first.dir, helper, ...LANG, changed: () => {}, log })
   assert.doesNotThrow(() => on.recover())
   assert.equal(warnings.at(-1)![0], '[notes] Wiederaufnahme gescheitert')
   assert.deepEqual([on.list()[0].status, on.list()[0].error], ['failed', 'recover-failed'])
   assert.equal(JSON.parse(readFileSync(join(first.dir, open, 'note.json'), 'utf8')).status, 'failed')
   on.retry(open)
+  assert.deepEqual([on.list()[0].status, on.list()[0].error], ['failed', 'recover-failed'])
+  // Neu mitschreiben geht erst, wenn die Aufnahme abgeschlossen ist
+  on.redo(open, 'en-US')
   assert.deepEqual([on.list()[0].status, on.list()[0].error], ['failed', 'recover-failed'])
   rmSync(wav, { recursive: true })
   renameSync(`${wav}.bak`, wav)
@@ -525,7 +605,7 @@ test('Mitschrift: Löschen scheitert, die Mitschrift bleibt (auch nach einem Neu
   // macOS meldet hier ENOTEMPTY statt EACCES
   assert.throws(() => notes.delete(id), /EACCES|EPERM|ENOTEMPTY/)
   assert.ok(existsSync(join(dir, id, 'note.json')))
-  const restarted = new CallNotes({ dir, helper: fakeHelper(), locale: () => 'de-DE', changed: () => {}, log: quiet })
+  const restarted = new CallNotes({ dir, helper: fakeHelper(), ...LANG, changed: () => {}, log: quiet })
   assert.deepEqual(
     restarted.list().map((n) => n.id),
     [id]
@@ -587,6 +667,349 @@ test('Mitschrift: ohne Hilfsprogramm scheitert sie mit „unsupported“', async
   cleanup()
 })
 
+// ---------- Sprache und aufgehobener Ton ----------
+
+// Verkleinern wie afconvert: neue Datei neben der WAV-Datei
+const fakeCompress = async (wav: string) => {
+  const out = wav.replace(/\.wav$/, '.m4a')
+  writeFileSync(out, 'aac')
+  return out
+}
+
+async function recorded(notes: CallNotes, start = meta.start): Promise<string> {
+  const id = notes.start({ ...meta, start })
+  for (let i = 1; i <= 4; i++) notes.audio(id, chunk(3000), chunk(3000), start + i * 250)
+  await notes.finish(id, start + 60_000)
+  await settled(notes, id)
+  return id
+}
+
+// Bis die Warteschlange (Verkleinern) durch ist
+const drained = () => new Promise((r) => setTimeout(r, 50))
+
+test('Ton aufheben: verkleinert, mit Frist, neu mitschreiben in einer anderen Sprache, danach gelöscht', async () => {
+  const helper = fakeHelper()
+  let now = T0 + 120_000
+  const { dir, notes, cleanup } = store(helper, { keepAudioDays: () => 30, compress: fakeCompress, now: () => now })
+  const id = await recorded(notes)
+  await drained()
+  assert.deepEqual(readdirSync(join(dir, id)).sort(), ['note.json', 'p0-me.m4a', 'p0-others.m4a'])
+  const info = notes.list()[0]
+  assert.equal(info.audio, true)
+  assert.equal(info.audioUntil, T0 + 60_000 + 30 * 86_400_000)
+  assert.equal(info.language, 'de-DE')
+  // Falsche Sprache erwischt: auf Englisch neu, aus dem verkleinerten Ton
+  helper.calls.length = 0
+  notes.redo(id, 'en-US')
+  assert.equal(notes.list()[0].status, 'transcribing')
+  // Bis das neue Transkript da ist, bleibt das alte samt Zusammenfassung
+  assert.equal(notes.get(id)!.transcript.length, 2)
+  assert.ok(notes.get(id)!.summary)
+  const again = await settled(notes, id)
+  assert.equal(again.status, 'done')
+  assert.equal(again.language, 'en-US')
+  assert.deepEqual(helper.calls.slice(0, 2), ['transcribe:p0-me.m4a:en-US', 'transcribe:p0-others.m4a:en-US'])
+  assert.match(helper.calls[2], /^summarize:en-US:/)
+  assert.equal(notes.get(id)!.locale, 'en-US')
+  assert.equal(again.lines, 2)
+  // Noch nicht abgelaufen: bleibt
+  notes.expire()
+  assert.ok(existsSync(join(dir, id, 'p0-me.m4a')))
+  // Frist um: Ton weg, neu mitschreiben geht nicht mehr, der Text bleibt
+  now = T0 + 31 * 86_400_000
+  notes.expire()
+  assert.deepEqual(readdirSync(join(dir, id)), ['note.json'])
+  assert.equal(notes.list()[0].audio, false)
+  assert.equal(notes.list()[0].audioUntil, undefined)
+  notes.redo(id, 'de-DE')
+  assert.equal(notes.list()[0].status, 'done')
+  assert.equal(notes.get(id)!.transcript.length, 2)
+  // Nach einem Neustart weiß die Mitschrift, dass der Ton fehlt
+  const restarted = new CallNotes({ dir, helper, ...LANG, keepAudioDays: () => 30, changed: () => {}, log: quiet })
+  assert.equal(restarted.list()[0].audio, false)
+  cleanup()
+})
+
+test('Ton aufheben: „bis ich lösche“ ohne Frist, „nicht aufheben“ löscht wie bisher, kürzer gestellt löscht Älteres', async () => {
+  let days = -1
+  const { dir, notes, cleanup } = store(fakeHelper(), { keepAudioDays: () => days, compress: fakeCompress, now: () => T0 + 400 * 86_400_000 })
+  const keep = await recorded(notes)
+  await drained()
+  assert.equal(notes.list()[0].audio, true)
+  assert.equal(notes.list()[0].audioUntil, undefined)
+  notes.expire()
+  assert.ok(existsSync(join(dir, keep, 'p0-me.m4a')))
+  // Auf 7 Tage gestellt: Der Ton von vor über einem Jahr geht
+  days = 7
+  notes.expire()
+  assert.deepEqual(readdirSync(join(dir, keep)), ['note.json'])
+  days = 0
+  const gone = await recorded(notes, T0 + 400 * 86_400_000)
+  await drained()
+  assert.deepEqual(readdirSync(join(dir, gone)), ['note.json'])
+  assert.equal(notes.list().find((n) => n.id === gone)!.audio, false)
+  cleanup()
+})
+
+test('Ton aufheben: lässt er sich nicht verkleinern, bleibt die WAV-Datei, und neu mitschreiben nimmt sie', async () => {
+  const helper = fakeHelper()
+  const warnings: unknown[][] = []
+  const { dir, notes, cleanup } = store(helper, {
+    keepAudioDays: () => 30,
+    compress: async () => {
+      throw new Error('afconvert fehlt')
+    },
+    log: { ...quiet, warn: (...a: unknown[]) => warnings.push(a) }
+  })
+  const id = await recorded(notes)
+  await drained()
+  assert.deepEqual(readdirSync(join(dir, id)).sort(), ['note.json', 'p0-me.wav', 'p0-others.wav'])
+  assert.equal(warnings[0][0], '[notes] Ton nicht verkleinert')
+  helper.calls.length = 0
+  notes.redo(id, 'auto')
+  await settled(notes, id)
+  assert.deepEqual(helper.calls.slice(0, 2), ['transcribe:p0-me.wav:de-DE+en-US', 'transcribe:p0-others.wav:de-DE+en-US'])
+  // Nach einem Ende zwischen Verkleinern und Löschen der WAV-Datei: beim Start nur noch die WAV-Datei weg
+  writeFileSync(join(dir, id, 'p0-me.m4a'), 'aac')
+  let compressed = 0
+  const restarted = new CallNotes({ dir, helper, ...LANG, keepAudioDays: () => 30, compress: async (w) => (compressed++, fakeCompress(w)), changed: () => {}, log: quiet })
+  restarted.recover()
+  await drained()
+  assert.equal(compressed, 1)
+  assert.deepEqual(readdirSync(join(dir, id)).sort(), ['note.json', 'p0-me.m4a', 'p0-others.m4a'])
+  cleanup()
+})
+
+test('Neu mitschreiben scheitert: Transkript, Zusammenfassung und Sprache bleiben, der Grund steht dabei', async () => {
+  const helper = fakeHelper()
+  const { dir, notes, cleanup } = store(helper, { keepAudioDays: () => 30, compress: fakeCompress })
+  const id = await recorded(notes)
+  await drained()
+  const before = notes.get(id)!
+  helper.transcribe = fakeHelper({ failTranscribe: 'locale-unsupported' }).transcribe
+  notes.redo(id, 'fr-FR')
+  const after = await settled(notes, id)
+  assert.deepEqual([after.status, after.error, after.redoError, after.language], ['done', undefined, 'locale-unsupported', 'de-DE'])
+  const n = notes.get(id)!
+  assert.deepEqual([n.transcript, n.summary, n.locale], [before.transcript, before.summary, before.locale])
+  assert.equal(n.audio, true)
+  // Der nächste Versuch klappt: neues Transkript, neue Zusammenfassung, Hinweis weg
+  helper.transcribe = fakeHelper({ heard: { me: 'en-US', others: 'en-US' } }).transcribe
+  helper.calls.length = 0
+  notes.redo(id, 'en-US')
+  const ok = await settled(notes, id)
+  assert.deepEqual([ok.status, ok.redoError, ok.language], ['done', undefined, 'en-US'])
+  assert.match(helper.calls.find((c) => c.startsWith('summarize'))!, /^summarize:en-US:/)
+  // Ende mitten im Neu-Mitschreiben: Der nächste Start macht es fertig, mit der neuen Sprache
+  const stopped = store(helper, { keepAudioDays: () => 30, compress: fakeCompress })
+  const other = await recorded(stopped.notes)
+  await drained()
+  helper.transcribe = () => new Promise(() => {})
+  stopped.notes.redo(other, 'en-US')
+  await stopped.notes.stopAll()
+  const fresh = fakeHelper()
+  helper.transcribe = fresh.transcribe
+  const restarted = new CallNotes({ dir: stopped.dir, helper, ...LANG, keepAudioDays: () => 30, now: () => T0 + 120_000, changed: () => {}, log: quiet })
+  restarted.recover()
+  const resumed = await settled(restarted, other)
+  assert.deepEqual([resumed.status, resumed.language, resumed.redoError], ['done', 'en-US', undefined])
+  assert.deepEqual(fresh.calls, ['transcribe:p0-me.m4a:en-US', 'transcribe:p0-others.m4a:en-US'])
+  assert.ok(existsSync(join(dir, id, 'p0-me.m4a')))
+  // In der anderen Sprache nichts verstanden: Die bisherige Mitschrift bleibt
+  helper.transcribe = async () => ({ segments: [], found: [] })
+  const kept = notes.get(id)!
+  notes.redo(id, 'fr-FR')
+  const empty = await settled(notes, id)
+  assert.deepEqual([empty.status, empty.redoError, empty.language, empty.lines], ['done', 'redo-empty', 'en-US', kept.lines])
+  assert.deepEqual(notes.get(id)!.summary, kept.summary)
+  stopped.cleanup()
+  cleanup()
+})
+
+test('Ton aufheben: Gescheiterte behalten ihn mindestens einen Tag, danach „Ton gelöscht“ statt „Erneut versuchen“', async () => {
+  let now = T0 + 120_000
+  let days = 0
+  const helper = fakeHelper({ failTranscribe: 'timeout' })
+  const { dir, notes, cleanup } = store(helper, { keepAudioDays: () => days, compress: fakeCompress, now: () => now })
+  const id = await recorded(notes)
+  await drained()
+  let n = notes.list()[0]
+  assert.deepEqual([n.status, n.error, n.audio, n.audioUntil], ['failed', 'timeout', true, T0 + 60_000 + 86_400_000])
+  assert.deepEqual(readdirSync(join(dir, id)).sort(), ['note.json', 'p0-me.m4a', 'p0-others.m4a'])
+  now = T0 + 2 * 86_400_000
+  notes.expire()
+  n = notes.list()[0]
+  assert.deepEqual([n.status, n.error, n.audio], ['failed', 'audio-gone', false])
+  assert.deepEqual(readdirSync(join(dir, id)), ['note.json'])
+  // „Bis ich lösche“: auch Gescheiterte ohne Frist
+  days = -1
+  const kept = await recorded(notes, T0 + 3_600_000)
+  await drained()
+  notes.expire()
+  assert.deepEqual([notes.get(kept)!.audio, notes.get(kept)!.audioUntil], [true, undefined])
+  cleanup()
+})
+
+test('Ton aufheben: Ablauf während des Verkleinerns wartet, halb verkleinerte Dateien gehen mit', async () => {
+  let now = T0 + 120_000
+  let release = () => {}
+  const { dir, notes, cleanup } = store(fakeHelper(), {
+    keepAudioDays: () => 7,
+    now: () => now,
+    compress: async (wav) => {
+      writeFileSync(wav.replace(/\.wav$/, '.m4a.part'), 'aa')
+      await new Promise<void>((r) => (release = r))
+      renameSync(wav.replace(/\.wav$/, '.m4a.part'), wav.replace(/\.wav$/, '.m4a'))
+      return wav.replace(/\.wav$/, '.m4a')
+    }
+  })
+  const id = await recorded(notes)
+  await drained()
+  now = T0 + 8 * 86_400_000
+  // Der Konverter läuft noch: erst danach löschen
+  notes.expire()
+  assert.ok(existsSync(join(dir, id, 'p0-me.m4a.part')))
+  // Auch der Start (Experiment wieder an) löscht nicht unter dem Konverter weg
+  notes.recover()
+  assert.ok(existsSync(join(dir, id, 'p0-me.m4a.part')))
+  release()
+  await drained()
+  release()
+  await drained()
+  // Danach prüft das Verkleinern die Frist selbst
+  assert.deepEqual(readdirSync(join(dir, id)), ['note.json'])
+  // Ende mitten im Verkleinern: Beim Ablauf geht auch die halbe Datei
+  let now2 = T0 + 120_000
+  const { dir: dir2, notes: notes2, cleanup: cleanup2 } = store(fakeHelper(), { keepAudioDays: () => 7, now: () => now2 })
+  const other = await recorded(notes2)
+  writeFileSync(join(dir2, other, 'p0-me.m4a.part'), 'aa')
+  now2 = T0 + 8 * 86_400_000
+  // Dazu ein Stück, das ein Absturz nicht mehr in note.json schaffte
+  writeFileSync(join(dir2, other, 'p1-me.wav'), Buffer.alloc(44))
+  notes2.expire()
+  assert.deepEqual(readdirSync(join(dir2, other)), ['note.json'])
+  cleanup2()
+  cleanup()
+})
+
+test('Automatisch: Zusammenfassung in der meistgesprochenen Sprache, Wechsel im Anruf gilt für den ganzen Anruf', async () => {
+  const helper = fakeHelper({ heard: { me: 'de-DE', others: 'en-US' } })
+  const { notes, cleanup } = store(helper, { language: () => 'auto' })
+  const id = await recorded(notes)
+  const n = notes.get(id)!
+  assert.equal(n.language, 'auto')
+  // „Hallo Tim“ (Gegenseite, Englisch) und „Hallo Kim“ (ich, Deutsch) gleich lang: die erste mit dem meisten Text
+  assert.equal(n.locale, 'de-DE')
+  assert.ok(helper.calls.includes('transcribe:p0-me.wav:de-DE+en-US'))
+  // Im Anruf umgestellt: nach dem Auflegen nur noch in dieser Sprache
+  helper.calls.length = 0
+  const live = notes.start({ ...meta, start: T0 + 3_600_000 })
+  assert.equal(notes.languageOf(live), 'auto')
+  notes.setLanguage(live, 'en-US')
+  assert.equal(notes.languageOf(live), 'en-US')
+  for (let i = 1; i <= 4; i++) notes.audio(live, chunk(3000), chunk(3000), T0 + 3_600_000 + i * 250)
+  await notes.finish(live, T0 + 3_700_000)
+  await settled(notes, live)
+  assert.deepEqual(helper.calls.slice(0, 2), ['transcribe:p0-me.wav:en-US', 'transcribe:p0-others.wav:en-US'])
+  // Nach dem Anruf ändert setLanguage nichts mehr, dafür gibt es „Neu mitschreiben“
+  notes.setLanguage(live, 'de-DE')
+  assert.equal(notes.languageOf(live), 'en-US')
+  cleanup()
+})
+
+test('Ältere Mitschriften: fertige ohne Ton, gescheiterte mit Ton und ihrer Sprache', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'notes-'))
+  const old = { id: 'old', accountId: 'a1', kind: 'call', title: 'Kim', start: T0, end: T0 + 60_000, participants: [], status: 'done', transcript: [], lines: 0, locale: 'de-DE', parts: [], marks: [], me: 'Tim', others: 'Kim', updatedAt: 0 }
+  mkdirSync(join(dir, 'old'))
+  writeFileSync(join(dir, 'old', 'note.json'), JSON.stringify(old))
+  mkdirSync(join(dir, 'bad'))
+  writeFileSync(join(dir, 'bad', 'note.json'), JSON.stringify({ ...old, id: 'bad', status: 'failed', locale: 'en-US', start: T0 + 1 }))
+  const notes = new CallNotes({ dir, helper: fakeHelper(), ...LANG, keepAudioDays: () => 30, changed: () => {}, log: quiet })
+  const [bad, done] = notes.list()
+  assert.deepEqual([done.id, done.audio, done.language], ['old', false, 'de-DE'])
+  // Gescheiterte haben die gleiche Frist wie fertige
+  assert.deepEqual([bad.id, bad.audio, bad.language, bad.audioUntil], ['bad', true, 'en-US', T0 + 60_000 + 30 * 86_400_000])
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('Ältere Mitschriften: beendet zwischen „fertig“ und dem Löschen, der Ton-Rest bekommt die Frist', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'notes-'))
+  const rest = { id: 'rest', accountId: 'a1', kind: 'call', title: 'Kim', start: T0, end: T0 + 60_000, participants: [], status: 'done', transcript: [], lines: 0, locale: 'de-DE', parts: [{ start: T0, samples: 16000, peak: { me: 3000, others: 3000 } }], marks: [], me: 'Tim', others: 'Kim', updatedAt: 0 }
+  mkdirSync(join(dir, 'rest'))
+  writeFileSync(join(dir, 'rest', 'note.json'), JSON.stringify(rest))
+  writeFileSync(join(dir, 'rest', 'p0-me.wav'), Buffer.alloc(44))
+  let now = T0 + 120_000
+  const notes = new CallNotes({ dir, helper: fakeHelper(), ...LANG, keepAudioDays: () => 7, now: () => now, compress: fakeCompress, changed: () => {}, log: quiet })
+  assert.equal(notes.list()[0].audio, true)
+  notes.recover()
+  await drained()
+  assert.deepEqual(readdirSync(join(dir, 'rest')).sort(), ['note.json', 'p0-me.m4a'])
+  now = T0 + 8 * 86_400_000
+  notes.expire()
+  assert.deepEqual(readdirSync(join(dir, 'rest')), ['note.json'])
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('Ton aufheben: lässt sich eine Mitschrift beim Ablauf nicht sichern, laufen die anderen trotzdem ab', { skip: process.getuid?.() === 0 }, async () => {
+  let now = T0 + 120_000
+  const warnings: unknown[][] = []
+  const { dir, notes, cleanup } = store(fakeHelper(), { keepAudioDays: () => 7, now: () => now, log: { ...quiet, warn: (...a: unknown[]) => warnings.push(a) } })
+  const first = await recorded(notes)
+  const second = await recorded(notes, T0 + 60_000)
+  await drained()
+  // note.json der ersten lässt sich nicht mehr schreiben
+  mkdirSync(join(dir, first, 'note.json.tmp'))
+  writeFileSync(join(dir, first, 'note.json.tmp', 'x'), '')
+  now = T0 + 9 * 86_400_000
+  assert.doesNotThrow(() => notes.expire())
+  assert.deepEqual(readdirSync(join(dir, second)), ['note.json'])
+  assert.deepEqual(readdirSync(join(dir, first)).sort(), ['note.json', 'note.json.tmp'])
+  assert.equal(warnings.at(-1)![0], '[notes] Mitschrift nicht gesichert')
+  cleanup()
+})
+
+test('Ton aufheben: nicht abgeschlossene Aufnahme bleibt WAV, nach der Frist ist sie weg', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'notes-'))
+  const bad = { id: 'bad', accountId: 'a1', kind: 'call', title: 'Kim', start: T0, participants: [], status: 'failed', error: 'recover-failed', transcript: [], lines: 0, locale: 'de-DE', parts: [{ start: T0, samples: 16000, peak: { me: 3000, others: 3000 } }], marks: [], me: 'Tim', others: 'Kim', updatedAt: 0 }
+  mkdirSync(join(dir, 'bad'))
+  writeFileSync(join(dir, 'bad', 'note.json'), JSON.stringify(bad))
+  writeFileSync(join(dir, 'bad', 'p0-me.wav'), Buffer.alloc(10))
+  let now = T0 + 3_600_000
+  let compressed = 0
+  const notes = new CallNotes({ dir, helper: fakeHelper(), ...LANG, keepAudioDays: () => 7, now: () => now, compress: async (w) => (compressed++, fakeCompress(w)), changed: () => {}, log: quiet })
+  notes.recover(false)
+  await drained()
+  assert.equal(compressed, 0)
+  assert.deepEqual(readdirSync(join(dir, 'bad')).sort(), ['note.json', 'p0-me.wav'])
+  assert.equal(notes.list()[0].audioUntil, T0 + 7 * 86_400_000)
+  now = T0 + 8 * 86_400_000
+  notes.expire()
+  assert.deepEqual(readdirSync(join(dir, 'bad')), ['note.json'])
+  assert.deepEqual([notes.list()[0].error, notes.list()[0].audio], ['audio-gone', false])
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('afconvert: erst fertig, dann umbenannt; scheitert es, bleibt keine halbe Datei', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'afconvert-'))
+  const wav = join(dir, 'p0-me.wav')
+  writeFileSync(wav, 'RIFF')
+  const fake = (name: string, body: string) => {
+    const bin = join(dir, name)
+    writeFileSync(bin, `#!${process.execPath}\nconst a = process.argv.slice(2)\n${body}\n`)
+    chmodSync(bin, 0o755)
+    return bin
+  }
+  const ok = fake('ok.mjs', "import { writeFileSync } from 'node:fs'; writeFileSync(a.at(-1), 'aac ' + a.slice(0, -2).join(' '))")
+  assert.equal(await compressAudio(wav, ok), join(dir, 'p0-me.m4a'))
+  assert.equal(readFileSync(join(dir, 'p0-me.m4a'), 'utf8'), 'aac -f m4af -d aac -b 24000')
+  const bad = fake('bad.mjs', "import { writeFileSync } from 'node:fs'; writeFileSync(a.at(-1), 'halb'); process.exit(1)")
+  const wav2 = join(dir, 'p1-me.wav')
+  writeFileSync(wav2, 'RIFF')
+  await assert.rejects(compressAudio(wav2, bad))
+  assert.deepEqual(readdirSync(dir).filter((f) => f.startsWith('p1')), ['p1-me.wav'])
+  rmSync(dir, { recursive: true, force: true })
+})
+
 // ---------- Hilfsprozess ----------
 
 const MAC = { platform: 'darwin', arch: 'arm64', release: '25.0.0' }
@@ -613,11 +1036,14 @@ createInterface({ input: process.stdin }).on('line', (l) => {
   next()
 })
 function answer(r) {
-  if (r.op === 'status') console.log(JSON.stringify({ id: r.id, speech: 'download', model: 'ready' }))
+  if (r.op === 'status') console.log(JSON.stringify({ id: r.id, speech: 'download', model: 'ready', languages: ['de-DE', 'en-US', 7] }))
   if (r.op === 'transcribe') {
     if (r.file.endsWith('bad.wav')) return console.log(JSON.stringify({ id: r.id, error: 'locale-unsupported', message: 'no model' }))
     console.log(JSON.stringify({ id: r.id, progress: 'download' }))
-    console.log(JSON.stringify({ id: r.id, segments: [{ start: 0.5, end: 1, text: r.locale + ' ' + r.file }, { start: 'x', text: 'kaputt' }] }))
+    // Deutsch versteht das deutsche Modell sicherer; dazu eine Sprache, die nicht angefragt war
+    const results = r.locales.map((l) => ({ locale: l, segments: [{ start: 0.5, end: 1, text: l + ' ' + r.file, conf: l === 'de-DE' ? 0.9 : 0.4, words: 8 }, { start: 'x', text: 'kaputt' }] }))
+    results.push({ locale: 'xx', segments: [{ start: 0.5, end: 1, text: 'fremd', conf: 1, words: 99 }] })
+    console.log(JSON.stringify({ id: r.id, results }))
   }
   if (r.op === 'summarize') console.log(JSON.stringify({ id: r.id, summary: { overview: r.text.length + ' Zeichen', points: ['a', '', 3], decisions: [], tasks: null } }))
 }
@@ -631,16 +1057,20 @@ test('Hilfsprozess: Anfragen mit ID, Fortschritt, Fehlercodes und bereinigte Ant
   const dir = mkdtempSync(join(tmpdir(), 'notes-helper-'))
   const h = new NotesHelper(fakeBinary(dir, 'ok'), { log: quiet, ...MAC, idleMs: 50 })
   assert.equal(h.present, true)
-  assert.deepEqual(await h.status('de-DE'), { speech: 'download', model: 'ready' })
+  assert.deepEqual(await h.status('de-DE'), { speech: 'download', model: 'ready', languages: ['de-DE', 'en-US'] })
   const steps: string[] = []
-  const [segs, sum] = await Promise.all([h.transcribe('/x/me.wav', 'de-DE', 2000, (s) => steps.push(s)), h.summarize('Tim: Hallo', 'de-DE', 2000)])
-  assert.deepEqual(segs, [{ start: 0.5, end: 1, text: 'de-DE /x/me.wav' }])
+  const [one, sum] = await Promise.all([h.transcribe('/x/me.wav', ['en-US'], 2000, (s) => steps.push(s)), h.summarize('Tim: Hallo', 'de-DE', 2000)])
+  assert.deepEqual(one, { segments: [{ start: 0.5, end: 1, text: 'en-US /x/me.wav', conf: 0.4, words: 8 }], found: [{ locale: 'en-US', text: 15 }] })
   assert.deepEqual(steps, ['download'])
   assert.deepEqual(sum, { overview: '10 Zeichen', points: ['a'], decisions: [], tasks: [] })
-  await assert.rejects(h.transcribe('/x/bad.wav', 'xx', 2000), (e: NoteError) => e.code === 'locale-unsupported')
+  // Zwei Sprachen: die sicherere gewinnt, Ergebnisse für nicht angefragte Sprachen zählen nicht
+  const auto = await h.transcribe('/x/others.m4a', ['en-US', 'de-DE'], 2000)
+  assert.deepEqual(auto.segments.map((x) => x.text), ['de-DE /x/others.m4a'])
+  assert.deepEqual(auto.found, [{ locale: 'de-DE', text: 19 }])
+  await assert.rejects(h.transcribe('/x/bad.wav', ['xx'], 2000), (e: NoteError) => e.code === 'locale-unsupported')
   // Nach der Leerlaufzeit beendet, die nächste Anfrage startet ihn neu
   await new Promise((r) => setTimeout(r, 150))
-  assert.deepEqual(await h.status('en-US'), { speech: 'download', model: 'ready' })
+  assert.equal((await h.status('en-US')).speech, 'download')
   h.stop()
   rmSync(dir, { recursive: true, force: true })
 })
@@ -648,7 +1078,7 @@ test('Hilfsprozess: Anfragen mit ID, Fortschritt, Fehlercodes und bereinigte Ant
 test('Hilfsprozess: hängt er, gibt es timeout und einen neuen Start', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'notes-helper-'))
   const h = new NotesHelper(fakeBinary(dir, 'hang'), { log: quiet, ...MAC })
-  await assert.rejects(h.transcribe('/x/me.wav', 'de-DE', 100), (e: NoteError) => e.code === 'timeout')
+  await assert.rejects(h.transcribe('/x/me.wav', ['de-DE'], 100), (e: NoteError) => e.code === 'timeout')
   await assert.rejects(h.summarize('x', 'de-DE', 100), (e: NoteError) => e.code === 'timeout')
   // Beim Beenden der App startet eine wartende Anfrage keinen neuen Helfer
   const queued = h.status('de-DE')
@@ -662,8 +1092,8 @@ test('Hilfsprozess: eine Anfrage nach der anderen, die Zeit läuft erst, wenn si
   const dir = mkdtempSync(join(tmpdir(), 'notes-helper-'))
   const h = new NotesHelper(fakeBinary(dir, 'serial'), { log: quiet, ...MAC })
   // Mitschreiben dauert 400 ms, die Zusammenfassung dahinter hat nur 300 ms
-  const [segs, sum] = await Promise.all([h.transcribe('/x/me.wav', 'de-DE', 2000), h.summarize('Tim: Hallo', 'de-DE', 300)])
-  assert.equal(segs.length, 1)
+  const [one, sum] = await Promise.all([h.transcribe('/x/me.wav', ['de-DE'], 2000), h.summarize('Tim: Hallo', 'de-DE', 300)])
+  assert.equal(one.segments.length, 1)
   assert.equal(sum.overview, '10 Zeichen')
   h.stop()
   rmSync(dir, { recursive: true, force: true })
