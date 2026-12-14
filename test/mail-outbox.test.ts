@@ -13,6 +13,8 @@ Object.assign(globalThis, {
         calls.push({ name, args })
         if (name === 'saveMailDraft') return { id: 'AAMkEntwurf', modified: 1, added: {} }
         if (name === 'sendMailDraft' && sendError) throw sendError
+        // Exchange liefert den gesendeten Entwurf noch eine Weile unter „Entwürfe“
+        if (name === 'listMail') return { items: [{ id: 'AAMkEntwurf', accountId: 'a', isDraft: true, subject: 'AW: Angebot' }, { id: 'AAMkAlt', accountId: 'a', isDraft: true, subject: 'Alt' }] }
         return undefined
       }
     }
@@ -23,7 +25,8 @@ const NOW = Date.UTC(2026, 11, 10, 12)
 mock.timers.enable({ apis: ['setTimeout', 'Date'], now: NOW })
 
 const m = await import('../src/renderer/src/lib/mail-compose.ts')
-const { getCompose, loadCompose, outboxItems, repliesTo, resumeOutbox, sendCompose, sendNow, startCompose, undoSend, useCompose } = m
+const { getCompose, loadCompose, outboxItems, outgoingDrafts, repliesTo, resumeOutbox, sendCompose, sendNow, startCompose, undoSend, useCompose } = m
+const { loadList } = await import('../src/renderer/src/lib/mail-lists.ts')
 
 const flush = async () => {
   for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r))
@@ -170,4 +173,30 @@ test('Nach einem Neustart: Wartezeit läuft weiter, sobald das Konto verbunden i
   assert.deepEqual(sends().map((c) => c.args[1]), ['D1', 'D2'])
   // Konto b noch nicht verbunden: wartet
   assert.ok(getCompose('anderes')?.outbox)
+})
+
+test('Gesendeter Entwurf verschwindet aus „Entwürfe“: schon in der Wartezeit, nach dem Verschicken auch, wenn Exchange ihn noch liefert', async () => {
+  calls.length = 0
+  const cid = reply()
+  // Der Postausgang von Konto b aus dem Test davor wartet noch
+  const mine = () => outgoingDrafts(useCompose.getState().items).split(' ').filter((k) => k.startsWith('a|')).join(' ')
+  await sendCompose(cid, 30_000)
+  // In der Wartezeit nicht in der Liste, Rückgängig holt ihn zurück
+  assert.equal(mine(), 'a|AAMkEntwurf')
+  undoSend(cid)
+  assert.equal(mine(), '')
+  await sendCompose(cid, 30_000)
+  mock.timers.tick(30_000)
+  await flush()
+  assert.equal(sends().length, 1)
+  assert.equal(mine(), '')
+  assert.equal(useCompose.getState().created?.sent, 'AAMkEntwurf')
+  // Neu laden gleich danach: Exchange liefert ihn noch, die Liste zeigt ihn nicht
+  mock.timers.tick(1_000)
+  const soon = await loadList('a', 'drafts-id', true)
+  assert.deepEqual(soon.items.map((i) => i.id), ['AAMkAlt'])
+  // Nach 30 s gilt wieder der Server
+  mock.timers.tick(30_000)
+  const later = await loadList('a', 'drafts-id', true)
+  assert.deepEqual(later.items.map((i) => i.id), ['AAMkEntwurf', 'AAMkAlt'])
 })
