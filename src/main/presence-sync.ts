@@ -73,8 +73,10 @@ export class PresenceSync {
     if (this.forced.delete(id)) this.save()
   }
 
-  // Konto entfernt: nichts mehr zurückzunehmen
-  forget(id: string): void {
+  // Konto wird entfernt: gesetzten Status zurücknehmen, solange es noch angemeldet ist, dann vergessen
+  async drop(id: string): Promise<void> {
+    await this.running?.catch(() => undefined)
+    if (this.forced.has(id)) await this.release(id)
     this.releasedAt.delete(id)
     this.last.delete(id)
     this.userChosen.delete(id)

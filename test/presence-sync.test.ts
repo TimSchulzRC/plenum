@@ -194,3 +194,11 @@ test('Beim Beenden alles zurücknehmen', async () => {
   assert.deepEqual(h.calls.slice(2).sort(), ['b:Reset', 'c:Reset'])
   assert.deepEqual(h.sync.forcedIds, [])
 })
+
+test('Konto entfernen: erst den gesetzten Status zurücknehmen', async () => {
+  const h = harness({ a: 'Busy', b: 'Available' })
+  await h.later()
+  await h.sync.drop('b')
+  assert.deepEqual(h.calls, ['b:Busy', 'b:Reset'])
+  assert.deepEqual(h.stored.at(-1), {})
+})
