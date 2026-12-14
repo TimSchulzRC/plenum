@@ -235,6 +235,7 @@ export default {
   'Sprache automatisch erkennen': 'Detect language automatically',
   'Sprache: {language}': 'Language: {language}',
   'Ton bleibt bis {date}, so lange lässt sich neu mitschreiben.': 'The audio is kept until {date}, until then you can redo the notes.',
+  'Neu mitschreiben ging nicht. {reason} Die Mitschrift ist unverändert.': 'Redoing the notes didn’t work. {reason} The notes are unchanged.',
   'Weitere Sprachen': 'More languages',
   'Sprache der Mitschrift': 'Notes language'
 } satisfies Record<string, string>

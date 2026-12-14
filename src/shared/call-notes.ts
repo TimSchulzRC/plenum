@@ -126,7 +126,10 @@ export function pickLanguages(results: readonly LocaleSegments[], window = LANGU
     const inSlot = usable.map((r) => ({ locale: r.locale, segs: r.segments.filter((x) => slot(x) === i) }))
     const scored = inSlot.map((r) => ({ locale: r.locale, ...score(r.segs) }))
     const enough = Math.max(...scored.map((r) => r.words)) >= MIN_WORDS
-    const winner = enough ? best(scored) : overall
+    // Wenige Wörter: die Sprache der ganzen Spur, wenn sie hier etwas verstanden hat. Sonst die beste Sprache
+    // mit Text, damit ein kurzer Satz in einer anderen Sprache nicht verschwindet.
+    const withText = scored.filter((r, k) => inSlot[k].segs.length)
+    const winner = enough ? best(scored) : withText.some((r) => r.locale === overall) || !withText.length ? overall : best(withText)
     const segs = inSlot.find((r) => r.locale === winner)?.segs ?? []
     segments.push(...segs)
     found.set(winner, (found.get(winner) ?? 0) + textLength(segs))

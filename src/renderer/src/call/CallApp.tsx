@@ -49,6 +49,7 @@ import { compareText, getLocale, msg, t, type Msg } from '@shared/i18n'
 import { AUTO_LANGUAGE, languageName } from '@shared/call-notes'
 import { api, onEvent } from '../api'
 import { clock, duration } from '../lib/format'
+import { loadNoteLanguages, type NoteLanguages } from '../lib/note-languages'
 import { PersonAvatar } from '../components/Avatars'
 import { useBridge, type BridgeStream } from './bridge'
 import { StreamVideo, VideoTile, type VideoFit, type VideoTileProps } from './VideoTile'
@@ -785,6 +786,9 @@ export default function CallApp(): JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // Alle Sprachen, die macOS mitschreiben kann; geladen, sobald das Menü der Mitschrift aufgeht
+  const [noteLanguages, setNoteLanguages] = useState<NoteLanguages | null>(null)
+
   const pickSource = useCallback((id: string | null) => {
     setSources(null)
     void api.pickDisplaySource(id)
@@ -793,6 +797,7 @@ export default function CallApp(): JSX.Element {
   if (compact) return <CompactView state={state} streams={streams} fit={fit} />
 
   const can = (a: CallAction): boolean => !!state && state.available?.[a] !== false
+  const moreNoteLanguages = (noteLanguages?.more ?? []).filter((l) => !state?.notesLanguages?.includes(l))
   const inCall = state?.phase === 'in-call'
   const ownShare = state?.sharing
 
@@ -964,6 +969,7 @@ export default function CallApp(): JSX.Element {
                   <Menu
                     checkedValues={{ notesLanguage: [state.notesLanguage] }}
                     onCheckedValueChange={(_e, d) => d.checkedItems[0] && act('notesLanguage', d.checkedItems[0])}
+                    onOpenChange={(_e, d) => d.open && void loadNoteLanguages().then(setNoteLanguages)}
                   >
                     <MenuTrigger disableButtonEnhancement>
                       <MenuItem icon={<LocalLanguage24Regular />} disabled={!can('notesLanguage')}>
@@ -980,6 +986,25 @@ export default function CallApp(): JSX.Element {
                             {languageName(l, getLocale())}
                           </MenuItemRadio>
                         ))}
+                        {moreNoteLanguages.length > 0 && (
+                          <Menu
+                            checkedValues={{ notesLanguage: [state.notesLanguage] }}
+                            onCheckedValueChange={(_e, d) => d.checkedItems[0] && act('notesLanguage', d.checkedItems[0])}
+                          >
+                            <MenuTrigger disableButtonEnhancement>
+                              <MenuItem>{t('Weitere Sprachen')}</MenuItem>
+                            </MenuTrigger>
+                            <MenuPopover>
+                              <MenuList>
+                                {moreNoteLanguages.map((l) => (
+                                  <MenuItemRadio key={l} name="notesLanguage" value={l}>
+                                    {languageName(l, getLocale(), true)}
+                                  </MenuItemRadio>
+                                ))}
+                              </MenuList>
+                            </MenuPopover>
+                          </Menu>
+                        )}
                       </MenuList>
                     </MenuPopover>
                   </Menu>

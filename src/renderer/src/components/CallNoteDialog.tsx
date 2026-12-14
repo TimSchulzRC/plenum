@@ -10,6 +10,7 @@ import type { CallNote, CallNoteInfo } from '@shared/types'
 import { api, onEvent } from '../api'
 import { ipcErrorText } from '../lib/calendar'
 import { clock, dayLabel, duration, fmt } from '../lib/format'
+import { loadNoteLanguages, type NoteLanguages } from '../lib/note-languages'
 
 export function noteKindLabel(n: Pick<CallNoteInfo, 'kind' | 'direction'>): string {
   if (n.kind === 'meeting') return t('Besprechung')
@@ -62,27 +63,9 @@ function languageLine(n: CallNote): string | null {
   return n.language === AUTO_LANGUAGE ? t('{language}, automatisch erkannt', { language: name }) : name
 }
 
-// Sprachen fürs Menü „Neu mitschreiben“: zuerst die der Erkennung, dann alle, die der Mac kann
-let languageList: Promise<{ main: string[]; more: string[] }> | undefined
-function loadLanguages(): Promise<{ main: string[]; more: string[] }> {
-  languageList ??= api.callNotesStatus().then(
-    (s) => {
-      const main = s.candidates.length ? s.candidates : [...CALL_NOTE_LANGUAGES]
-      const ui = getLocale()
-      const more = s.languages.filter((l) => !main.includes(l)).sort((a, b) => languageName(a, ui, true).localeCompare(languageName(b, ui, true), ui))
-      return { main, more }
-    },
-    () => {
-      languageList = undefined
-      return { main: [...CALL_NOTE_LANGUAGES], more: [] }
-    }
-  )
-  return languageList
-}
-
 // Mit dem aufgehobenen Ton neu mitschreiben, automatisch oder in einer gewählten Sprache
 function RedoMenu({ note, onError }: { note: CallNote; onError: (e: string) => void }): JSX.Element {
-  const [list, setList] = useState<{ main: string[]; more: string[] } | null>(null)
+  const [list, setList] = useState<NoteLanguages | null>(null)
   const ui = getLocale()
   const redo = (language: string) => void api.redoCallNote(note.id, language).catch((e: unknown) => onError(ipcErrorText(e)))
   const item = (l: string, region: boolean) => (
@@ -91,7 +74,7 @@ function RedoMenu({ note, onError }: { note: CallNote; onError: (e: string) => v
     </MenuItem>
   )
   return (
-    <Menu onOpenChange={(_e, d) => d.open && void loadLanguages().then(setList)}>
+    <Menu onOpenChange={(_e, d) => d.open && void loadNoteLanguages().then(setList)}>
       <MenuTrigger disableButtonEnhancement>
         <Button appearance="subtle" icon={<LocalLanguage20Regular />}>
           {t('Neu mitschreiben')}
@@ -189,6 +172,9 @@ export function CallNoteDialog({ id, onClose }: { id: string; onClose: () => voi
                       </Button>
                     )}
                   </div>
+                )}
+                {note.status === 'done' && note.redoError && (
+                  <div className="call-note-status error">{t('Neu mitschreiben ging nicht. {reason} Die Mitschrift ist unverändert.', { reason: t(callNoteError(note.redoError)) })}</div>
                 )}
                 {summaryMissing && (
                   <div className="call-note-status error">

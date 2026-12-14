@@ -37,6 +37,8 @@ interface StoredPart {
 interface Stored extends CallNote {
   // Ton liegt noch auf der Platte. Fehlt (ältere Mitschriften): nur, solange sie nicht fertig ist.
   audio?: boolean
+  // Neu mitschreiben läuft: Stand davor. Transkript und Zusammenfassung bleiben, bis das neue Transkript da ist.
+  redo?: { language?: string; locale: string; status: CallNote['status']; error?: string }
   parts: StoredPart[]
   marks: SpeakerMark[]
   me: string
@@ -108,6 +110,7 @@ function info(n: Stored, audioUntil: number | undefined): CallNoteInfo {
     summary: n.summary,
     lines: n.transcript.length,
     language: n.language ?? n.locale,
+    redoError: n.redoError,
     audio,
     audioUntil: audio ? audioUntil : undefined
   }
@@ -117,11 +120,19 @@ function hasAudio(n: Stored): boolean {
   return n.audio ?? n.status !== 'done'
 }
 
+// Fertig oder gescheitert: Für den Ton gilt die Aufbewahrungszeit. Eine Aufnahme, die sich nach dem Beenden nicht
+// abschließen ließ, ist noch eine halbe WAV-Datei und bleibt, bis „Erneut versuchen“ sie abschließt.
+function settled(n: Stored): boolean {
+  return n.status === 'done' || (n.status === 'failed' && n.error !== 'recover-failed')
+}
+
 export class CallNotes {
   private readonly notes = new Map<string, Stored>()
   private readonly live = new Map<string, Live>()
   private queue: Promise<void> = Promise.resolve()
   private queued = new Set<string>()
+  // Ton wird gerade verkleinert
+  private packing = new Set<string>()
   private loaded = false
   // App wird beendet: nichts mehr anfangen, Liegengebliebenes macht der nächste Start fertig
   private stopping = false
@@ -155,11 +166,12 @@ export class CallNotes {
     return Number.isFinite(d) ? d : 0
   }
 
-  // Wann der Ton einer fertigen Mitschrift wegkommt; undefined: nie (bis sie gelöscht wird) oder noch nicht fertig
+  // Wann der Ton wegkommt; undefined: nie (bis die Mitschrift gelöscht wird) oder sie läuft noch. Gescheiterte
+  // Mitschriften behalten ihn mindestens einen Tag, damit „Erneut versuchen“ geht.
   private audioUntil(n: Stored): number | undefined {
     const days = this.keepDays()
-    if (n.status !== 'done' || days < 0) return undefined
-    return (n.end ?? n.start) + days * DAY
+    if (!settled(n) || days < 0) return undefined
+    return (n.end ?? n.start) + (n.status === 'failed' ? Math.max(days, 1) : days) * DAY
   }
 
   private load(): void {
@@ -352,8 +364,8 @@ export class CallNotes {
     this.load()
     for (const n of this.notes.values()) {
       if (this.live.has(n.id)) continue
-      // Fertig, aber der Ton ist noch nicht verkleinert (Ende mitten darin) oder seine Zeit ist um
-      if (n.status === 'done' && hasAudio(n)) {
+      // Fertig oder gescheitert, aber der Ton ist noch nicht verkleinert (Ende mitten darin) oder seine Zeit ist um
+      if (settled(n) && hasAudio(n)) {
         this.settleAudio(n)
         try {
           this.save(n, false)
@@ -406,13 +418,13 @@ export class CallNotes {
     if (n.status === 'transcribing' || n.status === 'summarizing') this.enqueue(n.id)
   }
 
-  // Ton fertiger Mitschriften löschen, deren Zeit um ist (beim Start und regelmäßig)
+  // Ton fertiger und gescheiterter Mitschriften löschen, deren Zeit um ist (beim Start und regelmäßig)
   expire(): void {
     this.load()
     const now = this.o.now?.() ?? Date.now()
     let changed = false
     for (const n of this.notes.values()) {
-      if (n.status !== 'done' || !hasAudio(n) || this.queued.has(n.id)) continue
+      if (!settled(n) || !hasAudio(n) || this.queued.has(n.id) || this.packing.has(n.id)) continue
       const until = this.audioUntil(n)
       if (until === undefined || until > now) continue
       this.dropAudio(n)
@@ -422,11 +434,11 @@ export class CallNotes {
     if (changed) this.o.changed(this.list())
   }
 
-  // Fertige Mitschrift: Ton löschen, wenn er nicht bleiben soll oder seine Zeit um ist, sonst verkleinern
+  // Fertig oder gescheitert: Ton löschen, wenn er nicht bleiben soll oder seine Zeit um ist, sonst verkleinern
   private settleAudio(n: Stored): void {
-    if (!hasAudio(n)) return
+    if (!hasAudio(n) || !settled(n)) return
     const until = this.audioUntil(n)
-    if (this.keepDays() === 0 || (until !== undefined && until <= (this.o.now?.() ?? Date.now()))) {
+    if ((n.status === 'done' && this.keepDays() === 0) || (until !== undefined && until <= (this.o.now?.() ?? Date.now()))) {
       this.dropAudio(n)
       return
     }
@@ -438,20 +450,26 @@ export class CallNotes {
 
   private async compressAudio(n: Stored): Promise<void> {
     const compress = this.o.compress
-    if (!compress) return
-    for (let i = 0; i < n.parts.length; i++) {
-      for (const t of ['me', 'others'] as const) {
-        const wav = this.file(n.id, i, t)
-        if (!existsSync(wav) || this.notes.get(n.id) !== n) continue
-        try {
-          // Schon verkleinert, nur die WAV-Datei blieb (Ende zwischen Umbenennen und Löschen)
-          if (!existsSync(wav.replace(/\.wav$/, PACKED))) await compress(wav)
-          rmSync(wav, { force: true })
-        } catch (e) {
-          // Bleibt als WAV, neu mitschreiben geht trotzdem
-          this.o.log.warn('[notes] Ton nicht verkleinert', (e as Error).message?.slice(0, 200))
+    if (!compress || this.packing.has(n.id)) return
+    // Solange das läuft, löscht expire() den Ton nicht unter dem Konverter weg
+    this.packing.add(n.id)
+    try {
+      for (let i = 0; i < n.parts.length; i++) {
+        for (const t of ['me', 'others'] as const) {
+          const wav = this.file(n.id, i, t)
+          if (!existsSync(wav) || this.notes.get(n.id) !== n || !hasAudio(n)) continue
+          try {
+            // Schon verkleinert, nur die WAV-Datei blieb (Ende zwischen Umbenennen und Löschen)
+            if (!existsSync(wav.replace(/\.wav$/, PACKED))) await compress(wav)
+            rmSync(wav, { force: true })
+          } catch (e) {
+            // Bleibt als WAV, neu mitschreiben geht trotzdem
+            this.o.log.warn('[notes] Ton nicht verkleinert', (e as Error).message?.slice(0, 200))
+          }
         }
       }
+    } finally {
+      this.packing.delete(n.id)
     }
   }
 
@@ -461,12 +479,12 @@ export class CallNotes {
     const n = this.notes.get(id)
     if (!n || this.live.has(id) || this.queued.has(id) || !hasAudio(n)) return
     if (n.status !== 'done' && n.status !== 'failed') return
+    // Transkript und Zusammenfassung bleiben, bis das neue Transkript da ist: Scheitert es, ist nichts verloren
+    n.redo = { language: n.language, locale: n.locale, status: n.status, error: n.error }
     n.language = language
     if (language !== AUTO_LANGUAGE) n.locale = language
-    n.transcript = []
-    n.lines = 0
-    n.summary = undefined
     n.error = undefined
+    n.redoError = undefined
     n.status = 'transcribing'
     this.save(n)
     this.enqueue(id)
@@ -510,6 +528,11 @@ export class CallNotes {
       if (!this.o.helper.present) throw new NoteError('unsupported')
       if (n.status === 'transcribing') await this.transcribe(n)
       if (!this.notes.has(id) || this.stopping) return
+      // Neu mitgeschrieben: Die alte Zusammenfassung gehört zum alten Transkript
+      if (n.redo) {
+        n.redo = undefined
+        n.summary = undefined
+      }
       if (n.transcript.length && !n.summary) {
         n.status = 'summarizing'
         this.save(n)
@@ -531,10 +554,24 @@ export class CallNotes {
     } catch (e) {
       // Beim Beenden bricht der Helfer ab: kein Fehler, der nächste Start macht weiter
       if (!this.notes.has(id) || this.stopping) return
-      n.status = 'failed'
-      n.error = e instanceof NoteError ? e.code : 'failed'
-      this.o.log.warn('[notes] Mitschrift gescheitert', n.error, (e as Error).message?.slice(0, 200))
+      const error = e instanceof NoteError ? e.code : 'failed'
+      this.o.log.warn('[notes] Mitschrift gescheitert', error, (e as Error).message?.slice(0, 200))
+      const before = n.redo
+      n.redo = undefined
+      if (before?.status === 'done') {
+        // Neu mitschreiben gescheitert: Die bisherige Mitschrift bleibt, wie sie war
+        n.language = before.language
+        n.locale = before.locale
+        n.status = 'done'
+        n.error = before.error
+        n.redoError = error
+      } else {
+        n.status = 'failed'
+        n.error = error
+      }
       this.save(n)
+      this.settleAudio(n)
+      this.save(n, false)
       this.o.processed?.({ status: 'failed', error: n.error, minutes, lines: 0, summary: false })
     }
   }
@@ -583,12 +620,16 @@ export class CallNotes {
         try {
           rmSync(this.file(n.id, i, t), { force: true })
           rmSync(this.file(n.id, i, t).replace(/\.wav$/, PACKED), { force: true })
+          // Halb verkleinert (Ende während des Umwandelns)
+          rmSync(this.file(n.id, i, t).replace(/\.wav$/, `${PACKED}.part`), { force: true })
         } catch (e) {
           n.audio = true
           this.o.log.warn('[notes] Ton nicht gelöscht', (e as NodeJS.ErrnoException).code ?? (e as Error).message?.slice(0, 200))
         }
       }
     })
+    // Gescheitert ohne Transkript: Erneut versuchen geht nicht mehr, das soll die Mitschrift sagen
+    if (!n.audio && n.status === 'failed' && !n.transcript.length) n.error = 'audio-gone'
   }
 
   // Beim Beenden der App: offene Aufnahmen schließen. Sie werden beim nächsten Start fertig.

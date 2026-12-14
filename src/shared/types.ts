@@ -679,6 +679,8 @@ export interface CallNoteInfo {
   lines: number
   // Gewünschte Sprache: 'auto' (erkennen) oder BCP 47. Fehlt bei älteren Mitschriften: wie locale.
   language?: string
+  // Neu mitschreiben ist gescheitert (Fehlercode wie error), die bisherige Mitschrift ist unverändert
+  redoError?: string
   // Der Ton ist noch da, die Mitschrift lässt sich in einer anderen Sprache neu machen
   audio?: boolean
   // Dann löscht Plenum den Ton (ms seit 1970). Fehlt bei audio: bleibt, bis die Mitschrift gelöscht wird.
