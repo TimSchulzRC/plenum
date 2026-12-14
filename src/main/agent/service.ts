@@ -35,6 +35,7 @@ import type { ToolDef } from '../mcp/protocol'
 import { authStatus, agentEnv, cliInfo, SignInProcess, type SignInMethod } from './cli'
 import { AgentSession, type SessionImage } from './session'
 import { generateTitle } from './title'
+import type { AgentQuery } from './observability'
 import type { InProcessServer } from './inprocess'
 
 export interface AgentServiceDeps {
@@ -48,6 +49,8 @@ export interface AgentServiceDeps {
   emitItem(chatId: string, item: AgentItem): void
   openExternal(url: string): void
   log(level: 'info' | 'warn', msg: string): void
+  // query() des SDK mit Messung für PostHog. Ohne: unverändert
+  query?: AgentQuery
 }
 
 // Arbeitsordner des Agenten (cwd von Claude Code), für alle Chats derselbe: So bleibt es ein Projekt in
@@ -416,7 +419,8 @@ export class AgentService {
         }
         this.d.emitChats(this.list())
       },
-      log: this.d.log
+      log: this.d.log,
+      query: this.d.query
     })
   }
 
@@ -437,7 +441,7 @@ export class AgentService {
     const abort = new AbortController()
     this.titleRequests.add(abort)
     try {
-      const title = await generateTitle({ cliPath, cwd: this.cwd(), env: await agentEnv(), model, prompt: titlePrompt(text, refs, files.map((f) => f.name)), abort })
+      const title = await generateTitle({ cliPath, cwd: this.cwd(), env: await agentEnv(), model, prompt: titlePrompt(text, refs, files.map((f) => f.name)), abort, query: this.d.query })
       // Abgebrochen, gelöscht oder anders benannt, während das Modell lief
       if (!title || abort.signal.aborted || this.chats.get(chat.id) !== chat || chat.title !== provisional) return
       chat.title = title
@@ -470,7 +474,7 @@ export class AgentService {
       if (!prompt) throw new Error('Der Chat hat noch keine Frage')
       const st = await this.getStatus()
       if (!st.cli.found || !st.cli.path) throw new Error('Claude Code ist nicht installiert')
-      const title = await generateTitle({ cliPath: st.cli.path, cwd: this.cwd(), env: await agentEnv(), model, prompt, instructions: RETITLE_INSTRUCTIONS, abort })
+      const title = await generateTitle({ cliPath: st.cli.path, cwd: this.cwd(), env: await agentEnv(), model, prompt, instructions: RETITLE_INSTRUCTIONS, abort, query: this.d.query })
       // shutdown() leert titleRequests
       if (!this.titleRequests.has(abort)) throw new Error('Der Agent wurde beendet')
       if (!title) throw new Error('Das Titelmodell hat keinen Titel geliefert')
