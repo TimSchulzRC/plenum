@@ -1387,7 +1387,10 @@ void app.whenReady().then(() => {
     // Text schon im Anruf, aus einem eigenen Prozess desselben Hilfsprogramms
     live: notesHelper.present ? (locale, h) => new LiveNotes(notesBin, locale, h, { log }) : undefined,
     liveChanged: (id, changed) => calls.onNotesLive(id, changed),
-    liveStatus: (id, status) => calls.onNotesLiveStatus(id, status)
+    liveStatus: (id, status) => {
+      if (status.state === 'failed') analytics.track('call_notes_live_failed', { error: status.error ?? 'failed' })
+      calls.onNotesLiveStatus(id, status)
+    }
   })
   calls.notes = { enabled: notesOn, mode: () => settings.callNotesMode ?? 'manual', store: callNotes }
   // Mitschriften, die beim letzten Beenden noch liefen oder warteten; Ton fertiger Mitschriften löschen

@@ -491,6 +491,10 @@ function TeamsTranscriptActions({ state }: { state: CallState }): JSX.Element {
   )
 }
 
+// Gründe, aus denen auch die Mitschrift nach dem Anruf scheitert: dann dieser Grund. Sonst (Absturz,
+// Zeitüberschreitung) fehlt nur der Text im Anruf.
+const LIVE_FAILS_LATER = new Set(['unsupported', 'speech-unavailable', 'locale-unsupported'])
+
 // Mitschrift auf dem Mac starten und beenden, dazu der Zustand der Spracherkennung im Anruf
 function MacTranscriptActions({ state }: { state: CallState }): JSX.Element {
   const live = state.notesLive
@@ -516,7 +520,7 @@ function MacTranscriptActions({ state }: { state: CallState }): JSX.Element {
       )}
       {live?.state === 'failed' && (
         <p className="cw-transcript-status cw-transcript-error">
-          {t(callNoteError(live.error))} {state.notes && t('Die Aufnahme läuft weiter, die Mitschrift kommt nach dem Anruf.')}
+          {LIVE_FAILS_LATER.has(live.error ?? '') ? t(callNoteError(live.error)) : t('Der Text im Anruf ist ausgefallen. Die Aufnahme läuft weiter, die Mitschrift kommt nach dem Anruf.')}
         </p>
       )}
     </div>

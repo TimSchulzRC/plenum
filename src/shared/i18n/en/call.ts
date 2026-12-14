@@ -170,7 +170,8 @@ export default {
   'Auf dem Mac': 'On this Mac',
   'macOS lädt das Sprachmodell …': 'macOS is downloading the speech model…',
   'Spracherkennung startet …': 'Starting speech recognition…',
-  'Die Aufnahme läuft weiter, die Mitschrift kommt nach dem Anruf.': 'Recording continues, and the notes arrive after the call.',
+  'Der Text im Anruf ist ausgefallen. Die Aufnahme läuft weiter, die Mitschrift kommt nach dem Anruf.':
+    'Live text stopped working. Recording continues, and the notes arrive after the call.',
   'Plenum schreibt auf diesem Mac mit. Sobald jemand spricht, erscheint der Text hier. Die anderen sehen davon nichts.':
     'Plenum is taking notes on this Mac. Text appears here as soon as someone speaks. Nobody else can see it.',
   'Plenum schreibt den Anruf auf diesem Mac mit, ohne dass die anderen es sehen. Nach dem Anruf fasst Apple Intelligence ihn zusammen.':

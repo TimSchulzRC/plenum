@@ -162,6 +162,7 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `call_notes_started` | Mitschrift auf dem Mac gestartet | `trigger` (`auto` bei „Jeden Anruf mitschreiben“, `manual`), `kind` (`call`, `group`, `meeting`) |
 | `call_notes_opened`, `call_notes_deleted`, `call_notes_retried` | Mitschrift in der Anrufliste geöffnet, gelöscht oder noch einmal versucht | |
 | `call_notes_processed` | Mitschrift nach dem Anruf fertig oder gescheitert | `status` (`done`, `failed`), `error` (Code wie `model-unavailable`, `locale-unsupported`, `timeout`, nie Text), `minutes` (Länge der Aufnahme), `lines` (Zeilen im Transkript), `summary` (Zusammenfassung da) |
+| `call_notes_live_failed` | Text der Mitschrift im Anruf ausgefallen (die Aufnahme läuft weiter) | `error` (Code wie `locale-unsupported`, `timeout`, `failed`, nie Text) |
 | `transcript_start_failed` | Transkription ließ sich nicht starten | `reason`: `token` (kein Token für den Aufnahmedienst), `invite` (Bot nicht eingeladen), `host` (Befehlsadresse außerhalb von Microsoft), `command` (Bot lehnt den Befehl ab), `timeout` (Bot meldet nach 60 s keinen Start) |
 | `incoming_call_received`, `incoming_call_missed` | eingehender Anruf | `video` |
 | `incoming_call_answered` | angenommen oder abgelehnt | `mode` |
