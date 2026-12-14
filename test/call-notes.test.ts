@@ -917,6 +917,45 @@ test('Ältere Mitschriften: fertige ohne Ton, gescheiterte mit Ton und ihrer Spr
   rmSync(dir, { recursive: true, force: true })
 })
 
+test('Ältere Mitschriften: beendet zwischen „fertig“ und dem Löschen, der Ton-Rest bekommt die Frist', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'notes-'))
+  const rest = { id: 'rest', accountId: 'a1', kind: 'call', title: 'Kim', start: T0, end: T0 + 60_000, participants: [], status: 'done', transcript: [], lines: 0, locale: 'de-DE', parts: [{ start: T0, samples: 16000, peak: { me: 3000, others: 3000 } }], marks: [], me: 'Tim', others: 'Kim', updatedAt: 0 }
+  mkdirSync(join(dir, 'rest'))
+  writeFileSync(join(dir, 'rest', 'note.json'), JSON.stringify(rest))
+  writeFileSync(join(dir, 'rest', 'p0-me.wav'), Buffer.alloc(44))
+  let now = T0 + 120_000
+  const notes = new CallNotes({ dir, helper: fakeHelper(), ...LANG, keepAudioDays: () => 7, now: () => now, compress: fakeCompress, changed: () => {}, log: quiet })
+  assert.equal(notes.list()[0].audio, true)
+  notes.recover()
+  await drained()
+  assert.deepEqual(readdirSync(join(dir, 'rest')).sort(), ['note.json', 'p0-me.m4a'])
+  now = T0 + 8 * 86_400_000
+  notes.expire()
+  assert.deepEqual(readdirSync(join(dir, 'rest')), ['note.json'])
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('Ton aufheben: nicht abgeschlossene Aufnahme bleibt WAV, nach der Frist ist sie weg', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'notes-'))
+  const bad = { id: 'bad', accountId: 'a1', kind: 'call', title: 'Kim', start: T0, participants: [], status: 'failed', error: 'recover-failed', transcript: [], lines: 0, locale: 'de-DE', parts: [{ start: T0, samples: 16000, peak: { me: 3000, others: 3000 } }], marks: [], me: 'Tim', others: 'Kim', updatedAt: 0 }
+  mkdirSync(join(dir, 'bad'))
+  writeFileSync(join(dir, 'bad', 'note.json'), JSON.stringify(bad))
+  writeFileSync(join(dir, 'bad', 'p0-me.wav'), Buffer.alloc(10))
+  let now = T0 + 3_600_000
+  let compressed = 0
+  const notes = new CallNotes({ dir, helper: fakeHelper(), ...LANG, keepAudioDays: () => 7, now: () => now, compress: async (w) => (compressed++, fakeCompress(w)), changed: () => {}, log: quiet })
+  notes.recover(false)
+  await drained()
+  assert.equal(compressed, 0)
+  assert.deepEqual(readdirSync(join(dir, 'bad')).sort(), ['note.json', 'p0-me.wav'])
+  assert.equal(notes.list()[0].audioUntil, T0 + 7 * 86_400_000)
+  now = T0 + 8 * 86_400_000
+  notes.expire()
+  assert.deepEqual(readdirSync(join(dir, 'bad')), ['note.json'])
+  assert.deepEqual([notes.list()[0].error, notes.list()[0].audio], ['audio-gone', false])
+  rmSync(dir, { recursive: true, force: true })
+})
+
 test('afconvert: erst fertig, dann umbenannt; scheitert es, bleibt keine halbe Datei', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'afconvert-'))
   const wav = join(dir, 'p0-me.wav')

@@ -247,7 +247,11 @@ export function compressAudio(wav: string, bin = '/usr/bin/afconvert'): Promise<
         renameSync(tmp, out)
         resolve(out)
       } catch (e) {
-        rmSync(tmp, { force: true })
+        try {
+          rmSync(tmp, { force: true })
+        } catch {
+          /* bleibt liegen, dropAudio() nimmt sie mit */
+        }
         reject(e as Error)
       }
     })

@@ -120,10 +120,15 @@ function hasAudio(n: Stored): boolean {
   return n.audio ?? n.status !== 'done'
 }
 
-// Fertig oder gescheitert: Für den Ton gilt die Aufbewahrungszeit. Eine Aufnahme, die sich nach dem Beenden nicht
-// abschließen ließ, ist noch eine halbe WAV-Datei und bleibt, bis „Erneut versuchen“ sie abschließt.
+// Fertig oder gescheitert: Für den Ton gilt die Aufbewahrungszeit
 function settled(n: Stored): boolean {
-  return n.status === 'done' || (n.status === 'failed' && n.error !== 'recover-failed')
+  return n.status === 'done' || n.status === 'failed'
+}
+
+// Eine Aufnahme, die sich nach dem Beenden nicht abschließen ließ, ist noch eine halbe WAV-Datei. Sie bleibt so, bis
+// „Erneut versuchen“ sie abschließt: nicht verkleinern und nicht neu mitschreiben.
+function unfinished(n: Stored): boolean {
+  return n.status === 'failed' && n.error === 'recover-failed'
 }
 
 export class CallNotes {
@@ -186,10 +191,22 @@ export class CallNotes {
     for (const id of ids) {
       try {
         const n = JSON.parse(readFileSync(join(this.dirOf(id), 'note.json'), 'utf8')) as Stored
-        if (n && n.id === id) this.notes.set(id, n)
+        if (!n || n.id !== id) continue
+        // Ältere Version, beendet zwischen „fertig“ und dem Löschen des Tons: Der Ton ist noch da und bekommt
+        // seine Frist wie neuer
+        if (n.audio === undefined && n.status === 'done' && this.leftAudio(id)) n.audio = true
+        this.notes.set(id, n)
       } catch {
         /* halb angelegt oder kaputt: übergehen */
       }
+    }
+  }
+
+  private leftAudio(id: string): boolean {
+    try {
+      return readdirSync(this.dirOf(id)).some((f) => /^p\d+-(me|others)\.(wav|m4a)(\.part)?$/.test(f))
+    } catch {
+      return false
     }
   }
 
@@ -444,6 +461,7 @@ export class CallNotes {
       return
     }
     n.audio = true
+    if (unfinished(n)) return
     // Hinter der Warteschlange: Nicht verkleinern, während der Helfer die Datei liest
     const run = () => this.compressAudio(n)
     this.queue = this.queue.then(run, run)
@@ -487,7 +505,7 @@ export class CallNotes {
     if (!n || this.live.has(id) || this.queued.has(id) || !hasAudio(n)) return
     if (n.status !== 'done' && n.status !== 'failed') return
     // Aufnahme nach dem Beenden nicht abgeschlossen: erst „Erneut versuchen“, das schließt die WAV-Dateien ab
-    if (n.error === 'recover-failed') return
+    if (unfinished(n)) return
     // Transkript und Zusammenfassung bleiben, bis das neue Transkript da ist: Scheitert es, ist nichts verloren
     n.redo = { language: n.language, locale: n.locale, status: n.status, error: n.error }
     n.language = language
