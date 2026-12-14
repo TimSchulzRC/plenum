@@ -59,6 +59,7 @@ export const SETTINGS: { [K in keyof Required<AppSettings>]: Rule } = {
   callNotesLab: local,
   callNotesMode: local,
   callNotesLanguage: local,
+  callNotesKeepAudio: local,
   mailSignatureModel: profile(bool),
   // Zwischenspeicher der Signaturen aus Outlook, jedes Gerät lädt sie selbst
   mailSignatures: local,
