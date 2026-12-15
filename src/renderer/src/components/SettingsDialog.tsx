@@ -49,6 +49,8 @@ interface PageInfo {
   icon: ComponentType
   // Kurze Erklärung unter der Überschrift
   intro?: Msg
+  // Neu und noch im Umbau: Abzeichen „Beta“ in der Seitenleiste und an der Überschrift
+  beta?: boolean
 }
 
 const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
@@ -60,6 +62,7 @@ const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
         id: 'plenum',
         label: msg('Plenum Sync'),
         icon: CloudSync20Regular,
+        beta: true,
         intro: msg('Optional. Mit einem Plenum-Konto sichert die App deine verbundenen Konten und Einstellungen auf dem Plenum-Server und bringt sie auf deine anderen Geräte.')
       },
       { id: 'appearance', label: msg('Darstellung'), icon: PaintBrush20Regular },
@@ -170,7 +173,7 @@ export function SettingsDialog(): JSX.Element | null {
           {groups.map((g) => (
             <Fragment key={g.label}>
               <div className="settings-nav-group">{t(g.label)}</div>
-              {g.pages.map(({ id, label, icon: Icon }) => (
+              {g.pages.map(({ id, label, icon: Icon, beta }) => (
                 <button
                   key={id}
                   className={`settings-nav-item ${id === current.id ? 'active' : ''}`}
@@ -179,6 +182,7 @@ export function SettingsDialog(): JSX.Element | null {
                 >
                   <Icon />
                   <span className="grow">{t(label)}</span>
+                  {beta && <BetaBadge />}
                   {id === 'permissions' && permissionMissing(perms) && <span className="settings-nav-dot" title={t('Eine Freigabe fehlt')} />}
                   {id === 'plenum' && plenum === 'error' && <span className="settings-nav-dot" title={t('Abgleich fehlgeschlagen')} />}
                 </button>
@@ -188,7 +192,10 @@ export function SettingsDialog(): JSX.Element | null {
           {update && <div className="settings-nav-foot">Plenum {update.currentVersion}</div>}
         </nav>
         <div className="settings" key={current.id}>
-          <h1>{t(current.label)}</h1>
+          <h1>
+            {t(current.label)}
+            {current.beta && <BetaBadge size="medium" />}
+          </h1>
           {current.intro && <p className="settings-intro">{t(current.intro)}</p>}
           {current.id === 'accounts' && <AccountsPage />}
           {current.id === 'plenum' && <PlenumAccountSettings />}
@@ -1182,6 +1189,14 @@ function FeedbackSection(): JSX.Element {
         </div>
       </div>
     </section>
+  )
+}
+
+function BetaBadge({ size = 'small' }: { size?: 'small' | 'medium' }): JSX.Element {
+  return (
+    <Badge appearance="tint" color="brand" size={size} className="settings-beta">
+      {t('Beta')}
+    </Badge>
   )
 }
 

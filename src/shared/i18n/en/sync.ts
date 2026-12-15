@@ -21,6 +21,7 @@ export default {
 
   // Einstellungen › Plenum Sync
   'Plenum Sync': 'Plenum Sync',
+  Beta: 'Beta',
   'Optional. Mit einem Plenum-Konto sichert die App deine verbundenen Konten und Einstellungen auf dem Plenum-Server und bringt sie auf deine anderen Geräte.':
     'Optional. With a Plenum account, the app backs up your connected accounts and settings on the Plenum server and brings them to your other devices.',
   'Abgleich fehlgeschlagen': 'Sync failed',

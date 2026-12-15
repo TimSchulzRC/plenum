@@ -4043,9 +4043,16 @@ button {
   background: var(--content);
 }
 .settings h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 22px;
   letter-spacing: -0.02em;
   margin: 0 0 6px;
+}
+.settings-beta {
+  flex-shrink: 0;
+  letter-spacing: normal;
 }
 .settings-intro {
   margin: 0 0 18px;
