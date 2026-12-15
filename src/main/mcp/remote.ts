@@ -365,7 +365,7 @@ export class RemoteMcp {
       try {
         const body = JSON.parse(claimed.body)
         what = describeCall(body)
-        out = await this.deps.protocol.handle(body, claimed.client as RequestInfo)
+        out = await this.deps.protocol.handle(body, { ...(claimed.client as RequestInfo), remote: true })
       } catch (e) {
         this.deps.log.warn('[mcp-remote] Aufruf fehlgeschlagen', (e as Error).message)
         out = { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Interner Fehler' } }

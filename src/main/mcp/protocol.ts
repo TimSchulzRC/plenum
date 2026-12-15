@@ -37,6 +37,8 @@ export interface RequestInfo {
   vendorClient?: string
   // MCP-Protocol-Version
   protocolVersion?: string
+  // Aufruf über den Plenum-Server (MCP von überall). Setzt nur RemoteMcp, nie eine Kopfzeile des Clients.
+  remote?: boolean
 }
 
 export interface McpClient extends RequestInfo {

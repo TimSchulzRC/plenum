@@ -1106,10 +1106,9 @@ function plenumTools(event: string, extra: (deps: { accounts: () => ReturnType<t
 }
 
 // PostHog MCP Analytics: Handshakes und Werkzeugaufrufe externer Agenten, nur Werkzeug, Client, Dauer und Fehlerart
-// remote: Aufrufe über den Plenum-Server (MCP von überall), als mcp_remote in den Ereignissen
-function mcpObserver(name: string, remote = false): McpObserver {
+function mcpObserver(name: string): McpObserver {
   const server = { name, version: app.getVersion() }
-  const send = (e: McpEvent) => analytics.track(e.event, remote ? { ...e.props, mcp_remote: true } : e.props, { sessionId: e.sessionId, timestamp: e.timestamp })
+  const send = (e: McpEvent) => analytics.track(e.event, e.props, { sessionId: e.sessionId, timestamp: e.timestamp })
   return {
     initialize: (client) => send(initializeEvent(server, client)),
     toolCall: (call) => send(toolCallEvent(server, call))
@@ -1274,7 +1273,7 @@ function startRemoteMcp(name: string, tools: ToolDef[]): void {
   const instructions = `${SERVER_INSTRUCTIONS} Diese Verbindung läuft über den Plenum-Server zu Plenum auf einem Gerät des Nutzers. Pfade wie saved_to liegen auf jenem Gerät, nicht bei dir.`
   remote = new RemoteMcp({
     siteUrl: serverEndpoints(process.env, app.isPackaged)?.siteUrl ?? null,
-    protocol: mcpProtocol(name, tools, mcpObserver(name, true), instructions),
+    protocol: mcpProtocol(name, tools, mcpObserver(name), instructions),
     headless: serverMode,
     answers: () => settings.mcpRemoteAnswers !== false,
     signedIn: () => !!plenum?.signedIn,

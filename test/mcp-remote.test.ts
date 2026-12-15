@@ -15,7 +15,8 @@ import {
   secretId
 } from '../convex/mcpRelayLib.ts'
 import { RemoteMcp, type RemoteConnection, type StoredRemoteSecret } from '../src/main/mcp/remote.ts'
-import { McpProtocol, type ToolDef } from '../src/main/mcp/protocol.ts'
+import { McpProtocol, type McpObserver, type ToolDef } from '../src/main/mcp/protocol.ts'
+import { toolCallEvent } from '../src/main/mcp/analytics.ts'
 import { mcpRemoteCommand, type McpRemoteInfo } from '../src/shared/mcp.ts'
 
 const SECRET = 'a'.repeat(43)
@@ -149,7 +150,7 @@ class FakeClient {
 
 const tick = () => new Promise((r) => setTimeout(r, 10))
 
-function setup(opts: { answers?: boolean; stored?: StoredRemoteSecret; tools?: ToolDef[]; saveFails?: boolean } = {}) {
+function setup(opts: { answers?: boolean; stored?: StoredRemoteSecret; tools?: ToolDef[]; saveFails?: boolean; observer?: McpObserver } = {}) {
   const client = new FakeClient()
   let answers = opts.answers ?? true
   let stored = opts.stored
@@ -157,7 +158,7 @@ function setup(opts: { answers?: boolean; stored?: StoredRemoteSecret; tools?: T
   const tools: ToolDef[] = opts.tools ?? [
     { name: 'echo', title: 'Echo', description: '', inputSchema: { type: 'object' }, run: async (a) => ({ content: [{ type: 'text', text: String(a.text) }] }) }
   ]
-  const protocol = new McpProtocol({ name: 'plenum', title: 'Plenum', version: '1', instructions: '' }, tools)
+  const protocol = new McpProtocol({ name: 'plenum', title: 'Plenum', version: '1', instructions: '' }, tools, undefined, opts.observer)
   const remote = new RemoteMcp({
     siteUrl: 'https://example.convex.site',
     protocol,
@@ -207,6 +208,22 @@ test('Gerät: übernimmt den Aufruf, führt ihn aus und schreibt die Antwort zur
   assert.equal(finish[0].args.callId, 'call-1')
   assert.equal(finish[0].args.deviceId, 'dev-1')
   await remote.stop()
+})
+
+test('Nutzungsdaten: Aufrufe über den Plenum-Server tragen mcp_remote, lokale nicht', async () => {
+  const calls: Parameters<NonNullable<McpObserver['toolCall']>>[0][] = []
+  const { client, remote, conn } = setup({ observer: { toolCall: (c) => calls.push(c) } })
+  // Der Client kann remote nicht selbst setzen: Es zählt nur, dass der Aufruf über den Server kam
+  client.answers['mcpRelay:claim'] = () => ({ body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'echo', arguments: { text: 'x' } } }), client: { sessionId: 's' } })
+  remote.attach(conn)
+  client.push('mcpRelay:config', { enabled: true, secretId: 'x' })
+  client.push('mcpRelay:pending', ['call-1'])
+  await tick()
+  await remote.stop()
+  assert.equal(calls.length, 1)
+  const server = { name: 'plenum', version: '1' }
+  assert.equal(toolCallEvent(server, calls[0]).props.mcp_remote, true)
+  assert.equal('mcp_remote' in toolCallEvent(server, { ...calls[0], client: { sessionId: 's' } }).props, false)
 })
 
 test('Gerät: Aufruf, den ein anderes Gerät übernommen hat, bleibt liegen', async () => {
