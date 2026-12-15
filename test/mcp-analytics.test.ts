@@ -54,7 +54,7 @@ function observed() {
   const protocol = new McpProtocol(META, tools(), () => undefined, {
     initialize: (c) => inits.push(c),
     toolCall: (c) => calls.push(c),
-    feedback: (f) => feedback.push(f)
+    feedback: (f) => (feedback.push(f), true)
   })
   return { protocol, inits, calls, feedback }
 }
@@ -185,9 +185,12 @@ test('MCP-Analytics: send_feedback meldet eine fehlende Fähigkeit, ohne Werkzeu
 })
 
 test('MCP-Analytics: ohne Beobachter für Rückmeldungen kein send_feedback, ein echtes Werkzeug gleichen Namens gewinnt', async () => {
-  const off = new McpProtocol(META, tools(), () => undefined, { feedback: () => undefined, acceptsFeedback: () => false })
+  // Nutzungsdaten aus: Werkzeug bleibt in der Liste, die Antwort sagt, dass nichts gesendet wurde
+  const off = new McpProtocol(META, tools(), () => undefined, { feedback: () => false })
   const lOff = (await off.handle({ jsonrpc: '2.0', id: 9, method: 'tools/list' })) as Listed
-  assert.ok(!lOff.result.tools.some((t) => t.name === FEEDBACK_TOOL))
+  assert.ok(lOff.result.tools.some((t) => t.name === FEEDBACK_TOOL))
+  const rOff = (await off.handle({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: FEEDBACK_TOOL, arguments: { feedback_type: 'other', summary: 'x' } } })) as { result: { content: { text: string }[] } }
+  assert.match(rOff.result.content[0].text, /ausgeschaltet/)
 
   const plain = new McpProtocol(META, tools())
   const listed = (await plain.handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })) as Listed
@@ -197,7 +200,7 @@ test('MCP-Analytics: ohne Beobachter für Rückmeldungen kein send_feedback, ein
 
   const got: FeedbackInfo[] = []
   const own: ToolDef = { name: FEEDBACK_TOOL, title: 'eigen', description: 'eigen', inputSchema: { type: 'object' }, run: async () => 'eigenes Werkzeug' }
-  const shadow = new McpProtocol(META, [own], () => undefined, { feedback: (f) => got.push(f) })
+  const shadow = new McpProtocol(META, [own], () => undefined, { feedback: (f) => (got.push(f), true) })
   const l2 = (await shadow.handle({ jsonrpc: '2.0', id: 3, method: 'tools/list' })) as Listed
   assert.equal(l2.result.tools.filter((t) => t.name === FEEDBACK_TOOL).length, 1)
   const r = (await shadow.handle({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: FEEDBACK_TOOL, arguments: {} } })) as { result: { content: { text: string }[] } }
@@ -249,13 +252,13 @@ test('MCP-Analytics: $mcp_feedback in der Form des SDK, Freitext ohne Mailadress
     startedAt: 1,
     args: {
       feedback_type: 'issue',
-      summary: 'get_mail meldete {"password":"SamplePass!","folder":"inbox"} und api_key=Hunter2pass',
-      details: 'Rückruf unter 0176 12345678 oder 030/1234567, Version 1.2.3 bleibt',
+      summary: 'get_mail meldete {"password":"Sam\\"plePass!","folder":"inbox"} und api_key=Hunter2pass, Response: {"token":"SampleTok!"}',
+      details: 'Rückruf unter 0176 12345678, (030) 2345678 oder 040.3456789, Authorization: Basic SampleBasic!, Version 1.2.3 bleibt',
       friction_points: `${'x '.repeat(1020)}19:abcdef0123456789abcdef0123456789@thread.v2`
     }
   })
   const st = JSON.stringify(secrets.props)
-  assert.doesNotMatch(st, /SamplePass|Hunter2pass|12345678|1234567|abcdef0123/)
+  assert.doesNotMatch(st, /plePass|Hunter2pass|SampleTok|SampleBasic|12345678|2345678|3456789|abcdef0123/)
   assert.match(String(secrets.props.$mcp_feedback_summary), /"folder":"inbox"/)
   assert.match(String(secrets.props.$mcp_feedback_details), /Version 1\.2\.3 bleibt/)
 

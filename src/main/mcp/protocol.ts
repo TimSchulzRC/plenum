@@ -67,9 +67,9 @@ export interface FeedbackInfo {
 export interface McpObserver {
   initialize?(client: McpClient): void
   toolCall?(call: ToolCallInfo): void
-  feedback?(report: FeedbackInfo): void
-  // false: Rückmeldungen gingen gerade nirgends hin (Nutzungsdaten aus), send_feedback fehlt dann
-  acceptsFeedback?(): boolean
+  // false: nicht gesendet, weil Nutzungsdaten gerade aus sind. Die Werkzeugliste bleibt trotzdem gleich,
+  // Clients merken sich die Liste und bekommen keine Benachrichtigung über Änderungen.
+  feedback?(report: FeedbackInfo): boolean
 }
 
 // Rückmeldung des Agenten an die Entwickler, für „Missing capabilities“ in PostHog MCP Analytics. Name, Typen
@@ -113,6 +113,7 @@ const FEEDBACK_TOOL_DEF = {
   }
 }
 
+const FEEDBACK_OFF = 'Rückmeldungen sind in dieser Installation ausgeschaltet (Einstellungen › Datenschutz), nichts wurde gesendet. Mach mit den vorhandenen Werkzeugen weiter.'
 const FEEDBACK_REPLY = 'Deine Rückmeldung ist für die Entwickler von Plenum gespeichert. Weitere Werkzeuge gibt es nicht, mach mit den vorhandenen weiter.'
 
 // Clients, die sich mit einer Session-ID gemeldet haben. Begrenzt, ältere fallen raus.
@@ -176,12 +177,7 @@ export class McpProtocol {
 
   // send_feedback, solange der Beobachter Rückmeldungen annimmt und kein echtes Werkzeug so heißt
   private get feedbackOn(): boolean {
-    if (!this.observer?.feedback || this.tools.some((t) => t.name === FEEDBACK_TOOL)) return false
-    try {
-      return this.observer.acceptsFeedback?.() ?? true
-    } catch {
-      return false
-    }
+    return !!this.observer?.feedback && !this.tools.some((t) => t.name === FEEDBACK_TOOL)
   }
 
   private observe(fn: (o: McpObserver) => void): void {
@@ -274,8 +270,9 @@ export class McpProtocol {
         // Rückmeldung statt Werkzeugaufruf: eigenes Ereignis, kein $mcp_tool_call
         if (name === FEEDBACK_TOOL && this.feedbackOn) {
           const startedAt = Date.now()
-          this.observe((o) => o.feedback?.({ client: this.client(req, params), args, startedAt }))
-          return { content: [{ type: 'text', text: FEEDBACK_REPLY }] }
+          let sent = false
+          this.observe((o) => (sent = o.feedback?.({ client: this.client(req, params), args, startedAt }) === true))
+          return { content: [{ type: 'text', text: sent ? FEEDBACK_REPLY : FEEDBACK_OFF }] }
         }
         const tool = this.tools.find((t) => t.name === name)
         if (!tool) throw new RpcError(-32602, `Unbekanntes Werkzeug: ${name}`)

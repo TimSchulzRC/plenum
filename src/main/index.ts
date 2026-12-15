@@ -956,8 +956,14 @@ function mcpObserver(name: string): McpObserver {
   return {
     initialize: (client) => send(initializeEvent(server, client)),
     toolCall: (call) => send(toolCallEvent(server, call)),
-    feedback: (report) => send(feedbackEvent(server, report)),
-    acceptsFeedback: () => analytics.sending
+    // send_feedback nur in Builds mit PostHog-Schlüssel. Ist der Schalter aus, antwortet das Werkzeug entsprechend.
+    feedback: analytics.available
+      ? (report) => {
+          if (!analytics.sending) return false
+          send(feedbackEvent(server, report))
+          return true
+        }
+      : undefined
   }
 }
 

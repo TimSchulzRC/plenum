@@ -7,7 +7,7 @@
 // Der Agent schreibt die Rückmeldung selbst für die Entwickler, ihr Text geht durch PostHogs PII-Filter.
 import { createHash, randomUUID } from 'node:crypto'
 import { sanitizeFreeText, shouldRedactKey } from '@posthog/core'
-import { scrubText, type AnalyticsProps } from '@shared/analytics'
+import type { AnalyticsProps } from '@shared/analytics'
 import { FEEDBACK_TOOL, type FeedbackInfo, type McpClient, type ToolCallInfo } from './protocol'
 
 export interface McpServerInfo {
@@ -68,25 +68,28 @@ export function toolCallEvent(server: McpServerInfo, call: ToolCallInfo): McpEve
 const FEEDBACK_TYPES = ['missing_capability', 'issue', 'praise', 'other']
 const SENTIMENTS = ['positive', 'neutral', 'negative', 'mixed']
 
-// Zugangsdaten, die PostHogs PII-Filter nicht kennt: Werte unter Schlüsseln wie password, token oder api_key
-// (JSON, key=value, key: value) und lange Wörter aus Buchstaben und Ziffern wie Schlüssel oder IDs.
-// Werkzeugnamen wie list_drive_folder haben keine Ziffern und bleiben.
+// Zugangsdaten, die PostHogs PII-Filter nicht kennt: Werte unter Schlüsseln wie password, token oder
+// authorization (JSON, key=value, key: value, auch mit Bearer/Basic davor) und lange Wörter aus Buchstaben
+// und Ziffern wie Schlüssel oder IDs. Ein Wert beginnt nie mit { oder [, sonst verschluckte ein harmloser
+// Schlüssel ein ganzes JSON-Objekt. Werkzeugnamen wie list_drive_folder haben keine Ziffern und bleiben.
+const KEY_VALUE = /(?<![\w-])("?)([\w-]{1,64})\1(\s*[:=]\s*)((?:(?:Bearer|Basic|Token|Digest)\s+)?(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;{}[\]"']+))/gi
 function redactKeys(text: string): string {
   return text
-    .replace(/("?)([\w-]+)\1(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}]+)/g, (m, q, key, sep) => (shouldRedactKey(key) ? `${q}${key}${q}${sep}"[redacted]"` : m))
+    .replace(KEY_VALUE, (m, q, key, sep) => (shouldRedactKey(key) ? `${q}${key}${q}${sep}"[redacted]"` : m))
     .replace(/[\w+/=.-]{20,}/g, (w) => (/\d/.test(w) && /[a-z]/i.test(w) ? '[redacted]' : w))
 }
 
-// Telefonnummern im Inlandsformat (0176 12345678, 030/1234567), die PostHogs Filter nur mit Landesvorwahl erkennt
-const DOMESTIC_PHONE = /(?<![\w.+])0\d{2,5}(?:[ /-]?\d){5,}/g
+// Telefonnummern ohne Landesvorwahl (0176 12345678, 030/1234567, (030) 1234567, 030.1234567), die PostHogs
+// Filter nur mit Landesvorwahl erkennt
+const DOMESTIC_PHONE = /(?<![\w.+])(?:\(0\d{2,5}\)|0\d{2,5})(?:[ ./-]?\d){5,}/g
 
 // Wie im SDK @posthog/mcp: Zugangsdaten, Mailadressen, Telefon- und Kartennummern, IP-Adressen und
-// URL-Parameter raus, dazu Plenums scrubText (Teams-IDs, GUIDs, Pfade). Erst bereinigen, dann auf 2048
-// Zeichen (Werkzeugname 256) kürzen, damit kein halber Treffer übrig bleibt.
+// URL-Parameter raus, dann auf 2048 Zeichen (Werkzeugname 256) gekürzt. Teams-IDs und GUIDs fängt redactKeys
+// schon vor dem Kürzen. Plenums scrubText läuft danach beim Senden über jede Eigenschaft (sanitizeProps).
 function freeText(v: unknown, max = 2048): string | undefined {
   if (typeof v !== 'string' || !v.trim()) return undefined
-  // Riesige Eingaben vorher kappen, die Filter laufen über den ganzen Text
-  const clean = scrubText(sanitizeFreeText(v.slice(0, 16 * max), { maxStringLength: Number.MAX_SAFE_INTEGER, truncationSuffix: '...', redactSecrets: redactKeys }), Number.MAX_SAFE_INTEGER).replace(DOMESTIC_PHONE, '[redacted]')
+  // Längere Eingaben vorher kappen: Die Filter laufen synchron im Hauptprozess über den ganzen Text
+  const clean = sanitizeFreeText(v.slice(0, 2 * max), { maxStringLength: Number.MAX_SAFE_INTEGER, truncationSuffix: '...', redactSecrets: redactKeys }).replace(DOMESTIC_PHONE, '[redacted]')
   return clean.length > max ? `${clean.slice(0, max)}...` : clean
 }
 
