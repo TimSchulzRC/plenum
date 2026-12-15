@@ -52,6 +52,8 @@ export interface McpAccount {
   name(mri: string): string | undefined
   // Bekannte Person zur MRI (Name, Mailadresse), ohne Abruf
   person?(mri: string): Person | undefined
+  // Profil zur MRI, wenn nötig aus dem Verzeichnis
+  profile?(mri: string): Promise<Person | undefined>
   // Neueste zuerst oder in beliebiger Reihenfolge; older ist die Adresse der älteren Seite
   messages(conversationId: string, pageSize: number, older?: string): Promise<Page<Message>>
   callLog(pageSize: number, older?: string): Promise<Page<CallLogEntry>>
@@ -820,15 +822,14 @@ function formatNote(n: CallNoteInfo, account: McpAccount | undefined): Record<st
 }
 
 // Chat mit der Gegenseite (1:1) oder Chat der Besprechung, dessen letzte Nachricht nach after kam. Nur aus der
-// Chatliste, ohne Abruf. Zeigt dem Agenten, dass eine Aufgabe aus dem Anruf überholt sein kann.
-// lastMessage ist auch ein Anrufereignis, lastActivity zählt nur echte Nachrichten (sonst gilt die Anlage des
-// Chats). Nur wenn beide übereinstimmen, ist die letzte Nachricht eine echte.
+// Chatliste, ohne Abruf. Zeigt dem Agenten, dass eine Aufgabe aus dem Anruf überholt sein kann. Ein Anruf- oder
+// Systemereignis zählt nicht. Verdeckt es eine echte Nachricht, fehlt der Hinweis, get_person_timeline liest sie.
 function laterChat(a: McpAccount, after: number, ref: { peerMri?: string; conversationId?: string }): Record<string, unknown> | undefined {
   const conv = ref.conversationId ? baseId(ref.conversationId) : undefined
   const c = a
     .chats()
     .filter((x) => !x.hidden && ((!!conv && x.id === conv) || (!!ref.peerMri && x.kind === 'oneOnOne' && x.members.includes(ref.peerMri))))
-    .filter((x) => !!x.lastMessage && x.lastMessage.time > after && Math.abs(x.lastMessage.time - x.lastActivity) < 1000)
+    .filter((x) => !!x.lastMessage && !x.lastMessage.event && x.lastMessage.time > after)
     .sort((x, y) => y.lastMessage!.time - x.lastMessage!.time)[0]
   const last = c?.lastMessage
   if (!c || !last) return undefined
@@ -887,9 +888,9 @@ function isWho(w: Who, p: { mri?: string; name?: string; email?: string }): bool
 
 const addressOf = (p: Person | undefined): string | undefined => [p?.email, p?.upn].find((x) => x?.includes('@'))?.toLowerCase()
 
-function memberOf(a: McpAccount, c: ChatSummary, mri: string): Known {
+function memberOf(a: McpAccount, c: ChatSummary | undefined, mri: string): Known {
   const p = a.person?.(mri)
-  return { mri, name: c.memberNames?.[mri] || (p && p.displayName !== mri ? p.displayName : undefined) || a.name(mri), email: addressOf(p) }
+  return { mri, name: c?.memberNames?.[mri] || (p && p.displayName !== mri ? p.displayName : undefined) || a.name(mri), email: addressOf(p) }
 }
 
 // Personen aus den Chats der Konten, ohne Abruf
@@ -916,6 +917,16 @@ async function resolveWho(accounts: McpAccount[], query: string): Promise<{ who:
   if (!hits.length && isId) {
     const p = accounts.map((a) => a.person?.(q)).find(Boolean)
     if (p) hits = [{ mri: q, name: p.displayName !== q ? p.displayName : undefined, email: addressOf(p) }]
+  }
+  // Ohne Adresse fehlen Mails und Termine: Profil nachladen (ids aus dem Verzeichnis stehen noch nicht im Speicher)
+  if (isId && !hits.some((k) => k.email)) {
+    for (const a of accounts) {
+      const p = await a.profile?.(q).catch(() => undefined)
+      const address = addressOf(p)
+      if (!p || !address) continue
+      hits = [...hits, { mri: q, name: p.displayName !== q ? p.displayName : undefined, email: address }]
+      break
+    }
   }
   if (!hits.length && !isId) {
     for (const a of accounts) {
@@ -986,7 +997,9 @@ async function whoChats(
   const lists = await pool(chosen, 4, async ({ a, c }): Promise<Entry[]> => {
     const title = titleOf(a, c.id).title || c.title
     const keep = (m: Message) =>
-      (m.kind === 'text' || m.kind === 'card') && (until === undefined || m.time < until) && (c.kind === 'oneOnOne' || m.isMine || isWho(who, { mri: m.from, name: m.fromName || a.name(m.from) }))
+      (m.kind === 'text' || m.kind === 'card') &&
+      (until === undefined || m.time < until) &&
+      (c.kind === 'oneOnOne' || m.isMine || isWho(who, { ...memberOf(a, c, m.from), name: m.fromName || memberOf(a, c, m.from).name }))
     const out: Entry[] = []
     try {
       // Seitenweise bis since, gefiltert beim Lesen: In vollen Gruppenchats liegen ihre Nachrichten oft weit hinten
@@ -1677,7 +1690,8 @@ export function createTools(deps: ToolDeps): ToolDef[] {
           until,
           limit: 50,
           keep: (e, a) =>
-            isWho(who, { mri: e.peerMri, name: e.peerName || (e.peerMri ? a.name(e.peerMri) : undefined) }) || (e.participants ?? []).some((m) => isWho(who, { mri: m, name: a.name(m) }))
+            (!!e.peerMri ? isWho(who, { ...memberOf(a, undefined, e.peerMri), name: e.peerName || a.name(e.peerMri) }) : hasWords(e.peerName, who.words)) ||
+            (e.participants ?? []).some((m) => isWho(who, memberOf(a, undefined, m)))
         }).then((r): Entry[] => {
           searched.calls = r.errors.length < ready.length
           for (const x of r.errors) errors.push(`Anrufe ${x}`)
@@ -1697,7 +1711,12 @@ export function createTools(deps: ToolDeps): ToolDef[] {
           return store
             .list()
             .filter((n) => n.start >= since && (until === undefined || n.start < until) && (!ids || ids.has(n.accountId)))
-            .filter((n) => (!!n.peerMri && who.mris.has(n.peerMri)) || n.participants.some((p) => hasWords(p, who.words)))
+            // 1:1-Anruf: Die Gegenseite entscheidet, Teilnehmernamen nur ohne sie (Gruppen, Besprechungen)
+            .filter((n) => {
+              const a = accounts.find((x) => x.id === n.accountId)
+              if (n.kind === 'call' && n.peerMri) return isWho(who, { ...(a ? memberOf(a, undefined, n.peerMri) : { mri: n.peerMri }), name: n.participants[0] })
+              return (!!n.peerMri && who.mris.has(n.peerMri)) || n.participants.some((p) => hasWords(p, who.words))
+            })
             .map((n) => ({ t: n.start, out: { time: localIso(n.start), source: 'call_note', ...formatNote(n, accounts.find((a) => a.id === n.accountId)) } }))
         })()
 

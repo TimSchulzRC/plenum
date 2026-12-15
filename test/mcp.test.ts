@@ -928,7 +928,10 @@ interface TimelineExtra {
   chats?: ChatSummary[]
   messages?: Record<string, Message[]>
   calls?: CallLogEntry[]
+  notes?: CallNoteInfo[]
+  // people: im Speicher, profiles: erst über das Verzeichnis
   people?: Record<string, { displayName: string; email: string }>
+  profiles?: Record<string, { displayName: string; email: string }>
 }
 
 function timelineSetup(extra: TimelineExtra = {}) {
@@ -982,6 +985,10 @@ function timelineSetup(extra: TimelineExtra = {}) {
       const p = { '8:orgid:anna': { displayName: 'Anna Berg', email: 'anna@firma.de' }, ...extra.people }[mri]
       return p && { mri, ...p }
     },
+    profile: async (mri) => {
+      const p = { '8:orgid:anna': { displayName: 'Anna Berg', email: 'anna@firma.de' }, ...extra.people, ...extra.profiles }[mri]
+      return p && { mri, ...p }
+    },
     // Wie der Kalenderdienst: Termine, die den Zeitraum berühren
     calendar: async (start, end) =>
       [
@@ -1004,7 +1011,11 @@ function timelineSetup(extra: TimelineExtra = {}) {
     summary: { overview: 'Rückruf besprochen', points: [], decisions: [], tasks },
     lines: 12
   })
-  const notes = [note('n1', '8:orgid:anna', ['Anna Berg'], NOW - 6 * H, ['Tim ruft Anna morgen zurück']), note('n2', '8:orgid:bernd', ['Bernd Klein'], NOW - 5 * H, ['Bernd schickt das Angebot'])]
+  const notes = [
+    note('n1', '8:orgid:anna', ['Anna Berg'], NOW - 6 * H, ['Tim ruft Anna morgen zurück']),
+    note('n2', '8:orgid:bernd', ['Bernd Klein'], NOW - 5 * H, ['Bernd schickt das Angebot']),
+    ...(extra.notes ?? []).map((n) => note(n.id, n.peerMri!, n.participants, n.start, n.summary?.tasks ?? []))
+  ]
   const tools = createTools({ accounts: () => [account], saveFile: async (n) => n, now: () => NOW, callNotes: () => ({ list: () => notes, get: () => null }) })
   const protocol = new McpProtocol({ name: 'plenum', title: 'Plenum', version: '0.1.0', instructions: 'x' }, tools)
   const call = async (name: string, args: Record<string, unknown> = {}) =>
@@ -1084,7 +1095,7 @@ test('get_person_timeline liest den 1:1-Chat auch, wenn der Anruf seine Aktivit�
         kind: 'oneOnOne',
         members: [carla],
         memberNames: { [carla]: 'Carla Weiss' },
-        lastMessage: { id: 'e', from: carla, fromName: 'Carla Weiss', text: '', time: NOW - 2 * H, isMine: false }
+        lastMessage: { id: 'e', from: carla, fromName: 'Carla Weiss', text: '', time: NOW - 2 * H, isMine: false, event: true }
       })
     ],
     messages: { '19:carla_tim@unq.gbl.spaces': [msg(2, carla, '', { ...from, kind: 'call', type: 'Event/Call' }), msg(3, carla, 'Kurze Frage zum Angebot', from)] },
@@ -1103,20 +1114,41 @@ test('get_person_timeline liest den 1:1-Chat auch, wenn der Anruf seine Aktivit�
   assert.equal(calls.calls.find((c: { peer_id: string }) => c.peer_id === carla).later_chat, undefined)
 })
 
-test('get_person_timeline trennt Namensvettern mit eigener Adresse', async () => {
+test('get_person_timeline: Namensvettern mit eigener Adresse bleiben getrennt, dieselbe Adresse ist dieselbe Person', async () => {
   const other = '8:orgid:anna-andere'
-  const { call, json } = timelineSetup({
-    chats: [chat('19:andere@unq.gbl.spaces', 'Anna Berg (Andere)', 2, { kind: 'oneOnOne', members: [other], memberNames: { [other]: 'Anna Berg' } })],
-    messages: { '19:andere@unq.gbl.spaces': [msg(2, other, 'Andere Anna', { fromName: 'Anna Berg' })] },
-    people: { [other]: { displayName: 'Anna Berg', email: 'a.berg@andere.de' } }
+  // Anna als Gast in einem anderen Mandanten: eigene id, gleiche Adresse
+  const guest = '8:orgid:anna-gast'
+  const { call, json, queries } = timelineSetup({
+    chats: [
+      chat('19:andere@unq.gbl.spaces', 'Anna Berg (Andere)', 2, { kind: 'oneOnOne', members: [other], memberNames: { [other]: 'Anna Berg' } }),
+      chat('19:gast@thread.v2', 'Gastchat', 2, { members: [guest, '8:orgid:bernd'] })
+    ],
+    messages: {
+      '19:andere@unq.gbl.spaces': [msg(2, other, 'Andere Anna', { fromName: 'Anna Berg' })],
+      '19:gast@thread.v2': [msg(2, guest, 'Anna als Gast', { fromName: 'Anna Berg' }), msg(2.5, '8:orgid:bernd', 'Bernd als Gast')]
+    },
+    notes: [{ ...({} as CallNoteInfo), id: 'n3', peerMri: other, participants: ['Anna Berg'], start: NOW - 3 * H, summary: { overview: '', points: [], decisions: [], tasks: ['Andere Aufgabe'] } }],
+    people: { [other]: { displayName: 'Anna Berg', email: 'a.berg@andere.de' }, [guest]: { displayName: 'Anna Berg', email: 'anna@firma.de' } },
+    profiles: { '8:orgid:dora': { displayName: 'Dora Lang', email: 'dora@firma.de' } }
   })
   const texts = (r: { timeline: { text?: string }[] }) => r.timeline.map((e) => e.text).filter(Boolean)
   const byId = await json('get_person_timeline', { person: '8:orgid:anna' })
   assert.ok(!texts(byId).includes('Andere Anna'))
   assert.ok(!byId.searched.chats.includes('Anna Berg (Andere)'))
+  assert.ok(texts(byId).includes('Anna als Gast'))
+  assert.ok(!texts(byId).includes('Bernd als Gast'))
+  assert.deepEqual(
+    byId.timeline.filter((e: { source: string }) => e.source === 'call_note').map((e: { note_id: string }) => e.note_id),
+    ['n1']
+  )
   const byMail = await json('get_person_timeline', { person: 'a.berg@andere.de' })
   assert.deepEqual(texts(byMail), ['Andere Anna'])
   const byName = await call('get_person_timeline', { person: 'Anna Berg' })
   assert.equal(byName.isError, true)
   assert.match(byName.content[0].text!, /Anna Berg <anna@firma\.de>.*Anna Berg <a\.berg@andere\.de>/)
+
+  // id aus dem Verzeichnis, Profil noch nicht im Speicher: Die Adresse kommt nachgeladen
+  const dora = await json('get_person_timeline', { person: '8:orgid:dora' })
+  assert.equal(dora.person.name, 'Dora Lang')
+  assert.equal(queries.at(-1)?.search, 'participants:dora@firma.de')
 })

@@ -681,7 +681,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
               fromName: last.imDisplayName || '',
               text: previewText(last),
               time: lastTime,
-              isMine: last.from === myMri || !!c.isLastMessageFromMe
+              isMine: last.from === myMri || !!c.isLastMessageFromMe,
+              event: !countsForSort(last.messageType) || undefined
             }
           : prev?.lastMessage,
         lastActivity: sortTime,
@@ -792,7 +793,15 @@ export class AccountService extends EventEmitter<AccountEvents> {
     const time = hasMsg ? toMs(lm.originalarrivaltime || lm.composetime) : 0
     const horizon = parseHorizon(conv.properties?.consumptionhorizon)
     const lastMessage: MessagePreview | undefined = hasMsg
-      ? { id: String(lm.id), from, fromName: lm.imdisplayname || this.people.get(from)?.displayName || '', text: previewText(lm), time, isMine: from === myMri }
+      ? {
+          id: String(lm.id),
+          from,
+          fromName: lm.imdisplayname || this.people.get(from)?.displayName || '',
+          text: previewText(lm),
+          time,
+          isMine: from === myMri,
+          event: !countsForSort(lm.messagetype) || undefined
+        }
       : prev?.lastMessage
     const lastId = lastMessage ? Number(lastMessage.id) : 0
     const unread = !!lastMessage && !lastMessage.isMine && (horizon ? lastId > horizon : (prev?.unread ?? false)) && !/^ThreadActivity/.test(lm?.messagetype || '')

@@ -103,6 +103,8 @@ export interface MessagePreview {
   text: string
   time: number
   isMine: boolean
+  // Anruf- oder Systemereignis statt einer Nachricht
+  event?: boolean
 }
 
 export interface ChatSummary {
