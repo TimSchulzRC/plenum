@@ -8,7 +8,7 @@ import { createTools, decodeCursor, encodeCursor, imageUrls, localIso as localIs
 import { McpProtocol } from '../src/main/mcp/protocol.ts'
 import { McpServer } from '../src/main/mcp/server.ts'
 import { mcpCommand, mcpJsonConfig, mcpTomlConfig } from '../src/shared/mcp.ts'
-import type { AccountInfo, CallLogEntry, ChatSummary, DriveEntry, MailFolder, Message, OutOfOffice, Team } from '../src/shared/types.ts'
+import type { AccountInfo, CalendarEvent, CallLogEntry, CallNoteInfo, ChatSummary, DriveEntry, MailFolder, Message, OutOfOffice, Team } from '../src/shared/types.ts'
 import type { MailQuery } from '../src/main/engine/mail.ts'
 
 process.env.TZ = 'Europe/Berlin'
@@ -118,10 +118,12 @@ function fakeAccount(o: FakeOpts, log: string[] = [], queries: MailQuery[] = [])
       if (o.rejectKqlRange && q.search && (q.since || q.until)) throw Object.assign(new Error('BadRequest'), { status: 400 })
       const words = (q.search ?? '').toLowerCase().split(' ').filter(Boolean)
       const folder = q.folder && (o.folders?.find((f) => f.kind === q.folder)?.id ?? q.folder)
+      // participants: wie bei Exchange Absender und Empfänger
+      const people = (m: McpMail) => [m.from, ...m.to, ...m.cc].map((x) => `${x?.name ?? ''} ${x?.address ?? ''}`).join(' ').toLowerCase()
       const list = (o.mails ?? [])
         .filter((m) => !folder || m.folderId === folder)
         .filter((m) => q.search || ((!q.since || m.received >= q.since) && (!q.until || m.received < q.until) && (!q.unreadOnly || !m.isRead)))
-        .filter((m) => words.every((w) => `${m.subject} ${m.from?.address}`.toLowerCase().includes(w)))
+        .filter((m) => words.every((w) => (w.startsWith('participants:') ? people(m).includes(w.slice(13)) : `${m.subject} ${m.from?.address}`.toLowerCase().includes(w))))
         .sort((a, b) => b.received - a.received)
       const skip = next ? Number(new URL(next).searchParams.get('skip')) : 0
       const more = skip + q.top < list.length
@@ -286,6 +288,7 @@ test('Werkzeuge: alle lesen nur, außer der Abwesenheit', async () => {
     'get_activity',
     'get_calendar',
     'search_people',
+    'get_person_timeline',
     'list_mail_folders',
     'list_mail',
     'search_mail',
@@ -916,4 +919,132 @@ test('read_file: Datei aus OneDrive per drive_id, Word als PDF', async () => {
     assert.equal(bad.isError, true)
   }
   cleanup()
+})
+
+// ---------- Verlauf mit einer Person ----------
+
+// Laut Mitschrift soll Tim Anna zurückrufen. Danach schreibt Anna im Chat, dass sich das erledigt hat.
+function timelineSetup() {
+  const queries: MailQuery[] = []
+  const done = 'Hat sich erledigt, du musst nicht mehr zurückrufen'
+  const base = fakeAccount(
+    {
+      id: 'a1',
+      upn: 'tim@firma.de',
+      chats: [
+        chat('19:anna_tim@unq.gbl.spaces', 'Anna Berg', 1, {
+          kind: 'oneOnOne',
+          members: ['8:orgid:anna'],
+          lastMessage: { id: '1', from: '8:orgid:anna', fromName: 'Anna Berg', text: done, time: NOW - H, isMine: false }
+        }),
+        chat('19:bernd_tim@unq.gbl.spaces', 'Bernd Klein', 1, { kind: 'oneOnOne', members: ['8:orgid:bernd'] }),
+        chat('19:projekt@thread.v2', 'Projekt Nord', 3),
+        chat('19:einkauf@thread.v2', 'Einkauf', 48, { members: ['8:orgid:anna2'], memberNames: { '8:orgid:anna2': 'Anna Schmidt' } }),
+        chat('19:termin@thread.v2', 'Abstimmung', 200, { kind: 'meeting', members: ['8:orgid:anna'] })
+      ],
+      messages: {
+        '19:anna_tim@unq.gbl.spaces': [msg(1, '8:orgid:anna', done), msg(31 * 24, '8:orgid:anna', 'Vor einem Monat')],
+        '19:bernd_tim@unq.gbl.spaces': [msg(1, '8:orgid:bernd', 'Nur Bernd')],
+        '19:projekt@thread.v2': [msg(3, '8:orgid:me', 'Ich melde mich bei Anna'), msg(4, '8:orgid:anna', 'Anna im Gruppenchat'), msg(5, '8:orgid:bernd', 'Bernd im Gruppenchat')]
+      },
+      calls: [
+        { id: 'c1', time: NOW - 6 * H, direction: 'incoming', state: 'accepted', connectedAt: NOW - 6 * H, endedAt: NOW - 6 * H + 600_000, durationSec: 600, peerMri: '8:orgid:anna' },
+        { id: 'c2', time: NOW - 5 * H, direction: 'outgoing', state: 'missed', peerMri: '8:orgid:bernd' }
+      ],
+      folders: [{ id: 'f-inbox', name: 'Posteingang', kind: 'inbox', unread: 0, total: 2 }],
+      mails: [mail('m-anna', 2, { subject: 'Angebot', from: { name: 'Anna Berg', address: 'anna@firma.de' } }), mail('m-kim', 2.5, { subject: 'Lieferung' })]
+    },
+    [],
+    queries
+  )
+  const event = (id: string, start: number, extra: Partial<CalendarEvent>): CalendarEvent => ({ id, subject: id, start, end: start + H, isAllDay: false, isOnlineMeeting: true, ...extra })
+  const account: McpAccount = {
+    ...base,
+    person: (mri) => (mri === '8:orgid:anna' ? { mri, displayName: 'Anna Berg', email: 'anna@firma.de' } : undefined),
+    // Wie der Kalenderdienst: Termine, die den Zeitraum berühren
+    calendar: async (start, end) =>
+      [
+        event('Planung', NOW + 24 * H, { attendees: [{ name: 'Anna Berg', email: 'anna@firma.de', type: 'required', response: 'accepted' }] }),
+        // Ohne Teilnehmerliste (mt-v2.1): Anna steht im Chat der Besprechung
+        event('Abstimmung', NOW - 200 * H, { threadId: '19:termin@thread.v2' }),
+        event('Mit Bernd', NOW + 2 * H, { organizer: 'Bernd Klein' })
+      ].filter((e) => e.end > start && e.start < end)
+  }
+  const note = (id: string, peerMri: string, participants: string[], start: number, tasks: string[]): CallNoteInfo => ({
+    id,
+    accountId: 'a1',
+    kind: 'call',
+    title: participants[0],
+    peerMri,
+    start,
+    end: start + 600_000,
+    participants,
+    status: 'done',
+    summary: { overview: 'Rückruf besprochen', points: [], decisions: [], tasks },
+    lines: 12
+  })
+  const notes = [note('n1', '8:orgid:anna', ['Anna Berg'], NOW - 6 * H, ['Tim ruft Anna morgen zurück']), note('n2', '8:orgid:bernd', ['Bernd Klein'], NOW - 5 * H, ['Bernd schickt das Angebot'])]
+  const tools = createTools({ accounts: () => [account], saveFile: async (n) => n, now: () => NOW, callNotes: () => ({ list: () => notes, get: () => null }) })
+  const protocol = new McpProtocol({ name: 'plenum', title: 'Plenum', version: '0.1.0', instructions: 'x' }, tools)
+  const call = async (name: string, args: Record<string, unknown> = {}) =>
+    ((await protocol.handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })) as { result: { content: { text?: string }[]; isError?: boolean } }).result
+  const json = async (name: string, args: Record<string, unknown> = {}) => {
+    const r = await call(name, args)
+    assert.ok(!r.isError, r.content[0].text)
+    return JSON.parse(r.content[0].text!)
+  }
+  return { call, json, queries, done }
+}
+
+test('get_person_timeline: Chats, Mails, Anrufe, Mitschriften und Termine mit einer Person, das Neueste unten', async () => {
+  const { json, queries, done } = timelineSetup()
+  const r = await json('get_person_timeline', { person: 'Anna Berg' })
+  assert.deepEqual(r.person, { name: 'Anna Berg', emails: ['anna@firma.de'], ids: ['8:orgid:anna'] })
+  const rows = r.timeline.map((e: Record<string, unknown>) => [e.source, e.text ?? e.subject ?? e.title ?? e.direction])
+  assert.deepEqual(rows, [
+    ['meeting', 'Abstimmung'],
+    ['call', 'incoming'],
+    ['call_note', 'Anna Berg'],
+    ['chat', 'Anna im Gruppenchat'],
+    ['chat', 'Ich melde mich bei Anna'],
+    ['mail', 'Angebot'],
+    ['chat', done],
+    ['meeting', 'Planung']
+  ])
+  // Die Aufgabe aus der Mitschrift steht vor der Nachricht, die sie erledigt
+  assert.deepEqual(r.timeline[2].summary.tasks, ['Tim ruft Anna morgen zurück'])
+  assert.equal(r.timeline[6].conversation_id, '19:anna_tim@unq.gbl.spaces')
+  assert.equal(r.timeline.at(-1).upcoming, true)
+  assert.deepEqual(r.searched.chats, ['Anna Berg', 'Projekt Nord', 'Abstimmung'])
+  assert.equal(r.searched.mail, true)
+  assert.equal(r.searched.call_notes, true)
+  assert.equal(queries.at(-1)?.search, 'participants:anna@firma.de')
+  assert.equal(r.warnings, undefined)
+
+  // Ab dem Ende des Anrufs, und nur die neuesten Einträge
+  const after = await json('get_person_timeline', { person: '8:orgid:anna', since: new Date(NOW - 5 * H).toISOString(), limit: 2 })
+  assert.deepEqual(after.timeline.map((e: { source: string }) => e.source), ['chat', 'meeting'])
+  assert.equal(after.older_omitted, 3)
+})
+
+test('get_person_timeline: mehrdeutiger Name, unbekannte Person nur über den Namen', async () => {
+  const { call, json, queries } = timelineSetup()
+  const both = await call('get_person_timeline', { person: 'Anna' })
+  assert.equal(both.isError, true)
+  assert.match(both.content[0].text!, /passt auf mehrere Personen: .*Anna Berg <anna@firma\.de> \(id 8:orgid:anna\).*Anna Schmidt/)
+
+  const kim = await json('get_person_timeline', { person: 'Kim Fabrik' })
+  assert.match(kim.warnings[0], /nur nach dem Namen/)
+  assert.equal(queries.at(-1)?.search, 'participants:kim participants:fabrik')
+  assert.deepEqual(kim.timeline.map((e: { source: string; subject?: string }) => [e.source, e.subject]), [['mail', 'Lieferung']])
+})
+
+test('Anrufe und Mitschriften zeigen einen Chat, in dem danach noch geschrieben wurde', async () => {
+  const { json, done } = timelineSetup()
+  const calls = await json('get_call_history')
+  const anna = calls.calls.find((c: { peer_id: string }) => c.peer_id === '8:orgid:anna')
+  assert.equal(anna.later_chat.conversation_id, '19:anna_tim@unq.gbl.spaces')
+  assert.equal(anna.later_chat.last_message.text, done)
+  const notes = await json('get_call_notes')
+  assert.equal(notes.notes.find((n: { note_id: string }) => n.note_id === 'n1').later_chat.last_message.from, 'Anna Berg')
 })

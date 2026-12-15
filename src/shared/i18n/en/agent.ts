@@ -3,6 +3,7 @@ export default {
   // shared/agent.ts: Werkzeugzeilen im Verlauf
   'Konten abgefragt': 'Checked accounts',
   'Personen gesucht': 'Searched people',
+  'Verlauf mit Person gelesen': 'Read history with person',
   'Chats aufgelistet': 'Listed chats',
   'Teams aufgelistet': 'Listed teams',
   'Chat gelesen': 'Read chat',
