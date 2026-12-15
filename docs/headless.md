@@ -105,7 +105,7 @@ plenum sync login
 Plenum asks for your email address and sends a code there. Type the code in the terminal. Plenum then fetches your accounts and settings. The accounts arrive without their sign-ins, which never leave a device, and the command lists what each one still needs:
 
 ```text
-These accounts still need a sign-in here:
+These accounts still need to sign in here:
   plenum login jane@example.com
   plenum icloud jane@example.org
 ```

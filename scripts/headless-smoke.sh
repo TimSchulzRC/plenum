@@ -85,5 +85,5 @@ else
   if systemctl --user is-active --quiet plenum 2>/dev/null; then fail "the service still runs"; fi
 fi
 sleep 2
-if ps -axo command | grep -F "$app_home/app" | grep -v grep; then fail "Plenum still runs"; fi
+if pgrep -f "$app_home/app" >/dev/null; then fail "Plenum still runs"; fi
 echo "Headless client on $OS: install, status, sign-in page and uninstall work."

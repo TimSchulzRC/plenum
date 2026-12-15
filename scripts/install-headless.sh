@@ -120,17 +120,6 @@ cli() {
   ELECTRON_RUN_AS_NODE=1 "$(exe_in "$dir")" "$(asar_in "$dir")/out/cli/cli.js" "$@"
 }
 
-# Starts the app in an unpacked folder without a window. The platform "headless" exists only on Linux.
-serve() {
-  dir=$1
-  shift
-  if [ "$OS" = Darwin ]; then
-    "$(exe_in "$dir")" --headless "$@"
-  else
-    "$dir/AppRun" --headless --ozone-platform=headless "$@"
-  fi
-}
-
 # Newest build for this system on GitHub, nightlies included. On macOS the full ZIP, not the patch.
 release_url() {
   json=$(curl -fsSL -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$REPO/releases?per_page=20") ||
@@ -204,7 +193,7 @@ install_libraries() {
   packages=$resolved
   say "Plenum braucht noch diese Pakete:$packages" "Plenum still needs these packages:$packages"
   # shellcheck disable=SC2086
-  $sudo apt-get install -y -qq --no-install-recommends $packages </dev/null >/dev/null 9>&- || die "Die Pakete ließen sich nicht installieren." "Could not install the packages."
+  $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $packages </dev/null >/dev/null 9>&- || die "Die Pakete ließen sich nicht installieren." "Could not install the packages."
   missing=$(missing_libraries "$1")
   [ -z "$missing" ] || die "Es fehlen immer noch: $missing" "Still missing: $missing"
 }
@@ -496,12 +485,18 @@ probe_server() {
   PROBE_DIR=$(mktemp -d /tmp/plenum-probe.XXXXXX) || return 1
   printf '{"port": %s}\n' $((40000 + $$ % 20000)) >"$PROBE_DIR/mcp.json" || return 1
   printf '{"usageData": false}\n' >"$PROBE_DIR/settings.json" || return 1
-  PLENUM_USER_DATA_DIR="$PROBE_DIR" serve "$new" 9>&- >"$STAGE/probe.log" 2>&1 &
+  # Started directly, not through a function: $! has to be the app, which stop_probe ends. The platform
+  # "headless" exists only on Linux.
+  if [ "$OS" = Darwin ]; then
+    PLENUM_USER_DATA_DIR="$PROBE_DIR" "$(exe_in "$new")" --headless 9>&- >"$STAGE/probe.log" 2>&1 &
+  else
+    PLENUM_USER_DATA_DIR="$PROBE_DIR" "$new/AppRun" --headless --ozone-platform=headless 9>&- >"$STAGE/probe.log" 2>&1 &
+  fi
   PROBE=$!
   started=1
   end=$(($(date +%s) + 60))
   while left=$((end - $(date +%s))) && [ "$left" -gt 0 ] && alive "$PROBE"; do
-    if PLENUM_USER_DATA_DIR="$PROBE_DIR" with_timeout "$(cap5 "$left")" "$(exe_in "$new")" "$(asar_in "$new")/out/cli/cli.js" status >/dev/null 2>&1; then
+    if PLENUM_USER_DATA_DIR="$PROBE_DIR" ELECTRON_RUN_AS_NODE=1 with_timeout "$(cap5 "$left")" "$(exe_in "$new")" "$(asar_in "$new")/out/cli/cli.js" status >/dev/null 2>&1; then
       started=0
       break
     fi

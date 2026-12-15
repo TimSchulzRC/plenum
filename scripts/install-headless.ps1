@@ -96,7 +96,8 @@ function Install-PlenumHeadless {
     return $false
   }
 
-  # Plenum processes from this installation, also a "plenum serve" in a console
+  # Plenum processes from this installation, also a "plenum serve" in a console. PowerShell unrolls the list
+  # when a function returns it, so callers wrap the call in @().
   function Get-OurProcesses {
     @(Get-Process -Name Plenum -ErrorAction SilentlyContinue | Where-Object {
         $path = $null
@@ -109,7 +110,7 @@ function Install-PlenumHeadless {
     if (Get-OurTask) { Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue }
     foreach ($p in Get-OurProcesses) { & taskkill.exe /PID $p.Id /T /F 2>&1 | Out-Null }
     $end = (Get-Date).AddSeconds(15)
-    while ((Get-OurProcesses).Count -gt 0 -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 500 }
+    while (@(Get-OurProcesses).Count -gt 0 -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 500 }
   }
 
   function Register-PlenumTask {
@@ -363,7 +364,7 @@ function Install-PlenumHeadless {
 
     # ---------- Swap ----------
     $service = -not $env:PLENUM_NO_SERVICE
-    $Running = (Get-OurProcesses).Count -gt 0
+    $Running = @(Get-OurProcesses).Count -gt 0
     $Swapped = $true
     Stop-Plenum
     Remove-Folder $OldDir
