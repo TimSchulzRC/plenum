@@ -1,8 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { chmodSync, existsSync } from 'node:fs'
 import { hostname } from 'node:os'
-import type { Server } from 'node:http'
 import { basename, join } from 'node:path'
 import { AccountService, type AccountRecord, type MeetingStarted, type NotifyPayload } from './account'
 import { EventReminders, fetchRange, joinLink, reminderBody, REMINDER_FETCH_INTERVAL, REMINDER_TICK, startedBody } from './event-reminders'
@@ -49,7 +48,8 @@ import { displayProblem, HEADLESS_SCREEN, modeFeatures, serverModeRequested } fr
 import { handleServerPage, SERVER_PAGE_PREFIX, type ServerPageDeps } from './server-page'
 import { screenFrame, screenSeq, sendScreenInput } from './remote-screen'
 import { fillSignInForm, readSignInForm } from './sign-in-form'
-import { cliSocketPath, closeCliSocket, listenCliSocket } from './cli-socket'
+import { listenCliSocket, type CliSocket } from './cli-socket'
+import { allowSecretFiles, canStoreSecrets, decryptSecret, encryptSecret, secretStorage } from './secrets'
 import { createAppTools, draftMailTool } from './agent/app-tools'
 import { inProcessServer } from './agent/inprocess'
 import { observedQuery } from './agent/observability'
@@ -77,11 +77,15 @@ app.commandLine.appendSwitch('allow-loopback-in-peer-connection')
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 if (process.env.TM_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', process.env.TM_DEBUG_PORT)
 
-// Servermodus (server-mode.ts): ohne Fenster, still gegenüber Teams, MCP-Server immer an.
-// `plenum --server --ozone-platform=headless` läuft ohne X-Server.
+// Headless-Client (server-mode.ts): ohne Fenster, still gegenüber Teams, MCP-Server immer an.
+// Unter Linux läuft `plenum --headless --ozone-platform=headless` ohne X-Server.
 const serverMode = serverModeRequested(process.argv, process.env)
 const features = modeFeatures(serverMode)
 if (serverMode) {
+  // Kein Dock-Symbol und kein Menü unter macOS, auch nicht kurz beim Start
+  if (process.platform === 'darwin') app.setActivationPolicy('accessory')
+  // Ohne Schlüsselbund (Linux-Server) Plenum-Sitzung und iCloud-Passwörter in Dateien mit 0600 (secrets.ts)
+  allowSecretFiles(true)
   const ozone = app.commandLine.getSwitchValue('ozone-platform')
   const problem = displayProblem(process.platform, ozone, process.env)
   if (problem) {
@@ -163,8 +167,8 @@ let callNotes: CallNotes | undefined
 let sounds: TeamsSounds
 let updater: Updater
 let mcp: McpServer
-// Servermodus: Socket für den Befehl „plenum“
-let cliSocket: Server | undefined
+// Headless-Client: Socket (Windows: Named Pipe) für den Befehl „plenum“
+let cliSocket: CliSocket | undefined
 let agent: AgentService
 // Optionales Plenum-Konto: Abgleich von Konten und Einstellungen mit dem Plenum-Server
 let plenum: PlenumSync | undefined
@@ -407,11 +411,7 @@ function startPlenum(): void {
       removeAccounts: (ids) => void removeAccounts(ids),
       patchSettings: (patch) => void applySettings(patch)
     },
-    secrets: {
-      available: () => canStorePasswords(),
-      encrypt: (text) => safeStorage.encryptString(text).toString('base64'),
-      decrypt: (data) => safeStorage.decryptString(Buffer.from(data, 'base64'))
-    },
+    secrets: { available: canStoreSecrets, encrypt: encryptSecret, decrypt: decryptSecret },
     device: { name: hostname(), platform: process.platform, appVersion: app.getVersion() },
     emit: (state) => broadcast('plenum-account', state),
     log
@@ -726,9 +726,10 @@ function get(id: string): AccountService {
 }
 
 // ---------- IPC-API ----------
-// Neues Microsoft-Konto: Anmeldefenster öffnet gleich (im Servermodus über die Seite des Servers)
-function addAccount(): string {
-  const rec: AccountRecord = { id: randomUUID().slice(0, 8), createdAt: Date.now() }
+// Neues Microsoft-Konto: Anmeldefenster öffnet gleich (im Headless-Client über „plenum login“). upn: Adresse, die
+// Microsoft im Anmeldefenster schon einträgt.
+function addAccount(upn?: string): string {
+  const rec: AccountRecord = { id: randomUUID().slice(0, 8), upn, createdAt: Date.now() }
   const acct = addAccountService(rec, true)
   saveRecords()
   acct.showLogin()
@@ -762,6 +763,36 @@ function addTenant(id: string, tenantId: string, tenantName?: string): string {
   return rec.id
 }
 
+// iCloud-Konto mit app-spezifischem Passwort hinzufügen oder ein neues Passwort für ein vorhandenes setzen
+async function setICloudAccount(appleIdRaw: string, passwordRaw: string): Promise<string> {
+  const appleId = appleIdRaw.trim()
+  // App-spezifische Passwörter zeigt Apple als xxxx-xxxx-xxxx-xxxx, Leerzeichen beim Kopieren fallen weg
+  const password = passwordRaw.replace(/\s+/g, '')
+  if (!appleId || !password) throw new Error(t('Apple-ID und Passwort fehlen'))
+  if (!canStorePasswords()) throw new Error(t('Die App kann das Passwort auf diesem Gerät nicht verschlüsselt speichern.'))
+  const existing = [...icloud.values()].find((a) => a.record.appleId.toLowerCase() === appleId.toLowerCase())
+  const rec: ICloudRecord = existing ? { ...existing.record } : { id: randomUUID().slice(0, 8), appleId, createdAt: Date.now() }
+  const acct = new ICloudAccount(rec, password, icloudServers())
+  try {
+    await acct.verify()
+  } catch (e) {
+    await acct.stop()
+    log.warn('iCloud-Anmeldung abgelehnt', (e as Error).name)
+    const auth = e instanceof Error && (e.name === 'AuthError' || (e as { authenticationFailed?: boolean }).authenticationFailed)
+    throw new Error(auth ? t('iCloud hat die Anmeldung abgelehnt. Prüfe die Apple-ID und nimm ein app-spezifisches Passwort, nicht das Passwort der Apple-ID.') : t('iCloud nicht erreichbar.'))
+  }
+  if (existing) {
+    icloud.delete(existing.id)
+    await existing.stop()
+  }
+  addICloudService(acct)
+  acct.start()
+  saveICloudRecords()
+  emitICloud()
+  analytics.track('icloud_account_added', { replaced: !!existing }, { active: true })
+  return rec.id
+}
+
 type Handler<K extends keyof ApiMethods> = (
   ...args: Parameters<ApiMethods[K]>
 ) => ReturnType<ApiMethods[K]> | Promise<ReturnType<ApiMethods[K]>>
@@ -780,34 +811,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     addTenant: (id, tenantId, tenantName) => addTenant(id, tenantId, tenantName),
     showLogin: (id) => get(id).showLogin(),
     listICloudAccounts: () => icloudList(),
-    addICloudAccount: async (appleIdRaw, passwordRaw) => {
-      const appleId = appleIdRaw.trim()
-      // App-spezifische Passwörter zeigt Apple als xxxx-xxxx-xxxx-xxxx, Leerzeichen beim Kopieren fallen weg
-      const password = passwordRaw.replace(/\s+/g, '')
-      if (!appleId || !password) throw new Error(t('Apple-ID und Passwort fehlen'))
-      if (!canStorePasswords()) throw new Error(t('Die App kann das Passwort auf diesem Gerät nicht verschlüsselt speichern.'))
-      const existing = [...icloud.values()].find((a) => a.record.appleId.toLowerCase() === appleId.toLowerCase())
-      const rec: ICloudRecord = existing ? { ...existing.record } : { id: randomUUID().slice(0, 8), appleId, createdAt: Date.now() }
-      const acct = new ICloudAccount(rec, password, icloudServers())
-      try {
-        await acct.verify()
-      } catch (e) {
-        await acct.stop()
-        log.warn('iCloud-Anmeldung abgelehnt', (e as Error).name)
-        const auth = e instanceof Error && (e.name === 'AuthError' || (e as { authenticationFailed?: boolean }).authenticationFailed)
-        throw new Error(auth ? t('iCloud hat die Anmeldung abgelehnt. Prüfe die Apple-ID und nimm ein app-spezifisches Passwort, nicht das Passwort der Apple-ID.') : t('iCloud nicht erreichbar.'))
-      }
-      if (existing) {
-        icloud.delete(existing.id)
-        await existing.stop()
-      }
-      addICloudService(acct)
-      acct.start()
-      saveICloudRecords()
-      emitICloud()
-      analytics.track('icloud_account_added', { replaced: !!existing }, { active: true })
-      return rec.id
-    },
+    addICloudAccount: (appleId, password) => setICloudAccount(appleId, password),
     reloadAccount: (id) => (icloud.has(id) ? icloud.get(id)?.reconnect() : get(id).reconnect()),
     getDebugInfo: (id): DebugInfo => {
       const a = get(id)
@@ -1139,9 +1143,8 @@ function startMcp(): void {
   })
   void mcp.start().then(async () => {
     if (!serverMode) return
-    const socket = cliSocketPath(app.getPath('userData'))
     try {
-      if (!quitting) cliSocket = await listenCliSocket(socket, (req, res, rest) => handleServerPage(req, res, rest, serverPageDeps))
+      if (!quitting) cliSocket = await listenCliSocket(app.getPath('userData'), (req, res, rest) => handleServerPage(req, res, rest, terminalDeps))
     } catch (e) {
       console.error(`Plenum: ${t('Der Befehl „plenum“ erreicht den Server nicht: {error}', { error: (e as Error).message })}`)
     }
@@ -1166,6 +1169,7 @@ const serverPageDeps: ServerPageDeps = {
       return {
         id: info.id,
         label: info.label,
+        address: a.record.upn,
         parentId: info.parentId,
         tenantId: info.tenantId,
         status: info.status,
@@ -1174,8 +1178,8 @@ const serverPageDeps: ServerPageDeps = {
         signingIn: a.signingIn || undefined
       }
     }),
-  addAccount: () => {
-    const id = addAccount()
+  addAccount: (address) => {
+    const id = addAccount(address)
     serverAdded.add(id)
     return id
   },
@@ -1212,6 +1216,24 @@ const serverPageDeps: ServerPageDeps = {
     return win ? fillSignInForm(win, submit) : 'gone'
   },
   mcp: () => mcp.info()
+}
+
+// Socket des Befehls „plenum“: dieselben Routen, dazu Plenum Sync und iCloud-Konten
+const terminalDeps: ServerPageDeps = {
+  ...serverPageDeps,
+  terminal: {
+    sync: () => ({ ...plenumState(), storage: secretStorage() }),
+    requestCode: (email) => requirePlenum().requestCode(email),
+    verifyCode: (email, code) => requirePlenum().verifyCode(email, code),
+    cancelCode: () => plenum?.cancelCode(),
+    signOutSync: () => requirePlenum().signOut(),
+    icloud: () =>
+      [...icloud.values()].map((a) => {
+        const info = a.info()
+        return { id: info.id, appleId: a.record.appleId, label: info.label, status: info.status, statusDetail: info.statusDetail, needsPassword: info.needsPassword }
+      }),
+    setICloud: setICloudAccount
+  }
 }
 
 // Entwürfe und Öffnen in der App, für den Agenten und den MCP-Server. Ist die Oberfläche freigegeben, baut
@@ -1530,7 +1552,7 @@ app.on('before-quit', () => {
   shutdownWork = Promise.all([calls?.stopAll(), callNotes?.stopAll(), stopAccounts, ...[...icloud.values()].map((a) => a.stop())]).then(() => undefined)
   void mcp?.stop()
   void plenum?.stop()
-  if (cliSocket) closeCliSocket(cliSocket, cliSocketPath(app.getPath('userData')))
+  cliSocket?.close()
   agent?.shutdown()
   signatureModel.stop()
   notesHelper.close()
@@ -1557,6 +1579,15 @@ app.on('window-all-closed', () => {
 })
 
 void app.whenReady().then(() => {
+  // Headless-Client: Datenordner nur für den Benutzer. Ohne Schlüsselbund liegen dort Geheimnisse im Klartext
+  // (secrets.ts), Electron legt ihn sonst mit den Rechten der umask an.
+  if (serverMode && process.platform !== 'win32') {
+    try {
+      chmodSync(app.getPath('userData'), 0o700)
+    } catch (e) {
+      log.warn(`Datenordner: Rechte nicht gesetzt (${(e as Error).message})`)
+    }
+  }
   settings = store.loadSettings()
   setLocale(resolveLocale(settings.language, app.getPreferredSystemLanguages()))
   setTimeFormat(settings.timeFormat)
@@ -1582,7 +1613,8 @@ void app.whenReady().then(() => {
   // Dev läuft als Electron.app aus node_modules und hätte sonst deren Icon. Erzeugt von `pnpm run icons`,
   // PR-Builds bringen das Dev-Icon im Bundle mit.
   if (variant === 'dev' && !app.isPackaged) app.dock?.setIcon(join(app.getAppPath(), 'build/icon-dev.png'))
-  refreshNotificationIcon()
+  // Startet unter macOS Notification Center neu, im Headless-Client gibt es keine Mitteilungen
+  if (features.notifications) refreshNotificationIcon()
   if (!isMac && features.ui) tray.start()
   nativeTheme.themeSource = settings.theme
   analytics.setEnabled(settings.usageData !== false)

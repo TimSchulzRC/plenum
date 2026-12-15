@@ -1,18 +1,22 @@
-// Befehl „plenum“ für den Servermodus (docs/headless.md): Anmeldung im Terminal, Konten, Gastmandanten und die
-// Adresse des MCP-Servers. Spricht mit dem laufenden Plenum über die Routen der Seite des Servers (server-page.ts)
-// auf einem Unix-Socket im Datenordner (cli-socket.ts). Läuft in Electron als Node (ELECTRON_RUN_AS_NODE), ohne
-// Chromium, deshalb ohne Electron-Abhängigkeiten.
+// Befehl „plenum“ für den Headless-Client (docs/headless.md): Anmeldung im Terminal bei Microsoft, iCloud und Plenum
+// Sync, Konten, Gastmandanten und die Adresse des MCP-Servers. Spricht mit dem laufenden Plenum über die Routen der
+// Seite des Servers (server-page.ts) auf einem Unix-Socket im Datenordner, unter Windows über eine Named Pipe
+// (cli-socket.ts). Läuft in Electron als Node (ELECTRON_RUN_AS_NODE), ohne Chromium, deshalb ohne
+// Electron-Abhängigkeiten.
 //
-// „plenum serve“, „update“ und „uninstall“ erledigt das Startskript aus scripts/install-server.sh.
+// „plenum serve“, „update“ und „uninstall“ erledigt das Startskript aus der Installation (scripts/install-headless.sh,
+// unter Windows scripts/install-headless.ps1).
+import { fstatSync, openSync } from 'node:fs'
 import { request } from 'node:http'
 import { homedir } from 'node:os'
+import { ReadStream } from 'node:tty'
 import { join } from 'node:path'
 import { createInterface, type Interface } from 'node:readline'
 import { resolveLocale, setLocale, t } from '@shared/i18n'
 import { mcpCommand } from '@shared/mcp'
 import type { AccountStatus, TenantInfo } from '@shared/types'
-import { cliSocketPath, MAX_SOCKET_PATH } from './cli-socket'
-import type { AbandonResult, ServerAccount, SignInPage } from './server-page'
+import { cliAddress, MAX_SOCKET_PATH } from './cli-socket'
+import type { AbandonResult, ServerAccount, ServerICloud, ServerSync, SignInPage } from './server-page'
 import { dataName, type AppVariant } from './variant'
 
 const POLL = 350
@@ -27,16 +31,20 @@ const BUSY_MAX = 60_000
 // So lange wartet eine Seite ohne Felder und Knöpfe auf Microsoft, dann bricht die Anmeldung ab
 const WAIT_MAX = 10 * 60_000
 
-// Sprache aus der Umgebung wie bei anderen Programmen im Terminal
-export function cliLocale(env: NodeJS.ProcessEnv): 'de' | 'en' {
+// Sprache aus der Umgebung wie bei anderen Programmen im Terminal. fallback: Sprache des Systems, wenn die Umgebung
+// keine nennt (Windows setzt LANG nicht).
+export function cliLocale(env: NodeJS.ProcessEnv, fallback?: string): 'de' | 'en' {
   const tag = env.LC_ALL || env.LC_MESSAGES || env.LANG || ''
-  return resolveLocale('system', tag && tag !== 'C' && tag !== 'POSIX' ? [tag.split('.')[0]] : [])
+  if (tag && tag !== 'C' && tag !== 'POSIX') return resolveLocale('system', [tag.split('.')[0]])
+  return resolveLocale('system', fallback ? [fallback] : [])
 }
 
 // Datenordner wie bei Electron (app.getPath('appData') + Name), PLENUM_USER_DATA_DIR wie in index.ts
-export function dataDir(env: NodeJS.ProcessEnv, home: string, variant: AppVariant): string {
+export function dataDir(env: NodeJS.ProcessEnv, home: string, variant: AppVariant, platform: NodeJS.Platform = 'linux'): string {
   const custom = env.PLENUM_USER_DATA_DIR || env.TE_USER_DATA_DIR
   if (custom) return custom
+  if (platform === 'win32') return join(env.APPDATA || join(home, 'AppData', 'Roaming'), dataName(variant))
+  if (platform === 'darwin') return join(home, 'Library', 'Application Support', dataName(variant))
   return join(env.XDG_CONFIG_HOME || join(home, '.config'), dataName(variant))
 }
 
@@ -51,12 +59,23 @@ export function statusText(a: Pick<ServerAccount, 'status' | 'statusDetail'>): s
   return texts[a.status] + (a.status === 'error' && a.statusDetail ? ` – ${a.statusDetail}` : '')
 }
 
-// Konto zu einer Eingabe: ID oder Teil des Namens, ohne Groß- und Kleinschreibung
+// Konto zu einer Eingabe: ID, Mailadresse oder Teil von Name oder Adresse, ohne Groß- und Kleinschreibung. Zu einer
+// Adresse gehören auch die Gastmandanten des Kontos, angemeldet wird dann das Hauptkonto.
 export function findAccounts(accounts: ServerAccount[], query: string): ServerAccount[] {
   const q = query.trim().toLowerCase()
-  const exact = accounts.filter((a) => a.id === query.trim())
-  if (exact.length) return exact
-  return accounts.filter((a) => a.label.toLowerCase().includes(q))
+  const byId = accounts.filter((a) => a.id === query.trim())
+  if (byId.length) return byId
+  const byAddress = accounts.filter((a) => a.address?.toLowerCase() === q)
+  if (byAddress.length) return byAddress.some((a) => !a.parentId) ? byAddress.filter((a) => !a.parentId) : byAddress
+  return accounts.filter((a) => a.label.toLowerCase().includes(q) || !!a.address?.toLowerCase().includes(q))
+}
+
+export const looksLikeAddress = (s: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim())
+
+// Wie man ein Konto anmeldet, das hier noch wartet
+export function signInHint(a: Pick<ServerAccount, 'id' | 'address' | 'parentId' | 'status'>): string | undefined {
+  if (a.parentId || (a.status !== 'login-required' && a.status !== 'error')) return undefined
+  return `plenum login ${a.address ?? a.id}`
 }
 
 // Auswahl wie „1, 3“ oder „a“ (alle). Ungültige Nummern fallen weg.
@@ -101,38 +120,52 @@ export function submitAction(page: SignInPage): SignInPage['actions'][number] | 
 export function helpText(): string {
   const account = t('[konto]')
   const rows: [string, string][] = [
-    ['plenum status', t('Dienst, Konten und Port des MCP-Servers zeigen')],
-    [`plenum login ${account}`, t('Microsoft-Konto hinzufügen oder neu anmelden, im Terminal')],
+    ['plenum status', t('Dienst, Konten, Plenum Sync und Port des MCP-Servers zeigen')],
+    [`plenum login ${account}`, t('Microsoft-Konto hinzufügen oder anmelden, im Terminal. Mit Adresse genau dieses Konto.')],
     [`plenum tenants ${account}`, t('Gastmandanten eines Kontos hinzufügen')],
-    [`plenum logout ${account}`, t('Konto mit seiner Anmeldung von diesem Server entfernen')],
+    [`plenum icloud ${t('[apple-id]')}`, t('iCloud-Konto hinzufügen oder sein app-spezifisches Passwort eingeben')],
+    [`plenum logout ${account}`, t('Konto mit seiner Anmeldung von diesem Rechner entfernen')],
+    [`plenum sync login ${t('[adresse]')}`, t('Bei Plenum Sync anmelden, mit Code per Mail. Bringt Konten und Einstellungen deiner anderen Geräte.')],
+    ['plenum sync status', t('Stand von Plenum Sync zeigen')],
+    ['plenum sync logout', t('Bei Plenum Sync abmelden, die Konten bleiben hier')],
     ['plenum mcp', t('Befehle zeigen, die den MCP-Server bei Claude Code und Codex eintragen')],
     ['plenum update', t('Neueste Version installieren')],
-    ['plenum uninstall', t('Plenum von diesem Server entfernen')],
+    ['plenum uninstall', t('Plenum von diesem Rechner entfernen')],
     ['plenum serve', t('Im Vordergrund starten (sonst läuft Plenum als Dienst)')]
   ]
   const width = Math.max(...rows.map(([c]) => c.length)) + 2
-  return [t('Plenum-Server: MCP-Server für Agenten auf diesem Rechner, ohne Fenster.'), '', t('Befehle:'), ...rows.map(([c, d]) => `  ${c.padEnd(width)}${d}`)].join('\n')
+  return [t('Plenum ohne Fenster: MCP-Server für Agenten auf diesem Rechner.'), '', t('Befehle:'), ...rows.map(([c, d]) => `  ${c.padEnd(width)}${d}`)].join('\n')
 }
 
 class CliError extends Error {}
 
 const abortError = (): Error => Object.assign(new Error('aborted'), { name: 'AbortError' })
-const notRunning = (): CliError => new CliError(t('Plenum läuft nicht. Starte den Dienst mit „systemctl --user start plenum“ oder im Vordergrund mit „plenum serve“.'))
+// Wie der Dienst der Installation startet (scripts/install-headless.sh und .ps1)
+export function startHint(platform: NodeJS.Platform): string {
+  if (platform === 'win32') return t('Plenum läuft nicht. Starte die Aufgabe mit „schtasks /run /tn Plenum“ oder im Vordergrund mit „plenum serve“.')
+  if (platform === 'darwin') return t('Plenum läuft nicht. Starte den Dienst mit „launchctl kickstart gui/$(id -u)/io.github.timschulzrc.plenum“ oder im Vordergrund mit „plenum serve“.')
+  return t('Plenum läuft nicht. Starte den Dienst mit „systemctl --user start plenum“ oder im Vordergrund mit „plenum serve“.')
+}
+
+let notRunningText = ''
+const notRunning = (): CliError => new CliError(notRunningText || startHint(process.platform))
 
 interface Response {
   status: number
   body: unknown
 }
 
-// Spricht mit der Seite des Servers über den Unix-Socket im Datenordner (cli-socket.ts), ohne Schlüssel
+// Spricht mit der Seite des Servers über den Unix-Socket im Datenordner oder die Named Pipe (cli-socket.ts), ohne
+// Schlüssel. Ohne Adresse (keine plenum.pipe unter Windows) läuft Plenum nicht.
 export class ServerClient {
-  private readonly socket: string
+  private readonly socket: string | undefined
 
-  constructor(socket: string) {
+  constructor(socket: string | undefined) {
     this.socket = socket
   }
 
   call(method: 'GET' | 'POST', path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+    if (!this.socket) return Promise.reject(notRunning())
     const data = body === undefined ? undefined : Buffer.from(JSON.stringify(body))
     return new Promise((resolve, reject) => {
       let settled = false
@@ -188,13 +221,22 @@ export class ServerClient {
 
   async json<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
     const res = await this.call(method, path, body)
+    // 422: Meldung für den Nutzer (Code falsch, iCloud lehnt ab), ohne „Fehlgeschlagen“ davor
+    if (res.status === 422 && typeof res.body === 'string' && res.body) throw new CliError(res.body)
     if (res.status < 200 || res.status >= 300) throw new CliError(t('Fehlgeschlagen: {error}', { error: typeof res.body === 'string' && res.body ? res.body : String(res.status) }))
     return res.body as T
   }
 
-  state(): Promise<{ accounts: ServerAccount[]; mcp: { url: string; claude: string; codex: string } | null }> {
+  state(): Promise<ServerState> {
     return this.json('GET', '/state')
   }
+}
+
+export interface ServerState {
+  accounts: ServerAccount[]
+  mcp: { url: string; claude: string; codex: string } | null
+  icloud?: ServerICloud[]
+  sync?: ServerSync
 }
 
 // So viele vorab eingegebene Zeilen hebt das Terminal auf
@@ -543,16 +585,53 @@ async function chooseAccount(term: Terminal, accounts: ServerAccount[], query: s
   }
 }
 
+// Zeile zu Plenum Sync für „status“ und „sync status“
+export function syncText(sync: ServerSync | undefined, now = Date.now()): string {
+  if (!sync || sync.status === 'unavailable') return t('In diesem Build nicht verfügbar.')
+  const email = sync.email ?? ''
+  switch (sync.status) {
+    case 'signed-out':
+      return t('Nicht angemeldet. „plenum sync login“ bringt Konten und Einstellungen deiner anderen Geräte hierher.')
+    case 'code-sent':
+      return t('Wartet auf den Code, den Plenum an {email} geschickt hat.', { email: sync.pendingEmail ?? '' })
+    case 'connecting':
+      return t('{email} – verbindet …', { email })
+    case 'syncing':
+      return t('{email} – gleicht ab …', { email })
+    case 'offline':
+      return t('{email} – Server nicht erreichbar, Änderungen gehen später raus.', { email })
+    case 'error':
+      return t('{email} – Fehler: {error}', { email, error: sync.error ?? '' })
+    default: {
+      const minutes = sync.lastSyncedAt ? Math.max(0, Math.round((now - sync.lastSyncedAt) / 60_000)) : undefined
+      if (minutes === undefined) return t('{email} – abgeglichen', { email })
+      return minutes < 1 ? t('{email} – gerade abgeglichen', { email }) : t('{email} – abgeglichen vor {n} min', { email, n: String(minutes) })
+    }
+  }
+}
+
+function printAccounts(term: Terminal, state: ServerState): void {
+  const mains = state.accounts.filter((a) => !a.parentId)
+  const icloud = state.icloud ?? []
+  if (!mains.length && !icloud.length) term.print(`  ${t('Noch kein Konto. Melde dich mit „plenum login“ an.')}`)
+  for (const a of mains) {
+    const name = a.address && a.address.toLowerCase() !== a.label.toLowerCase() ? `${a.label} <${a.address}>` : a.label
+    const hint = signInHint(a)
+    term.print(`  ${name} – ${statusText(a)}${hint ? `: ${hint}` : ''}`)
+    for (const g of state.accounts.filter((x) => x.parentId === a.id)) term.print(`    ${g.label} – ${statusText(g)}`)
+  }
+  for (const c of icloud) {
+    const hint = c.needsPassword ? `: plenum icloud ${c.appleId}` : ''
+    term.print(`  iCloud ${c.label} – ${c.needsPassword ? t('Passwort fehlt') : statusText(c)}${hint}`)
+  }
+}
+
 // Ohne Adressen: Die tragen den Schlüssel, und die Ausgabe von „status“ landet leicht in einem Protokoll.
 async function cmdStatus(term: Terminal, client: ServerClient): Promise<number> {
   const state = await client.state()
-  term.print(t('Plenum-Server läuft.'), '', t('Konten'))
-  const mains = state.accounts.filter((a) => !a.parentId)
-  if (!mains.length) term.print(`  ${t('Noch kein Konto. Melde dich mit „plenum login“ an.')}`)
-  for (const a of mains) {
-    term.print(`  ${a.label} – ${statusText(a)}`)
-    for (const g of state.accounts.filter((x) => x.parentId === a.id)) term.print(`    ${g.label} – ${statusText(g)}`)
-  }
+  term.print(t('Plenum läuft ohne Fenster.'), '', t('Konten'))
+  printAccounts(term, state)
+  if (state.sync) term.print('', t('Plenum Sync'), `  ${syncText(state.sync)}`)
   term.print('', t('MCP-Server'))
   // Ohne MCP-Server fehlt der Zweck: Exit-Code 1, darauf wartet auch das Installationsskript
   if (!state.mcp) {
@@ -570,13 +649,24 @@ function printMcp(term: Terminal, mcp: { url: string; claude: string; codex: str
 }
 
 async function cmdLogin(term: Terminal, client: ServerClient, query: string | undefined): Promise<number> {
-  const { accounts } = await client.state()
+  const state = await client.state()
+  const { accounts } = state
   let id: string | undefined
   let fresh = false
+  let address: string | undefined
   if (query) {
-    const a = await chooseAccount(term, accounts, query, () => true)
-    if (!a) return 1
-    id = a.id
+    const matches = findAccounts(accounts, query)
+    // Apple-ID eines iCloud-Kontos: dessen Passwort eingeben
+    const ic = (state.icloud ?? []).find((c) => c.appleId.toLowerCase() === query.trim().toLowerCase())
+    if (!matches.length && ic) return cmdICloud(term, client, ic.appleId)
+    // Unbekannte Adresse: neues Konto, Microsoft trägt die Adresse schon ein
+    if (!matches.length && looksLikeAddress(query)) address = query.trim()
+    else {
+      const a = await chooseAccount(term, accounts, query, () => true)
+      if (!a) return 1
+      // Gastmandanten melden sich über ihr Hauptkonto an
+      id = a.parentId && accounts.some((x) => x.id === a.parentId) ? a.parentId : a.id
+    }
   } else {
     const waiting = accounts.filter((a) => a.status === 'login-required' || a.status === 'error')
     for (const a of waiting) {
@@ -589,8 +679,8 @@ async function cmdLogin(term: Terminal, client: ServerClient, query: string | un
   if (id) {
     await client.json('POST', `/sign-in/${id}`, {})
   } else {
-    term.print(t('Neues Konto: Die Anmeldung bei Microsoft startet …'))
-    id = (await client.json<{ id: string }>('POST', '/add', {})).id
+    term.print(address ? t('Neues Konto {address}: Die Anmeldung bei Microsoft startet …', { address }) : t('Neues Konto: Die Anmeldung bei Microsoft startet …'))
+    id = (await client.json<{ id: string }>('POST', '/add', address ? { address } : {})).id
     fresh = true
   }
   const accountId = id
@@ -664,24 +754,122 @@ async function cmdTenants(term: Terminal, client: ServerClient, query: string | 
 }
 
 async function cmdLogout(term: Terminal, client: ServerClient, query: string | undefined): Promise<number> {
-  const { accounts } = await client.state()
-  if (!accounts.length) {
+  const state = await client.state()
+  const { accounts } = state
+  if (!accounts.length && !state.icloud?.length) {
     term.print(t('Noch kein Konto. Melde dich mit „plenum login“ an.'))
     return 0
   }
-  const a = await chooseAccount(term, accounts, query, () => true)
+  const icloud = (state.icloud ?? []).map((c): ServerAccount => ({ id: c.id, label: `iCloud ${c.label}`, address: c.appleId, status: c.status }))
+  const a = await chooseAccount(term, [...accounts, ...icloud], query, () => true)
   if (!a) return 1
-  const confirm = t('„{name}“ entfernen? Die Anmeldung auf diesem Server wird gelöscht, Gastmandanten des Kontos auch.', { name: a.label })
-  if (!isYes(await term.ask(`${confirm} ${t('[j/N]')} `), false)) return 1
+  const confirm = icloud.includes(a)
+    ? t('„{name}“ entfernen? Das gespeicherte Passwort wird gelöscht.', { name: a.label })
+    : t('„{name}“ entfernen? Die Anmeldung auf diesem Rechner wird gelöscht, Gastmandanten des Kontos auch.', { name: a.label })
+  // Plenum Sync entfernt das Konto auch auf den anderen Geräten
+  const synced = !!state.sync?.email && !['signed-out', 'unavailable', 'code-sent'].includes(state.sync.status)
+  const question = synced ? `${confirm} ${t('Mit Plenum Sync verschwindet es auch auf deinen anderen Geräten.')}` : confirm
+  if (!isYes(await term.ask(`${question} ${t('[j/N]')} `), false)) return 1
   await client.json('POST', `/remove/${a.id}`, {})
   term.print(t('Entfernt.'))
   return 0
+}
+
+// iCloud: app-spezifisches Passwort, von Apple unter account.apple.com › Anmeldung und Sicherheit
+async function cmdICloud(term: Terminal, client: ServerClient, appleIdArg: string | undefined): Promise<number> {
+  const appleId = appleIdArg?.trim() || (await term.ask(t('Apple-ID: '))).trim()
+  if (!appleId) return 1
+  term.print(t('Plenum braucht ein app-spezifisches Passwort, nicht das Passwort der Apple-ID. Anlegen unter account.apple.com › Anmeldung und Sicherheit › App-spezifische Passwörter.'))
+  const password = (await term.ask(t('App-spezifisches Passwort (verdeckt): '), { secret: true })).trim()
+  if (!password) return 1
+  term.print(t('Prüfe die Anmeldung bei iCloud …'))
+  await client.json('POST', '/icloud', { appleId, password })
+  term.print(t('{name} ist verbunden.', { name: appleId }))
+  return 0
+}
+
+const SYNC_WAIT = 60_000
+const CODE_TRIES = 5
+
+async function cmdSync(term: Terminal, client: ServerClient, sub: string | undefined, arg: string | undefined): Promise<number> {
+  const sync = await client.json<ServerSync>('GET', '/sync')
+  if (sync.status === 'unavailable') throw new CliError(t('Dieser Build kennt keinen Plenum-Server, Plenum Sync gibt es hier nicht.'))
+  if (!sub || sub === 'status') {
+    term.print(t('Plenum Sync'), `  ${syncText(sync)}`)
+    if (sync.storage === 'file') term.print('', t('Ohne Schlüsselbund liegen die Anmeldung bei Plenum Sync und iCloud-Passwörter im Klartext in Dateien, die nur dein Benutzer lesen kann (siehe docs/headless.md).'))
+    return sync.status === 'error' ? 1 : 0
+  }
+  if (sub === 'logout') {
+    if (sync.status === 'signed-out') {
+      term.print(t('Nicht angemeldet.'))
+      return 0
+    }
+    await client.json('POST', '/sync/logout', {})
+    term.print(t('Bei Plenum Sync abgemeldet. Die Konten bleiben auf diesem Rechner.'))
+    return 0
+  }
+  if (sub !== 'login') throw new CliError(t('Unbekannter Befehl: {command}', { command: `sync ${sub}` }))
+  if (sync.email && sync.status !== 'signed-out' && sync.status !== 'code-sent') {
+    term.print(t('Schon bei Plenum Sync angemeldet als {email}. Abmelden mit „plenum sync logout“.', { email: sync.email }))
+    return 0
+  }
+  const email = arg?.trim() || (await term.ask(t('Mailadresse für Plenum Sync: '))).trim()
+  if (!email) return 1
+  await client.json('POST', '/sync/code', { email })
+  term.print(t('Plenum hat einen Code an {email} geschickt. Er gilt zehn Minuten.', { email }))
+  term.onInterrupt = () => {
+    term.print('', t('Anmeldung abgebrochen.'))
+    void client.call('POST', '/sync/cancel', {}).finally(() => process.exit(130))
+  }
+  try {
+    for (let i = 0; ; i++) {
+      const code = (await term.ask(t('Code aus der Mail: '))).trim()
+      if (!code) {
+        await client.call('POST', '/sync/cancel', {}).catch(() => undefined)
+        term.print(t('Anmeldung abgebrochen.'))
+        return 1
+      }
+      try {
+        await client.json('POST', '/sync/verify', { email, code })
+        break
+      } catch (e) {
+        if (!(e instanceof CliError) || i + 1 >= CODE_TRIES) throw e
+        term.print(e.message)
+      }
+    }
+  } finally {
+    term.onInterrupt = undefined
+  }
+  term.print(t('Angemeldet als {email}. Plenum gleicht ab …', { email }))
+  const end = Date.now() + SYNC_WAIT
+  let now = await client.json<ServerSync>('GET', '/sync')
+  while (now.status !== 'synced' && now.status !== 'error' && Date.now() < end) {
+    await sleep(1000)
+    now = await client.json<ServerSync>('GET', '/sync')
+  }
+  term.print(`  ${syncText(now)}`)
+  if (now.storage === 'file') term.print(t('Ohne Schlüsselbund liegt die Anmeldung im Klartext in einer Datei, die nur dein Benutzer lesen kann (siehe docs/headless.md).'))
+  const state = await client.state()
+  const waiting = state.accounts.filter((a) => signInHint(a))
+  const icloud = (state.icloud ?? []).filter((c) => c.needsPassword)
+  if (waiting.length || icloud.length) {
+    term.print('', t('Diese Konten brauchen hier noch eine Anmeldung:'))
+    for (const a of waiting) term.print(`  ${signInHint(a)}`)
+    for (const c of icloud) term.print(`  plenum icloud ${c.appleId}`)
+  } else {
+    term.print('', t('Konten'))
+    printAccounts(term, state)
+  }
+  return now.status === 'error' ? 1 : 0
 }
 
 export interface CliEnv {
   env: NodeJS.ProcessEnv
   home: string
   variant: AppVariant
+  platform?: NodeJS.Platform
+  // Sprache des Systems, wenn die Umgebung keine nennt
+  systemLocale?: string
   // Für Tests, sonst das Terminal
   input?: NodeJS.ReadableStream
   output?: NodeJS.WritableStream
@@ -689,25 +877,33 @@ export interface CliEnv {
 }
 
 export async function runCli(argv: string[], ctx: CliEnv): Promise<number> {
-  setLocale(cliLocale(ctx.env))
+  setLocale(cliLocale(ctx.env, ctx.systemLocale))
+  const platform = ctx.platform ?? process.platform
+  notRunningText = startHint(platform)
   const out = ctx.output ?? process.stdout
   const errors = ctx.errors ?? process.stderr
-  const [command = 'status', arg] = argv
+  const [command = 'status', arg, arg2] = argv
   if (['help', '--help', '-h'].includes(command)) {
     out.write(`${helpText()}\n`)
     return 0
   }
+  // Für die Skripte zum Entfernen: Datenordner dieser Version, Dev-Builds haben einen eigenen
+  if (command === 'data-dir') {
+    out.write(`${dataDir(ctx.env, ctx.home, ctx.variant, platform)}\n`)
+    return 0
+  }
   if (['serve', 'update', 'uninstall'].includes(command)) {
-    errors.write(`${t('„plenum {command}“ gibt es nur mit dem Befehl aus der Installation (scripts/install-server.sh).', { command })}\n`)
+    errors.write(`${t('„plenum {command}“ gibt es nur mit dem Befehl aus der Installation (docs/headless.md).', { command })}\n`)
     return 2
   }
-  const handlers: Record<string, true> = { status: true, login: true, tenants: true, logout: true, mcp: true }
+  const handlers: Record<string, true> = { status: true, login: true, tenants: true, logout: true, mcp: true, icloud: true, sync: true }
   if (!handlers[command]) {
     errors.write(`${t('Unbekannter Befehl: {command}', { command })}\n\n${helpText()}\n`)
     return 2
   }
-  const socket = cliSocketPath(dataDir(ctx.env, ctx.home, ctx.variant))
-  if (Buffer.byteLength(socket) > MAX_SOCKET_PATH) {
+  const dir = dataDir(ctx.env, ctx.home, ctx.variant, platform)
+  const socket = cliAddress(dir, platform)
+  if (platform !== 'win32' && socket && Buffer.byteLength(socket) > MAX_SOCKET_PATH) {
     errors.write(`${t('Der Pfad zum Datenordner ist für den Socket zu lang: {path}', { path: socket })}\n`)
     return 1
   }
@@ -723,6 +919,10 @@ export async function runCli(argv: string[], ctx: CliEnv): Promise<number> {
         return await cmdTenants(term, client, arg)
       case 'logout':
         return await cmdLogout(term, client, arg)
+      case 'icloud':
+        return await cmdICloud(term, client, arg)
+      case 'sync':
+        return await cmdSync(term, client, arg, arg2)
       default:
         printMcp(term, (await client.state()).mcp)
         return 0
@@ -738,6 +938,30 @@ export async function runCli(argv: string[], ctx: CliEnv): Promise<number> {
   }
 }
 
+// Electron als Node ist unter Windows ein Programm ohne eigene Konsole. Die Ausgaben leitet Electron selbst in die
+// Konsole, aus der es gestartet wurde, die Eingabe nicht. Dann liest der Befehl direkt aus der Konsole (CONIN$).
+function windowsConsoleInput(): NodeJS.ReadableStream | undefined {
+  if (process.platform !== 'win32' || process.stdin.isTTY) return undefined
+  try {
+    // Pipe oder Datei: so lassen
+    fstatSync(0)
+    return undefined
+  } catch {
+    // keine Eingabe vorhanden
+  }
+  try {
+    return new ReadStream(openSync('CONIN$', 'r+'))
+  } catch {
+    return undefined
+  }
+}
+
 export function defaultCliEnv(variant: AppVariant): CliEnv {
-  return { env: process.env, home: homedir(), variant }
+  return {
+    env: process.env,
+    home: homedir(),
+    variant,
+    systemLocale: process.platform === 'win32' ? Intl.DateTimeFormat().resolvedOptions().locale : undefined,
+    input: windowsConsoleInput()
+  }
 }

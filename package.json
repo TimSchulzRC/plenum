@@ -31,6 +31,7 @@
     "dist:release": "electron-vite build && node scripts/native.mjs && electron-builder --mac dmg zip --arm64 --x64 --publish never",
     "dist:linux": "electron-vite build && electron-builder --linux AppImage",
     "dist:linux:release": "electron-vite build && electron-builder --linux AppImage deb --x64 --arm64 --publish never",
+    "dist:win": "electron-vite build && electron-builder --win zip --x64 --publish never",
     "icons": "node scripts/icons.mjs",
     "teams-emoji": "node scripts/teams-emoji.mjs",
     "unicode-emoji": "node scripts/unicode-emoji.mjs"
@@ -137,6 +138,20 @@
           "Keywords": "Teams;Chat;Mail;Calendar;Outlook;"
         }
       }
+    },
+    "win": {
+      "target": [
+        "zip"
+      ],
+      "icon": "build/icon.png",
+      "executableName": "Plenum",
+      "artifactName": "Plenum-${version}-win-${arch}.${ext}",
+      "extraResources": [
+        {
+          "from": "build/icon.png",
+          "to": "icon.png"
+        }
+      ]
     },
     "toolsets": {
       "appimage": "1.0.3"

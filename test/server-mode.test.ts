@@ -9,10 +9,10 @@ import { handleServerPage, parseScreenInput, SERVER_PAGE_PREFIX, type ScreenInpu
 import { McpProtocol } from '../src/main/mcp/protocol.ts'
 import { McpServer } from '../src/main/mcp/server.ts'
 
-test('Servermodus: per --server oder PLENUM_SERVER=1', () => {
-  assert.equal(serverModeRequested(['/opt/Plenum/plenum', '--server'], {}), true)
-  assert.equal(serverModeRequested(['/opt/Plenum/plenum'], { PLENUM_SERVER: '1' }), true)
-  assert.equal(serverModeRequested(['/opt/Plenum/plenum', '--serverless'], { PLENUM_SERVER: '0' }), false)
+test('Headless-Client: per --headless oder PLENUM_HEADLESS=1', () => {
+  assert.equal(serverModeRequested(['/opt/Plenum/plenum', '--headless'], {}), true)
+  assert.equal(serverModeRequested(['/opt/Plenum/plenum'], { PLENUM_HEADLESS: '1' }), true)
+  assert.equal(serverModeRequested(['/opt/Plenum/plenum', '--server'], { PLENUM_HEADLESS: '0' }), false)
 })
 
 test('Servermodus: still gegenüber Teams, ohne Fenster; sonst alles wie bisher', () => {
@@ -21,11 +21,12 @@ test('Servermodus: still gegenüber Teams, ohne Fenster; sonst alles wie bisher'
 })
 
 test('Servermodus: Hinweis nur ohne Bildschirm und ohne Headless-Plattform unter Linux', () => {
-  assert.match(displayProblem('linux', '', {})!, /--server --ozone-platform=headless/)
+  assert.match(displayProblem('linux', '', {})!, /--headless --ozone-platform=headless/)
   assert.equal(displayProblem('linux', 'headless', {}), undefined)
   assert.equal(displayProblem('linux', '', { DISPLAY: ':99' }), undefined)
   assert.equal(displayProblem('linux', '', { WAYLAND_DISPLAY: 'wayland-0' }), undefined)
   assert.equal(displayProblem('darwin', '', {}), undefined)
+  assert.equal(displayProblem('win32', '', {}), undefined)
 })
 
 test('Eingaben für das Anmeldefenster: nur bekannte Arten und Tasten', () => {
@@ -114,7 +115,7 @@ test('Seite des Servers: Schlüssel, Host, Konten, Bild, Eingaben, Gastmandanten
     assert.equal(page.status, 200)
     assert.equal(page.headers.get('referrer-policy'), 'no-referrer')
     assert.match(page.headers.get('content-security-policy') ?? '', /default-src 'none'/)
-    assert.match(await page.text(), /<title>Plenum-Server<\/title>/)
+    assert.match(await page.text(), /<title>Plenum ohne Fenster<\/title>/)
 
     const state = (await (await fetch(`${base}/state`)).json()) as { accounts: ServerAccount[]; mcp: { url: string; claude: string } }
     assert.deepEqual(

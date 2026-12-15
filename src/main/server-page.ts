@@ -12,6 +12,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { getLocale, t } from '@shared/i18n'
 import { mcpCommand } from '@shared/mcp'
 import type { AccountStatus, TenantInfo } from '@shared/types'
+import type { PlenumAccountState } from '@shared/sync/state'
+import type { SecretStorage } from './secret-format'
 
 export const SERVER_PAGE_PREFIX = 'server'
 
@@ -30,6 +32,8 @@ export type ScreenKey = (typeof SCREEN_KEYS)[number]
 export interface ServerAccount {
   id: string
   label: string
+  // Mailadresse, für „plenum login <adresse>“. Fehlt bei einem neuen Konto vor der Anmeldung.
+  address?: string
   // Gastmandant: Konto, über das die Anmeldung läuft
   parentId?: string
   tenantId?: string
@@ -84,9 +88,36 @@ export type FormResult = 'ok' | 'stale' | 'gone'
 
 export type AbandonResult = 'removed' | 'signed-in' | 'unknown'
 
+// iCloud-Konto für den Befehl „plenum“. needsPassword: kam über Plenum Sync von einem anderen Gerät oder das
+// gespeicherte Passwort ließ sich nicht mehr lesen.
+export interface ServerICloud {
+  id: string
+  appleId: string
+  label: string
+  status: AccountStatus
+  statusDetail?: string
+  needsPassword?: boolean
+}
+
+// Plenum Sync und dazu, wo Plenum Geheimnisse speichert (secrets.ts)
+export type ServerSync = PlenumAccountState & { storage: SecretStorage }
+
+// Nur über den Socket des Befehls „plenum“, nicht über die Seite am MCP-Server: Plenum Sync und iCloud-Konten
+export interface TerminalDeps {
+  sync(): ServerSync
+  requestCode(email: string): Promise<void>
+  verifyCode(email: string, code: string): Promise<void>
+  cancelCode(): void
+  signOutSync(): Promise<void>
+  icloud(): ServerICloud[]
+  // Neues iCloud-Konto oder neues Passwort für ein vorhandenes. Prüft die Anmeldung bei iCloud.
+  setICloud(appleId: string, password: string): Promise<string>
+}
+
 export interface ServerPageDeps {
   accounts(): ServerAccount[]
-  addAccount(): string
+  // address: Mailadresse, die Microsoft im Anmeldefenster schon einträgt
+  addAccount(address?: string): string
   signIn(id: string): void
   cancelSignIn(id: string): void
   removeAccount(id: string): Promise<void> | void
@@ -102,6 +133,7 @@ export interface ServerPageDeps {
   form(id: string): Promise<SignInPage | undefined> | SignInPage | undefined
   fill(id: string, submit: FormSubmit): Promise<FormResult> | FormResult
   mcp(): { name: string; url?: string; running: boolean }
+  terminal?: TerminalDeps
 }
 
 class HttpError extends Error {
@@ -133,6 +165,23 @@ export function parseScreenInput(raw: unknown): ScreenInput {
       return { type: 'key', key: o.key as ScreenKey, shift: o.shift === true, ctrl: o.ctrl === true }
     default:
       throw new HttpError(400, 'Unbekannte Eingabe')
+  }
+}
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+function text(body: Record<string, unknown>, key: string, max = 320): string {
+  const v = body[key]
+  if (typeof v !== 'string' || !v.trim() || v.length > max) throw new HttpError(400, `Ungültig: ${key}`)
+  return v
+}
+
+// Ablehnung mit Meldung für den Nutzer (Code falsch, Server nicht erreichbar): 422, der Befehl zeigt sie so
+async function userError<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (e) {
+    throw new HttpError(422, (e as Error).message || 'Fehler')
   }
 }
 
@@ -205,7 +254,45 @@ export async function handleServerPage(req: IncomingMessage, res: ServerResponse
     if (method === 'GET' && route === 'state') {
       // Ohne laufenden MCP-Server keine Adresse: Der Installer prüft damit, ob das Update läuft
       const { name, url, running } = deps.mcp()
-      return send(200, { accounts: deps.accounts(), mcp: url && running ? { url, claude: mcpCommand('claude', name, url), codex: mcpCommand('codex', name, url) } : null })
+      const term = deps.terminal
+      return send(200, {
+        accounts: deps.accounts(),
+        mcp: url && running ? { url, claude: mcpCommand('claude', name, url), codex: mcpCommand('codex', name, url) } : null,
+        ...(term ? { icloud: term.icloud(), sync: term.sync() } : {})
+      })
+    }
+    const term = deps.terminal
+    if (term && route === 'sync') {
+      if (method === 'GET' && !id) return send(200, term.sync())
+      if (method !== 'POST') return send(405, 'Methode nicht erlaubt')
+      const body = (await readJson(req)) as Record<string, unknown>
+      switch (id) {
+        case 'code': {
+          const email = text(body, 'email')
+          await userError(() => term.requestCode(email))
+          return send(200, term.sync())
+        }
+        case 'verify': {
+          const email = text(body, 'email')
+          const code = text(body, 'code', 20)
+          await userError(() => term.verifyCode(email, code))
+          return send(200, term.sync())
+        }
+        case 'cancel':
+          term.cancelCode()
+          return send(200, term.sync())
+        case 'logout':
+          await userError(() => term.signOutSync())
+          return send(200, term.sync())
+        default:
+          return send(404, 'Unbekannte Adresse')
+      }
+    }
+    if (term && route === 'icloud' && method === 'POST') {
+      const body = (await readJson(req)) as Record<string, unknown>
+      const appleId = text(body, 'appleId')
+      const password = text(body, 'password', 200)
+      return send(200, { id: await userError(() => term.setICloud(appleId, password)) })
     }
     if (method === 'GET' && route === 'frame') {
       const frame = deps.frame(known(id))
@@ -234,8 +321,11 @@ export async function handleServerPage(req: IncomingMessage, res: ServerResponse
     if (method !== 'POST') return send(405, 'Methode nicht erlaubt')
     const body = (await readJson(req)) as Record<string, unknown>
     switch (route) {
-      case 'add':
-        return send(200, { id: deps.addAccount() })
+      case 'add': {
+        const address = body.address
+        if (address !== undefined && (typeof address !== 'string' || address.length > 320 || !EMAIL.test(address.trim()))) throw new HttpError(400, 'Ungültige Adresse')
+        return send(200, { id: deps.addAccount(typeof address === 'string' ? address.trim() : undefined) })
+      }
       case 'sign-in':
         deps.signIn(known(id))
         return send(200, {})
@@ -279,7 +369,7 @@ function escapeHtml(s: string): string {
 // Texte der Seite in der Sprache der App
 function texts() {
   return {
-    title: t('Plenum-Server'),
+    title: t('Plenum ohne Fenster'),
     intro: t('Plenum läuft hier ohne Fenster und stellt den MCP-Server für Agenten auf diesem Rechner bereit. Präsenz, Anrufe und Mitteilungen bleiben aus.'),
     accounts: t('Konten'),
     none: t('Noch kein Konto. Füge eines hinzu und melde dich an.'),
@@ -287,7 +377,7 @@ function texts() {
     signIn: t('Anmelden'),
     cancel: t('Abbrechen'),
     remove: t('Entfernen'),
-    removeConfirm: t('„{name}“ entfernen? Die Anmeldung auf diesem Server wird gelöscht, Gastmandanten des Kontos auch.'),
+    removeConfirm: t('„{name}“ entfernen? Die Anmeldung auf diesem Rechner wird gelöscht, Gastmandanten des Kontos auch.'),
     tenants: t('Gastmandanten'),
     addTenant: t('Hinzufügen'),
     noTenants: t('Keine weiteren Gastmandanten'),

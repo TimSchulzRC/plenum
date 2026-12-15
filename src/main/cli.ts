@@ -1,5 +1,5 @@
-// Einstieg für den Befehl „plenum“ auf dem Server (server-cli.ts), gebaut als out/cli/cli.js (electron.vite.config.ts).
-// Das Startskript aus scripts/install-server.sh ruft ihn mit ELECTRON_RUN_AS_NODE=1 auf, also ohne Chromium.
+// Einstieg für den Befehl „plenum“ des Headless-Clients (server-cli.ts), gebaut als out/cli/cli.js (electron.vite.config.ts).
+// Der Befehl aus scripts/install-headless.sh und .ps1 ruft ihn mit ELECTRON_RUN_AS_NODE=1 auf, also ohne Chromium.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { defaultCliEnv, runCli } from './server-cli'

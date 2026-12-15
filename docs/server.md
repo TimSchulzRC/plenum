@@ -44,6 +44,8 @@ The app talks to Better Auth over HTTP from the main process, without a browser 
 
 Better Auth allows three code requests and three sign-in attempts per minute and IP address.
 
+The [headless client](headless.md) signs in the same way from the terminal: `plenum sync login` asks for the address and the code. Without a keyring it keeps the session in `plenum-account.json` with file permissions 0600 instead of `safeStorage`.
+
 ## Development
 
 `npx convex dev` asks for a Convex account on first run, creates your own dev deployment and writes it to `.env.local`. `electron-vite` builds the app against that deployment. Set the environment variables of the deployment once:

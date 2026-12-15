@@ -6,9 +6,11 @@ import { spawnSync } from 'node:child_process'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
-import { cliLocale, dataDir, findAccounts, helpText, isYes, otherActions, parseSelection, runCli, submitAction, Terminal } from '../src/main/server-cli.ts'
-import { cliSocketPath, closeCliSocket, listenCliSocket } from '../src/main/cli-socket.ts'
-import { handleServerPage, parseFormSubmit, SERVER_PAGE_PREFIX, type FormSubmit, type ServerAccount, type ServerPageDeps, type SignInPage } from '../src/main/server-page.ts'
+import { cliLocale, dataDir, findAccounts, helpText, isYes, looksLikeAddress, otherActions, parseSelection, runCli, signInHint, submitAction, syncText, Terminal } from '../src/main/server-cli.ts'
+import { sealed } from '../src/main/secret-format.ts'
+import { setLocale } from '../src/shared/i18n/index.ts'
+import { cliAddress, cliSocketPath, listenCliSocket } from '../src/main/cli-socket.ts'
+import { handleServerPage, parseFormSubmit, SERVER_PAGE_PREFIX, type FormSubmit, type ServerAccount, type ServerICloud, type ServerPageDeps, type ServerSync, type SignInPage } from '../src/main/server-page.ts'
 import { normalizePage, pageSignature } from '../src/main/sign-in-form.ts'
 import { McpProtocol } from '../src/main/mcp/protocol.ts'
 import { McpServer } from '../src/main/mcp/server.ts'
@@ -44,7 +46,7 @@ test('Socket für den Befehl: nur für den Benutzer, ersetzt einen alten Socket,
     const path = cliSocketPath(dir)
     staleSocket(path)
     const seen: string[] = []
-    const srv = await listenCliSocket(path, async (req, res, rest) => {
+    const sock = await listenCliSocket(dir, async (req, res, rest) => {
       seen.push(`${req.method} ${rest}`)
       res.end('ok')
     })
@@ -70,8 +72,10 @@ test('Socket für den Befehl: nur für den Benutzer, ersetzt einen alten Socket,
       setTimeout(() => sock.end(), 300)
     })
     assert.match(reply, /^HTTP\/1\.1 400/)
-    assert.ok(srv.listening)
-    closeCliSocket(srv, path)
+    assert.ok(sock.server.listening)
+    assert.equal(sock.address, path)
+    assert.equal(cliAddress(dir, 'linux'), path)
+    sock.close()
     assert.throws(() => statSync(path))
     await assert.rejects(listenCliSocket(join(dir, 'x'.repeat(120)), async () => undefined), /too long/)
   } finally {
@@ -240,14 +244,14 @@ async function withServer(deps: ServerPageDeps, run: (cliDataDir: string, base: 
   const srv = new McpServer({ file: join(dir, 'server.json'), defaultPort: 0, name: 'plenum', protocol, page: { prefix: SERVER_PAGE_PREFIX, handle }, alwaysOn: true })
   const cliDir = join(dir, 'data')
   mkdirSync(cliDir)
-  const socket = await listenCliSocket(cliSocketPath(cliDir), handle)
+  const socket = await listenCliSocket(cliDir, handle)
   try {
     await srv.start()
     const url = new URL(srv.info().url!)
     const token = url.pathname.split('/').pop()!
     await run(cliDir, `${url.origin}/${SERVER_PAGE_PREFIX}/${token}`)
   } finally {
-    closeCliSocket(socket, cliSocketPath(cliDir))
+    socket.close()
     await srv.stop()
     rmSync(dir, { recursive: true, force: true })
   }
@@ -514,7 +518,7 @@ test('plenum: vorab eingegebene Zeilen warten auf die nächste Frage', async () 
 
 test('plenum: abgebrochene Antwort im Server', async () => {
   const dir = shortDir()
-  const socket = await listenCliSocket(cliSocketPath(dir), async (_req, res) => {
+  const socket = await listenCliSocket(dir, async (_req, res) => {
     res.writeHead(200, { 'content-type': 'application/json', 'content-length': '100' })
     // Kopf und ein Teil der Antwort sind unterwegs, dann reißt die Verbindung ab
     res.write('{"acc', () => setTimeout(() => res.socket?.destroy(), 20))
@@ -525,7 +529,7 @@ test('plenum: abgebrochene Antwort im Server', async () => {
     assert.equal(code, 1)
     assert.match(errors.text, /connection to Plenum was lost/)
   } finally {
-    closeCliSocket(socket, cliSocketPath(dir))
+    socket.close()
     rmSync(dir, { recursive: true, force: true })
   }
 })
@@ -606,4 +610,214 @@ test('Terminal mit TERM=dumb: abgebrochenes Passwort landet nicht in der nächst
     if (term0 === undefined) delete process.env.TERM
     else process.env.TERM = term0
   }
+})
+
+test('Befehl plenum: Datenordner unter macOS und Windows, Pipe-Name aus plenum.pipe', () => {
+  assert.equal(dataDir({}, '/Users/u', 'stable', 'darwin'), '/Users/u/Library/Application Support/Plenum')
+  assert.equal(dataDir({ APPDATA: 'C:\\Users\\u\\AppData\\Roaming' }, 'C:\\Users\\u', 'dev', 'win32'), join('C:\\Users\\u\\AppData\\Roaming', 'Plenum (dev)'))
+  const dir = shortDir()
+  try {
+    // Ohne Datei läuft Plenum nicht, fremder Inhalt zählt nicht
+    assert.equal(cliAddress(dir, 'win32'), undefined)
+    writeFileSync(join(dir, 'plenum.pipe'), 'C:\\Windows\\evil\n')
+    assert.equal(cliAddress(dir, 'win32'), undefined)
+    const name = `\\\\.\\pipe\\plenum-${'ab'.repeat(16)}`
+    writeFileSync(join(dir, 'plenum.pipe'), `${name}\n`)
+    assert.equal(cliAddress(dir, 'win32'), name)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+  assert.equal(cliLocale({}, 'de-DE'), 'de')
+  assert.equal(cliLocale({ LANG: 'en_US.UTF-8' }, 'de-DE'), 'en')
+})
+
+test('Befehl plenum data-dir: Datenordner für die Skripte zum Entfernen, auch ohne laufendes Plenum', async () => {
+  const out = new PassThrough()
+  let text = ''
+  out.on('data', (c: Buffer) => (text += c.toString()))
+  assert.equal(await runCli(['data-dir'], { env: {}, home: '/Users/u', variant: 'dev', platform: 'darwin', input: new PassThrough(), output: out }), 0)
+  assert.equal(text, '/Users/u/Library/Application Support/Plenum (dev)\n')
+})
+
+test('Befehl plenum: Konto nach Adresse, Gastmandanten melden sich über das Hauptkonto an', () => {
+  const accounts: ServerAccount[] = [
+    { id: 'a1', label: 'Anna Berg', address: 'anna@example.com', status: 'ready' },
+    { id: 'g1', label: 'Anna Berg (Partner GmbH)', address: 'anna@example.com', parentId: 'a1', status: 'login-required' },
+    { id: 'b1', label: 'bob@example.com', address: 'bob@example.com', status: 'login-required' },
+    { id: 'n1', label: 'Neues Konto', status: 'error' }
+  ]
+  assert.deepEqual(findAccounts(accounts, 'ANNA@example.com').map((a) => a.id), ['a1'])
+  assert.deepEqual(findAccounts(accounts, 'example.com').map((a) => a.id), ['a1', 'g1', 'b1'])
+  assert.equal(signInHint(accounts[0]), undefined)
+  assert.equal(signInHint(accounts[1]), undefined)
+  assert.equal(signInHint(accounts[2]), 'plenum login bob@example.com')
+  assert.equal(signInHint(accounts[3]), 'plenum login n1')
+  assert.equal(looksLikeAddress('bob@example.com'), true)
+  assert.equal(looksLikeAddress('bob'), false)
+})
+
+test('Befehl plenum: Stand von Plenum Sync als Zeile', () => {
+  setLocale('en')
+  const now = Date.UTC(2026, 11, 15, 12)
+  assert.match(syncText(undefined), /Not available/)
+  assert.match(syncText({ status: 'signed-out', storage: 'file' }), /plenum sync login/)
+  assert.equal(syncText({ status: 'synced', email: 'anna@example.com', lastSyncedAt: now - 10_000, storage: 'file' }, now), 'anna@example.com – synced just now')
+  assert.equal(syncText({ status: 'synced', email: 'anna@example.com', lastSyncedAt: now - 5 * 60_000, storage: 'keyring' }, now), 'anna@example.com – synced 5 min ago')
+  assert.equal(syncText({ status: 'error', email: 'anna@example.com', error: 'kaputt', storage: 'file' }, now), 'anna@example.com – error: kaputt')
+})
+
+test('Geheimnisse: ohne Schlüsselbund als Klartext mit Vorsilbe, verschlüsselte Werte bleiben lesbar', () => {
+  const encrypt = (s: string) => Buffer.from(`enc:${s}`).toString('base64')
+  const decrypt = (s: string) => Buffer.from(s, 'base64').toString().replace(/^enc:/, '')
+  assert.equal(sealed.seal('geheim', 'file', encrypt), 'plain:geheim')
+  assert.equal(sealed.open('plain:geheim', decrypt), 'geheim')
+  const enc = sealed.seal('geheim', 'keyring', encrypt)
+  assert.doesNotMatch(enc, /geheim|:/)
+  assert.equal(sealed.open(enc, decrypt), 'geheim')
+})
+
+// Headless-Client mit Plenum Sync und iCloud: wie signInFlow, dazu die Routen nur für den Socket
+function headlessFlow() {
+  const flow = signInFlow()
+  const accounts = flow.deps.accounts()
+  let sync: ServerSync = { status: 'signed-out', storage: 'file' }
+  const icloud: ServerICloud[] = []
+  const add = flow.deps.addAccount
+  flow.deps.addAccount = (address) => {
+    flow.calls.push(`address ${address ?? '-'}`)
+    return add(address)
+  }
+  flow.deps.terminal = {
+    sync: () => sync,
+    requestCode: async (email) => {
+      flow.calls.push(`code ${email}`)
+      sync = { status: 'code-sent', pendingEmail: email, storage: 'file' }
+    },
+    verifyCode: async (email, code) => {
+      flow.calls.push(`verify ${email} ${code}`)
+      if (code !== '123456') throw new Error('Der Code stimmt nicht.')
+      sync = { status: 'connecting', email, storage: 'file' }
+      // Platzhalter von den anderen Geräten, danach abgeglichen
+      setTimeout(() => {
+        accounts.push({ id: 'p1', label: 'Bob Berg', address: 'bob@example.com', status: 'login-required' })
+        icloud.push({ id: 'i1', appleId: 'carla@icloud.com', label: 'Carla', status: 'login-required', needsPassword: true })
+        sync = { status: 'synced', email, lastSyncedAt: Date.now(), storage: 'file' }
+      }, 1200)
+    },
+    cancelCode: () => void flow.calls.push('cancel-code'),
+    signOutSync: async () => {
+      flow.calls.push('sync-logout')
+      sync = { status: 'signed-out', storage: 'file' }
+    },
+    icloud: () => icloud,
+    setICloud: async (appleId, password) => {
+      flow.calls.push(`icloud ${appleId} ${password}`)
+      const c = icloud.find((x) => x.appleId === appleId)
+      if (c) Object.assign(c, { needsPassword: undefined, status: 'ready' })
+      return c?.id ?? 'i2'
+    }
+  }
+  return flow
+}
+
+test('plenum sync login: Code per Mail im Terminal, falscher Code darf noch einmal, danach die wartenden Konten', async () => {
+  const { deps, calls } = headlessFlow()
+  await withServer(deps, async (cliDir) => {
+    const env = { LANG: 'en_US.UTF-8', PLENUM_USER_DATA_DIR: cliDir }
+    const input = new PassThrough()
+    const output = new Collect()
+    const errors = new Collect()
+    const done = runCli(['sync', 'login', 'anna@example.com'], { env, home: '/x', variant: 'stable', input, output, errors })
+    await until(() => output.text.includes('Code from the email: '), 'Frage nach dem Code')
+    input.write('000000\n')
+    await until(() => output.text.includes('Der Code stimmt nicht.'), 'Meldung zum falschen Code')
+    input.write('123456\n')
+    assert.equal(await done, 0, errors.text)
+    assert.deepEqual(calls.filter((c) => /^(code|verify)/.test(c)), ['code anna@example.com', 'verify anna@example.com 000000', 'verify anna@example.com 123456'])
+    assert.match(output.text, /Plenum sent a code to anna@example\.com/)
+    assert.match(output.text, /anna@example\.com – synced just now/)
+    assert.match(output.text, /stored as plain text in a file only your user can read/)
+    assert.match(output.text, /These accounts still need to sign in here:\n {2}plenum login bob@example\.com\n {2}plenum icloud carla@icloud\.com/)
+
+    // status zeigt Plenum Sync und wie die wartenden Konten angemeldet werden
+    const status = new Collect()
+    assert.equal(await runCli(['status'], { env, home: '/x', variant: 'stable', input: new PassThrough(), output: status }), 0)
+    assert.match(status.text, /Bob Berg <bob@example\.com> – Sign-in required: plenum login bob@example\.com/)
+    assert.match(status.text, /iCloud Carla – Password missing: plenum icloud carla@icloud\.com/)
+    assert.match(status.text, /Plenum Sync\n {2}anna@example\.com – synced/)
+
+    // Apple-ID bei „login“: Passwort verdeckt abfragen
+    const icloudIn = new PassThrough()
+    const icloudOut = new Collect()
+    const icloudDone = runCli(['login', 'carla@icloud.com'], { env, home: '/x', variant: 'stable', input: icloudIn, output: icloudOut })
+    await until(() => icloudOut.text.includes('App-specific password (hidden): '), 'Frage nach dem Passwort')
+    icloudIn.write('abcd-efgh-ijkl-mnop\n')
+    assert.equal(await icloudDone, 0)
+    assert.ok(calls.includes('icloud carla@icloud.com abcd-efgh-ijkl-mnop'))
+    assert.match(icloudOut.text, /carla@icloud\.com is connected\./)
+
+    // Abmelden behält die Konten
+    const out = new Collect()
+    assert.equal(await runCli(['sync', 'logout'], { env, home: '/x', variant: 'stable', input: new PassThrough(), output: out }), 0)
+    assert.ok(calls.includes('sync-logout'))
+    assert.match(out.text, /accounts stay on this machine/)
+  })
+})
+
+test('plenum login <adresse>: neues Konto mit vorausgefüllter Adresse, Logout warnt bei Plenum Sync', async () => {
+  const { deps, calls } = headlessFlow()
+  await withServer(deps, async (cliDir) => {
+    const env = { LANG: 'en_US.UTF-8', PLENUM_USER_DATA_DIR: cliDir }
+    const input = new PassThrough()
+    const output = new Collect()
+    const errors = new Collect()
+    const done = runCli(['login', 'new@example.com'], { env, home: '/x', variant: 'stable', input, output, errors })
+    await until(() => output.text.includes('E-Mail: '), 'erste Anmeldeseite')
+    // Ende der Eingabe bricht ab, das neue Konto geht wieder
+    input.end()
+    assert.equal(await done, 1)
+    assert.match(output.text, /New account new@example\.com: starting the Microsoft sign-in/)
+    assert.ok(calls.includes('address new@example.com'))
+    assert.ok(calls.includes('remove n1'))
+  })
+  // Bei angemeldetem Plenum Sync sagt die Rückfrage, dass das Konto überall verschwindet
+  const flow = headlessFlow()
+  flow.deps.accounts().push({ id: 'a1', label: 'Anna Berg', address: 'anna@example.com', status: 'ready' })
+  await flow.deps.terminal!.verifyCode('anna@example.com', '123456')
+  await withServer(flow.deps, async (cliDir) => {
+    const input = new PassThrough()
+    const output = new Collect()
+    input.write('n\n')
+    assert.equal(await runCli(['logout', 'anna@example.com'], { env: { LANG: 'en_US.UTF-8', PLENUM_USER_DATA_DIR: cliDir }, home: '/x', variant: 'stable', input, output }), 1)
+    assert.match(output.text, /also goes away on your other devices/)
+    assert.ok(!flow.calls.includes('remove a1'))
+  })
+})
+
+test('Seite am MCP-Server: kein Plenum Sync und kein iCloud, Adresse für neue Konten geprüft', async () => {
+  const { deps } = signInFlow()
+  const call = async (method: string, path: string, body?: unknown) => {
+    let status = 0
+    let text = ''
+    const res = {
+      headersSent: false,
+      writeHead(s: number) {
+        status = s
+        this.headersSent = true
+        return this
+      },
+      end(b?: unknown) {
+        text = b === undefined ? '' : String(b)
+      }
+    } as unknown as ServerResponse
+    const req = Object.assign(new PassThrough(), { method, url: path }) as unknown as IncomingMessage
+    ;(req as unknown as PassThrough).end(body === undefined ? undefined : JSON.stringify(body))
+    await handleServerPage(req, res, path, deps)
+    return { status, text }
+  }
+  assert.notEqual((await call('GET', '/sync')).status, 200)
+  assert.equal((await call('POST', '/sync/code', { email: 'anna@example.com' })).status, 404)
+  assert.equal((await call('POST', '/icloud', { appleId: 'a@icloud.com', password: 'x' })).status, 404)
+  assert.equal((await call('POST', '/add', { address: 'kein-mail' })).status, 400)
+  assert.equal((await call('POST', '/add', { address: 'anna@example.com' })).status, 200)
 })
