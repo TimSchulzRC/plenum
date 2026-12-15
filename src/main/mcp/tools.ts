@@ -791,6 +791,7 @@ function formatCall(e: CallLogEntry, a: McpAccount): Record<string, unknown> {
     duration_sec: e.durationSec,
     peer: e.peerName || (e.peerMri ? a.name(e.peerMri) : undefined) || e.peerMri,
     peer_id: e.peerMri,
+    participants: e.participants?.map((m) => a.name(m) || m),
     call_type: e.callType,
     conversation_id: e.threadId,
     conversation: e.threadId ? titleOf(a, e.threadId).title : undefined,
@@ -818,26 +819,32 @@ function formatNote(n: CallNoteInfo, account: McpAccount | undefined): Record<st
   }
 }
 
-// Chat mit der Gegenseite (1:1) oder Chat der Besprechung, in dem nach after noch geschrieben wurde. Nur aus
-// der Chatliste, ohne Abruf. Zeigt dem Agenten, dass eine Aufgabe aus dem Anruf überholt sein kann.
+// Chat mit der Gegenseite (1:1) oder Chat der Besprechung, dessen letzte Nachricht nach after kam. Nur aus der
+// Chatliste, ohne Abruf. Zeigt dem Agenten, dass eine Aufgabe aus dem Anruf überholt sein kann.
+// lastMessage ist auch ein Anrufereignis, lastActivity zählt nur echte Nachrichten (sonst gilt die Anlage des
+// Chats). Nur wenn beide übereinstimmen, ist die letzte Nachricht eine echte.
 function laterChat(a: McpAccount, after: number, ref: { peerMri?: string; conversationId?: string }): Record<string, unknown> | undefined {
   const conv = ref.conversationId ? baseId(ref.conversationId) : undefined
-  const c = a.chats().find((x) => !x.hidden && ((!!conv && x.id === conv) || (!!ref.peerMri && x.kind === 'oneOnOne' && x.members.includes(ref.peerMri))))
-  // lastActivity zählt nur echte Nachrichten, das Anrufereignis im Chat nicht
-  if (!c || !(c.lastActivity > after)) return undefined
-  const last = c.lastMessage && c.lastMessage.time <= c.lastActivity ? c.lastMessage : undefined
+  const c = a
+    .chats()
+    .filter((x) => !x.hidden && ((!!conv && x.id === conv) || (!!ref.peerMri && x.kind === 'oneOnOne' && x.members.includes(ref.peerMri))))
+    .filter((x) => !!x.lastMessage && x.lastMessage.time > after && Math.abs(x.lastMessage.time - x.lastActivity) < 1000)
+    .sort((x, y) => y.lastMessage!.time - x.lastMessage!.time)[0]
+  const last = c?.lastMessage
+  if (!c || !last) return undefined
   return {
     conversation_id: c.id,
     title: c.title || undefined,
-    last_activity: localIso(c.lastActivity),
-    last_message: last ? { from: last.fromName || a.name(last.from) || undefined, time: localIso(last.time), text: clip(last.text, 300) } : undefined
+    last_message: { from: last.fromName || a.name(last.from) || undefined, time: localIso(last.time), text: clip(last.text, 300) }
   }
 }
 
 // ---------- Verlauf mit einer Person ----------
 
-// In so vielen Chats mit der Person liest der Verlauf, den zuletzt aktiven
+// In so vielen Gruppen- und Besprechungschats mit der Person liest der Verlauf, den zuletzt aktiven. 1:1-Chats immer.
 const TIMELINE_CHATS = 8
+// Seiten zu 200 Nachrichten je Chat
+const TIMELINE_PAGES = 5
 const TIMELINE_TEXT = 1500
 
 // Name als Wörter, klein und ohne Satzzeichen. „Berg, Anna“ und „Anna Berg“ haben dieselben Wörter.
@@ -869,8 +876,13 @@ interface Known {
   email?: string
 }
 
+// Teams-Kennung und Adresse entscheiden: Wer eine andere hat, ist eine andere Person, auch bei gleichem Namen. Den
+// Namen vergleichen nur Einträge ohne beides (Telefonnummern, Teilnehmer einer Mitschrift).
 function isWho(w: Who, p: { mri?: string; name?: string; email?: string }): boolean {
-  return (!!p.mri && w.mris.has(p.mri)) || (!!p.email && w.emails.has(p.email.toLowerCase())) || hasWords(p.name, w.words)
+  if (p.mri && w.mris.has(p.mri)) return true
+  if (p.email && w.emails.has(p.email.toLowerCase())) return true
+  if ((p.mri?.startsWith('8:') && w.mris.size) || (p.email && w.emails.size)) return false
+  return hasWords(p.name, w.words)
 }
 
 const addressOf = (p: Person | undefined): string | undefined => [p?.email, p?.upn].find((x) => x?.includes('@'))?.toLowerCase()
@@ -912,19 +924,25 @@ async function resolveWho(accounts: McpAccount[], query: string): Promise<{ who:
       if (hits.length) break
     }
   }
-  // Eine Person je Name: Dieselbe Person hat in jedem Mandanten eine eigene MRI
-  const byName = new Map<string, Known[]>()
+  // Eine Person je Name und Adresse: Dieselbe Person hat in jedem Mandanten eine eigene MRI, Einträge ohne Adresse
+  // zählen zu ihr. Zwei Adressen bei gleichem Namen sind zwei Personen.
+  const key = (k: Known) => nameWords(k.name).sort().join(' ') || k.mri
+  const persons: Known[][] = []
   for (const k of hits) {
-    const key = nameWords(k.name).sort().join(' ') || k.mri
-    byName.set(key, [...(byName.get(key) ?? []), k])
+    const same = persons.find((g) => key(g[0]) === key(k) && (!k.email || g.every((x) => !x.email || x.email === k.email)))
+    if (same) same.push(k)
+    else persons.push([k])
   }
-  if (byName.size > 1 && words.length) {
-    const exact = byName.get([...words].sort().join(' '))
-    if (!exact) {
-      const list = [...byName.values()].slice(0, 8).map((g) => `${g[0].name ?? g[0].mri}${g[0].email ? ` <${g[0].email}>` : ''} (id ${g[0].mri})`)
+  if (persons.length > 1 && words.length) {
+    const exact = persons.filter((g) => key(g[0]) === [...words].sort().join(' '))
+    if (exact.length !== 1) {
+      const list = (exact.length ? exact : persons).slice(0, 8).map((g) => {
+        const address = g.find((x) => x.email)?.email
+        return `${g[0].name ?? g[0].mri}${address ? ` <${address}>` : ''} (id ${g[0].mri})`
+      })
       throw new ToolError(`„${q}“ passt auf mehrere Personen: ${list.join(', ')}. Nimm den vollen Namen, die E-Mail-Adresse oder die id.`)
     }
-    hits = exact
+    hits = exact[0]
   }
   const name = hits.find((k) => k.name)?.name
   return {
@@ -943,28 +961,54 @@ interface Entry {
   out: Record<string, unknown>
 }
 
-// Chats mit der Person: 1:1 ganz, in Gruppen- und Besprechungschats ihre und meine Nachrichten. Liest die
-// zuletzt aktiven, ab since.
-async function whoChats(accounts: McpAccount[], who: Who, since: number, until: number | undefined, errors: string[]): Promise<{ entries: Entry[]; read: string[] }> {
-  const targets: { a: McpAccount; c: ChatSummary }[] = []
+// Chats mit der Person: 1:1 ganz, in Gruppen- und Besprechungschats ihre und meine Nachrichten, ab since.
+async function whoChats(
+  accounts: McpAccount[],
+  who: Who,
+  since: number,
+  until: number | undefined,
+  errors: string[],
+  warnings: string[]
+): Promise<{ entries: Entry[]; read: string[] }> {
+  // lastActivity zählt keine Anrufereignisse und fällt dann auf die Anlage des Chats zurück, lastMessage zählt sie
+  const active = (c: ChatSummary) => Math.max(c.lastActivity, c.lastMessage?.time ?? 0)
+  const direct: { a: McpAccount; c: ChatSummary }[] = []
+  const groups: { a: McpAccount; c: ChatSummary }[] = []
   for (const a of accounts)
     for (const c of a.chats()) {
-      if (c.kind === 'channel' || c.kind === 'system' || c.hidden || (c.lastActivity && c.lastActivity < since)) continue
-      if (c.members.some((m) => isWho(who, memberOf(a, c, m)))) targets.push({ a, c })
+      if (c.kind === 'channel' || c.kind === 'system' || c.hidden || !c.members.some((m) => isWho(who, memberOf(a, c, m)))) continue
+      if (c.kind === 'oneOnOne') direct.push({ a, c })
+      else if (!active(c) || active(c) >= since) groups.push({ a, c })
     }
-  const chosen = targets.sort((x, y) => y.c.lastActivity - x.c.lastActivity).slice(0, TIMELINE_CHATS)
+  groups.sort((x, y) => active(y.c) - active(x.c))
+  if (groups.length > TIMELINE_CHATS) warnings.push(`Gelesen sind die ${TIMELINE_CHATS} zuletzt aktiven von ${groups.length} Gruppenchats mit der Person. Weitere über search_messages mit from.`)
+  const chosen = [...direct, ...groups.slice(0, TIMELINE_CHATS)]
   const lists = await pool(chosen, 4, async ({ a, c }): Promise<Entry[]> => {
     const title = titleOf(a, c.id).title || c.title
+    const keep = (m: Message) =>
+      (m.kind === 'text' || m.kind === 'card') && (until === undefined || m.time < until) && (c.kind === 'oneOnOne' || m.isMine || isWho(who, { mri: m.from, name: m.fromName || a.name(m.from) }))
+    const out: Entry[] = []
     try {
-      const { messages } = await readMessages(a, c.id, { limit: 200, since, maxPages: 3 })
-      return messages
-        .filter((m) => (m.kind === 'text' || m.kind === 'card') && (until === undefined || m.time < until))
-        .filter((m) => c.kind === 'oneOnOne' || m.isMine || isWho(who, { mri: m.from, name: m.fromName || a.name(m.from) }))
-        .map((m) => ({ t: m.time, out: { time: localIso(m.time), source: 'chat', conversation_id: c.id, conversation: title, account: label(a), ...formatMessage(m, a, TIMELINE_TEXT) } }))
+      // Seitenweise bis since, gefiltert beim Lesen: In vollen Gruppenchats liegen ihre Nachrichten oft weit hinten
+      let older: string | undefined
+      for (let page = 0; ; page++) {
+        if (page === TIMELINE_PAGES) {
+          warnings.push(`Chat ${title}: nur die neuesten ${TIMELINE_PAGES * 200} Nachrichten gelesen, ältere über get_messages.`)
+          break
+        }
+        const res = await a.messages(c.id, 200, older)
+        let reached = false
+        for (const m of res.items) {
+          if (m.time && m.time < since) reached = true
+          else if (keep(m)) out.push({ t: m.time, out: { time: localIso(m.time), source: 'chat', conversation_id: c.id, conversation: title, account: label(a), ...formatMessage(m, a, TIMELINE_TEXT) } })
+        }
+        older = res.older
+        if (reached || !older || !res.items.length) break
+      }
     } catch (e) {
       errors.push(`Chat ${title}: ${(e as Error).message}`)
-      return []
     }
+    return out
   })
   return { entries: lists.flat(), read: chosen.map(({ a, c }) => titleOf(a, c.id).title || c.title) }
 }
@@ -1575,7 +1619,7 @@ export function createTools(deps: ToolDeps): ToolDef[] {
       name: 'get_person_timeline',
       title: 'Verlauf mit einer Person',
       description:
-        'Alles mit einer Person aus allen Quellen in zeitlicher Reihenfolge, das Neueste unten: Chats (1:1 ganz, aus Gruppenchats ihre und meine Nachrichten), E-Mails von und an sie, Anrufe, Mitschriften und Termine mit ihr, auch kommende. Damit prüfst du, ob eine Aufgabe, Zusage oder Bitte noch gilt: since auf den Zeitpunkt der Quelle setzen (Ende des Anrufs, Eingang der Mail), was danach kam, gilt. source sagt, woher ein Eintrag stammt. Ganze Mails über get_mail, ältere Chatnachrichten über get_messages, Transkripte über get_call_notes.',
+        'Alles mit einer Person aus allen Quellen in zeitlicher Reihenfolge, das Neueste unten: Chats (1:1 ganz, aus Gruppenchats ihre und meine Nachrichten), E-Mails von und an sie, Anrufe, Mitschriften und Termine mit ihr, auch kommende. Damit prüfst du, ob eine Aufgabe, Zusage oder Bitte noch gilt: since auf den Zeitpunkt der Quelle setzen (Ende des Anrufs, Eingang der Mail), was danach kam, gilt. source sagt, woher ein Eintrag stammt. Termine findet es über Organisator, Teilnehmerliste oder den Chat der Besprechung. Ganze Mails über get_mail, ältere Chatnachrichten über get_messages, Transkripte über get_call_notes.',
       inputSchema: schema(
         {
           person: { type: 'string', description: 'Name, E-Mail-Adresse oder id (id aus search_people, peer_id aus get_call_history)' },
@@ -1603,7 +1647,7 @@ export function createTools(deps: ToolDeps): ToolDef[] {
         const calStart = Math.max(since, calEnd - 62 * DAY)
         const searched = { chats: [] as string[], mail: false, calls: false, call_notes: false, calendar: { start: localIso(calStart), end: localIso(calEnd) } }
 
-        const chats = whoChats(ready, who, since, until, errors).then((r) => {
+        const chats = whoChats(ready, who, since, until, errors, warnings).then((r) => {
           searched.chats = r.read
           return r.entries
         })
@@ -1632,7 +1676,8 @@ export function createTools(deps: ToolDeps): ToolDef[] {
           since,
           until,
           limit: 50,
-          keep: (e, a) => isWho(who, { mri: e.peerMri, name: e.peerName || (e.peerMri ? a.name(e.peerMri) : undefined) })
+          keep: (e, a) =>
+            isWho(who, { mri: e.peerMri, name: e.peerName || (e.peerMri ? a.name(e.peerMri) : undefined) }) || (e.participants ?? []).some((m) => isWho(who, { mri: m, name: a.name(m) }))
         }).then((r): Entry[] => {
           searched.calls = r.errors.length < ready.length
           for (const x of r.errors) errors.push(`Anrufe ${x}`)

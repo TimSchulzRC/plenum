@@ -511,6 +511,8 @@ export function mapCallLog(raw: any, myMri: string): CallLogEntry | null {
     if (others.length === 1) peer = others[0]
   }
   if (HIDDEN_CALL_PEERS.has(peer?.id)) return null
+  // Teilnehmer ohne mich und Bots, nur bei Gruppenanrufen (mehr als eine Gegenseite)
+  const others: string[] = Array.isArray(cl.participantList) ? cl.participantList.map((p: any) => String(p?.id ?? '')).filter((id: string) => id && id !== myMri && !id.startsWith('28:') && !HIDDEN_CALL_PEERS.has(id)) : []
   const start = toMs(cl.startTime)
   const connect = toMs(cl.connectTime)
   const end = toMs(cl.endTime)
@@ -526,7 +528,8 @@ export function mapCallLog(raw: any, myMri: string): CallLogEntry | null {
     peerMri: peer?.id && peer.id !== myMri ? peer.id : undefined,
     peerName: peer?.displayName,
     callType: cl.callType,
-    threadId: cl.threadId
+    threadId: cl.threadId,
+    participants: others.length > 1 ? others : undefined
   }
 }
 

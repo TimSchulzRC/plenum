@@ -641,6 +641,8 @@ export interface CallLogEntry {
   callType?: string
   threadId?: string
   isVideo?: boolean
+  // Gruppenanruf: alle Teilnehmer ohne mich (MRI)
+  participants?: string[]
 }
 
 // ---------- Mitschriften (Experiment callNotesLab, nur macOS) ----------

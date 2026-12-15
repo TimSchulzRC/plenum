@@ -924,7 +924,14 @@ test('read_file: Datei aus OneDrive per drive_id, Word als PDF', async () => {
 // ---------- Verlauf mit einer Person ----------
 
 // Laut Mitschrift soll Tim Anna zurückrufen. Danach schreibt Anna im Chat, dass sich das erledigt hat.
-function timelineSetup() {
+interface TimelineExtra {
+  chats?: ChatSummary[]
+  messages?: Record<string, Message[]>
+  calls?: CallLogEntry[]
+  people?: Record<string, { displayName: string; email: string }>
+}
+
+function timelineSetup(extra: TimelineExtra = {}) {
   const queries: MailQuery[] = []
   const done = 'Hat sich erledigt, du musst nicht mehr zurückrufen'
   const base = fakeAccount(
@@ -940,16 +947,27 @@ function timelineSetup() {
         chat('19:bernd_tim@unq.gbl.spaces', 'Bernd Klein', 1, { kind: 'oneOnOne', members: ['8:orgid:bernd'] }),
         chat('19:projekt@thread.v2', 'Projekt Nord', 3),
         chat('19:einkauf@thread.v2', 'Einkauf', 48, { members: ['8:orgid:anna2'], memberNames: { '8:orgid:anna2': 'Anna Schmidt' } }),
-        chat('19:termin@thread.v2', 'Abstimmung', 200, { kind: 'meeting', members: ['8:orgid:anna'] })
+        chat('19:termin@thread.v2', 'Abstimmung', 200, { kind: 'meeting', members: ['8:orgid:anna'] }),
+        ...(extra.chats ?? [])
       ],
       messages: {
         '19:anna_tim@unq.gbl.spaces': [msg(1, '8:orgid:anna', done), msg(31 * 24, '8:orgid:anna', 'Vor einem Monat')],
         '19:bernd_tim@unq.gbl.spaces': [msg(1, '8:orgid:bernd', 'Nur Bernd')],
-        '19:projekt@thread.v2': [msg(3, '8:orgid:me', 'Ich melde mich bei Anna'), msg(4, '8:orgid:anna', 'Anna im Gruppenchat'), msg(5, '8:orgid:bernd', 'Bernd im Gruppenchat')]
+        // Annas Nachricht liegt hinter 250 neueren von Bernd, also auf der zweiten Seite
+        '19:projekt@thread.v2': [
+          msg(3, '8:orgid:me', 'Ich melde mich bei Anna'),
+          msg(4, '8:orgid:anna', 'Anna im Gruppenchat'),
+          msg(5, '8:orgid:bernd', 'Bernd im Gruppenchat'),
+          ...Array.from({ length: 250 }, (_, i) => msg(1000 + i, '8:orgid:bernd', `Bernd ${i}`, { time: NOW - 3.5 * H + i * 10_000 }))
+        ],
+        ...extra.messages
       },
       calls: [
         { id: 'c1', time: NOW - 6 * H, direction: 'incoming', state: 'accepted', connectedAt: NOW - 6 * H, endedAt: NOW - 6 * H + 600_000, durationSec: 600, peerMri: '8:orgid:anna' },
-        { id: 'c2', time: NOW - 5 * H, direction: 'outgoing', state: 'missed', peerMri: '8:orgid:bernd' }
+        { id: 'c2', time: NOW - 5 * H, direction: 'outgoing', state: 'missed', peerMri: '8:orgid:bernd' },
+        // Gruppenanruf: Gegenüber ist Bernd, Anna war dabei
+        { id: 'c3', time: NOW - 7 * H, direction: 'outgoing', state: 'accepted', durationSec: 300, peerMri: '8:orgid:bernd', participants: ['8:orgid:bernd', '8:orgid:anna'] },
+        ...(extra.calls ?? [])
       ],
       folders: [{ id: 'f-inbox', name: 'Posteingang', kind: 'inbox', unread: 0, total: 2 }],
       mails: [mail('m-anna', 2, { subject: 'Angebot', from: { name: 'Anna Berg', address: 'anna@firma.de' } }), mail('m-kim', 2.5, { subject: 'Lieferung' })]
@@ -960,7 +978,10 @@ function timelineSetup() {
   const event = (id: string, start: number, extra: Partial<CalendarEvent>): CalendarEvent => ({ id, subject: id, start, end: start + H, isAllDay: false, isOnlineMeeting: true, ...extra })
   const account: McpAccount = {
     ...base,
-    person: (mri) => (mri === '8:orgid:anna' ? { mri, displayName: 'Anna Berg', email: 'anna@firma.de' } : undefined),
+    person: (mri) => {
+      const p = { '8:orgid:anna': { displayName: 'Anna Berg', email: 'anna@firma.de' }, ...extra.people }[mri]
+      return p && { mri, ...p }
+    },
     // Wie der Kalenderdienst: Termine, die den Zeitraum berühren
     calendar: async (start, end) =>
       [
@@ -1003,6 +1024,7 @@ test('get_person_timeline: Chats, Mails, Anrufe, Mitschriften und Termine mit ei
   const rows = r.timeline.map((e: Record<string, unknown>) => [e.source, e.text ?? e.subject ?? e.title ?? e.direction])
   assert.deepEqual(rows, [
     ['meeting', 'Abstimmung'],
+    ['call', 'outgoing'],
     ['call', 'incoming'],
     ['call_note', 'Anna Berg'],
     ['chat', 'Anna im Gruppenchat'],
@@ -1012,8 +1034,9 @@ test('get_person_timeline: Chats, Mails, Anrufe, Mitschriften und Termine mit ei
     ['meeting', 'Planung']
   ])
   // Die Aufgabe aus der Mitschrift steht vor der Nachricht, die sie erledigt
-  assert.deepEqual(r.timeline[2].summary.tasks, ['Tim ruft Anna morgen zurück'])
-  assert.equal(r.timeline[6].conversation_id, '19:anna_tim@unq.gbl.spaces')
+  assert.deepEqual(r.timeline[3].summary.tasks, ['Tim ruft Anna morgen zurück'])
+  assert.equal(r.timeline[7].conversation_id, '19:anna_tim@unq.gbl.spaces')
+  assert.deepEqual(r.timeline[1].participants, ['Bernd Klein', 'Anna Berg'])
   assert.equal(r.timeline.at(-1).upcoming, true)
   assert.deepEqual(r.searched.chats, ['Anna Berg', 'Projekt Nord', 'Abstimmung'])
   assert.equal(r.searched.mail, true)
@@ -1047,4 +1070,53 @@ test('Anrufe und Mitschriften zeigen einen Chat, in dem danach noch geschrieben 
   assert.equal(anna.later_chat.last_message.text, done)
   const notes = await json('get_call_notes')
   assert.equal(notes.notes.find((n: { note_id: string }) => n.note_id === 'n1').later_chat.last_message.from, 'Anna Berg')
+  // Bernds Chat hat keine letzte Nachricht, nur eine späte Aktivität
+  assert.equal(calls.calls.find((c: { peer_id: string }) => c.peer_id === '8:orgid:bernd' && c.state === 'missed').later_chat, undefined)
+})
+
+// Nach einem Anruf zählt Teams lastActivity ab der Anlage des Chats, die letzte Nachricht ist das Anrufereignis
+test('get_person_timeline liest den 1:1-Chat auch, wenn der Anruf seine Aktivität verdeckt', async () => {
+  const carla = '8:orgid:carla'
+  const from = { fromName: 'Carla Weiss' }
+  const { json } = timelineSetup({
+    chats: [
+      chat('19:carla_tim@unq.gbl.spaces', 'Carla Weiss', 40 * 24, {
+        kind: 'oneOnOne',
+        members: [carla],
+        memberNames: { [carla]: 'Carla Weiss' },
+        lastMessage: { id: 'e', from: carla, fromName: 'Carla Weiss', text: '', time: NOW - 2 * H, isMine: false }
+      })
+    ],
+    messages: { '19:carla_tim@unq.gbl.spaces': [msg(2, carla, '', { ...from, kind: 'call', type: 'Event/Call' }), msg(3, carla, 'Kurze Frage zum Angebot', from)] },
+    calls: [{ id: 'c4', time: NOW - 4 * H, direction: 'incoming', state: 'accepted', durationSec: 60, peerMri: carla }]
+  })
+  const r = await json('get_person_timeline', { person: 'Carla Weiss' })
+  assert.deepEqual(
+    r.timeline.map((e: { source: string; text?: string }) => [e.source, e.text]),
+    [
+      ['call', undefined],
+      ['chat', 'Kurze Frage zum Angebot']
+    ]
+  )
+  // Das Anrufereignis ist keine spätere Nachricht
+  const calls = await json('get_call_history')
+  assert.equal(calls.calls.find((c: { peer_id: string }) => c.peer_id === carla).later_chat, undefined)
+})
+
+test('get_person_timeline trennt Namensvettern mit eigener Adresse', async () => {
+  const other = '8:orgid:anna-andere'
+  const { call, json } = timelineSetup({
+    chats: [chat('19:andere@unq.gbl.spaces', 'Anna Berg (Andere)', 2, { kind: 'oneOnOne', members: [other], memberNames: { [other]: 'Anna Berg' } })],
+    messages: { '19:andere@unq.gbl.spaces': [msg(2, other, 'Andere Anna', { fromName: 'Anna Berg' })] },
+    people: { [other]: { displayName: 'Anna Berg', email: 'a.berg@andere.de' } }
+  })
+  const texts = (r: { timeline: { text?: string }[] }) => r.timeline.map((e) => e.text).filter(Boolean)
+  const byId = await json('get_person_timeline', { person: '8:orgid:anna' })
+  assert.ok(!texts(byId).includes('Andere Anna'))
+  assert.ok(!byId.searched.chats.includes('Anna Berg (Andere)'))
+  const byMail = await json('get_person_timeline', { person: 'a.berg@andere.de' })
+  assert.deepEqual(texts(byMail), ['Andere Anna'])
+  const byName = await call('get_person_timeline', { person: 'Anna Berg' })
+  assert.equal(byName.isError, true)
+  assert.match(byName.content[0].text!, /Anna Berg <anna@firma\.de>.*Anna Berg <a\.berg@andere\.de>/)
 })

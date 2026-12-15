@@ -53,6 +53,13 @@ test('Gruppenanruf ohne Ziel mit einer weiteren Person nimmt sie als Gegenüber'
   assert.equal(mapCallLog(raw(log), ME)?.peerMri, '8:orgid:anna')
 })
 
+test('Gruppenanruf nennt alle Teilnehmer ohne mich und Bots, ein Anruf zu zweit keine', () => {
+  const group = { callType: 'multiParty', target: null, targetParticipant: null, participantList: [participant(ME), participant(ECHO), participant('8:orgid:anna'), participant('8:orgid:bernd')] }
+  assert.deepEqual(mapCallLog(raw(group), ME)?.participants, ['8:orgid:anna', '8:orgid:bernd'])
+  const two = { target: '8:orgid:anna', targetParticipant: participant('8:orgid:anna'), participantList: [participant(ME), participant('8:orgid:anna')] }
+  assert.equal(mapCallLog(raw(two), ME)?.participants, undefined)
+})
+
 test('Normaler ausgehender Anruf bleibt mit Gegenüber und Dauer', () => {
   const e = mapCallLog(raw({ target: '8:orgid:anna', targetParticipant: participant('8:orgid:anna') }), ME)
   assert.equal(e?.peerMri, '8:orgid:anna')
