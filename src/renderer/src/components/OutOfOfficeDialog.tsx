@@ -10,10 +10,8 @@ import {
   DialogContent,
   DialogSurface,
   DialogTitle,
-  Dropdown,
   Field,
   Input,
-  Option,
   Radio,
   RadioGroup,
   Spinner,
@@ -27,6 +25,7 @@ import { defaultRange, keepOrReplace, outOfOfficeState, replyText } from '@share
 import type { AccountInfo, OutOfOffice } from '@shared/types'
 import { api } from '../api'
 import { ipcErrorText, localTime } from '../lib/calendar'
+import { Select } from './Select'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const dateValue = (ms: number) => {
@@ -152,18 +151,14 @@ export function OutOfOfficeDialog({ accounts, accountId: initial, onClose }: { a
             <DialogContent className="new-event ooo">
               {accounts.length > 1 && (
                 <Field label={t('Konto')}>
-                  <Dropdown
+                  <Select
+                    aria-label={t('Konto')}
                     disabled={busy}
-                    value={accountTitle(accounts.find((a) => a.id === accountId) ?? accounts[0]).name}
-                    selectedOptions={[accountId]}
-                    onOptionSelect={(_e, d) => d.optionValue && setAccountId(d.optionValue)}
-                  >
-                    {accounts.map((a) => (
-                      <Option key={a.id} value={a.id} text={accountTitle(a).name}>
-                        {accountTitle(a).name}
-                      </Option>
-                    ))}
-                  </Dropdown>
+                    value={accountId}
+                    fallbackLabel={accountTitle(accounts[0]).name}
+                    options={accounts.map((a) => ({ value: a.id, label: accountTitle(a).name }))}
+                    onChange={(v) => v && setAccountId(v)}
+                  />
                 </Field>
               )}
               {loadError ? (

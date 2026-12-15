@@ -36,7 +36,8 @@ import { UpdateChanges } from './UpdateChanges'
 import { openICloudDialog } from './ICloudDialog'
 import { isMac, shortcut } from '../lib/platform'
 import { ACCENTS, accentChoice, type AccentName } from '../lib/accent'
-import { useDarkMode } from '../theme'
+import { useDarkMode, useOrbisDesign } from '../theme'
+import { Segmented, Select } from './Select'
 import { accountTitle, primaryAccountId } from '@shared/accounts'
 import { AUTO_LANGUAGE, CALL_NOTE_LANGUAGES, callNotesLanguage, languageName } from '@shared/call-notes'
 import { LOCALES, getLocale, intlLocale, msg, t, tn, type LanguageSetting, type Locale, type Msg, type TimeFormat } from '@shared/i18n'
@@ -220,18 +221,14 @@ function AccountsPage(): JSX.Element {
               {t('Hauptkonto')}
               <div className="hint">{t('Vorausgewählt für neue Mails, Termine und Chats.')}</div>
             </div>
-            <Dropdown
+            <Select
               className="primary-account"
-              value={own.find((a) => a.id === primary)?.upn ?? own.find((a) => a.id === primary)?.label ?? ''}
-              selectedOptions={primary ? [primary] : []}
-              onOptionSelect={(_e, d) => d.optionValue && d.optionValue !== primary && set({ primaryAccountId: d.optionValue })}
-            >
-              {own.map((a) => (
-                <Option key={a.id} value={a.id} text={a.upn ?? a.label}>
-                  {a.upn ?? a.label}
-                </Option>
-              ))}
-            </Dropdown>
+              aria-label={t('Hauptkonto')}
+              value={primary ?? ''}
+              fallbackLabel=""
+              options={own.map((a) => ({ value: a.id, label: a.upn ?? a.label }))}
+              onChange={(v) => v && set({ primaryAccountId: v })}
+            />
           </div>
         </section>
       )}
@@ -324,18 +321,15 @@ function AppearancePage(): JSX.Element | null {
   const settings = useStore((s) => s.settings)
   const set = useSet()
   if (!settings) return null
-  return (
-    <section>
+  const language = (
+    <>
       <LanguageRow value={settings.language ?? 'system'} onChange={(language) => set({ language })} />
       <TimeFormatRow value={settings.timeFormat ?? 'auto'} onChange={(timeFormat) => set({ timeFormat })} />
-      <div className="row">
-        <div className="grow">{t('Farbschema')}</div>
-        <RadioGroup layout="horizontal" value={settings.theme} onChange={(_e, d) => set({ theme: d.value as AppSettings['theme'] })}>
-          <Radio value="system" label={t('Wie System')} />
-          <Radio value="light" label={t('Hell')} />
-          <Radio value="dark" label={t('Dunkel')} />
-        </RadioGroup>
-      </div>
+    </>
+  )
+  const colors = (
+    <>
+      <ThemeRow value={settings.theme} onChange={(theme) => set({ theme })} />
       <div className="row">
         <div className="grow">
           <div>{t('Neues Design')}</div>
@@ -344,6 +338,10 @@ function AppearancePage(): JSX.Element | null {
         <Switch checked={!!settings.orbisDesign} onChange={(_e, d) => set({ orbisDesign: d.checked })} />
       </div>
       {settings.orbisDesign && <AccentRow value={settings.orbisAccent} onChange={(orbisAccent) => set({ orbisAccent })} />}
+    </>
+  )
+  const chats = (
+    <>
       <div className="row">
         <div className="grow">{t('Nachrichtenvorschau in der Chatliste')}</div>
         <Switch checked={!!settings.chatPreviews} onChange={(_e, d) => set({ chatPreviews: d.checked })} />
@@ -362,7 +360,59 @@ function AppearancePage(): JSX.Element | null {
         </div>
         <Switch checked={settings.emojiShortcuts !== false} onChange={(_e, d) => set({ emojiShortcuts: d.checked })} />
       </div>
-    </section>
+    </>
+  )
+  // Im neuen Design in drei Gruppen wie die Systemeinstellungen, im alten eine Karte wie bisher
+  if (!settings.orbisDesign)
+    return (
+      <section>
+        {language}
+        {colors}
+        {chats}
+      </section>
+    )
+  return (
+    <>
+      <section>
+        <h2>{t('Sprache und Format')}</h2>
+        {language}
+      </section>
+      <section>
+        <h2>{t('Farben')}</h2>
+        {colors}
+      </section>
+      <section>
+        <h2>{t('Chats')}</h2>
+        {chats}
+      </section>
+    </>
+  )
+}
+
+function ThemeRow({ value, onChange }: { value: AppSettings['theme']; onChange: (v: AppSettings['theme']) => void }): JSX.Element {
+  const orbis = useOrbisDesign()
+  return (
+    <div className="row">
+      <div className="grow">{t('Farbschema')}</div>
+      {orbis ? (
+        <Segmented
+          aria-label={t('Farbschema')}
+          value={value}
+          onChange={onChange}
+          options={[
+            { value: 'system', label: t('Wie System') },
+            { value: 'light', label: t('Hell') },
+            { value: 'dark', label: t('Dunkel') }
+          ]}
+        />
+      ) : (
+        <RadioGroup layout="horizontal" value={value} onChange={(_e, d) => onChange(d.value as AppSettings['theme'])}>
+          <Radio value="system" label={t('Wie System')} />
+          <Radio value="light" label={t('Hell')} />
+          <Radio value="dark" label={t('Dunkel')} />
+        </RadioGroup>
+      )}
+    </div>
   )
 }
 
@@ -410,6 +460,23 @@ function LanguageRow({ value, onChange }: { value: LanguageSetting; onChange: (v
     void api.getLocale().then((l) => setSystem(l.system))
   }, [])
   const systemName = LOCALES.find((l) => l.id === system)?.name ?? ''
+  const orbis = useOrbisDesign()
+  // Im neuen Design steht der Name der Systemsprache als Hinweis unter dem Label statt in Klammern
+  if (orbis)
+    return (
+      <div className="row">
+        <div className="grow">
+          <div>{t('Sprache')}</div>
+          {systemName && <div className="hint">{t('Systemsprache: {language}', { language: systemName })}</div>}
+        </div>
+        <Select
+          aria-label={t('Sprache')}
+          value={value}
+          onChange={(v) => onChange(v as LanguageSetting)}
+          options={[{ value: 'system', label: t('Wie System') }, ...LOCALES.map((l) => ({ value: l.id, label: l.name }))]}
+        />
+      </div>
+    )
   const options: { id: LanguageSetting; label: string }[] = [
     { id: 'system', label: systemName ? t('Systemsprache ({language})', { language: systemName }) : t('Systemsprache') },
     ...LOCALES.map((l) => ({ id: l.id, label: l.name }))
@@ -437,6 +504,29 @@ function LanguageRow({ value, onChange }: { value: LanguageSetting; onChange: (v
 function TimeFormatRow({ value, onChange }: { value: TimeFormat; onChange: (v: TimeFormat) => void }): JSX.Element {
   const h24 = '14:30'
   const h12 = '2:30 PM'
+  const orbis = useOrbisDesign()
+  // Im neuen Design drei Segmente, das Beispiel für die aktuelle Wahl steht unter dem Label
+  if (orbis) {
+    const example = value === '12h' || (value !== '24h' && getLocale() === 'en') ? h12 : h24
+    return (
+      <div className="row">
+        <div className="grow">
+          <div>{t('Zeitformat')}</div>
+          <div className="hint">{t('Uhrzeiten wie {example}', { example })}</div>
+        </div>
+        <Segmented
+          aria-label={t('Zeitformat')}
+          value={value}
+          onChange={onChange}
+          options={[
+            { value: 'auto', label: t('Wie Sprache') },
+            { value: '24h', label: t('24 h') },
+            { value: '12h', label: t('12 h') }
+          ]}
+        />
+      </div>
+    )
+  }
   const options: { id: TimeFormat; label: string }[] = [
     { id: 'auto', label: t('Wie Sprache ({example})', { example: getLocale() === 'en' ? h12 : h24 }) },
     { id: '24h', label: t('24 Stunden ({example})', { example: h24 }) },
@@ -520,23 +610,16 @@ function SendDelayRow({ value, onChange }: { value: number; onChange: (v: number
           contentAfter={<span className="hint">{t('Sek.')}</span>}
         />
       )}
-      <Dropdown
+      <Select
         aria-label={t('Senden verzögern')}
-        value={options.find((o) => o.id === selected)?.label ?? ''}
-        selectedOptions={[selected]}
-        onOptionSelect={(_e, d) => {
-          if (!d.optionValue) return
-          if (d.optionValue === 'custom') return setCustom(true)
+        value={selected}
+        options={options.map((o) => ({ value: o.id, label: o.label }))}
+        onChange={(v) => {
+          if (v === 'custom') return setCustom(true)
           setCustom(false)
-          onChange(Number(d.optionValue))
+          onChange(Number(v))
         }}
-      >
-        {options.map((o) => (
-          <Option key={o.id} value={o.id}>
-            {o.label}
-          </Option>
-        ))}
-      </Dropdown>
+      />
     </div>
   )
 }
@@ -675,37 +758,24 @@ function CallNotesSettings({ settings, set }: { settings: AppSettings; set: (pat
             </div>
           )}
         </div>
-        <Dropdown
+        <Select
           aria-label={t('Gesprochene Sprache')}
-          value={auto ? t('Automatisch erkennen') : languageName(choice, ui, true)}
-          selectedOptions={[choice]}
-          onOptionSelect={(_e, d) => d.optionValue && set({ callNotesLanguage: d.optionValue })}
-        >
-          <Option value={AUTO_LANGUAGE}>{t('Automatisch erkennen')}</Option>
-          {options.map((l) => (
-            <Option key={l.id} value={l.id}>
-              {l.name}
-            </Option>
-          ))}
-        </Dropdown>
+          value={choice}
+          options={[{ value: AUTO_LANGUAGE, label: t('Automatisch erkennen') }, ...options.map((l) => ({ value: l.id, label: l.name }))]}
+          onChange={(v) => v && set({ callNotesLanguage: v })}
+        />
       </div>
       <div className="row">
         <div className="grow">
           {t('Ton aufheben')}
           <div className="hint">{t('Mit dem Ton lässt sich eine Mitschrift später in einer anderen Sprache neu machen. Plenum speichert ihn komprimiert, rund 20 MB je Stunde.')}</div>
         </div>
-        <Dropdown
+        <Select
           aria-label={t('Ton aufheben')}
-          value={(KEEP_AUDIO.find((k) => k.days === keep) ?? KEEP_AUDIO[2]).label()}
-          selectedOptions={[String(keep)]}
-          onOptionSelect={(_e, d) => d.optionValue !== undefined && set({ callNotesKeepAudio: Number(d.optionValue) })}
-        >
-          {KEEP_AUDIO.map((k) => (
-            <Option key={k.days} value={String(k.days)}>
-              {k.label()}
-            </Option>
-          ))}
-        </Dropdown>
+          value={String((KEEP_AUDIO.find((k) => k.days === keep) ?? KEEP_AUDIO[2]).days)}
+          options={KEEP_AUDIO.map((k) => ({ value: String(k.days), label: k.label() }))}
+          onChange={(v) => set({ callNotesKeepAudio: Number(v) })}
+        />
       </div>
       <div className="row hint">{status === null ? t('Plenum sieht nach, ob dieser Mac mitschreiben kann …') : problems.length ? problems.join(' ') : t('Dieser Mac kann mitschreiben und zusammenfassen.')}</div>
     </>
@@ -756,18 +826,7 @@ function SwipeRow({ label, value, onChange }: { label: string; value: MailSwipeA
   return (
     <div className="row">
       <div className="grow">{label}</div>
-      <Dropdown
-        aria-label={label}
-        value={options.find((o) => o.id === value)?.label ?? ''}
-        selectedOptions={[value]}
-        onOptionSelect={(_e, d) => d.optionValue && onChange(d.optionValue as MailSwipeAction)}
-      >
-        {options.map((o) => (
-          <Option key={o.id} value={o.id}>
-            {o.label}
-          </Option>
-        ))}
-      </Dropdown>
+      <Select aria-label={label} value={value} options={options.map((o) => ({ value: o.id, label: o.label }))} onChange={(v) => onChange(v as MailSwipeAction)} />
     </div>
   )
 }
@@ -913,19 +972,14 @@ function ReminderRow(props: { label: string; hint?: string; value: number | fals
         <div>{props.label}</div>
         {props.hint && <div className="hint">{props.hint}</div>}
       </div>
-      <Dropdown
+      <Select
         aria-label={t('Terminerinnerung · {account}', { account: props.label })}
-        value={label}
-        selectedOptions={[id]}
+        value={id}
+        fallbackLabel={label}
         disabled={props.disabled}
-        onOptionSelect={(_e, d) => d.optionValue && props.onChange(d.optionValue === 'off' ? false : Number(d.optionValue))}
-      >
-        {options.map((o) => (
-          <Option key={o.id} value={o.id}>
-            {o.label}
-          </Option>
-        ))}
-      </Dropdown>
+        options={options.map((o) => ({ value: o.id, label: o.label }))}
+        onChange={(v) => props.onChange(v === 'off' ? false : Number(v))}
+      />
     </div>
   )
 }
@@ -933,6 +987,7 @@ function ReminderRow(props: { label: string; hint?: string; value: number | fals
 function DevicesPage(): JSX.Element | null {
   const settings = useStore((s) => s.settings)
   const set = useSet()
+  const orbis = useOrbisDesign()
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
 
   useEffect(() => {
@@ -955,19 +1010,13 @@ function DevicesPage(): JSX.Element | null {
   const deviceSelect = (label: string, kind: MediaDeviceKind, key: 'preferredCamera' | 'preferredMic' | 'preferredSpeaker') => (
     <div className="row">
       <div className="grow">{label}</div>
-      <Dropdown
-        style={{ minWidth: 280 }}
-        value={settings[key] || t('Standard')}
-        selectedOptions={[settings[key] ?? '']}
-        onOptionSelect={(_e, d) => set({ [key]: d.optionValue || undefined })}
-      >
-        <Option value="">{t('Standard')}</Option>
-        {byKind(kind).map((d) => (
-          <Option key={d.deviceId} value={d.label}>
-            {d.label}
-          </Option>
-        ))}
-      </Dropdown>
+      <Select
+        aria-label={label}
+        style={orbis ? { maxWidth: 360 } : { minWidth: 280 }}
+        value={settings[key] ?? ''}
+        options={[{ value: '', label: t('Standard') }, ...byKind(kind).map((d) => ({ value: d.label, label: d.label }))]}
+        onChange={(v) => set({ [key]: v || undefined })}
+      />
     </div>
   )
 

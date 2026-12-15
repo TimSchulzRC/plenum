@@ -1,4 +1,4 @@
-import { Button, Dropdown, Input, Option, Radio, RadioGroup } from '@fluentui/react-components'
+import { Button, Input, Radio, RadioGroup } from '@fluentui/react-components'
 import { useEffect, useState } from 'react'
 import { AGENT_PERMISSION_MODES, AGENT_TITLE_MODELS, DEFAULT_AGENT_PERMISSION_MODE, DEFAULT_AGENT_TITLE_MODEL, type AgentPermissionMode } from '@shared/agent'
 import { t } from '@shared/i18n'
@@ -6,6 +6,7 @@ import { api } from '../api'
 import { permissionModeHint, permissionModeLabel, refreshStatus, setAgentOpen, useAgent, useGlobalPermissionMode } from '../lib/agent'
 import { useStore } from '../store'
 import { ClaudeInstall, claudeErrorText } from './ClaudeInstall'
+import { Select } from './Select'
 
 const MODELS: { id: string; label: () => string }[] = [
   { id: '', label: () => t('Wie in Claude Code eingestellt') },
@@ -91,36 +92,27 @@ export function AgentSettings(): JSX.Element | null {
             {t('Modell')}
             <div className="hint">{t('Gilt für neue Chats.')}</div>
           </div>
-          <Dropdown
+          <Select
             size="small"
-            value={(MODELS.find((m) => m.id === (settings.agentModel ?? '')) ?? MODELS[0]).label()}
-            selectedOptions={[settings.agentModel ?? '']}
-            onOptionSelect={(_e, d) => void api.setSettings({ agentModel: d.optionValue || undefined })}
-          >
-            {MODELS.map((m) => (
-              <Option key={m.id} value={m.id}>
-                {m.label()}
-              </Option>
-            ))}
-          </Dropdown>
+            aria-label={t('Modell')}
+            value={(MODELS.find((m) => m.id === (settings.agentModel ?? '')) ?? MODELS[0]).id}
+            options={MODELS.map((m) => ({ value: m.id, label: m.label() }))}
+            onChange={(v) => void api.setSettings({ agentModel: v || undefined })}
+          />
         </div>
         <div className="row">
           <div className="grow">
             {t('Modell für Chat-Titel')}
             <div className="hint">{t('Benennt neue Chats nach ihrem Inhalt. Ein kleines Modell reicht dafür.')}</div>
           </div>
-          <Dropdown
+          <Select
             size="small"
-            value={titleModelLabel(settings.agentTitleModel ?? DEFAULT_AGENT_TITLE_MODEL)}
-            selectedOptions={[settings.agentTitleModel ?? DEFAULT_AGENT_TITLE_MODEL]}
-            onOptionSelect={(_e, d) => void api.setSettings({ agentTitleModel: d.optionValue === DEFAULT_AGENT_TITLE_MODEL ? undefined : d.optionValue })}
-          >
-            {AGENT_TITLE_MODELS.map((m) => (
-              <Option key={m} value={m} text={titleModelLabel(m)}>
-                {titleModelLabel(m)}
-              </Option>
-            ))}
-          </Dropdown>
+            aria-label={t('Modell für Chat-Titel')}
+            value={settings.agentTitleModel ?? DEFAULT_AGENT_TITLE_MODEL}
+            fallbackLabel={titleModelLabel(settings.agentTitleModel ?? DEFAULT_AGENT_TITLE_MODEL)}
+            options={AGENT_TITLE_MODELS.map((m) => ({ value: m, label: titleModelLabel(m) }))}
+            onChange={(v) => void api.setSettings({ agentTitleModel: v === DEFAULT_AGENT_TITLE_MODEL ? undefined : v })}
+          />
         </div>
       </section>
       <section>

@@ -1,0 +1,328 @@
+/* =========================================================
+   Neues Design: Felder, Knöpfe und Auswahl wie Steuerelemente unter macOS
+   Gilt nur mit [data-design='orbis']. Fluents Knöpfe, Eingabefelder und Dropdowns tragen dort Klassen
+   nach Art und Größe (theme.tsx: o-btn, o-field, o-pop, o-secondary, o-small …). Das Attribut am
+   <html> und die zweite Klasse schlagen Griffels einfache Klassen, auch mit :hover.
+   Knöpfe und Auswahl sind gefüllt statt umrandet, Textfelder haben eine helle Fläche mit feinem Rand,
+   alles 28 px hoch (klein 24 px) mit 6 px Ecken. Fokus als Ring im Akzent.
+   ========================================================= */
+
+[data-design='orbis'] {
+  --control-bg: #ffffff;
+  --control-hover: #fbfaf8;
+  --control-pressed: #eeece7;
+  --control-shadow: 0 0 0 0.5px rgba(15, 15, 15, 0.18), 0 0.5px 1.5px rgba(15, 15, 15, 0.14);
+  --field-bg: #ffffff;
+  --field-border: rgba(15, 15, 15, 0.14);
+  --seg-track: rgba(80, 60, 20, 0.08);
+  --seg-on: #ffffff;
+  --seg-on-shadow: 0 0 0 0.5px rgba(15, 15, 15, 0.12), 0 1px 2px rgba(15, 15, 15, 0.14);
+  --focus-ring: 0 0 0 3px var(--brand-ring);
+  --control-h: 28px;
+  --control-h-small: 24px;
+  /* Doppelpfeil im Feld rechts, wie beim Popup-Knopf unter macOS */
+  --knob-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 11'%3E%3Cpath d='M1.2 4 4 1.2 6.8 4M1.2 7 4 9.8 6.8 7' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+[data-design='orbis'][data-theme='dark'] {
+  --control-bg: rgba(255, 255, 255, 0.1);
+  --control-hover: rgba(255, 255, 255, 0.14);
+  --control-pressed: rgba(255, 255, 255, 0.18);
+  --control-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.1), 0 0.5px 1.5px rgba(0, 0, 0, 0.5);
+  --field-bg: rgba(255, 255, 255, 0.05);
+  --field-border: rgba(255, 255, 255, 0.12);
+  --seg-track: rgba(255, 255, 255, 0.07);
+  --seg-on: rgba(255, 255, 255, 0.16);
+  --seg-on-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+/* ---------- Knöpfe ---------- */
+[data-design='orbis'] .o-btn:is(.o-secondary, .o-outline),
+[data-design='orbis'] .o-btn:is(.o-secondary, .o-outline):hover:active {
+  border: 0;
+  background: var(--control-bg);
+  box-shadow: var(--control-shadow);
+  color: var(--fg);
+}
+[data-design='orbis'] .o-btn:is(.o-secondary, .o-outline):hover {
+  background: var(--control-hover);
+  color: var(--fg);
+}
+[data-design='orbis'] .o-btn:is(.o-secondary, .o-outline):hover:active {
+  background: var(--control-pressed);
+}
+[data-design='orbis'] .o-btn.o-primary,
+[data-design='orbis'] .o-btn.o-primary:hover:active {
+  border: 0;
+  background: var(--brand);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.22), 0 0.5px 1.5px rgba(0, 0, 0, 0.3);
+  color: var(--on-brand);
+}
+[data-design='orbis'] .o-btn.o-primary:hover {
+  background: var(--brand-hover);
+  color: var(--on-brand);
+}
+[data-design='orbis'] .o-btn.o-primary:hover:active {
+  background: var(--brand-pressed);
+}
+[data-design='orbis'] .o-btn:is(.o-secondary, .o-outline, .o-primary):is(:disabled, [aria-disabled='true']),
+[data-design='orbis'] .o-btn:is(.o-secondary, .o-outline, .o-primary):is(:disabled, [aria-disabled='true']):hover {
+  background: var(--control-bg);
+  box-shadow: var(--control-shadow);
+  color: var(--fg-4);
+  opacity: 0.6;
+}
+[data-design='orbis'] .o-btn:is(.o-secondary, .o-outline, .o-primary) {
+  min-height: var(--control-h);
+  height: var(--control-h);
+  min-width: 72px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-weight: 500;
+}
+[data-design='orbis'] .o-btn:is(.o-secondary, .o-outline, .o-primary).o-small {
+  min-height: var(--control-h-small);
+  height: var(--control-h-small);
+  min-width: 0;
+  padding: 0 9px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+[data-design='orbis'] .o-btn:is(.o-secondary, .o-outline, .o-primary).o-large {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 16px;
+}
+[data-design='orbis'] .o-btn:is(.o-secondary, .o-outline, .o-primary).o-icon {
+  min-width: var(--control-h);
+  width: var(--control-h);
+  padding: 0;
+}
+[data-design='orbis'] .o-btn:is(.o-secondary, .o-outline, .o-primary).o-icon.o-small {
+  min-width: var(--control-h-small);
+  width: var(--control-h-small);
+}
+
+/* ---------- Textfelder ---------- */
+/* Fluent zeichnet die Unterkante dunkler und einen Fokusstrich unten (::after), beides fällt weg */
+[data-design='orbis'] .o-field.o-outline,
+[data-design='orbis'] .o-field.o-outline:hover,
+[data-design='orbis'] .o-field.o-outline:hover:active,
+[data-design='orbis'] :is(.attendee-box, .forward-to) {
+  border: 1px solid var(--field-border);
+  border-radius: 6px;
+  background: var(--field-bg);
+}
+[data-design='orbis'] .o-field.o-outline:focus-within,
+[data-design='orbis'] .o-field.o-outline:focus-within:hover,
+[data-design='orbis'] :is(.attendee-box, .forward-to):focus-within {
+  border-color: var(--accent-mark);
+  box-shadow: var(--focus-ring);
+}
+[data-design='orbis'] .o-field.o-outline::after {
+  content: none;
+}
+[data-design='orbis'] .fui-Input.o-field.o-outline {
+  min-height: var(--control-h);
+}
+[data-design='orbis'] .fui-Input.o-field.o-outline.o-small {
+  min-height: var(--control-h-small);
+}
+[data-design='orbis'] .attendee-box {
+  min-height: var(--control-h);
+  padding: 2px 6px;
+}
+[data-design='orbis'] .forward-to {
+  min-height: var(--control-h);
+  padding: 1px 6px;
+}
+[data-design='orbis'] .o-field.o-outline:is(.fui-Input--disabled, .fui-Textarea--disabled, :has(:disabled)),
+[data-design='orbis'] .attendee-box.disabled {
+  border-color: var(--field-border);
+  background: var(--field-bg);
+  opacity: 0.6;
+}
+[data-design='orbis'] .attendee-box.dropping {
+  border-color: var(--accent-mark);
+  background: var(--brand-soft);
+}
+
+/* ---------- Auswahl ---------- */
+/* Fluents Dropdown (Einträge mit Bildern) und das <select> aus Select.tsx sehen gleich aus */
+[data-design='orbis'] .o-pop,
+[data-design='orbis'] .o-pop:hover,
+[data-design='orbis'] .o-pop:hover:active,
+[data-design='orbis'] .o-pop:focus-within,
+[data-design='orbis'] .cal-picker,
+[data-design='orbis'] .o-select > select {
+  min-width: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--control-bg);
+  box-shadow: var(--control-shadow);
+  color: var(--fg);
+}
+[data-design='orbis'] .o-pop:hover,
+[data-design='orbis'] .cal-picker:hover:not(:disabled),
+[data-design='orbis'] .o-select > select:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+[data-design='orbis'] .o-pop:focus-within,
+[data-design='orbis'] .cal-picker:is(:focus-visible, [aria-expanded='true']),
+[data-design='orbis'] .o-select > select:focus-visible {
+  box-shadow: var(--control-shadow), var(--focus-ring);
+  outline: none;
+}
+[data-design='orbis'] .o-pop::after {
+  content: none;
+}
+[data-design='orbis'] .o-pop .fui-Dropdown__button {
+  min-height: var(--control-h);
+  padding: 0 26px 0 10px;
+}
+[data-design='orbis'] .o-pop.o-small .fui-Dropdown__button {
+  min-height: var(--control-h-small);
+}
+[data-design='orbis'] .o-pop.fui-Dropdown--disabled,
+[data-design='orbis'] .cal-picker:disabled,
+[data-design='orbis'] .o-select > select:disabled {
+  opacity: 0.55;
+}
+
+/* Akzentfeld mit Doppelpfeil */
+[data-design='orbis'] :is(.o-pop .fui-Dropdown__expandIcon, .o-select > .o-knob),
+[data-design='orbis'] .cal-picker::after {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  transform: translateY(-50%);
+  border-radius: 4px;
+  background: var(--accent);
+  pointer-events: none;
+}
+[data-design='orbis'] .o-pop .fui-Dropdown__expandIcon > svg,
+[data-design='orbis'] .cal-picker-chevron {
+  display: none;
+}
+[data-design='orbis'] :is(.o-pop .fui-Dropdown__expandIcon, .o-select > .o-knob)::before,
+[data-design='orbis'] .cal-picker::before {
+  content: '';
+  position: absolute;
+  inset: 3px 4px;
+  background: var(--on-accent);
+  -webkit-mask: var(--knob-mask) center / contain no-repeat;
+  mask: var(--knob-mask) center / contain no-repeat;
+}
+[data-design='orbis'] .cal-picker {
+  position: relative;
+  padding-right: 28px;
+}
+[data-design='orbis'] .cal-picker::after {
+  content: '';
+}
+/* Der Pfeil liegt über dem Akzentfeld, beide als Pseudo-Elemente des Knopfs */
+[data-design='orbis'] .cal-picker::before {
+  inset: auto;
+  top: 50%;
+  right: 9px;
+  width: 8px;
+  height: 10px;
+  transform: translateY(-50%);
+  z-index: 1;
+  pointer-events: none;
+}
+[data-design='orbis'] :is(.o-pop, .o-select):has(:disabled) :is(.fui-Dropdown__expandIcon, .o-knob) {
+  background: var(--fg-4);
+}
+[data-design='orbis'] .o-pop.o-small .fui-Dropdown__expandIcon,
+[data-design='orbis'] .o-select.o-small > .o-knob {
+  width: 14px;
+  height: 14px;
+  right: 4px;
+}
+
+/* Natives <select>: die Breite folgt dem gewählten Eintrag */
+.o-select {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+}
+.o-select > select {
+  appearance: none;
+  field-sizing: content;
+  max-width: 100%;
+  height: var(--control-h);
+  margin: 0;
+  padding: 0 28px 0 10px;
+  font: inherit;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+  /* Die Liste unter Linux zeichnet Chromium selbst, hell oder dunkel nach color-scheme */
+  color-scheme: light;
+}
+[data-theme='dark'] .o-select > select {
+  color-scheme: dark;
+}
+.o-select.o-small > select {
+  height: var(--control-h-small);
+  padding: 0 24px 0 8px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+/* ---------- Segmente ---------- */
+.o-seg {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--seg-track);
+}
+.o-seg-item {
+  position: relative;
+  display: block;
+}
+.o-seg-item > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: default;
+}
+.o-seg-item > span {
+  display: block;
+  height: var(--control-h-small);
+  padding: 0 12px;
+  border-radius: 5px;
+  color: var(--fg-3);
+  font-size: 13px;
+  line-height: var(--control-h-small);
+  white-space: nowrap;
+}
+.o-seg-item > input:hover:not(:checked, :disabled) + span {
+  color: var(--fg);
+}
+.o-seg-item > input:checked + span {
+  background: var(--seg-on);
+  box-shadow: var(--seg-on-shadow);
+  color: var(--fg);
+}
+.o-seg-item > input:focus-visible + span {
+  box-shadow: var(--seg-on-shadow), var(--focus-ring);
+}
+.o-seg[aria-disabled='true'] {
+  opacity: 0.55;
+}
+
+/* Symbole in Datums- und Zeitfeldern zeichnet Chromium, im Dunkeln sonst schwarz auf Grau */
+[data-design='orbis'][data-theme='dark'] .o-field input {
+  color-scheme: dark;
+}

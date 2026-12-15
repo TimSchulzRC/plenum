@@ -5,6 +5,7 @@ import { installErrorReporting, reactErrorHandlers } from './analytics'
 import { ThemeRoot } from './theme'
 import { initLocale, useLocale, useTimeFormat } from './i18n'
 import './styles.css'
+import './controls.css'
 
 const MainApp = lazy(() => import('./MainApp'))
 const CallApp = lazy(() => import('./call/CallApp'))

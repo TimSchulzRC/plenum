@@ -1,5 +1,5 @@
-import { FluentProvider, teamsDarkTheme, teamsLightTheme, webDarkTheme, webLightTheme, type Theme } from '@fluentui/react-components'
-import { useEffect, useState, type ReactNode } from 'react'
+import { FluentProvider, type FluentProviderCustomStyleHooks, teamsDarkTheme, teamsLightTheme, webDarkTheme, webLightTheme, type Theme } from '@fluentui/react-components'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { AppSettings } from '@shared/types'
 import { api, onEvent } from './api'
 import { accentTones } from './lib/accent'
@@ -125,6 +125,33 @@ export function useDarkMode(force?: 'dark' | 'light'): boolean {
   return theme === 'dark' || (theme === 'system' && sys)
 }
 
+// Gilt das neue Design in diesem Fenster? Anruf- und Pop-out-Fenster bleiben beim alten.
+const OrbisContext = createContext(false)
+
+export function useOrbisDesign(): boolean {
+  return useContext(OrbisContext)
+}
+
+// Neues Design: Felder und Knöpfe von Fluent bekommen Klassen nach Art und Größe, damit controls.css sie
+// wie Steuerelemente unter macOS zeichnen kann. Fluent selbst setzt nur fui-Button usw., Art und Größe
+// stecken in Griffel-Klassen ohne lesbaren Namen.
+type Styled = { root: { className?: string }; appearance?: string; size?: string; iconOnly?: boolean }
+const mark =
+  (kind: string) =>
+  (state: unknown): void => {
+    const s = state as Styled
+    const parts = [`o-${kind}`, s.appearance && `o-${s.appearance}`, s.size && `o-${s.size}`, s.iconOnly && 'o-icon']
+    s.root.className = [s.root.className, ...parts].filter(Boolean).join(' ')
+  }
+const orbisHooks: FluentProviderCustomStyleHooks = {
+  useButtonStyles_unstable: mark('btn'),
+  useToggleButtonStyles_unstable: mark('btn'),
+  useMenuButtonStyles_unstable: mark('btn'),
+  useInputStyles_unstable: mark('field'),
+  useTextareaStyles_unstable: mark('field'),
+  useDropdownStyles_unstable: mark('pop')
+}
+
 export function ThemeRoot({ children, force }: { children: ReactNode; force?: 'dark' | 'light' }): JSX.Element {
   const look = useLook()
   const { theme, sys } = look
@@ -142,8 +169,8 @@ export function ThemeRoot({ children, force }: { children: ReactNode; force?: 'd
   const fluent = orbisDesign ? (dark ? orbisDarkTheme : orbisLightTheme) : dark ? darkTheme : lightTheme
   return (
     // Layout-Stile über style statt className: Fluent kopiert die Klasse auf Portal-Container (Menüs, Tooltips).
-    <FluentProvider theme={fluent} style={{ height: '100%', background: 'transparent', fontFamily: 'var(--font)' }}>
-      {children}
+    <FluentProvider theme={fluent} customStyleHooks_unstable={orbisDesign ? orbisHooks : undefined} style={{ height: '100%', background: 'transparent', fontFamily: 'var(--font)' }}>
+      <OrbisContext.Provider value={orbisDesign}>{children}</OrbisContext.Provider>
     </FluentProvider>
   )
 }
