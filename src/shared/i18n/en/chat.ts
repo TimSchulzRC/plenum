@@ -24,6 +24,7 @@ export default {
   'Entwurf': 'Draft',
   'Entwurf:': 'Draft:',
   'Chats werden geladen …': 'Loading chats…',
+  '{shortcut}-Klick: zusätzlich aufklappen': '{shortcut}-click: also expand',
   'Hierher ziehen, um zu „{name}“ hinzuzufügen': 'Drag here to add to “{name}”',
   'Du: {text}': 'You: {text}',
   'Besprechung': 'Meeting',

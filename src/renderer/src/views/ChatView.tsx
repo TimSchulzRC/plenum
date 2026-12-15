@@ -26,7 +26,8 @@ import { listTime } from '../lib/format'
 import { prefetchChannel, prefetchChat, useHoverPrefetch } from '../lib/prefetch'
 import { AccountScope, useCurrent, useScopedAccountId, useStore, type Selection } from '../store'
 import { ChannelView } from './TeamsView'
-import { shortcut } from '../lib/platform'
+import { isMac, mod, shortcut } from '../lib/platform'
+import { nextOpenAccounts } from '../lib/account-blocks'
 
 type Filter = 'all' | 'unread' | 'meetings' | 'chats'
 
@@ -151,14 +152,15 @@ function loadExpanded(): Record<string, boolean> {
 }
 
 // Ein Block je Konto bzw. Mandant. Zugeklappt zeigt er nur den Kopf mit der Zahl der ungelesenen Einträge.
+// Ein Klick auf einen Kopf zeigt nur dieses Konto, mit ⌘ (Strg) klappt er es zusätzlich auf (nextOpenAccounts).
 // Die Köpfe stapeln sich oben und unten am Rand, so bleiben alle Konten mit ihren Zahlen sichtbar.
 function AccountBlocks({ accounts, activeId, q, filter, limit }: { accounts: AccountInfo[]; activeId?: string; q: string; filter: Filter; limit: number }): JSX.Element {
   const [expanded, setExpanded] = useState<Record<string, boolean>>(loadExpanded)
   const bodies = useRef<Record<string, HTMLDivElement | null>>({})
   const isOpen = (id: string) => expanded[id] ?? id === (activeId ?? accounts[0]?.id)
-  const toggle = (id: string, index: number) => {
-    const open = !isOpen(id)
-    const next = { ...expanded, [id]: open }
+  const toggle = (id: string, index: number, additive: boolean) => {
+    const next = nextOpenAccounts(accounts.map((a) => a.id), isOpen, id, additive)
+    const open = next[id]
     setExpanded(next)
     try {
       localStorage.setItem(EXPANDED_KEY, JSON.stringify(next))
@@ -187,7 +189,7 @@ function AccountBlocks({ accounts, activeId, q, filter, limit }: { accounts: Acc
               mode={open ? 'full' : 'collapsed'}
               bodyRef={(el) => void (bodies.current[a.id] = el)}
               head={(unread) => (
-                <AccountHead account={a} unread={unread} open={open} style={{ top: i * HEAD_STEP, bottom: (accounts.length - 1 - i) * HEAD_STEP, zIndex: 2 + i }} onToggle={() => toggle(a.id, i)} />
+                <AccountHead account={a} unread={unread} open={open} style={{ top: i * HEAD_STEP, bottom: (accounts.length - 1 - i) * HEAD_STEP, zIndex: 2 + i }} hint={t('{shortcut}-Klick: zusätzlich aufklappen', { shortcut: isMac ? '⌘' : t('Strg') })} onToggle={(e) => toggle(a.id, i, mod(e))} />
               )}
             />
           </AccountScope.Provider>
