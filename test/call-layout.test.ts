@@ -105,3 +105,13 @@ test('Sprechanzeige ordnet Kameras über die Stream-ID zu, auch bei gleichen Nam
     ]
   )
 })
+
+test('Wer den Bildschirm teilt, steht im Streifen neben der Freigabe, auch in großen Besprechungen', () => {
+  const others = Array.from({ length: 10 }, (_, i): CallParticipant => ({ id: `p${i}`, name: `Person ${i}` }))
+  const state = call([{ id: 'me', name: 'Schulz, Tim', isMe: true }, ...others, { id: 'anna', name: 'Müller, Anna', sharing: true, speaking: true }], { cameraOn: false })
+  const streams = [cam('screen', 'Müller, Anna (Bildschirm)', 'screen'), cam('t1', 'Person 0')]
+  const m = stageModel(state, streams, 'gallery', null)
+  assert.equal(m.main?.streamId, 'screen')
+  assert.equal(m.strip.length, 8)
+  assert.deepEqual([m.strip[0].label, m.strip[0].speaking], ['Müller, Anna', true])
+})

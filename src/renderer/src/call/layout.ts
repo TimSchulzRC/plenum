@@ -49,6 +49,10 @@ export function streamSpeaking(stream: BridgeStream, participants: CallParticipa
 const MAX_TILES = 16
 const STRIP_TILES = 8
 
+function sharerFirst(a: CallParticipant | undefined, b: CallParticipant | undefined): number {
+  return Number(!!b?.sharing) - Number(!!a?.sharing)
+}
+
 export interface StageModel {
   self?: BridgeStream
   tiles: TileModel[]
@@ -73,13 +77,20 @@ export function stageModel(state: CallState, streams: BridgeStream[], view: 'gal
   // ausgelassen, solange es Videos gibt, die keinem Namen zugeordnet sind (sonst doppelt).
   const matched = new Set(tiles.map((t) => t.participant?.id).filter(Boolean))
   const unnamedVideo = tiles.some((t) => !t.participant)
-  const placeholders = state.participants.filter((p) => !p.isMe && !matched.has(p.id) && !(p.hasVideo && unnamedVideo))
+  // Wer teilt, kommt zuerst: neben der Freigabe ist im Streifen nur für wenige Kacheln Platz, und die Person soll
+  // dort mit Sprechanzeige zu sehen sein wie alle anderen
+  const placeholders = state.participants.filter((p) => !p.isMe && !matched.has(p.id) && !(p.hasVideo && unnamedVideo)).sort(sharerFirst)
   for (const p of placeholders.slice(0, Math.max(0, MAX_TILES - tiles.length))) tiles.push({ key: `p:${p.id}`, participant: p, label: p.name, kind: 'camera', speaking: !!p.speaking })
 
   const pinnedStream = pinned ? streams.find((s) => s.streamId === pinned) : undefined
   const speaking = cameras.find((c) => c.speaking) ?? cameras[0]
   const main: BridgeStream | undefined = pinnedStream ?? remoteScreens[0] ?? (view === 'speaker' ? speaking : undefined)
-  const strip = main ? tiles.filter((t) => t.stream?.streamId !== main.streamId).slice(0, STRIP_TILES) : []
+  const strip = main
+    ? tiles
+        .filter((t) => t.stream?.streamId !== main.streamId)
+        .sort((a, b) => sharerFirst(a.participant, b.participant))
+        .slice(0, STRIP_TILES)
+    : []
   return { self, tiles, main, strip }
 }
 
