@@ -217,6 +217,9 @@ interface Ring {
   invite: IncomingInvite
   attached: Promise<string | undefined>
   info: IncomingCall
+  // Teilnehmerliste aus der Zeit des Klingelns: Die Antwort auf attach bringt die volle Liste, danach kommen nur
+  // Änderungen. Wer im laufenden Anruf nichts ändert, fehlte sonst nach dem Annehmen.
+  early: SessionEvent[]
 }
 
 function osName(): string {
@@ -874,12 +877,14 @@ export class CallManager {
     const { engine } = this.engineOf(acct)
     const self = this.selfOf(acct, engine, inv.ownParticipantId)
     let ring: Ring | undefined
+    const early: SessionEvent[] = []
     const session = engine.createSession('incoming', {
       self,
       applyAnswer: async () => undefined,
       answerOffer: async (sdp, o) => (this.call?.session === session ? this.answerOffer(this.call, sdp, o) : null),
       onEvent: (e) => {
         if (this.call?.session === session) this.onSessionEvent(this.call, e)
+        else if (e.type === 'conversation' || e.type === 'roster') early.push(e)
         else if (e.type === 'ended' && ring) this.ringEnded(ring, e.reason)
       }
     })
@@ -894,7 +899,7 @@ export class CallManager {
       isVideo: inv.video,
       detail: inv.meeting ? t('Besprechung') : inv.multiParty ? chat?.title || t('Gruppenanruf') : undefined
     }
-    ring = { acct, session, invite: inv, info, attached: session.attach() }
+    ring = { acct, session, invite: inv, info, attached: session.attach(), early }
     ring.attached.catch((e) => {
       log.warn('incoming attach failed', (e as Error).message)
       this.ringEnded(ring!, 'failed')
@@ -963,21 +968,23 @@ export class CallManager {
     // Läuft schon ein Anruf: auflegen, wie Teams beim Annehmen eines zweiten
     if (this.call) await this.hangup(this.call)
     const { engine, turn } = this.engineOf(ring.acct)
-    const video = mode === 'video'
     const call = this.newCall(ring.acct, 'incoming', ring.info.callerName, engine, ring.invite.multiParty || ring.invite.meeting)
     call.self = ring.session.self
     call.session = ring.session
-    call.cameraOn = video
+    call.cameraOn = mode === 'video'
     call.conversationId = ring.invite.groupChat?.threadId ?? [...ring.acct.chats.values()].find((c) => c.kind === 'oneOnOne' && c.members[0] === ring.invite.callerId)?.id
     if (!ring.invite.multiParty) call.remote = { id: ring.invite.callerId, name: ring.info.callerName }
     else if (ring.info.detail) call.title = ring.info.detail
     this.call = call
+    for (const e of ring.early.splice(0)) this.onSessionEvent(call, e)
     this.beginStats('incoming')
     this.publish()
     this.openCallWindow()
     try {
       const offerNgc = await ring.attached
       if (!offerNgc) throw new Error('no-offer')
+      // Verlangt der Anruf die Zustimmung zur Aufzeichnung (Teilnehmerliste aus attach), bleibt die Kamera aus
+      const video = mode === 'video' && !call.roster.consentMissing()
       await this.prepareMedia(call, turn, { video, plan: false })
       if (this.call !== call || ring.session.ended) return
       const remote = ngcToLocal(offerNgc, { type: 'offer', meeting: call.meeting })
