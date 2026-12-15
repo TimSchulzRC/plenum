@@ -282,6 +282,8 @@ test('MCP-Analytics: Kürzen halbiert keine IDs, Pfade oder Zugangsdaten', () =>
     ['token="SampleTrailing\\', /SampleTrailing/],
     [`${pad(408)}ab "/private/Sample Name.txt" tail`, /Sample/],
     [`${pad(816)}ab "/private/Sample Name.txt" ${'x '.repeat(100)}`, /Sample/],
+    [`${pad(401)}ENOENT: no such file, open '/private/Alex Example/Mail.eml'`, /Alex/],
+    [`${pad(811)}ENOENT: no such file, open 'D:\\Data\\Alex Example\\Mail.eml' ${'x '.repeat(100)}`, /Alex/],
     [`${pad(816)}pass password="Sample\\SecretBack ${'x '.repeat(100)}`, /SecretBack/],
     // über die Ausgabegrenze von 2048 Zeichen hinweg
     [`${pad(408)}abc 19:aaaabbbbccccddddeeeeffff11112222@thread.v2 tail`, /aaaabbbb/],

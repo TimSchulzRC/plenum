@@ -100,13 +100,16 @@ const DOMESTIC_PHONE = /(?<![\w.+])(?:\(0\d{2,5}\)|0\d{2,5})(?:[ ./-]?\d){5,}/g
 
 // Kürzt an einem Leerzeichen, damit kein Token, keine ID und kein Pfad halbiert wird und die Filter danach
 // noch greifen. Ein Wort ohne Leerzeichen bis zur Grenze fällt ganz weg, ebenso ein Text in
-// Anführungszeichen, dessen Ende abgeschnitten wäre ("/Pfad/mit Leerzeichen", Passwörter).
+// Anführungszeichen, dessen Ende abgeschnitten wäre ("/Pfad/mit Leerzeichen", Passwörter, '/Pfad' aus Node).
 function clip(text: string, max: number): { text: string; cut: boolean } {
   if (text.length <= max) return { text, cut: false }
   const head = text.slice(0, max + 1)
   const at = head.search(/\s\S*$/)
   let out = at > 0 ? head.slice(0, at) : ''
   if ((out.match(/"/g)?.length ?? 0) % 2 === 1) out = out.slice(0, out.lastIndexOf('"'))
+  // Pfade in einfachen Anführungszeichen wie in Node-Fehlern (ENOENT … open '/Users/…'), ohne Ende
+  const path = out.search(/'(?:[/~]|[A-Za-z]:\\)[^']*$/)
+  if (path >= 0) out = out.slice(0, path)
   return { text: out, cut: true }
 }
 
