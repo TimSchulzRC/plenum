@@ -26,6 +26,7 @@ import { admitBody, consentBody, muteOthersBody, publishHandBody, reactionBody, 
 import { botCommand, botInvitation, LiveTranscript, RECORDER_BOT, type BotData } from '@shared/calling/transcript'
 import { isSpeaking, meetingSpeaker } from '@shared/calling/speaking'
 import { assignVideoSlots } from '@shared/calling/video-slots'
+import { parseVideoControl } from '@shared/calling/video-control'
 import {
   remoteStreamId,
   SELF_STREAM,
@@ -156,6 +157,8 @@ interface Call {
   self: LocalParticipant
   renegotiating: Promise<void>
   mcpSourceSent?: number
+  // Letzte Folgenummer der Videovorgaben (controlVideoStreaming) je eigener Quelle
+  videoControlSeq: Map<number, number>
   recordingNoticed: boolean
   // Zuletzt geloggte Zahl der Personen im Wartebereich
   lobbyLogged?: number
@@ -573,6 +576,7 @@ export class CallManager {
       dominant: [],
       heard: [],
       subscriptions: new Map(),
+      videoControlSeq: new Map(),
       self: this.selfOf(acct, engine),
       renegotiating: Promise.resolve(),
       recordingNoticed: false,
@@ -781,6 +785,8 @@ export class CallManager {
     call.dtlsRole = undefined
     call.mcpSourceSent = undefined
     call.subscriptions = new Map()
+    // Der Medienserver der neuen Verbindung zählt seine Videovorgaben neu
+    call.videoControlSeq = new Map()
     // Teams führt die neue Verbindung beim Wechsel zum Gruppenanruf als Konferenz (isReconnectConference)
     if (escalation || call.session?.multiParty) call.meeting = true
     try {
@@ -1012,6 +1018,7 @@ export class CallManager {
         if (call.roster.applyDelta(e.json)) this.rosterChanged(call)
         return
       case 'operation':
+        if (e.kind === 'controlVideoStreaming') return this.onVideoControl(call, e.json)
         if (/Failure$/.test(e.kind)) {
           log.info('call operation failed', e.kind)
           if (e.kind !== 'addParticipantFailure') return
@@ -1090,6 +1097,24 @@ export class CallManager {
     }
     this.sendSourceId(call)
     this.updateMediaMapping(call)
+  }
+
+  // Vorgabe des Medienservers für das eigene Video: Schlüsselbild für neue Zuschauer, Auflösung, Bildrate, Bitrate.
+  // Ältere Folgenummern einer Quelle verwirft Teams; die Quelle sagt, ob Kamera oder Freigabe gemeint ist.
+  private onVideoControl(call: Call, json: unknown): void {
+    const c = parseVideoControl(json)
+    if (!c) return log.info('call: Videovorgabe ohne Inhalt')
+    const key = c.sourceId ?? -1
+    const last = call.videoControlSeq.get(key)
+    if (c.sequence !== undefined && last !== undefined && c.sequence < last) return
+    if (c.sequence !== undefined) call.videoControlSeq.set(key, c.sequence)
+    const me = call.roster.participant(call.self.id)
+    const own = me?.endpoints.find((e) => e.endpointId === call.self.endpointId || e.participantId === call.self.participantId)
+    const type = own?.mediaStreams.find((s) => s.sourceId === c.sourceId)?.type
+    const target = type === 'applicationsharing-video' ? 'share' : 'camera'
+    log.info(`call: Videovorgabe ${target} max-fs ${c.maxFs ?? '-'} fps ${c.maxFps ?? '-'} br ${c.maxBitrate ?? '-'}${c.keyFrame ? ', Schlüsselbild' : ''}`)
+    const { keyFrame, maxFs, maxFps, maxBitrate } = c
+    this.media.cmd({ op: 'videoControl', target, limits: { keyFrame, maxFs, maxFps, maxBitrate } }).catch(() => undefined)
   }
 
   // Eigene Datenstrom-Quelle (MSI) für den Datenkanal
