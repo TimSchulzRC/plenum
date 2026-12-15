@@ -148,12 +148,16 @@ function Uninstall-PlenumHeadless {
         Say "Konten und Anmeldungen bleiben in $DataDir." "Accounts and sign-ins stay in $DataDir."
       }
     }
+    # The marker goes last but still under the lock: after Ctrl+C the folder still counts as Plenum's, and an
+    # install waiting for the lock finds no half-removed folder that still carries the marker
+    if ($ours) { Remove-Item -LiteralPath $MarkFile -Force -ErrorAction SilentlyContinue }
   } finally {
     if ($lock) { $lock.Close() }
   }
 
   if ($ours) {
-    Remove-Item -LiteralPath $MarkFile, $LockFile -Force -ErrorAction SilentlyContinue
+    # Windows deletes no open file: the lock file only after closing it
+    Remove-Item -LiteralPath $LockFile -Force -ErrorAction SilentlyContinue
     if (@(Get-ChildItem -LiteralPath $Root -Force).Count -eq 0) { Remove-Item -LiteralPath $Root }
   }
 

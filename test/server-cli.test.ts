@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { request, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http'
 import { spawnSync } from 'node:child_process'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
-import { cliLocale, dataDir, findAccounts, helpText, isYes, looksLikeAddress, otherActions, parseSelection, runCli, signInHint, submitAction, syncText, Terminal } from '../src/main/server-cli.ts'
+import { cliLocale, dataDir, findAccounts, helpText, isYes, looksLikeAddress, needsConsoleInput, otherActions, parseSelection, runCli, ServerClient, signInHint, submitAction, syncText, Terminal } from '../src/main/server-cli.ts'
 import { sealed } from '../src/main/secret-format.ts'
 import { setLocale } from '../src/shared/i18n/index.ts'
 import { cliAddress, cliSocketPath, listenCliSocket } from '../src/main/cli-socket.ts'
 import { handleServerPage, parseFormSubmit, SERVER_PAGE_PREFIX, type FormSubmit, type ServerAccount, type ServerICloud, type ServerPageDeps, type ServerSync, type SignInPage } from '../src/main/server-page.ts'
-import { normalizePage, pageSignature } from '../src/main/sign-in-form.ts'
+import { fillScript, normalizePage, pageSignature } from '../src/main/sign-in-form.ts'
 import { McpProtocol } from '../src/main/mcp/protocol.ts'
 import { McpServer } from '../src/main/mcp/server.ts'
 
@@ -74,7 +74,7 @@ test('Socket für den Befehl: nur für den Benutzer, ersetzt einen alten Socket,
     assert.match(reply, /^HTTP\/1\.1 400/)
     assert.ok(sock.server.listening)
     assert.equal(sock.address, path)
-    assert.equal(cliAddress(dir, 'linux'), path)
+    assert.deepEqual(cliAddress(dir, 'linux'), { address: path })
     sock.close()
     assert.throws(() => statSync(path))
     await assert.rejects(listenCliSocket(join(dir, 'x'.repeat(120)), async () => undefined), /too long/)
@@ -622,8 +622,12 @@ test('Befehl plenum: Datenordner unter macOS und Windows, Pipe-Name aus plenum.p
     writeFileSync(join(dir, 'plenum.pipe'), 'C:\\Windows\\evil\n')
     assert.equal(cliAddress(dir, 'win32'), undefined)
     const name = `\\\\.\\pipe\\plenum-${'ab'.repeat(16)}`
+    // Ohne Nachweis zählt die Datei nicht
     writeFileSync(join(dir, 'plenum.pipe'), `${name}\n`)
-    assert.equal(cliAddress(dir, 'win32'), name)
+    assert.equal(cliAddress(dir, 'win32'), undefined)
+    writeFileSync(join(dir, 'plenum.pipe'), `${name}\r\n${'cd'.repeat(16)}\r\n`)
+    assert.deepEqual(cliAddress(dir, 'win32'), { address: name, proof: 'cd'.repeat(16) })
+    assert.deepEqual(cliAddress(dir, 'linux'), { address: join(dir, 'plenum.sock') })
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -648,6 +652,9 @@ test('Befehl plenum: Konto nach Adresse, Gastmandanten melden sich über das Hau
   ]
   assert.deepEqual(findAccounts(accounts, 'ANNA@example.com').map((a) => a.id), ['a1'])
   assert.deepEqual(findAccounts(accounts, 'example.com').map((a) => a.id), ['a1', 'g1', 'b1'])
+  // Eine ganze Adresse trifft nur genau dieses Konto
+  assert.deepEqual(findAccounts([...accounts, { id: 'c1', label: 'Anna', address: 'anna@example.com.au', status: 'ready' }], 'anna@example.com.au').map((a) => a.id), ['c1'])
+  assert.deepEqual(findAccounts(accounts, 'bob@example.co'), [])
   assert.equal(signInHint(accounts[0]), undefined)
   assert.equal(signInHint(accounts[1]), undefined)
   assert.equal(signInHint(accounts[2]), 'plenum login bob@example.com')
@@ -756,6 +763,13 @@ test('plenum sync login: Code per Mail im Terminal, falscher Code darf noch einm
     assert.ok(calls.includes('icloud carla@icloud.com abcd-efgh-ijkl-mnop'))
     assert.match(icloudOut.text, /carla@icloud\.com is connected\./)
 
+    // iCloud-Konten lassen sich über den Socket entfernen
+    const rmIn = new PassThrough()
+    rmIn.write('y\n')
+    const rmOut = new Collect()
+    assert.equal(await runCli(['logout', 'carla@icloud.com'], { env, home: '/x', variant: 'stable', input: rmIn, output: rmOut }), 0, rmOut.text)
+    assert.ok(calls.includes('remove i1'))
+
     // Abmelden behält die Konten
     const out = new Collect()
     assert.equal(await runCli(['sync', 'logout'], { env, home: '/x', variant: 'stable', input: new PassThrough(), output: out }), 0)
@@ -820,4 +834,61 @@ test('Seite am MCP-Server: kein Plenum Sync und kein iCloud, Adresse für neue K
   assert.equal((await call('POST', '/icloud', { appleId: 'a@icloud.com', password: 'x' })).status, 404)
   assert.equal((await call('POST', '/add', { address: 'kein-mail' })).status, 400)
   assert.equal((await call('POST', '/add', { address: 'anna@example.com' })).status, 200)
+})
+
+test('Befehl plenum unter Windows: ohne Eingabe (NUL) aus der Konsole lesen, Pipe und Datei bleiben', () => {
+  assert.equal(needsConsoleInput(undefined), true)
+  assert.equal(needsConsoleInput({ isCharacterDevice: () => true }), true)
+  assert.equal(needsConsoleInput({ isCharacterDevice: () => false }), false)
+})
+
+test('Anmeldeseite: autocomplete ist eine Liste, getrennt an Leerzeichen', () => {
+  // Im Skript für die Seite muss der Backslash ankommen, sonst trennt split(/s+/) am Buchstaben s
+  assert.match(fillScript('d', [], []), /\.split\(\/\\s\+\/\)/)
+})
+
+test('Befehl plenum unter Windows: nichts mit Inhalt an eine Pipe ohne Nachweis', async () => {
+  const dir = shortDir()
+  const seen: string[] = []
+  const srv = createServer((req, res) => {
+    let body = ''
+    req.on('data', (c: Buffer) => (body += c.toString()))
+    req.on('end', () => {
+      seen.push(`${req.method} ${req.url} ${body}`)
+      res.writeHead(200, { 'content-type': 'application/json', 'x-plenum-proof': req.headers['x-test-proof'] ?? 'falsch' })
+      res.end('{}')
+    })
+  })
+  const sock = join(dir, 's')
+  await new Promise<void>((r) => srv.listen(sock, r))
+  try {
+    // Fremder Server unter dem alten Namen: Das Passwort geht nicht hinaus
+    await assert.rejects(new ServerClient(sock, 'a'.repeat(32)).json('POST', '/fill/x', { password: 'geheim' }), /Plenum/)
+    assert.deepEqual(seen, ['GET /state '])
+    // Mit Nachweis: erst die Probe, dann die Anfrage, danach ohne Probe
+    seen.length = 0
+    const proof = 'b'.repeat(32)
+    const srv2 = createServer((req, res) => {
+      seen.push(`${req.method} ${req.url}`)
+      req.resume()
+      req.on('end', () => {
+        res.writeHead(200, { 'content-type': 'application/json', 'x-plenum-proof': proof })
+        res.end('{}')
+      })
+    })
+    await new Promise<void>((r) => srv2.listen(join(dir, 't'), r))
+    try {
+      const client = new ServerClient(join(dir, 't'), proof)
+      await client.json('POST', '/fill/x', { password: 'geheim' })
+      await client.json('POST', '/fill/x', { password: 'geheim' })
+      assert.deepEqual(seen, ['GET /state', 'POST /fill/x', 'POST /fill/x'])
+    } finally {
+      srv2.close()
+      srv2.closeAllConnections()
+    }
+  } finally {
+    srv.close()
+    srv.closeAllConnections()
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

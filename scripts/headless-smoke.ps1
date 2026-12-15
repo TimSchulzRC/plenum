@@ -14,16 +14,19 @@ $root = Join-Path $env:LOCALAPPDATA 'Programs\plenum'
 $plenum = Join-Path $root 'bin\plenum.cmd'
 $data = Join-Path $env:APPDATA 'Plenum'
 $temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+# Empty input as a file: with NUL, plenum would read from the console (CONIN$), as in a console without input
+$empty = Join-Path $temp 'plenum-empty-input.txt'
+[IO.File]::WriteAllText($empty, '')
 
 function Fail([string]$message) {
   Write-Host "::error::$message"
   exit 1
 }
 
-# Runs plenum.cmd through cmd like a user would, input from NUL, with a time limit
+# Runs plenum.cmd through cmd like a user would, with empty input and a time limit
 function Invoke-Plenum([string]$arguments, [int]$seconds = 30) {
   $out = Join-Path $temp ('plenum-' + [guid]::NewGuid().ToString('N') + '.txt')
-  $p = Start-Process -FilePath cmd.exe -ArgumentList "/d /c `"`"$plenum`" $arguments < NUL > `"$out`" 2>&1`"" -NoNewWindow -PassThru
+  $p = Start-Process -FilePath cmd.exe -ArgumentList "/d /c `"`"$plenum`" $arguments < `"$empty`" > `"$out`" 2>&1`"" -NoNewWindow -PassThru
   $null = $p.Handle
   if (-not $p.WaitForExit($seconds * 1000)) {
     & taskkill.exe /PID $p.Id /T /F | Out-Null

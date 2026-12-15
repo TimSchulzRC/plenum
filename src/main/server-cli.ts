@@ -15,7 +15,7 @@ import { createInterface, type Interface } from 'node:readline'
 import { resolveLocale, setLocale, t } from '@shared/i18n'
 import { mcpCommand } from '@shared/mcp'
 import type { AccountStatus, TenantInfo } from '@shared/types'
-import { cliAddress, MAX_SOCKET_PATH } from './cli-socket'
+import { cliAddress, MAX_SOCKET_PATH, PROOF_HEADER } from './cli-socket'
 import type { AbandonResult, ServerAccount, ServerICloud, ServerSync, SignInPage } from './server-page'
 import { dataName, type AppVariant } from './variant'
 
@@ -67,6 +67,8 @@ export function findAccounts(accounts: ServerAccount[], query: string): ServerAc
   if (byId.length) return byId
   const byAddress = accounts.filter((a) => a.address?.toLowerCase() === q)
   if (byAddress.length) return byAddress.some((a) => !a.parentId) ? byAddress.filter((a) => !a.parentId) : byAddress
+  // Eine ganze Adresse meint genau dieses Konto, nicht alex@example.com.au für alex@example.com
+  if (looksLikeAddress(q)) return []
   return accounts.filter((a) => a.label.toLowerCase().includes(q) || !!a.address?.toLowerCase().includes(q))
 }
 
@@ -159,12 +161,22 @@ interface Response {
 // Schlüssel. Ohne Adresse (keine plenum.pipe unter Windows) läuft Plenum nicht.
 export class ServerClient {
   private readonly socket: string | undefined
+  // Windows: Nachweis aus plenum.pipe. Eine Antwort ohne ihn kommt nicht von Plenum, und bevor eine Antwort ihn
+  // gezeigt hat, geht nichts mit Inhalt hinaus (Passwörter, Codes).
+  private readonly proof: string | undefined
+  private proven = false
 
-  constructor(socket: string | undefined) {
+  constructor(socket: string | undefined, proof?: string) {
     this.socket = socket
+    this.proof = proof
   }
 
-  call(method: 'GET' | 'POST', path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+  async call(method: 'GET' | 'POST', path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+    if (this.proof && !this.proven && body !== undefined) await this.send('GET', '/state', undefined, signal)
+    return this.send(method, path, body, signal)
+  }
+
+  private send(method: 'GET' | 'POST', path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
     if (!this.socket) return Promise.reject(notRunning())
     const data = body === undefined ? undefined : Buffer.from(JSON.stringify(body))
     return new Promise((resolve, reject) => {
@@ -185,6 +197,13 @@ export class ServerClient {
           signal
         },
         (res) => {
+          if (this.proof) {
+            if (res.headers[PROOF_HEADER] !== this.proof) {
+              res.resume()
+              return fail(notRunning())
+            }
+            this.proven = true
+          }
           const chunks: Buffer[] = []
           res.on('data', (c: Buffer) => chunks.push(c))
           res.on('error', lost)
@@ -902,12 +921,12 @@ export async function runCli(argv: string[], ctx: CliEnv): Promise<number> {
     return 2
   }
   const dir = dataDir(ctx.env, ctx.home, ctx.variant, platform)
-  const socket = cliAddress(dir, platform)
-  if (platform !== 'win32' && socket && Buffer.byteLength(socket) > MAX_SOCKET_PATH) {
-    errors.write(`${t('Der Pfad zum Datenordner ist für den Socket zu lang: {path}', { path: socket })}\n`)
+  const target = cliAddress(dir, platform)
+  if (platform !== 'win32' && target && Buffer.byteLength(target.address) > MAX_SOCKET_PATH) {
+    errors.write(`${t('Der Pfad zum Datenordner ist für den Socket zu lang: {path}', { path: target.address })}\n`)
     return 1
   }
-  const client = new ServerClient(socket)
+  const client = new ServerClient(target?.address, target?.proof)
   const term = new Terminal(ctx.input, out)
   try {
     switch (command) {
@@ -939,16 +958,19 @@ export async function runCli(argv: string[], ctx: CliEnv): Promise<number> {
 }
 
 // Electron als Node ist unter Windows ein Programm ohne eigene Konsole. Die Ausgaben leitet Electron selbst in die
-// Konsole, aus der es gestartet wurde, die Eingabe nicht. Dann liest der Befehl direkt aus der Konsole (CONIN$).
+// Konsole, aus der es gestartet wurde, die Eingabe nicht: Node setzt dafür NUL ein, ein Zeichengerät. Dann liest
+// der Befehl direkt aus der Konsole (CONIN$). Pipe oder Datei bleiben die Eingabe.
+export const needsConsoleInput = (stdin: { isCharacterDevice(): boolean } | undefined): boolean => !stdin || stdin.isCharacterDevice()
+
 function windowsConsoleInput(): NodeJS.ReadableStream | undefined {
   if (process.platform !== 'win32' || process.stdin.isTTY) return undefined
+  let stdin: { isCharacterDevice(): boolean } | undefined
   try {
-    // Pipe oder Datei: so lassen
-    fstatSync(0)
-    return undefined
+    stdin = fstatSync(0)
   } catch {
     // keine Eingabe vorhanden
   }
+  if (!needsConsoleInput(stdin)) return undefined
   try {
     return new ReadStream(openSync('CONIN$', 'r+'))
   } catch {

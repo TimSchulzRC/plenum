@@ -485,7 +485,8 @@ function syncSettingsProps(): void {
 }
 
 async function fetchReminders(acct: AccountService): Promise<void> {
-  if (acct.record.parentId || acct.isDuplicate) return
+  // Servermodus: keine Mitteilungen, also auch keine Erinnerungen, auch nicht nach Plenum Sync
+  if (!features.notifications || acct.record.parentId || acct.isDuplicate) return
   if (eventReminderFor(settings, acct.id) === false) {
     reminders.drop(acct.id)
     return
@@ -1124,12 +1125,17 @@ function startMcp(): void {
     // Programm erst dorthin, dann gelten seine eigenen Rechte.
     protocol: mcpProtocol(
       name,
-      plenumTools('mcp_tool_called', (deps) => [
-        draftMailTool(
-          { accounts: deps.accounts, act: openDraft, primary: primaryId, fileRoots: () => [mcpFilesDir()] },
-          { files: `saved_to aus read_mail_attachment oder read_file. Andere lokale Dateien erst in den Ordner ${mcpFilesDir()} kopieren (anlegen, falls er fehlt).` }
-        )
-      ]),
+      // Der Entwurf öffnet sich im Fenster, ohne Fenster (Servermodus) gibt es das Werkzeug nicht
+      plenumTools('mcp_tool_called', (deps) =>
+        features.ui
+          ? [
+              draftMailTool(
+                { accounts: deps.accounts, act: openDraft, primary: primaryId, fileRoots: () => [mcpFilesDir()] },
+                { files: `saved_to aus read_mail_attachment oder read_file. Andere lokale Dateien erst in den Ordner ${mcpFilesDir()} kopieren (anlegen, falls er fehlt).` }
+              )
+            ]
+          : []
+      ),
       mcpObserver(name)
     ),
     onChange: (info) => broadcast('mcp', info),
@@ -1352,7 +1358,8 @@ function applyLocale(): void {
   if (next === getLocale()) return
   setLocale(next)
   log.info(`Sprache: ${next}`)
-  buildMenu()
+  // Ohne Fenster gibt es kein Menü (Servermodus)
+  if (features.ui) buildMenu()
   updater.localeChanged()
   broadcast('locale', next)
   for (const a of accounts.values()) a.localeChanged()

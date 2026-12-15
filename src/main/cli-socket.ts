@@ -4,9 +4,11 @@
 //
 // - Linux und macOS: ein Unix-Socket im Datenordner, nur für den eigenen Benutzer (0600).
 // - Windows: eine Named Pipe mit zufälligem Namen. Den Namen schreibt Plenum in plenum.pipe im Datenordner, den nur
-//   der Benutzer lesen kann (Benutzerprofil). Ein anderer Benutzer kennt den Namen also nicht und kann ihn nicht
-//   vorher belegen. Schreiben dürfen nach den Standardrechten einer Pipe ohnehin nur der Benutzer selbst,
-//   Administratoren und das System.
+//   der Benutzer lesen kann (Benutzerprofil). Schreiben dürfen nach den Standardrechten einer Pipe nur der Benutzer
+//   selbst, Administratoren und das System. Pipe-Namen kann aber jeder auflisten, und nach einem Absturz bleibt
+//   plenum.pipe stehen: Ein anderer Benutzer könnte die Pipe unter dem alten Namen anlegen. Deshalb steht in
+//   plenum.pipe auch ein Nachweis, den Plenum mit jeder Antwort schickt. Der Befehl schickt nichts mit Inhalt, bevor
+//   die Gegenseite ihn gezeigt hat (ServerClient).
 //
 // Ohne Electron-Abhängigkeiten, damit `pnpm test` den Socket direkt prüfen kann.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -19,18 +21,20 @@ export const CLI_PIPE_FILE = 'plenum.pipe'
 // Unix-Sockets vertragen nur kurze Pfade (sun_path: 108 Bytes unter Linux, 104 unter macOS)
 export const MAX_SOCKET_PATH = 100
 const PIPE = /^\\\\\.\\pipe\\plenum-[0-9a-f]{32}$/
+const PROOF = /^[0-9a-f]{32}$/
+export const PROOF_HEADER = 'x-plenum-proof'
 
 export function cliSocketPath(dataDir: string): string {
   return join(dataDir, CLI_SOCKET)
 }
 
-// Adresse für den Befehl: der Socket, unter Windows der Name der Pipe aus plenum.pipe. undefined: Plenum läuft
-// nicht (keine Datei) oder die Datei stammt nicht von Plenum.
-export function cliAddress(dataDir: string, platform: NodeJS.Platform = process.platform): string | undefined {
-  if (platform !== 'win32') return cliSocketPath(dataDir)
+// Adresse für den Befehl: der Socket, unter Windows der Name der Pipe und der Nachweis aus plenum.pipe.
+// undefined: Plenum läuft nicht (keine Datei) oder die Datei stammt nicht von Plenum.
+export function cliAddress(dataDir: string, platform: NodeJS.Platform = process.platform): { address: string; proof?: string } | undefined {
+  if (platform !== 'win32') return { address: cliSocketPath(dataDir) }
   try {
-    const name = readFileSync(join(dataDir, CLI_PIPE_FILE), 'utf8').trim()
-    return PIPE.test(name) ? name : undefined
+    const [name = '', proof = ''] = readFileSync(join(dataDir, CLI_PIPE_FILE), 'utf8').split(/\r?\n/)
+    return PIPE.test(name) && PROOF.test(proof) ? { address: name, proof } : undefined
   } catch {
     return undefined
   }
@@ -50,6 +54,7 @@ export interface CliSocket {
 export async function listenCliSocket(dataDir: string, handle: SocketHandler, platform: NodeJS.Platform = process.platform): Promise<CliSocket> {
   const windows = platform === 'win32'
   const address = windows ? `\\\\.\\pipe\\plenum-${randomBytes(16).toString('hex')}` : cliSocketPath(dataDir)
+  const proof = windows ? randomBytes(16).toString('hex') : undefined
   if (!windows) {
     if (Buffer.byteLength(address) > MAX_SOCKET_PATH) throw new Error(`Socket path too long: ${address}`)
     try {
@@ -70,6 +75,7 @@ export async function listenCliSocket(dataDir: string, handle: SocketHandler, pl
     } catch {
       return fail(400)
     }
+    if (proof) res.setHeader(PROOF_HEADER, proof)
     void handle(req, res, rest).catch(() => fail(500))
   })
   await new Promise<void>((resolve, reject) => {
@@ -86,7 +92,7 @@ export async function listenCliSocket(dataDir: string, handle: SocketHandler, pl
   const pipeFile = join(dataDir, CLI_PIPE_FILE)
   if (windows) {
     const tmp = `${pipeFile}.${process.pid}.tmp`
-    writeFileSync(tmp, `${address}\n`)
+    writeFileSync(tmp, `${address}\n${proof}\n`)
     renameSync(tmp, pipeFile)
   } else {
     chmodSync(address, 0o600)
@@ -99,7 +105,7 @@ export async function listenCliSocket(dataDir: string, handle: SocketHandler, pl
       try {
         if (windows) {
           // Nur die eigene Datei: Ein neuer Lauf könnte sie schon ersetzt haben
-          if (readFileSync(pipeFile, 'utf8').trim() === address) unlinkSync(pipeFile)
+          if (readFileSync(pipeFile, 'utf8').split(/\r?\n/)[0] === address) unlinkSync(pipeFile)
         } else if (lstatSync(address).isSocket()) unlinkSync(address)
       } catch {
         // schon weg

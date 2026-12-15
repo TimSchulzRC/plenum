@@ -46,7 +46,7 @@ const COMMON = `
   // („section-login one-time-code“), Namen wie „otc“, „verificationCode“ oder „passcode“ zählen mit.
   const secretField = (el) => {
     const type = (el.getAttribute('type') || 'text').toLowerCase()
-    const tokens = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/)
+    const tokens = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\\s+/)
     const id = (el.name || '') + ' ' + (el.id || '')
     return type === 'password' || tokens.includes('one-time-code') || /(^|[^a-z])(otc|otp|totp|passcode|pin)([^a-z]|$)|(verification|security|auth|sms|mfa)[-_ ]?code/i.test(id)
   }

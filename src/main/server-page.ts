@@ -333,7 +333,8 @@ export async function handleServerPage(req: IncomingMessage, res: ServerResponse
         deps.cancelSignIn(known(id))
         return send(200, {})
       case 'remove':
-        await deps.removeAccount(known(id))
+        // Über den Socket auch iCloud-Konten („plenum logout“)
+        await deps.removeAccount(term?.icloud().some((c) => c.id === id) ? id : known(id))
         return send(200, {})
       case 'abandon':
         return send(200, { result: await deps.abandonSignIn(known(id)) })

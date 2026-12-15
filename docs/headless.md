@@ -11,7 +11,7 @@ The headless client stays quiet toward Teams, so it does not get in the way of P
 - It shows no notifications and does not poll the inbox or calendar for them.
 - It has no window, Dock icon, tray icon or agent sidebar, and it does not update itself.
 
-Everything else works as on the desktop: chats, channels, mail, calendar and files stay in sync and are available through the MCP tools.
+Everything else works as on the desktop: chats, channels, mail, calendar and files stay in sync and are available through the MCP tools. Only `draft_mail` is missing, because it opens the draft in a window.
 
 ## Install
 

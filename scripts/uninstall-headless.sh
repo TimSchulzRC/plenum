@@ -74,6 +74,28 @@ remove_service() {
   say "Dienst „plenum“ entfernt." "Removed the service \"plenum\"."
 }
 
+# A "plenum serve" outside the service (PLENUM_NO_SERVICE, macOS over SSH) would keep running from the deleted app
+# and could write into a deleted data folder again. Ends every process started from the app folder.
+stop_running() {
+  pids=$(ps -A -o pid= -o args= 2>/dev/null | awk -v p="$APP_HOME/app/" '{ pid = $1; sub(/^ *[0-9]+ /, ""); if (index($0, p) == 1) print pid }')
+  [ -n "$pids" ] || return 0
+  # shellcheck disable=SC2086 # one process ID per word
+  kill $pids 2>/dev/null || true
+  i=0
+  while [ "$i" -lt 15 ]; do
+    left=""
+    for pid in $pids; do
+      if kill -0 "$pid" 2>/dev/null; then left="$left $pid"; fi
+    done
+    [ -n "$left" ] || break
+    sleep 1
+    i=$((i + 1))
+  done
+  # shellcheck disable=SC2086
+  if [ -n "$left" ]; then kill -9 $left 2>/dev/null || true; fi
+  say "Plenum beendet." "Stopped Plenum."
+}
+
 main() {
   APP_HOME=${PLENUM_HOME:-$HOME/.local/share/plenum}
   BIN_DIR=${PLENUM_BIN:-$HOME/.local/bin}
@@ -112,6 +134,7 @@ main() {
   fi
 
   remove_service
+  if [ "$ours" = 1 ]; then stop_running; fi
 
   # Only the command install-headless.sh wrote, never a "plenum" from a package
   if is_ours "$BIN_DIR/plenum" "$MARK_COMMAND"; then
