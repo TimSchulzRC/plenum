@@ -64,6 +64,9 @@ jobs:
           # Plenum-Server für das optionale Plenum-Konto, siehe docs/server.md
           PLENUM_SERVER_URL: ${{ vars.PLENUM_SERVER_URL }}
           PLENUM_SERVER_SITE_URL: ${{ vars.PLENUM_SERVER_SITE_URL }}
+          # OAuth-Anwendung für Google-Konten, fehlt in PRs aus Forks (dann kann sich der Build nicht mit Google verbinden)
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: pnpm run dist
 
       # ditto behält Symlinks und Signatur der Electron-Frameworks.
@@ -126,6 +129,8 @@ jobs:
         env:
           PLENUM_SERVER_URL: ${{ vars.PLENUM_SERVER_URL }}
           PLENUM_SERVER_SITE_URL: ${{ vars.PLENUM_SERVER_SITE_URL }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: pnpm run dist:linux
 
       - name: AppImage starten

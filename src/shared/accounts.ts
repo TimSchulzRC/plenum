@@ -1,6 +1,6 @@
 // Konten und Gastmandanten in der Chatliste. Ein Gastmandant läuft als eigenes Konto
 // mit parentId, angemeldet über das Konto, zu dem er gehört.
-import type { AccountInfo } from './types'
+import type { AccountInfo, AccountPart, AppSettings } from './types'
 import { t } from './i18n'
 
 type Named = Pick<AccountInfo, 'id' | 'label' | 'upn' | 'tenantName' | 'parentId'>
@@ -49,3 +49,22 @@ export function migrateAccountSettings<T extends { primaryAccountId?: string }>(
   const { activeAccountId, ...rest } = raw
   return (rest.primaryAccountId || !activeAccountId ? rest : { ...rest, primaryAccountId: activeAccountId }) as T
 }
+
+// Zeigt das Konto Daten in diesem Teil der App (Einstellungen › Konten)? Fehlt die Einstellung: ja.
+export function accountUses(settings: Pick<AppSettings, 'accountParts'> | undefined, accountId: string, part: AccountPart): boolean {
+  return settings?.accountParts?.[accountId]?.[part] !== false
+}
+
+// Einen Teil für ein Konto an- oder ausschalten. An heißt: Eintrag weg, damit nur Abweichungen gespeichert sind.
+// Das Konto selbst bleibt, auch leer: Plenum Sync gleicht nur vorhandene Einträge ab, {} heißt dort „alles an“.
+export function setAccountPart(parts: AppSettings['accountParts'], accountId: string, part: AccountPart, on: boolean): NonNullable<AppSettings['accountParts']> {
+  const next = { ...(parts ?? {}) }
+  const own = { ...(next[accountId] ?? {}) }
+  if (on) delete own[part]
+  else own[part] = false
+  next[accountId] = own
+  return next
+}
+
+// Microsoft-Konto (mit Teams), sonst iCloud oder Google (nur Mail und Kalender)
+export const isMicrosoft = (a: Pick<AccountInfo, 'kind'> | undefined): boolean => !!a && !a.kind

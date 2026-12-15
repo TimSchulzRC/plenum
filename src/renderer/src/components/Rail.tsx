@@ -20,7 +20,7 @@ import { Tooltip } from '@fluentui/react-components'
 import { useEffect, useMemo, type ComponentType } from 'react'
 import { chatBadge } from '@shared/badge'
 import { msg, t, type Msg } from '@shared/i18n'
-import { useStore, type View } from '../store'
+import { partAccounts, useStore, type View } from '../store'
 import { UpdateButton } from './UpdateButton'
 import { readyMailAccounts, useMailUnread, useMailUnreadPolling } from '../lib/mail-unread'
 import { warmMail } from '../lib/mail-lists'
@@ -54,7 +54,9 @@ export function Rail(): JSX.Element {
   const accounts = useStore((s) => s.accounts)
   const agentLab = useAgentLab()
   useMailUnreadPolling()
-  const mail = useMailUnread((s) => Object.values(s.counts).reduce((n, c) => n + c, 0))
+  // Nur Konten, deren Mail in der App gezeigt wird: Ausgeschaltete zählen nicht mehr mit
+  const mailIds = useStore((s) => partAccounts(s, 'mail').map((a) => a.id).join(','))
+  const mail = useMailUnread((s) => mailIds.split(',').reduce((n, id) => n + (s.counts[id] ?? 0), 0))
   // Chatliste und Aktivität zeigen alle Konten, also zählen ihre Knöpfe auch alle
   const badges: Partial<Record<View, number>> = {
     mail,

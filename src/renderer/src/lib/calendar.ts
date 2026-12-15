@@ -152,12 +152,13 @@ export function calendarShown(
   choice: CalendarChoice,
   hiddenAccounts: string[],
   account: { id: string; kind?: string },
-  calendar: { id: string; isDefault?: boolean }
+  calendar: { id: string; isDefault?: boolean; hidden?: boolean }
 ): boolean {
   const own = choice[calendarKey(account.id, calendar.id)]
   if (own !== undefined) return own
-  if (hiddenAccounts.includes(account.id)) return false
-  return account.kind === 'icloud' || !!calendar.isDefault
+  if (hiddenAccounts.includes(account.id) || calendar.hidden) return false
+  // iCloud und Google: alle Kalender, die der Dienst selbst zeigt. Microsoft: der Hauptkalender.
+  return !!account.kind || !!calendar.isDefault
 }
 
 // Tage der Monatsübersicht: volle Wochen ab Montag, immer sechs Zeilen, damit die Höhe gleich bleibt
@@ -320,11 +321,11 @@ export function planEvents<E extends { attendees: string[]; teamsMeeting: boolea
 }
 
 // Kalender eines Kontos, in die neue Termine dürfen. Solange die Liste fehlt, hat ein Microsoft-Konto
-// seinen Hauptkalender (geladen über Teams), ein iCloud-Konto noch keinen.
+// seinen Hauptkalender (geladen über Teams), ein iCloud- oder Google-Konto noch keinen.
 export function writableCalendars(a: { kind?: string } | undefined, list: CalendarInfo[] | undefined): CalendarInfo[] {
   if (!a) return []
   const own = (list ?? []).filter((c) => !c.readOnly)
-  if (list || a.kind === 'icloud') return own
+  if (list || a.kind) return own
   return [{ id: 'default', name: t('Kalender'), isDefault: true }]
 }
 

@@ -192,7 +192,8 @@ function GlobalSearch(): JSX.Element {
     useStore.getState().setView('mail')
   }
   const canSearchMail = mailKey.length > 0 && q.trim().length >= 2
-  const mails = mailHits.query === q.trim() ? mailHits.items : []
+  // Nur Treffer aus Postfächern, deren Mail noch an ist (Einstellungen › Konten)
+  const mails = mailHits.query === q.trim() ? mailHits.items.filter((m) => mailboxes.some((a) => a.id === m.accountId)) : []
   const tag = (accountId: string) => (multi ? <AccountTag account={byId(accountId)} color={color(accountId)} /> : null)
 
   return (

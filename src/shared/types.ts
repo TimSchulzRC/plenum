@@ -6,8 +6,8 @@ export type AccountStatus = 'starting' | 'login-required' | 'connecting' | 'read
 
 export interface AccountInfo {
   id: string
-  // iCloud-Konto: nur Mail (lesen) und Kalender, kein Teams. Fehlt bei Microsoft-Konten.
-  kind?: 'icloud'
+  // iCloud- oder Google-Konto: nur Mail (lesen) und Kalender, kein Teams. Fehlt bei Microsoft-Konten.
+  kind?: 'icloud' | 'google'
   // iCloud: Apple-ID der Anmeldung (upn ist die iCloud-Mailadresse)
   appleId?: string
   label: string
@@ -29,6 +29,14 @@ export interface AccountInfo {
   activityUnread: number
   presence?: Presence
 }
+
+// Teile der App, die ein Konto mit Daten füllt. false: aus, fehlt: an.
+export interface AccountParts {
+  mail?: boolean
+  calendar?: boolean
+}
+
+export type AccountPart = keyof AccountParts
 
 export interface TenantInfo {
   tenantId: string
@@ -260,6 +268,8 @@ export interface CalendarInfo {
   owner?: string
   // Nur lesen: neue Termine können nicht hinein (Feiertage, Abos, geteilt ohne Schreibrecht)
   readOnly?: boolean
+  // Im Dienst selbst ausgeblendet (Google: in der Liste nicht angehakt), anfangs auch hier nicht gezeigt
+  hidden?: boolean
 }
 
 // Was ein Termin beim Öffnen nachlädt: Teilnehmer und den Einladungstext (Klartext, Links als URL)
@@ -916,6 +926,9 @@ export interface AppSettings {
   // Gesendete Mails erst nach so vielen Sekunden verschicken, bis dahin lässt sich das Senden rückgängig
   // machen (wie in Apple Mail). 0: sofort. Fehlt: DEFAULT_MAIL_SEND_DELAY.
   mailSendDelay?: number
+  // Wofür ein Konto da ist: Mail und Kalender je Konto abschaltbar (accountUses in shared/accounts).
+  // Fehlt ein Konto oder ein Teil: an.
+  accountParts?: Record<string, AccountParts>
   // Status aller Microsoft-Konten abgleichen: Ist eins rot (Termin, Anruf, Beschäftigt, Nicht stören), werden
   // die anderen auch rot, danach wieder frei (main/presence-sync.ts). Fehlt: aus.
   syncPresence?: boolean

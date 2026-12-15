@@ -80,10 +80,16 @@ export interface ApiMethods {
   // Gastmandant als eigenen Block in der Chatliste anzeigen, angemeldet über dieses Konto
   addTenant(accountId: string, tenantId: string, tenantName?: string): string
   showLogin(accountId: string): void
-  // iCloud-Konten (Mail lesen, Kalender). Mit der Apple-ID eines vorhandenen Kontos ersetzt es dessen Passwort.
+  // Konten ohne Teams: iCloud und Google (Mail lesen, Kalender)
+  listOtherAccounts(): AccountInfo[]
+  // iCloud-Konto. Mit der Apple-ID eines vorhandenen Kontos ersetzt es dessen Passwort.
   // Prüft die Anmeldung erst und wirft bei Fehlern einen übersetzten Hinweis.
-  listICloudAccounts(): AccountInfo[]
   addICloudAccount(appleId: string, password: string): string
+  // Google-Konto: Anmeldung im Browser, wartet bis zur Rückleitung. builtInClient: Die App bringt eine
+  // OAuth-Anwendung mit, sonst braucht der Dialog Client-ID und Client-Secret einer eigenen.
+  googleSignInInfo(): { builtInClient: boolean }
+  addGoogleAccount(opts: { email?: string }): string
+  cancelGoogleSignIn(): void
   reloadAccount(accountId: string): void
   getDebugInfo(accountId: string): DebugInfo
   debugRaw(accountId: string, family: string, url: string, method?: string, body?: unknown): unknown
@@ -320,7 +326,7 @@ export type ApiName = keyof ApiMethods
 export interface EventMap {
   'plenum-account': PlenumAccountState
   accounts: AccountInfo[]
-  'icloud-accounts': AccountInfo[]
+  'other-accounts': AccountInfo[]
   snapshot: AccountSnapshot
   'conversation-updated': { accountId: string; conversationIds: string[] }
   'read-receipts': { accountId: string; conversationIds: string[] }

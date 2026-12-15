@@ -69,6 +69,11 @@ export const SETTINGS: { [K in keyof Required<AppSettings>]: Rule } = {
   // Setzt den Status der Konten von diesem Gerät aus. Auf zwei Geräten zugleich würden beide setzen.
   syncPresence: local,
   eventReminders: { scope: 'account', check: (v) => v === false || (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 24 * 60) },
+  // Mail oder Kalender eines Kontos aus: nur die Teile, die aus sind
+  accountParts: {
+    scope: 'account',
+    check: (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.entries(v).every(([k, x]) => (k === 'mail' || k === 'calendar') && x === false)
+  },
   // Einwilligung gilt je Gerät
   usageData: local,
   agentClaudePath: local,

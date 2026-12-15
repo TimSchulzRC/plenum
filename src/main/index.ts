@@ -7,6 +7,10 @@ import { AccountService, type AccountRecord, type MeetingStarted, type NotifyPay
 import { EventReminders, fetchRange, joinLink, reminderBody, REMINDER_FETCH_INTERVAL, REMINDER_TICK, startedBody } from './event-reminders'
 import { ICLOUD_IMAP, ICloudAccount, type ICloudRecord, type ICloudServers } from './icloud/account'
 import { canStorePasswords, loadICloud, saveICloud } from './icloud/store'
+import { GOOGLE_IMAP, GoogleAccount, type GoogleRecord, type GoogleServers } from './google/account'
+import { loadGoogle, saveGoogle } from './google/store'
+import { GOOGLE_ENDPOINTS, GoogleAuthError, revokeToken, signIn, type GoogleClient, type SignIn } from './google/oauth'
+import { GOOGLE_API } from './google/calendar'
 import { CallManager } from './calls'
 import { TeamsSounds } from './teams-sounds'
 import { handleMediaProtocol, registerMediaScheme } from './media-protocol'
@@ -35,7 +39,7 @@ import { analytics } from './analytics'
 import { startResourceMonitor } from './resource-monitor'
 import { isAppError, setupCrashReporting, setupUiAnalytics, trackApiCall, trackApiFailure, trackFocus, usageContext, watchAccount } from './usage'
 import { dockBadge } from '@shared/badge'
-import { primaryAccountId } from '@shared/accounts'
+import { accountUses, primaryAccountId } from '@shared/accounts'
 import { McpServer } from './mcp/server'
 import { RemoteMcp, type StoredRemoteSecret } from './mcp/remote'
 import { McpProtocol, type McpObserver } from './mcp/protocol'
@@ -159,8 +163,9 @@ const mainWindow = new MainWindow({
 })
 let settings: AppSettings
 const accounts = new Map<string, AccountService>()
-// iCloud-Konten: nur Mail (lesen) und Kalender, getrennt von den Microsoft-Konten
-const icloud = new Map<string, ICloudAccount>()
+// Konten ohne Teams (iCloud, Google): nur Mail (lesen) und Kalender, getrennt von den Microsoft-Konten
+type OtherAccount = ICloudAccount | GoogleAccount
+const others = new Map<string, OtherAccount>()
 let calls: CallManager
 // Mitschriften von Anrufen auf dem Mac (Experiment callNotesLab)
 let callNotes: CallNotes | undefined
@@ -223,31 +228,76 @@ function icloudServers(): ICloudServers {
   return { imap: { host, port: Number(port), secure: mode !== 'plain', rejectUnauthorized: mode === 'insecure' ? false : undefined }, caldav, fetch: fetchFn }
 }
 
-function icloudList() {
-  return [...icloud.values()].map((a) => a.info())
+function otherList() {
+  return [...others.values()].map((a) => a.info())
 }
 
-let icloudTimer: NodeJS.Timeout | undefined
-function emitICloud(): void {
-  clearTimeout(icloudTimer)
-  icloudTimer = setTimeout(() => broadcast('icloud-accounts', icloudList()), 100)
+let othersTimer: NodeJS.Timeout | undefined
+function emitOthers(): void {
+  clearTimeout(othersTimer)
+  othersTimer = setTimeout(() => broadcast('other-accounts', otherList()), 100)
 }
 
 function saveICloudRecords(): void {
-  saveICloud([...icloud.values()].map((a) => ({ record: a.record, password: a.password })))
+  saveICloud([...others.values()].filter((a) => a instanceof ICloudAccount).map((a) => ({ record: a.record, password: a.password })))
   plenum?.localChanged()
 }
 
-function addICloudService(acct: ICloudAccount): void {
-  icloud.set(acct.id, acct)
-  acct.on('changed', emitICloud)
+function saveGoogleRecords(): void {
+  saveGoogle(
+    [...others.values()]
+      .filter((a) => a instanceof GoogleAccount)
+      .map((a) => ({ record: a.record, refreshToken: a.refreshToken }))
+  )
+}
+
+function saveOther(acct: OtherAccount): void {
+  if (acct instanceof GoogleAccount) saveGoogleRecords()
+  else saveICloudRecords()
+}
+
+function addOtherService(acct: OtherAccount): void {
+  others.set(acct.id, acct)
+  acct.on('changed', emitOthers)
   acct.on('record-updated', () => {
-    saveICloudRecords()
-    emitICloud()
+    saveOther(acct)
+    emitOthers()
   })
 }
 
-// Mail und Kalender eines Kontos, Microsoft oder iCloud
+// ---------- Google ----------
+
+// OAuth-Anwendung der App, beim Bauen aus GOOGLE_CLIENT_ID und GOOGLE_CLIENT_SECRET (Repo-Variable und -Secret).
+// Ohne sie kann der Build kein Google-Konto anmelden. Das Secret einer Desktop-Anwendung ist nach Google kein
+// Geheimnis (es steckt in jeder ausgelieferten App), PKCE schützt den Austausch.
+declare const __GOOGLE_CLIENT_ID__: string
+declare const __GOOGLE_CLIENT_SECRET__: string
+function builtInGoogleClient(): GoogleClient | undefined {
+  const clientId = (typeof __GOOGLE_CLIENT_ID__ === 'string' ? __GOOGLE_CLIENT_ID__ : '').trim()
+  const clientSecret = (typeof __GOOGLE_CLIENT_SECRET__ === 'string' ? __GOOGLE_CLIENT_SECRET__ : '').trim()
+  return clientId && clientSecret ? { clientId, clientSecret } : undefined
+}
+
+// Ungepackt (Entwicklung, Tests) lassen sich Anmeldung, API und IMAP auf eigene Server umlenken:
+// PLENUM_GOOGLE_OAUTH=http://… (…/auth, …/token, …/revoke), PLENUM_GOOGLE_API=http://…,
+// PLENUM_GOOGLE_IMAP=host:port[:plain|:insecure]
+function googleServers(): GoogleServers {
+  const env = (name: string) => (app.isPackaged ? undefined : process.env[name])
+  const oauth = env('PLENUM_GOOGLE_OAUTH')
+  const imapEnv = env('PLENUM_GOOGLE_IMAP')
+  const [host, port, mode] = imapEnv?.split(':') ?? []
+  return {
+    imap: imapEnv ? { host, port: Number(port), secure: mode !== 'plain', rejectUnauthorized: mode === 'insecure' ? false : undefined } : GOOGLE_IMAP,
+    api: env('PLENUM_GOOGLE_API') ?? GOOGLE_API,
+    endpoints: oauth ? { auth: `${oauth}/auth`, token: `${oauth}/token`, revoke: `${oauth}/revoke` } : GOOGLE_ENDPOINTS,
+    fetch: (url, init) => fetch(url, init)
+  }
+}
+
+// Laufende Anmeldung im Browser, höchstens eine
+let googleSignIn: SignIn | undefined
+
+// Mail und Kalender eines Kontos, Microsoft, iCloud oder Google
 interface MailCalendarSource {
   getMailFolders: AccountService['getMailFolders']
   getMailUnread: AccountService['getMailUnread']
@@ -269,12 +319,12 @@ interface MailCalendarSource {
 }
 
 function source(id: string): MailCalendarSource {
-  return icloud.get(id) ?? get(id)
+  return others.get(id) ?? get(id)
 }
 
 // Senden und Signaturen gibt es nur in Microsoft-Konten
 function microsoft(id: string): AccountService {
-  if (icloud.has(id)) throw new Error(t('Mit iCloud-Konten kann die App bisher keine Mails senden.'))
+  if (others.has(id)) throw new Error(t('Mit iCloud- und Google-Konten kann die App bisher keine Mails senden.'))
   return get(id)
 }
 
@@ -311,7 +361,8 @@ function addAccountService(rec: AccountRecord, autoShowLogin: boolean, start = t
   acct.on('typing', (t) => broadcast('typing', { accountId: rec.id, ...t }))
   acct.on('activity-updated', () => broadcast('activity-updated', { accountId: rec.id }))
   if (features.notifications) {
-    acct.on('notify', (n) => showNotification(n))
+    // Mail für dieses Konto ausgeschaltet (Einstellungen › Konten): keine Mitteilungen zu neuen Mails
+    acct.on('notify', (n) => (n.kind === 'mail' && !accountUses(settings, n.accountId, 'mail') ? undefined : showNotification(n)))
     acct.on('meeting-started', (m) => notifyMeetingStarted(m))
     // Kalender für Terminerinnerungen gleich holen, sobald das Konto verbunden ist, nicht erst beim nächsten Abruf
     acct.on('changed', () => {
@@ -326,8 +377,8 @@ function addAccountService(rec: AccountRecord, autoShowLogin: boolean, start = t
 // den Listen und der gespeicherten Liste, aufgeräumt wird danach. Gastmandanten melden sich über ihr
 // Hauptkonto an und gehen mit ihm. Ein gleichzeitiges addTenant findet das Konto dann nicht mehr.
 async function removeAccounts(ids: string[]): Promise<void> {
-  const icl = ids.flatMap((id) => icloud.get(id) ?? [])
-  for (const ic of icl) icloud.delete(ic.id)
+  const oth = ids.flatMap((id) => others.get(id) ?? [])
+  for (const o of oth) others.delete(o.id)
   const gone: AccountService[] = []
   for (const id of ids) {
     const a = accounts.get(id)
@@ -339,10 +390,15 @@ async function removeAccounts(ids: string[]): Promise<void> {
     reminders.drop(acct.id)
     reminderFetched.delete(acct.id)
   }
-  if (icl.length) saveICloudRecords()
+  if (oth.some((o) => o instanceof ICloudAccount)) saveICloudRecords()
+  if (oth.some((o) => o instanceof GoogleAccount)) saveGoogleRecords()
   if (gone.length) saveRecords()
-  for (const ic of icl) await ic.stop()
-  if (icl.length) emitICloud()
+  for (const o of oth) {
+    await o.stop()
+    // Google: Zugriff der App auf das Konto gleich zurückziehen
+    if (o instanceof GoogleAccount && o.refreshToken) void revokeToken(googleServers().endpoints, o.refreshToken)
+  }
+  if (oth.length) emitOthers()
   // Vom Abgleich gesetzten Status zurücknehmen, solange die Konten noch angemeldet sind
   await Promise.all(gone.map((acct) => presenceSync?.drop(acct.id, () => acct.setMyPresence('Reset'))))
   for (const acct of gone) {
@@ -364,10 +420,10 @@ function addSyncedAccounts(list: { key: string; data: SyncedAccountData }[]): vo
     if (data.kind === 'icloud') {
       // Ohne Schlüsselbund lässt sich auch das Passwort später nicht speichern
       if (!canStorePasswords()) continue
-      if ([...icloud.values()].some((a) => a.record.appleId.toLowerCase() === data.appleId.toLowerCase())) continue
+      if ([...others.values()].some((a) => a instanceof ICloudAccount && a.record.appleId.toLowerCase() === data.appleId.toLowerCase())) continue
       const rec: ICloudRecord = { id: randomUUID().slice(0, 8), appleId: data.appleId, displayName: data.displayName, address: data.address, mailUser: data.mailUser, createdAt: Date.now() }
       const acct = new ICloudAccount(rec, '', icloudServers())
-      addICloudService(acct)
+      addOtherService(acct)
       acct.start()
       ic = true
       continue
@@ -397,7 +453,7 @@ function addSyncedAccounts(list: { key: string; data: SyncedAccountData }[]): vo
   }
   if (ic) {
     saveICloudRecords()
-    emitICloud()
+    emitOthers()
   }
 }
 
@@ -409,7 +465,7 @@ function startPlenum(): void {
     server: serverEndpoints(process.env, app.isPackaged),
     host: {
       microsoftRecords: () => [...accounts.values()].map((a) => a.record),
-      icloudRecords: () => [...icloud.values()].map((a) => a.record),
+      icloudRecords: () => [...others.values()].flatMap((a) => (a instanceof ICloudAccount ? [a.record] : [])),
       settings: () => settings,
       addAccounts: (list) => addSyncedAccounts(list),
       removeAccounts: (ids) => void removeAccounts(ids),
@@ -501,10 +557,15 @@ function syncSettingsProps(): void {
   if (before && sentSettingsProps !== before) analytics.setProperties(props)
 }
 
+// Erinnerungen nur, wenn sie an sind und der Kalender des Kontos in der App gezeigt wird
+function remindsFor(id: string): boolean {
+  return eventReminderFor(settings, id) !== false && accountUses(settings, id, 'calendar')
+}
+
 async function fetchReminders(acct: AccountService): Promise<void> {
   // Servermodus: keine Mitteilungen, also auch keine Erinnerungen, auch nicht nach Plenum Sync
   if (!features.notifications || acct.record.parentId || acct.isDuplicate) return
-  if (eventReminderFor(settings, acct.id) === false) {
+  if (!remindsFor(acct.id)) {
     reminders.drop(acct.id)
     return
   }
@@ -519,7 +580,7 @@ async function fetchReminders(acct: AccountService): Promise<void> {
     const { start, end } = fetchRange(Date.now())
     const events = await acct.getCalendar(start, end)
     // Während des Abrufs entfernt oder ausgeschaltet
-    if (!accounts.has(acct.id) || eventReminderFor(settings, acct.id) === false) return
+    if (!accounts.has(acct.id) || !remindsFor(acct.id)) return
     // Veraltet (Termin inzwischen gelöscht): nicht übernehmen, finally fragt neu
     if (reminderStale.has(acct.id)) return
     reminders.setEvents(acct.id, events)
@@ -548,7 +609,7 @@ function remindEvents(): void {
   const now = Date.now()
   const due = reminders.due(now, (id) => {
     const a = accounts.get(id)
-    return a && !a.record.parentId && !a.isDuplicate ? eventReminderFor(settings, id) : false
+    return a && !a.record.parentId && !a.isDuplicate && accountUses(settings, id, 'calendar') ? eventReminderFor(settings, id) : false
   })
   for (const { accountId, event } of due) {
     if (calls.inMeeting(event.threadId, joinLink(event))) continue
@@ -788,7 +849,7 @@ async function setICloudAccount(appleIdRaw: string, passwordRaw: string): Promis
   const password = passwordRaw.replace(/\s+/g, '')
   if (!appleId || !password) throw new Error(t('Apple-ID und Passwort fehlen'))
   if (!canStorePasswords()) throw new Error(t('Die App kann das Passwort auf diesem Gerät nicht verschlüsselt speichern.'))
-  const existing = [...icloud.values()].find((a) => a.record.appleId.toLowerCase() === appleId.toLowerCase())
+  const existing = [...others.values()].find((a): a is ICloudAccount => a instanceof ICloudAccount && a.record.appleId.toLowerCase() === appleId.toLowerCase())
   const rec: ICloudRecord = existing ? { ...existing.record } : { id: randomUUID().slice(0, 8), appleId, createdAt: Date.now() }
   const acct = new ICloudAccount(rec, password, icloudServers())
   try {
@@ -800,13 +861,13 @@ async function setICloudAccount(appleIdRaw: string, passwordRaw: string): Promis
     throw new Error(auth ? t('iCloud hat die Anmeldung abgelehnt. Prüfe die Apple-ID und nimm ein app-spezifisches Passwort, nicht das Passwort der Apple-ID.') : t('iCloud nicht erreichbar.'))
   }
   if (existing) {
-    icloud.delete(existing.id)
+    others.delete(existing.id)
     await existing.stop()
   }
-  addICloudService(acct)
+  addOtherService(acct)
   acct.start()
   saveICloudRecords()
-  emitICloud()
+  emitOthers()
   analytics.track('icloud_account_added', { replaced: !!existing }, { active: true })
   return rec.id
 }
@@ -828,9 +889,62 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     listTenants: (id) => get(id).listTenants(),
     addTenant: (id, tenantId, tenantName) => addTenant(id, tenantId, tenantName),
     showLogin: (id) => get(id).showLogin(),
-    listICloudAccounts: () => icloudList(),
+    listOtherAccounts: () => otherList(),
     addICloudAccount: (appleId, password) => setICloudAccount(appleId, password),
-    reloadAccount: (id) => (icloud.has(id) ? icloud.get(id)?.reconnect() : get(id).reconnect()),
+    googleSignInInfo: () => ({ builtInClient: !!builtInGoogleClient() }),
+    addGoogleAccount: async ({ email }) => {
+      if (!canStorePasswords()) throw new Error(t('Die App kann die Anmeldung auf diesem Gerät nicht verschlüsselt speichern.'))
+      const client = builtInGoogleClient()
+      if (!client) throw new Error(t('Dieser Build von Plenum kann sich nicht mit Google verbinden.'))
+      const servers = googleServers()
+      googleSignIn?.cancel()
+      const run = signIn({
+        endpoints: servers.endpoints,
+        client,
+        open: (url) => void shell.openExternal(url),
+        loginHint: email?.trim() || undefined,
+        texts: { done: t('Angemeldet. Du kannst dieses Fenster schließen und zu Plenum zurückkehren.'), failed: t('Anmeldung nicht abgeschlossen. Versuch es in Plenum noch einmal.') },
+        fetch: servers.fetch
+      })
+      googleSignIn = run
+      let tokens
+      try {
+        tokens = await run.result
+      } catch (e) {
+        const m = (e as Error).message
+        log.warn('Google-Anmeldung gescheitert', e instanceof GoogleAuthError ? m : (e as Error).name)
+        if (m === 'cancelled') throw new Error(t('Anmeldung abgebrochen.'))
+        if (m === 'timeout') throw new Error(t('Die Anmeldung im Browser hat zu lange gedauert. Versuch es noch einmal.'))
+        if (e instanceof GoogleAuthError) {
+          throw new Error(m === 'access_denied' ? t('Du hast den Zugriff im Browser abgelehnt.') : t('Google hat die Anmeldung abgelehnt.'))
+        }
+        throw new Error(t('Google nicht erreichbar.'))
+      } finally {
+        if (googleSignIn === run) googleSignIn = undefined
+      }
+      if (!tokens.refreshToken || !tokens.email) throw new Error(t('Google hat die Anmeldung abgelehnt.'))
+      const existing = [...others.values()].find((a): a is GoogleAccount => a instanceof GoogleAccount && a.record.email.toLowerCase() === tokens.email!.toLowerCase())
+      const rec: GoogleRecord = {
+        ...(existing ? existing.record : { id: randomUUID().slice(0, 8), createdAt: Date.now() }),
+        email: tokens.email,
+        displayName: tokens.name || existing?.record.displayName,
+        scopes: tokens.scopes
+      }
+      const acct = new GoogleAccount(rec, tokens.refreshToken, client, servers)
+      acct.useTokens(tokens)
+      if (existing) {
+        others.delete(existing.id)
+        await existing.stop()
+      }
+      addOtherService(acct)
+      acct.start()
+      saveGoogleRecords()
+      emitOthers()
+      analytics.track('google_account_added', { replaced: !!existing }, { active: true })
+      return rec.id
+    },
+    cancelGoogleSignIn: () => googleSignIn?.cancel(),
+    reloadAccount: (id) => (others.has(id) ? others.get(id)?.reconnect() : get(id).reconnect()),
     getDebugInfo: (id): DebugInfo => {
       const a = get(id)
       return {
@@ -892,12 +1006,12 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     getCalendars: (id) => source(id).getCalendars(),
     getCalendar: (id, s, e, calendarIds) => source(id).getCalendar(s, e, calendarIds),
     getEventAttendees: (id, eventId) => source(id).getEventAttendees(eventId),
-    createEvent: (id, ev) => (icloud.get(id) ?? get(id)).createEvent(ev),
+    createEvent: (id, ev) => (others.get(id) ?? get(id)).createEvent(ev),
     moveEvent: async (id, eventId, calendarId) => {
-      const ic = icloud.get(id)
+      const other = others.get(id)
       // Graph und Outlook REST können Termine nicht zwischen Kalendern verschieben
-      if (!ic) throw new Error(t('Termine in Microsoft-Konten lassen sich nicht in einen anderen Kalender verschieben.'))
-      await ic.moveEvent(eventId, calendarId)
+      if (!other) throw new Error(t('Termine in Microsoft-Konten lassen sich nicht in einen anderen Kalender verschieben.'))
+      await other.moveEvent(eventId, calendarId)
     },
     respondToEvent: (id, eventId, r) => microsoft(id).respondToEvent(eventId, r),
     getMailEvent: (id, mailId) => microsoft(id).getMailEvent(mailId),
@@ -952,7 +1066,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     archiveMail: (id, mid) => source(id).archiveMail(mid),
     setMailFlag: (id, mid, flagged) => source(id).setMailFlag(mid, flagged),
     // Reaktionen gibt es nur bei Exchange Online. iCloud bietet sie gar nicht erst an.
-    getMailReactions: (id, mid) => (icloud.has(id) ? null : get(id).getMailReactions(mid)),
+    getMailReactions: (id, mid) => (others.has(id) ? null : get(id).getMailReactions(mid)),
     setMailReaction: (id, mid, reaction) => microsoft(id).setMailReaction(mid, reaction),
     saveMailDraft: (id, draft) => microsoft(id).saveMailDraft(draft),
     sendMailDraft: (id, draftId) => microsoft(id).sendMailDraft(draftId),
@@ -986,7 +1100,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     },
     // Termine aus iCloud: Teams-Besprechungen über das Hauptkonto, andere Links öffnet calls im Browser
     joinMeeting: (id, url) => {
-      if (!icloud.has(id)) return calls.joinMeeting(get(id), url)
+      if (!others.has(id)) return calls.joinMeeting(get(id), url)
       const main = accounts.get(primaryAccountId([...accounts.values()].map((a) => a.record), settings.primaryAccountId) ?? '')
       if (main) return calls.joinMeeting(main, url)
       if (/^https:/.test(url)) void shell.openExternal(url)
@@ -1264,7 +1378,8 @@ const terminalDeps: ServerPageDeps = {
     cancelCode: () => plenum?.cancelCode(),
     signOutSync: () => requirePlenum().signOut(),
     icloud: () =>
-      [...icloud.values()].map((a) => {
+      [...others.values()].flatMap((a) => {
+        if (!(a instanceof ICloudAccount)) return []
         const info = a.info()
         return { id: info.id, appleId: a.record.appleId, label: info.label, status: info.status, statusDetail: info.statusDetail, needsPassword: info.needsPassword }
       }),
@@ -1362,7 +1477,7 @@ function applySettings(patch: Partial<AppSettings>): AppSettings {
   if (patch.theme) nativeTheme.themeSource = settings.theme
   if ('language' in patch) applyLocale()
   if ('timeFormat' in patch) setTimeFormat(settings.timeFormat)
-  if ('eventReminders' in patch) fetchAllReminders()
+  if ('eventReminders' in patch || 'accountParts' in patch) fetchAllReminders()
   if ('syncPresence' in patch && presenceSync) {
     presenceSync.enabled = !!settings.syncPresence
     void presenceSync.tick()
@@ -1625,7 +1740,7 @@ app.on('before-quit', () => {
   // Sekunde, sonst holt das der nächste Start nach.
   const released = Promise.race([presenceSync?.releaseAll(), new Promise((r) => setTimeout(r, 1_000))])
   const stopAccounts = released.then(() => Promise.all([...accounts.values()].map((a) => a.stop())))
-  shutdownWork = Promise.all([calls?.stopAll(), callNotes?.stopAll(), stopAccounts, ...[...icloud.values()].map((a) => a.stop())]).then(() => undefined)
+  shutdownWork = Promise.all([calls?.stopAll(), callNotes?.stopAll(), stopAccounts, ...[...others.values()].map((a) => a.stop())]).then(() => undefined)
   void mcp?.stop()
   // Erst dem Server sagen, dass hier niemand mehr antwortet, dann die Verbindung schließen
   const remoteStopped = Promise.race([remote?.stop(), new Promise((r) => setTimeout(r, 1_500))]).then(() => plenum?.stop())
@@ -1741,8 +1856,7 @@ void app.whenReady().then(() => {
   sounds = new TeamsSounds({ dir: join(app.getPath('userData'), 'sounds'), fetch: (url) => net.fetch(url), log: (text) => log.info(text) })
   if (features.calls) setTimeout(() => void sounds.warm(), 20_000)
   pushPrefs()
-  // Bilder und Vorschauen nur für die Oberfläche. Electron startet dafür einen eigenen Renderer-Prozess.
-  if (features.ui) handleMediaProtocol((id) => accounts.get(id), (id) => icloud.get(id))
+  if (features.ui) handleMediaProtocol((id) => accounts.get(id), (id) => others.get(id))
 
   const records = store.loadAccounts()
   // Das Anmeldefenster öffnet beim Start nur für das Hauptkonto von selbst
@@ -1753,7 +1867,12 @@ void app.whenReady().then(() => {
   for (const a of accounts.values()) a.start()
   for (const { record, password } of loadICloud()) {
     const acct = new ICloudAccount(record, password, icloudServers())
-    addICloudService(acct)
+    addOtherService(acct)
+    acct.start()
+  }
+  for (const { record, refreshToken } of loadGoogle()) {
+    const acct = new GoogleAccount(record, refreshToken, builtInGoogleClient() ?? { clientId: '', clientSecret: '' }, googleServers())
+    addOtherService(acct)
     acct.start()
   }
   startPlenum()

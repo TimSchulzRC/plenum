@@ -98,8 +98,9 @@ export function NewEventDialog({
   const chosen = accountIds.map((id) => accounts.find((a) => a.id === id))
   const account = chosen[0]
   const extra = chosen.slice(1)
-  // iCloud legt nur Termine an: keine Einladungen, keine Teams-Besprechung
-  const plain = account?.kind === 'icloud'
+  // iCloud und Google legen nur Termine an: keine Einladungen, keine Teams-Besprechung
+  const plain = !!account?.kind
+  const service = account?.kind === 'google' ? 'Google' : 'iCloud'
   const others: OtherAccountsMode = plain ? 'block' : othersChoice
   const writable = (id: string) => writableCalendars(accounts.find((a) => a.id === id), calendars[id])
   const calendarFor = (id: string) => writable(id).find((c) => c.id === picked[id]) ?? defaultCalendar(writable(id))
@@ -130,7 +131,7 @@ export function NewEventDialog({
             : noCalendar.length
               ? t('Die Kalender von {names} sind noch nicht geladen', { names: names(noCalendar) })
               : plain && addresses.length
-                ? t('Aus iCloud verschickt die App keine Einladungen. Wähle ein Microsoft-Konto als Organisator oder entferne die Teilnehmer.')
+                ? t('Aus {service} verschickt die App keine Einladungen. Wähle ein Microsoft-Konto als Organisator oder entferne die Teilnehmer.', { service })
                 : noAddress.length
                   ? t('Für {names} ist keine Adresse bekannt, nur ein Blocker ist möglich', { names: names(noAddress) })
                   : undefined
@@ -216,7 +217,7 @@ export function NewEventDialog({
               {extra.length > 0 && (
                 <Field
                   label={extra.length === 1 ? t('Im Kalender von {name}', { name: name(extra[0]) }) : t('In den weiteren Kalendern')}
-                  hint={plain ? t('Aus iCloud geht nur ein Blocker.') : undefined}
+                  hint={plain ? t('Aus {service} geht nur ein Blocker.', { service }) : undefined}
                 >
                   <RadioGroup layout="horizontal" value={others} disabled={locked} onChange={(_e, d) => setOthers(d.value as OtherAccountsMode)}>
                     <Radio value="block" label={t('Nur blocken')} />
@@ -266,7 +267,7 @@ export function NewEventDialog({
                 label={t('Teilnehmer##Termin')}
                 hint={
                   plain
-                    ? t('iCloud-Termine verschickt die App ohne Einladungen.')
+                    ? t('{service}-Termine verschickt die App ohne Einladungen.', { service })
                     : addresses.length
                     ? tn(addresses.length, '{account} verschickt Einladungen an {n} Person.', '{account} verschickt Einladungen an {n} Personen.', {
                         account: account ? accountTitle(account).name : t('Das Konto')

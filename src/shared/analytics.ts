@@ -240,6 +240,13 @@ export function settingsChanges(prev: AppSettings, next: AppSettings): TrackedEv
     const v = eventReminderFor(next, id)
     if (eventReminderFor(prev, id) !== v) add('eventReminder', v === false ? 'off' : v)
   }
+  // Mail oder Kalender je Konto aus- oder angeschaltet, ohne die ID des Kontos
+  for (const id of new Set([...Object.keys(prev.accountParts ?? {}), ...Object.keys(next.accountParts ?? {})])) {
+    for (const part of ['mail', 'calendar'] as const) {
+      const on = next.accountParts?.[id]?.[part] !== false
+      if ((prev.accountParts?.[id]?.[part] !== false) !== on) add('accountPart', `${part}:${on ? 'on' : 'off'}`)
+    }
+  }
   for (const k of BOOLEAN_SETTINGS) if (!!prev[k] !== !!next[k]) add(k, !!next[k])
   for (const k of DEVICE_SETTINGS) if ((prev[k] ?? '') !== (next[k] ?? '')) add(k, next[k] ? 'chosen' : 'default')
   return out

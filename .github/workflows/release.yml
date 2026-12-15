@@ -221,6 +221,9 @@ jobs:
           # Plenum-Server für das optionale Plenum-Konto, siehe docs/server.md. Ohne Variable kein Plenum-Konto.
           PLENUM_SERVER_URL: ${{ vars.PLENUM_SERVER_URL }}
           PLENUM_SERVER_SITE_URL: ${{ vars.PLENUM_SERVER_SITE_URL }}
+          # OAuth-Anwendung für Google-Konten. Ohne sie kann sich die App nicht mit Google verbinden.
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: pnpm run dist:release
 
       - name: Signatur prüfen
@@ -306,6 +309,8 @@ jobs:
           POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
           PLENUM_SERVER_URL: ${{ vars.PLENUM_SERVER_URL }}
           PLENUM_SERVER_SITE_URL: ${{ vars.PLENUM_SERVER_SITE_URL }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: pnpm run dist:linux:release
 
       # Startet die AppImage ohne Konto und wartet auf den Willkommensbildschirm. Prüft dabei auch

@@ -48,7 +48,7 @@ import { MAIL_FILE_LINK, MAIL_SWIPE_DEFAULTS, type AccountInfo, type CalendarEve
 import { msg, t, tn, type Msg } from '@shared/i18n'
 import { api, onEvent } from '../api'
 import { fmt, listTime, mailGroup, messageTime } from '../lib/format'
-import { accountTitle } from '@shared/accounts'
+import { accountTitle, isMicrosoft } from '@shared/accounts'
 import { accountColor, ipcErrorText, parseAttendees } from '../lib/calendar'
 import { addressLabel, fileSize, mergeMail, withImages } from '../lib/mail'
 import { cachedMail, cachedThread, loadImageIndex, loadMail, loadThread, prefetchMail, prefetchTop } from '../lib/mail-load'
@@ -110,7 +110,9 @@ const folderKey = (f: MailFolder) => (f.kind === 'inbox' ? 'inbox' : f.id)
 export function MailView(): JSX.Element {
   // Gastmandanten haben im fremden Mandanten kein Postfach. iCloud-Konten lesen nur, senden geht über Microsoft.
   const accounts = useMailAccounts()
-  const senders = useMemo(() => accounts.filter((a) => a.kind !== 'icloud'), [accounts])
+  // Konten da, aber keins für E-Mail eingeschaltet
+  const mailOff = useStore((s) => s.accounts.some((a) => !a.parentId) || s.otherAccounts.length > 0)
+  const senders = useMemo(() => accounts.filter(isMicrosoft), [accounts])
   const ids = useMemo(() => accounts.map((a) => a.id), [accounts])
   const multi = accounts.length > 1
   // Hauptkonto: Absender einer neuen Mail
@@ -149,6 +151,14 @@ export function MailView(): JSX.Element {
     kept.open = open
     kept.compose = compose
   }, [open, compose])
+  // Mail eines Kontos ausgeschaltet (Einstellungen › Konten) oder Konto entfernt: Ordner und offene Mail dieses
+  // Kontos nicht weiter zeigen. Ohne Postfach steht ein leerer Ordner da, bis wieder eins dazukommt.
+  useEffect(() => {
+    const gone = (p: Place) => p.kind === 'folder' && !ids.includes(p.accountId)
+    const fallback: Place = ids.length > 1 ? { kind: 'all' } : { kind: 'folder', accountId: ids[0] ?? '', folderId: 'inbox', name: t('Posteingang'), folderKind: 'inbox' }
+    if (ids.length && (sel.kind === 'search' ? gone(sel.back) : gone(sel))) setSel(sel.kind === 'search' ? { ...sel, back: fallback } : fallback)
+    if (open && !ids.includes(open.accountId)) setOpen(null)
+  }, [ids, sel, open])
   // Neuer Entwurf, gesendet oder verworfen: Ordner „Entwürfe“ neu laden. Ein gesendeter verschwindet gleich,
   // auch wenn Exchange ihn beim Neuladen noch liefert (lib/mail-compose).
   const draftsChanged = useCompose((s) => s.created)
@@ -847,7 +857,7 @@ export function MailView(): JSX.Element {
       <div className="main-pane">
         <div className="empty-state">
           <h2>{t('Kein Postfach')}</h2>
-          <div>{t('Gastzugänge haben kein eigenes Postfach.')}</div>
+          <div>{mailOff ? t('Kein Konto ist für E-Mail eingeschaltet. Das änderst du in den Einstellungen unter Konten.') : t('Gastzugänge haben kein eigenes Postfach.')}</div>
         </div>
       </div>
     )
@@ -1840,7 +1850,7 @@ function MailReader({
             )}
           </div>
         </div>
-        {m.meeting && account?.kind !== 'icloud' && <MailMeeting key={`${m.accountId}|${m.id}`} m={m} account={account} />}
+        {m.meeting && isMicrosoft(account) && <MailMeeting key={`${m.accountId}|${m.id}`} m={m} account={account} />}
         {m.attachments.length > 0 && <MailAttachments m={m} actions={actions} />}
         {actions.saved && <SavedNotice saved={actions.saved} />}
         {doc.blocked > 0 && !remote && (

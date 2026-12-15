@@ -854,12 +854,13 @@ function usePicks(query: string | null): Pick[] {
       for (const { accountId, p } of people.items)
         out.push({ key: `p|${accountId}|${p.mri}`, group: t('Personen'), ref: { kind: 'person', accountId, id: p.mri, title: p.displayName, subtitle: p.email } })
     if (mails.q === q)
-      for (const m of mails.items)
+      // Nur Treffer aus Postfächern, deren Mail noch an ist (Einstellungen › Konten)
+      for (const m of mails.items.filter((x) => mailboxes.some((a) => a.id === x.accountId)))
         out.push({
           key: `m|${m.accountId}|${m.id}`,
           group: t('E-Mails'),
           ref: { kind: 'mail', accountId: m.accountId, id: m.id, title: m.subject || t('(Kein Betreff)'), subtitle: [addressLabel(m.from), listTime(m.received)].filter(Boolean).join(' · ') }
         })
     return out
-  }, [query, q, sources, people, mails])
+  }, [query, q, sources, people, mails, mailboxes])
 }
