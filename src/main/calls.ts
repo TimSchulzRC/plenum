@@ -1301,6 +1301,7 @@ export class CallManager {
         muted: p.muted || p.serverMuted,
         handRaised: p.handRaised,
         hasVideo: p.hasVideo,
+        sharing: p.sharing,
         speaking: top !== undefined && p.audioSourceIds.includes(top),
         streamId: streamOf(p.videoSourceIds[0]),
         external: !!p.tenantId && !!myTenant && p.tenantId.toLowerCase() !== myTenant

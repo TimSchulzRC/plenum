@@ -727,6 +727,8 @@ export interface CallParticipant {
   handRaised?: boolean
   isMe?: boolean
   hasVideo?: boolean
+  // teilt gerade den Bildschirm
+  sharing?: boolean
   streamId?: string
   // Teams kennzeichnet die Person als extern, Gast oder nicht verifiziert
   external?: boolean
