@@ -228,5 +228,81 @@ export default {
 
   // main/account.ts (Abwesenheit)
   'Das Ende liegt in der Vergangenheit.': 'The end is in the past.',
-  'Ohne Antwort an deine Organisation zeigt Teams „Nicht im Büro“ nicht.': 'Teams only shows "Out of office" with a reply to your organization.'
+  'Ohne Antwort an deine Organisation zeigt Teams „Nicht im Büro“ nicht.': 'Teams only shows "Out of office" with a reply to your organization.',
+
+  // main/server-page.ts (Servermodus)
+  'Plenum-Server': 'Plenum server',
+  'Plenum läuft hier ohne Fenster und stellt den MCP-Server für Agenten auf diesem Rechner bereit. Präsenz, Anrufe und Mitteilungen bleiben aus.':
+    'Plenum runs here without a window and provides the MCP server for agents on this machine. Presence, calls and notifications stay off.',
+  'Noch kein Konto. Füge eines hinzu und melde dich an.': 'No account yet. Add one and sign in.',
+  'Keine weiteren Gastmandanten': 'No other guest organizations',
+  'Klicke ins Bild und tippe wie gewohnt. Das Fenster schließt sich nach der Anmeldung von selbst.': 'Click into the picture and type as usual. The window closes by itself after you sign in.',
+  'Der MCP-Server läuft nicht.': 'The MCP server is not running.',
+  'Fehlgeschlagen: {error}': 'Failed: {error}',
+  'Verbindet …': 'Connecting…',
+  'MCP-Server: {url}': 'MCP server: {url}',
+  'MCP-Server auf Port {port}, Schlüssel in {file}': 'MCP server on port {port}, key in {file}',
+  'Konten und Anmeldung: {url}': 'Accounts and sign-in: {url}',
+  '„{name}“ entfernen? Die Anmeldung auf diesem Server wird gelöscht, Gastmandanten des Kontos auch.':
+    'Remove "{name}"? This deletes the sign-in on this server, along with the account’s guest organizations.',
+
+  // main/server-cli.ts (Befehl „plenum“ im Servermodus)
+  'Plenum-Server: MCP-Server für Agenten auf diesem Rechner, ohne Fenster.': 'Plenum server: MCP server for agents on this machine, without a window.',
+  'Befehle:': 'Commands:',
+  '[konto]': '[account]',
+  'Dienst, Konten und Port des MCP-Servers zeigen': 'Show the service, accounts and the MCP server port',
+  'Microsoft-Konto hinzufügen oder neu anmelden, im Terminal': 'Add a Microsoft account or sign in again, in the terminal',
+  'Gastmandanten eines Kontos hinzufügen': 'Add guest organizations of an account',
+  'Konto mit seiner Anmeldung von diesem Server entfernen': 'Remove an account and its sign-in from this server',
+  'Befehle zeigen, die den MCP-Server bei Claude Code und Codex eintragen': 'Show the commands that add the MCP server to Claude Code and Codex',
+  'Neueste Version installieren': 'Install the latest version',
+  'Plenum von diesem Server entfernen': 'Remove Plenum from this server',
+  'Im Vordergrund starten (sonst läuft Plenum als Dienst)': 'Run in the foreground (otherwise Plenum runs as a service)',
+  'Plenum läuft nicht. Starte den Dienst mit „systemctl --user start plenum“ oder im Vordergrund mit „plenum serve“.':
+    'Plenum is not running. Start the service with "systemctl --user start plenum" or run it in the foreground with "plenum serve".',
+  'Keine Verbindung zu Plenum ({error}).': 'Cannot reach Plenum ({error}).',
+  'Die Verbindung zu Plenum ist abgebrochen.': 'The connection to Plenum was lost.',
+  'Die Anmeldeseite lädt seit einer Minute. Anmeldung abgebrochen.': 'The sign-in page has been loading for a minute. Sign-in cancelled.',
+  'Seit zehn Minuten keine Änderung auf der Anmeldeseite. Anmeldung abgebrochen.': 'The sign-in page has not changed for ten minutes. Sign-in cancelled.',
+  'ausgefüllt, Enter behält den Wert': 'filled in, Enter keeps it',
+  'Nummer wählen, Enter zum Abschicken: ': 'Pick a number, Enter to submit: ',
+  'Leer lassen für weitere Möglichkeiten': 'leave empty for other options',
+  'Eingabe': 'Input',
+  'verdeckt': 'hidden',
+  'Nummer wählen oder warten: ': 'Pick a number or wait: ',
+  'Nummer wählen, Enter für zurück: ': 'Pick a number, Enter to go back: ',
+  'Angemeldet. Plenum verbindet das Konto …': 'Signed in. Plenum is connecting the account…',
+  '{name} ist verbunden.': '{name} is connected.',
+  'Die Anmeldung ist fehlgeschlagen: {error}': 'Sign-in failed: {error}',
+  'Die Anmeldung wurde nicht abgeschlossen.': 'The sign-in was not completed.',
+  'Warte auf Microsoft …': 'Waiting for Microsoft…',
+  'Die Seite hat sich geändert.': 'The page has changed.',
+  'Kein Konto passt zu „{query}“.': 'No account matches "{query}".',
+  'Welches Konto? ': 'Which account? ',
+  'Plenum-Server läuft.': 'Plenum server is running.',
+  'Läuft auf Port {port}. „plenum mcp“ zeigt die Befehle für Claude Code und Codex.': 'Running on port {port}. "plenum mcp" shows the commands for Claude Code and Codex.',
+  'Noch kein Konto. Melde dich mit „plenum login“ an.': 'No account yet. Sign in with "plenum login".',
+  'Für Claude Code:': 'For Claude Code:',
+  'Für Codex:': 'For Codex:',
+  '„{name}“ braucht eine neue Anmeldung. Jetzt anmelden?': '"{name}" needs to sign in again. Sign in now?',
+  '[J/n]': '[Y/n]',
+  '[j/N]': '[y/N]',
+  'Neues Konto: Die Anmeldung bei Microsoft startet …': 'New account: starting the Microsoft sign-in…',
+  'Anmeldung abgebrochen.': 'Sign-in cancelled.',
+  'Agenten erreichen Plenum über den MCP-Server, „plenum mcp“ zeigt die Befehle dafür.': 'Agents reach Plenum through the MCP server. "plenum mcp" shows the commands to add it.',
+  'Microsoft hat das Konto schon angemeldet, deshalb bleibt es. „plenum status“ zeigt den Stand, „plenum logout“ entfernt es.':
+    'Microsoft has already signed in the account, so it stays. "plenum status" shows its state, "plenum logout" removes it.',
+  'Plenum ist inzwischen neu gestartet und weiß nicht, ob Microsoft das Konto schon angemeldet hat. Es bleibt deshalb. „plenum status“ zeigt den Stand, „plenum logout“ entfernt es.':
+    'Plenum has restarted since and cannot tell whether Microsoft already signed in the account, so it stays. "plenum status" shows its state, "plenum logout" removes it.',
+  'Gastmandanten von {name}:': 'Guest organizations of {name}:',
+  'Welche hinzufügen? Nummern mit Komma, „a“ für alle, Enter für keine: ': 'Which ones to add? Numbers separated by commas, "a" for all, Enter for none: ',
+  '{name} hinzugefügt.': '{name} added.',
+  'Kein angemeldetes Konto. Melde dich zuerst mit „plenum login“ an.': 'No signed-in account. Sign in with "plenum login" first.',
+  'Entfernt.': 'Removed.',
+  '„plenum {command}“ gibt es nur mit dem Befehl aus der Installation (scripts/install-server.sh).':
+    '"plenum {command}" only works with the command from the installation (scripts/install-server.sh).',
+  'Unbekannter Befehl: {command}': 'Unknown command: {command}',
+  'Keine Eingabe mehr, abgebrochen.': 'No more input, stopped.',
+  'Der Pfad zum Datenordner ist für den Socket zu lang: {path}': 'The path to the data folder is too long for the socket: {path}',
+  'Der Befehl „plenum“ erreicht den Server nicht: {error}': 'The "plenum" command cannot reach the server: {error}'
 } satisfies Record<string, string>

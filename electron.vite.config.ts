@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import { build, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 
 // Nutzungsdaten (PostHog): Projektschlüssel und Host kommen beim Bauen aus der Umgebung,
@@ -26,9 +27,34 @@ const server = {
   __PLENUM_SERVER_SITE_URL__: JSON.stringify(process.env.PLENUM_SERVER_SITE_URL?.trim() ?? '')
 }
 
+// Befehl „plenum“ für den Servermodus (src/main/cli.ts) als eigene Datei out/cli/cli.js. Er läuft in Electron als
+// Node ohne Chromium (scripts/install-server.sh) und darf deshalb nichts aus dem Hauptprozess laden. Als zweiter
+// Einstieg im Hauptprozess lädt Rolldown index.js mit.
+function cliBuild(): Plugin {
+  return {
+    name: 'plenum-cli',
+    apply: 'build',
+    async closeBundle() {
+      await build({
+        configFile: false,
+        logLevel: 'warn',
+        resolve: { alias: { '@shared': resolve('src/shared') } },
+        build: {
+          ssr: resolve('src/main/cli.ts'),
+          outDir: resolve('out/cli'),
+          emptyOutDir: true,
+          target: 'node22',
+          minify: false,
+          rollupOptions: { output: { format: 'cjs', entryFileNames: 'cli.js' } }
+        }
+      })
+    }
+  }
+}
+
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [externalizeDepsPlugin(), cliBuild()],
     define: { ...posthog, ...server },
     resolve: { alias: { '@shared': resolve('src/shared') } },
     build: {

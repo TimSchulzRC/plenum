@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notificati
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { hostname } from 'node:os'
+import type { Server } from 'node:http'
 import { basename, join } from 'node:path'
 import { AccountService, type AccountRecord, type MeetingStarted, type NotifyPayload } from './account'
 import { EventReminders, fetchRange, joinLink, reminderBody, REMINDER_FETCH_INTERVAL, REMINDER_TICK, startedBody } from './event-reminders'
@@ -44,6 +45,11 @@ import { mcpAccount } from './mcp/source'
 import { mcpFilesDir, pruneMcpFiles, saveMcpFile } from './mcp/files'
 import type { ToolDef } from './mcp/protocol'
 import { agentWorkspace, AgentService } from './agent/service'
+import { displayProblem, HEADLESS_SCREEN, modeFeatures, serverModeRequested } from './server-mode'
+import { handleServerPage, SERVER_PAGE_PREFIX, type ServerPageDeps } from './server-page'
+import { screenFrame, screenSeq, sendScreenInput } from './remote-screen'
+import { fillSignInForm, readSignInForm } from './sign-in-form'
+import { cliSocketPath, closeCliSocket, listenCliSocket } from './cli-socket'
 import { createAppTools, draftMailTool } from './agent/app-tools'
 import { inProcessServer } from './agent/inprocess'
 import { observedQuery } from './agent/observability'
@@ -70,6 +76,24 @@ app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2')
 app.commandLine.appendSwitch('allow-loopback-in-peer-connection')
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 if (process.env.TM_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', process.env.TM_DEBUG_PORT)
+
+// Servermodus (server-mode.ts): ohne Fenster, still gegenüber Teams, MCP-Server immer an.
+// `plenum --server --ozone-platform=headless` läuft ohne X-Server.
+const serverMode = serverModeRequested(process.argv, process.env)
+const features = modeFeatures(serverMode)
+if (serverMode) {
+  const ozone = app.commandLine.getSwitchValue('ozone-platform')
+  const problem = displayProblem(process.platform, ozone, process.env)
+  if (problem) {
+    console.error(problem)
+    process.exit(1)
+  }
+  if (ozone === 'headless') app.commandLine.appendSwitch('ozone-override-screen-size', HEADLESS_SCREEN)
+  // Keine Oberfläche, die eine GPU bräuchte. Das bisschen Zeichnen fürs Anmeldefenster läuft im Hauptprozess,
+  // das spart den eigenen GPU-Prozess.
+  app.disableHardwareAcceleration()
+  app.commandLine.appendSwitch('in-process-gpu')
+}
 
 // Dev läuft mit eigenem Namen und eigenem Datenordner neben der installierten App:
 // eigene Konten, Einstellungen, Anmeldungen, Logs und Instanzsperre.
@@ -139,6 +163,8 @@ let callNotes: CallNotes | undefined
 let sounds: TeamsSounds
 let updater: Updater
 let mcp: McpServer
+// Servermodus: Socket für den Befehl „plenum“
+let cliSocket: Server | undefined
 let agent: AgentService
 // Optionales Plenum-Konto: Abgleich von Konten und Einstellungen mit dem Plenum-Server
 let plenum: PlenumSync | undefined
@@ -259,9 +285,10 @@ function markDuplicates(): void {
 
 // start: false beim App-Start, dann starten die Konten erst nach markDuplicates
 function addAccountService(rec: AccountRecord, autoShowLogin: boolean, start = true): AccountService {
-  const acct = new AccountService(rec, { autoShowLogin })
+  const acct = new AccountService(rec, { autoShowLogin: autoShowLogin && features.autoSignIn, server: serverMode })
   accounts.set(rec.id, acct)
-  calls?.setupSession(acct)
+  // Ohne Anruf-Trouter klingelt es im Servermodus nicht, Anrufe kommen nur auf den anderen Geräten an
+  if (features.calls) calls?.setupSession(acct)
   watchAccount(acct)
   acct.on('changed', emitAccounts)
   acct.on('record-updated', () => {
@@ -275,12 +302,14 @@ function addAccountService(rec: AccountRecord, autoShowLogin: boolean, start = t
   acct.on('presence', (p) => broadcast('presence', { accountId: rec.id, presence: p }))
   acct.on('typing', (t) => broadcast('typing', { accountId: rec.id, ...t }))
   acct.on('activity-updated', () => broadcast('activity-updated', { accountId: rec.id }))
-  acct.on('notify', (n) => showNotification(n))
-  acct.on('meeting-started', (m) => notifyMeetingStarted(m))
-  // Kalender für Terminerinnerungen gleich holen, sobald das Konto verbunden ist, nicht erst beim nächsten Abruf
-  acct.on('changed', () => {
-    if (acct.engine.status === 'ready' && !reminderFetched.has(acct.id)) void fetchReminders(acct)
-  })
+  if (features.notifications) {
+    acct.on('notify', (n) => showNotification(n))
+    acct.on('meeting-started', (m) => notifyMeetingStarted(m))
+    // Kalender für Terminerinnerungen gleich holen, sobald das Konto verbunden ist, nicht erst beim nächsten Abruf
+    acct.on('changed', () => {
+      if (acct.engine.status === 'ready' && !reminderFetched.has(acct.id)) void fetchReminders(acct)
+    })
+  }
   if (start) acct.start()
   return acct
 }
@@ -697,6 +726,42 @@ function get(id: string): AccountService {
 }
 
 // ---------- IPC-API ----------
+// Neues Microsoft-Konto: Anmeldefenster öffnet gleich (im Servermodus über die Seite des Servers)
+function addAccount(): string {
+  const rec: AccountRecord = { id: randomUUID().slice(0, 8), createdAt: Date.now() }
+  const acct = addAccountService(rec, true)
+  saveRecords()
+  acct.showLogin()
+  emitAccounts()
+  return rec.id
+}
+
+function addTenant(id: string, tenantId: string, tenantName?: string): string {
+  const parent = get(id)
+  if (parent.record.parentId) throw new Error(t('Mandanten gehören zum Hauptkonto'))
+  const own = () => tenantId.toLowerCase() === (parent.record.homeTenantId ?? parent.record.tenantId)?.toLowerCase()
+  if (own()) throw new Error(t('Das ist der eigene Mandant des Kontos'))
+  const existing = [...accounts.values()].find((a) => a.record.parentId === id && a.record.tenantId === tenantId)
+  if (existing) return existing.id
+  const rec: AccountRecord = {
+    id: randomUUID().slice(0, 8),
+    parentId: id,
+    tenantId,
+    tenantName,
+    displayName: parent.record.displayName,
+    upn: parent.record.upn,
+    createdAt: Date.now()
+  }
+  // Der Gastmandant meldet sich still über die Sitzung des Hauptkontos an (OwnTokens, guest)
+  log.info('Gastmandant angelegt')
+  analytics.track('tenant_added', {}, { active: true })
+  addAccountService(rec, true)
+  markDuplicates()
+  saveRecords()
+  emitAccounts()
+  return rec.id
+}
+
 type Handler<K extends keyof ApiMethods> = (
   ...args: Parameters<ApiMethods[K]>
 ) => ReturnType<ApiMethods[K]> | Promise<ReturnType<ApiMethods[K]>>
@@ -704,14 +769,7 @@ type Handler<K extends keyof ApiMethods> = (
 function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMethods]: Handler<K> } {
   return {
     listAccounts: () => accountList(),
-    addAccount: () => {
-      const rec: AccountRecord = { id: randomUUID().slice(0, 8), createdAt: Date.now() }
-      const acct = addAccountService(rec, true)
-      saveRecords()
-      acct.showLogin()
-      emitAccounts()
-      return rec.id
-    },
+    addAccount: () => addAccount(),
     removeAccount: (id) => removeAccounts([id]),
     getPlenumAccount: () => plenumState(),
     requestPlenumCode: (email) => requirePlenum().requestCode(email),
@@ -719,31 +777,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     cancelPlenumCode: () => plenum?.cancelCode(),
     signOutPlenum: () => requirePlenum().signOut(),
     listTenants: (id) => get(id).listTenants(),
-    addTenant: async (id, tenantId, tenantName) => {
-      const parent = get(id)
-      if (parent.record.parentId) throw new Error(t('Mandanten gehören zum Hauptkonto'))
-      const own = () => tenantId.toLowerCase() === (parent.record.homeTenantId ?? parent.record.tenantId)?.toLowerCase()
-      if (own()) throw new Error(t('Das ist der eigene Mandant des Kontos'))
-      const existing = [...accounts.values()].find((a) => a.record.parentId === id && a.record.tenantId === tenantId)
-      if (existing) return existing.id
-      const rec: AccountRecord = {
-        id: randomUUID().slice(0, 8),
-        parentId: id,
-        tenantId,
-        tenantName,
-        displayName: parent.record.displayName,
-        upn: parent.record.upn,
-        createdAt: Date.now()
-      }
-      // Der Gastmandant meldet sich still über die Sitzung des Hauptkontos an (OwnTokens, guest)
-      log.info('Gastmandant angelegt')
-      analytics.track('tenant_added', {}, { active: true })
-      addAccountService(rec, true)
-      markDuplicates()
-      saveRecords()
-      emitAccounts()
-      return rec.id
-    },
+    addTenant: (id, tenantId, tenantName) => addTenant(id, tenantId, tenantName),
     showLogin: (id) => get(id).showLogin(),
     listICloudAccounts: () => icloudList(),
     addICloudAccount: async (appleIdRaw, passwordRaw) => {
@@ -1095,12 +1129,89 @@ function startMcp(): void {
       mcpObserver(name)
     ),
     onChange: (info) => broadcast('mcp', info),
-    log: (level, msg) => log[level](msg)
+    log: (level, msg) => log[level](msg),
+    page: serverMode ? { prefix: SERVER_PAGE_PREFIX, handle: (req, res, rest) => handleServerPage(req, res, rest, serverPageDeps) } : undefined,
+    // Servermodus: Der MCP-Server ist der Zweck, also immer an
+    alwaysOn: serverMode
   })
-  void mcp.start()
   void pruneMcpFiles().then((gone) => {
     if (gone.length) log.info(`[mcp] ${gone.length} alte Abrufe aus ${mcpFilesDir()} gelöscht`)
   })
+  void mcp.start().then(async () => {
+    if (!serverMode) return
+    const socket = cliSocketPath(app.getPath('userData'))
+    try {
+      if (!quitting) cliSocket = await listenCliSocket(socket, (req, res, rest) => handleServerPage(req, res, rest, serverPageDeps))
+    } catch (e) {
+      console.error(`Plenum: ${t('Der Befehl „plenum“ erreicht den Server nicht: {error}', { error: (e as Error).message })}`)
+    }
+    const info = mcp.info()
+    if (!info.running || !info.url) return console.error(`Plenum: ${t('Der MCP-Server läuft nicht.')} ${info.error ?? ''}`)
+    // Die Adressen tragen den Schlüssel: nur im Terminal zeigen, nicht im Protokoll eines Dienstes
+    if (!process.stdout.isTTY) return console.log(`Plenum: ${t('MCP-Server auf Port {port}, Schlüssel in {file}', { port: new URL(info.url).port, file: join(app.getPath('userData'), 'mcp.json') })}`)
+    console.log(`Plenum: ${t('MCP-Server: {url}', { url: info.url })}`)
+    console.log(`Plenum: ${t('Konten und Anmeldung: {url}', { url: `${info.url.replace(/\/mcp\//, `/${SERVER_PAGE_PREFIX}/`)}/` })}`)
+  })
+}
+
+// Konten, die die Seite des Servermodus in diesem Lauf angelegt hat (abandonSignIn)
+const serverAdded = new Set<string>()
+
+// Seite des Servermodus: Konten, Gastmandanten und das Anmeldefenster ohne Bildschirm
+const serverPageDeps: ServerPageDeps = {
+  accounts: () =>
+    [...accounts.values()].map((a) => {
+      const info = a.info()
+      const win = a.signInWindow
+      return {
+        id: info.id,
+        label: info.label,
+        parentId: info.parentId,
+        tenantId: info.tenantId,
+        status: info.status,
+        statusDetail: info.statusDetail,
+        screen: win ? { seq: screenSeq(win) ?? 0 } : undefined,
+        signingIn: a.signingIn || undefined
+      }
+    }),
+  addAccount: () => {
+    const id = addAccount()
+    serverAdded.add(id)
+    return id
+  },
+  signIn: (id) => get(id).showLogin(),
+  cancelSignIn: (id) => get(id).cancelSignIn(),
+  removeAccount: (id) => removeAccounts([id]),
+  // Nur ein Konto, das dieser Lauf über die Seite angelegt hat: Nach einem Neustart weiß Plenum nicht mehr, ob
+  // Microsoft es schon angemeldet hat. Dann bleibt es, sonst ginge eine fertige Anmeldung verloren.
+  abandonSignIn: async (id) => {
+    const a = get(id)
+    a.cancelSignIn()
+    if (!serverAdded.has(id)) return 'unknown'
+    if (a.signingIn || a.signedIn || a.info().status === 'ready') return 'signed-in'
+    serverAdded.delete(id)
+    await removeAccounts([id])
+    return 'removed'
+  },
+  tenants: (id) => get(id).listTenants(),
+  addTenant,
+  frame: (id) => {
+    const win = accounts.get(id)?.signInWindow
+    return win ? screenFrame(win) : undefined
+  },
+  input: (id, ev) => {
+    const win = accounts.get(id)?.signInWindow
+    if (win) sendScreenInput(win, ev)
+  },
+  form: (id) => {
+    const win = accounts.get(id)?.signInWindow
+    return win ? readSignInForm(win) : undefined
+  },
+  fill: (id, submit) => {
+    const win = accounts.get(id)?.signInWindow
+    return win ? fillSignInForm(win, submit) : 'gone'
+  },
+  mcp: () => mcp.info()
 }
 
 // Entwürfe und Öffnen in der App, für den Agenten und den MCP-Server. Ist die Oberfläche freigegeben, baut
@@ -1380,8 +1491,12 @@ if (!isMac) {
   })
 }
 
-app.on('second-instance', () => showMain())
-app.on('activate', () => showMain())
+app.on('second-instance', () => {
+  if (features.ui) showMain()
+})
+app.on('activate', () => {
+  if (features.ui) showMain()
+})
 app.on('browser-window-focus', (_e, win) => trackFocus(win, isUiContents))
 // Signaturen mit Apple Intelligence (native/mail-signatures.swift), gebaut von scripts/native.mjs
 const signatureModel = new SignatureModel(
@@ -1415,6 +1530,7 @@ app.on('before-quit', () => {
   shutdownWork = Promise.all([calls?.stopAll(), callNotes?.stopAll(), stopAccounts, ...[...icloud.values()].map((a) => a.stop())]).then(() => undefined)
   void mcp?.stop()
   void plenum?.stop()
+  if (cliSocket) closeCliSocket(cliSocket, cliSocketPath(app.getPath('userData')))
   agent?.shutdown()
   signatureModel.stop()
   notesHelper.close()
@@ -1446,6 +1562,11 @@ void app.whenReady().then(() => {
   setTimeFormat(settings.timeFormat)
   if (migration === 'legacy-running' && legacyDataDir) {
     const legacyName = basename(legacyDataDir)
+    if (serverMode) {
+      console.error(`Plenum: „${legacyName}“ läuft noch. Erst beenden, dann Plenum neu starten.`)
+      app.quit()
+      return
+    }
     dialog.showMessageBoxSync({
       type: 'warning',
       message: t('Bitte beende zuerst „{name}“', { name: legacyName }),
@@ -1462,7 +1583,7 @@ void app.whenReady().then(() => {
   // PR-Builds bringen das Dev-Icon im Bundle mit.
   if (variant === 'dev' && !app.isPackaged) app.dock?.setIcon(join(app.getAppPath(), 'build/icon-dev.png'))
   refreshNotificationIcon()
-  if (!isMac) tray.start()
+  if (!isMac && features.ui) tray.start()
   nativeTheme.themeSource = settings.theme
   analytics.setEnabled(settings.usageData !== false)
   const launch = analytics.init({ variant, dynamic: () => ({ account_count: accounts.size }) })
@@ -1477,7 +1598,9 @@ void app.whenReady().then(() => {
     () => app.quit()
   )
   lastUpdate = updater.state
-  buildMenu()
+  // Ohne Oberfläche auch ohne Electrons Standardmenü und dessen Tastenkürzel
+  if (features.ui) buildMenu()
+  else Menu.setApplicationMenu(null)
   setupIpc()
   // Beginnt ein Anruf, verschwindet die Erinnerung an diese Besprechung gleich, nicht erst im nächsten Takt
   calls = new CallManager((event, payload) => {
@@ -1506,9 +1629,10 @@ void app.whenReady().then(() => {
   // Aufgehobenen Ton löschen, sobald seine Zeit um ist
   setInterval(() => callNotes?.expire(), 60 * 60_000)
   sounds = new TeamsSounds({ dir: join(app.getPath('userData'), 'sounds'), fetch: (url) => net.fetch(url), log: (text) => log.info(text) })
-  setTimeout(() => void sounds.warm(), 20_000)
+  if (features.calls) setTimeout(() => void sounds.warm(), 20_000)
   pushPrefs()
-  handleMediaProtocol((id) => accounts.get(id), (id) => icloud.get(id))
+  // Bilder und Vorschauen nur für die Oberfläche. Electron startet dafür einen eigenen Renderer-Prozess.
+  if (features.ui) handleMediaProtocol((id) => accounts.get(id), (id) => icloud.get(id))
 
   const records = store.loadAccounts()
   // Das Anmeldefenster öffnet beim Start nur für das Hauptkonto von selbst
@@ -1524,10 +1648,12 @@ void app.whenReady().then(() => {
   }
   startPlenum()
   startMcp()
-  startAgent()
-  showMain()
-  setInterval(fetchAllReminders, REMINDER_FETCH_INTERVAL)
-  setInterval(remindEvents, REMINDER_TICK)
+  if (features.agent) startAgent()
+  if (features.ui) showMain()
+  if (features.notifications) {
+    setInterval(fetchAllReminders, REMINDER_FETCH_INTERVAL)
+    setInterval(remindEvents, REMINDER_TICK)
+  }
 
   if (launch.updatedFrom) analytics.track('app_updated', { from_version: launch.updatedFrom })
   analytics.track(
@@ -1540,17 +1666,21 @@ void app.whenReady().then(() => {
     }
   )
 
-  // Präsenz: Aktivität melden, damit sie nicht auf „Abwesend“ fällt, solange man am Rechner ist
-  const reportActivity = (): void => {
-    const idle = powerMonitor.getSystemIdleTime()
-    const locked = powerMonitor.getSystemIdleState(1) === 'locked'
-    for (const a of accounts.values()) a.reportActivity(idle, locked)
+  // Präsenz: Aktivität melden, damit sie nicht auf „Abwesend“ fällt, solange man am Rechner ist.
+  // Der Servermodus legt gar keinen Präsenz-Endpunkt an, Teams bildet den Status aus den anderen Geräten.
+  if (features.presence) {
+    const reportActivity = (): void => {
+      const idle = powerMonitor.getSystemIdleTime()
+      const locked = powerMonitor.getSystemIdleState(1) === 'locked'
+      for (const a of accounts.values()) a.reportActivity(idle, locked)
+    }
+    setInterval(reportActivity, 30_000)
+    setTimeout(reportActivity, 5_000)
+    powerMonitor.on('lock-screen', reportActivity)
+    powerMonitor.on('unlock-screen', reportActivity)
+    // Status zwischen den Konten abgleichen setzt den Status in Teams, im Servermodus nie
+    setupPresenceSync()
   }
-  setInterval(reportActivity, 30_000)
-  setupPresenceSync()
-  setTimeout(reportActivity, 5_000)
-  powerMonitor.on('lock-screen', reportActivity)
-  powerMonitor.on('unlock-screen', reportActivity)
   powerMonitor.on('suspend', () => {
     calls?.suspend()
     for (const a of accounts.values()) a.suspend()
@@ -1559,11 +1689,11 @@ void app.whenReady().then(() => {
     calls?.resume()
     for (const a of accounts.values()) a.resume()
     // Termine können sich im Ruhezustand geändert haben
-    fetchAllReminders()
+    if (features.notifications) fetchAllReminders()
   })
   startResourceMonitor({ accounts: () => accounts.values(), calls: () => calls, uiWindows })
   setTimeout(pushPrefs, 5000)
-  updater.start()
+  if (features.updates) updater.start()
 })
 
 export { accounts, calls }
