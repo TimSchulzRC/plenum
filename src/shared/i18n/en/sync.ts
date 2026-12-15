@@ -53,6 +53,10 @@ export default {
   'Offline. Die App gleicht ab, sobald der Server wieder erreichbar ist.': 'Offline. The app syncs as soon as the server is reachable again.',
   'Verbindet mit dem Server …': 'Connecting to the server…',
 
+  // main/mcp/remote.ts und index.ts: MCP von überall
+  'Noch nicht mit dem Plenum-Server verbunden.': 'Not connected to the Plenum server yet.',
+  'Die App kann die Adresse auf diesem Gerät nicht verschlüsselt speichern.': 'The app can’t store the address encrypted on this device.',
+
   // Willkommensbildschirm
   'Konten über Plenum Sync von einem anderen Gerät holen': 'Get accounts from another device with Plenum Sync',
 

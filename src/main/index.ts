@@ -18,7 +18,7 @@ import { CallNotes } from './call-notes'
 import { compressAudio, NotesHelper } from './call-notes-helper'
 import { AUTO_LANGUAGE, callNotesLanguage, languageCandidates } from '@shared/call-notes'
 import { store } from './store'
-import { PlenumSync } from './sync/plenum-sync'
+import { PlenumSync, type SyncConnection } from './sync/plenum-sync'
 import { serverEndpoints } from './sync/server-config'
 import type { PlenumAccountState } from '@shared/sync/state'
 import type { SyncedAccountData } from '@shared/sync/accounts'
@@ -37,6 +37,7 @@ import { isAppError, setupCrashReporting, setupUiAnalytics, trackApiCall, trackA
 import { dockBadge } from '@shared/badge'
 import { primaryAccountId } from '@shared/accounts'
 import { McpServer } from './mcp/server'
+import { RemoteMcp, type StoredRemoteSecret } from './mcp/remote'
 import { McpProtocol, type McpObserver } from './mcp/protocol'
 import { initializeEvent, toolCallEvent, type McpEvent } from './mcp/analytics'
 import { createTools, SERVER_INSTRUCTIONS } from './mcp/tools'
@@ -172,6 +173,9 @@ let cliSocket: CliSocket | undefined
 let agent: AgentService
 // Optionales Plenum-Konto: Abgleich von Konten und Einstellungen mit dem Plenum-Server
 let plenum: PlenumSync | undefined
+// MCP von überall (mcp/remote.ts) und die letzte Verbindung von Plenum Sync dafür
+let remote: RemoteMcp | undefined
+let plenumConnection: SyncConnection | null = null
 let quitting = false
 let focusContext: { accountId?: string; conversationId?: string } = {}
 
@@ -413,8 +417,18 @@ function startPlenum(): void {
     },
     secrets: { available: canStoreSecrets, encrypt: encryptSecret, decrypt: decryptSecret },
     device: { name: hostname(), platform: process.platform, appVersion: app.getVersion() },
-    emit: (state) => broadcast('plenum-account', state),
-    log
+    emit: (state) => {
+      broadcast('plenum-account', state)
+      remote?.refresh()
+    },
+    log,
+    connection: (conn) => {
+      plenumConnection = conn
+      remote?.attach(conn)
+    },
+    beforeSignOut: async () => {
+      await remote?.signedOut()
+    }
   })
   plenum.start()
 }
@@ -473,7 +487,7 @@ function setupPresenceSync(): void {
 // settingsProps() geht mit app_started raus, syncSettingsProps() danach nur bei Änderung.
 let sentSettingsProps = ''
 function settingsProps(): ReturnType<typeof settingsSnapshot> {
-  const props = settingsSnapshot(settings, { mainAccountIds: reminderAccounts().map((a) => a.id), mcpEnabled: !!mcp?.info().enabled })
+  const props = settingsSnapshot(settings, { mainAccountIds: reminderAccounts().map((a) => a.id), mcpEnabled: !!mcp?.info().enabled, mcpRemoteEnabled: !!remote?.info().enabled })
   sentSettingsProps = JSON.stringify(props)
   return props
 }
@@ -1034,6 +1048,16 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       return info
     },
     resetMcpToken: () => mcp.resetToken(),
+    getMcpRemote: () => remote?.info() ?? null,
+    setMcpRemoteEnabled: async (on) => {
+      if (!remote) throw new Error('MCP von überall ist nicht verfügbar')
+      return on ? await remote.enable() : await remote.disable()
+    },
+    rotateMcpRemote: async () => {
+      if (!remote) throw new Error('MCP von überall ist nicht verfügbar')
+      return await remote.rotate()
+    },
+    watchMcpRemoteDevices: (on) => remote?.watchDevices(on),
     getAgentStatus: (refresh) => agent.getStatus(refresh),
     agentSignIn: (method) => agent.startSignIn(method),
     agentSignInCode: (code) => agent.signInCode(code),
@@ -1088,17 +1112,18 @@ function plenumTools(event: string, extra: (deps: { accounts: () => ReturnType<t
 }
 
 // PostHog MCP Analytics: Handshakes und Werkzeugaufrufe externer Agenten, nur Werkzeug, Client, Dauer und Fehlerart
-function mcpObserver(name: string): McpObserver {
+// remote: Aufrufe über den Plenum-Server (MCP von überall), als mcp_remote in den Ereignissen
+function mcpObserver(name: string, remote = false): McpObserver {
   const server = { name, version: app.getVersion() }
-  const send = (e: McpEvent) => analytics.track(e.event, e.props, { sessionId: e.sessionId, timestamp: e.timestamp })
+  const send = (e: McpEvent) => analytics.track(e.event, remote ? { ...e.props, mcp_remote: true } : e.props, { sessionId: e.sessionId, timestamp: e.timestamp })
   return {
     initialize: (client) => send(initializeEvent(server, client)),
     toolCall: (call) => send(toolCallEvent(server, call))
   }
 }
 
-function mcpProtocol(name: string, tools: ToolDef[], observer?: McpObserver): McpProtocol {
-  return new McpProtocol({ name, title: appName, version: app.getVersion(), instructions: SERVER_INSTRUCTIONS }, tools, (tool, err) => {
+function mcpProtocol(name: string, tools: ToolDef[], observer?: McpObserver, instructions = SERVER_INSTRUCTIONS): McpProtocol {
+  return new McpProtocol({ name, title: appName, version: app.getVersion(), instructions }, tools, (tool, err) => {
     log.warn(`[mcp] ${tool} fehlgeschlagen`, err.message)
     // Wie bei den Aufrufen der Oberfläche: HTTP-Fehler der Dienste und Netzwerkabbrüche sind keine Fehler der App
     if (!isAppError(err)) return
@@ -1117,33 +1142,31 @@ function mcpProtocol(name: string, tools: ToolDef[], observer?: McpObserver): Mc
 // Stable und Nightly teilen sich Daten und Port, Dev hat beides getrennt und läuft daneben.
 function startMcp(): void {
   const name = variant === 'dev' ? 'plenum-dev' : 'plenum'
+  // Mail-Entwürfe wie beim Agenten in der App. Anhänge nur aus Plenums Ablage, andere Dateien kopiert das
+  // Programm erst dorthin, dann gelten seine eigenen Rechte.
+  // Der Entwurf öffnet sich im Fenster, ohne Fenster (Servermodus) gibt es das Werkzeug nicht
+  const tools = plenumTools('mcp_tool_called', (deps) =>
+    features.ui
+      ? [
+          draftMailTool(
+            { accounts: deps.accounts, act: openDraft, primary: primaryId, fileRoots: () => [mcpFilesDir()] },
+            { files: `saved_to aus read_mail_attachment oder read_file. Andere lokale Dateien erst in den Ordner ${mcpFilesDir()} kopieren (anlegen, falls er fehlt).` }
+          )
+        ]
+      : []
+  )
   mcp = new McpServer({
     file: join(app.getPath('userData'), 'mcp.json'),
     defaultPort: variant === 'dev' ? 47312 : 47311,
     name,
-    // Mail-Entwürfe wie beim Agenten in der App. Anhänge nur aus Plenums Ablage, andere Dateien kopiert das
-    // Programm erst dorthin, dann gelten seine eigenen Rechte.
-    protocol: mcpProtocol(
-      name,
-      // Der Entwurf öffnet sich im Fenster, ohne Fenster (Servermodus) gibt es das Werkzeug nicht
-      plenumTools('mcp_tool_called', (deps) =>
-        features.ui
-          ? [
-              draftMailTool(
-                { accounts: deps.accounts, act: openDraft, primary: primaryId, fileRoots: () => [mcpFilesDir()] },
-                { files: `saved_to aus read_mail_attachment oder read_file. Andere lokale Dateien erst in den Ordner ${mcpFilesDir()} kopieren (anlegen, falls er fehlt).` }
-              )
-            ]
-          : []
-      ),
-      mcpObserver(name)
-    ),
+    protocol: mcpProtocol(name, tools, mcpObserver(name)),
     onChange: (info) => broadcast('mcp', info),
     log: (level, msg) => log[level](msg),
     page: serverMode ? { prefix: SERVER_PAGE_PREFIX, handle: (req, res, rest) => handleServerPage(req, res, rest, serverPageDeps) } : undefined,
     // Servermodus: Der MCP-Server ist der Zweck, also immer an
     alwaysOn: serverMode
   })
+  startRemoteMcp(name, tools)
   void pruneMcpFiles().then((gone) => {
     if (gone.length) log.info(`[mcp] ${gone.length} alte Abrufe aus ${mcpFilesDir()} gelöscht`)
   })
@@ -1242,6 +1265,35 @@ const terminalDeps: ServerPageDeps = {
   }
 }
 
+// MCP von überall: dieselben Werkzeuge, Aufrufe kommen über den Plenum-Server statt über den Port.
+// Das Geheimnis der Adresse liegt verschlüsselt in mcp-remote.json, nur auf dem Gerät, das es erzeugt hat.
+function startRemoteMcp(name: string, tools: ToolDef[]): void {
+  const instructions = `${SERVER_INSTRUCTIONS} Diese Verbindung läuft über den Plenum-Server zu Plenum auf einem Gerät des Nutzers. Pfade wie saved_to liegen auf jenem Gerät, nicht bei dir.`
+  remote = new RemoteMcp({
+    siteUrl: serverEndpoints(process.env, app.isPackaged)?.siteUrl ?? null,
+    protocol: mcpProtocol(name, tools, mcpObserver(name, true), instructions),
+    headless: false,
+    answers: () => settings.mcpRemoteAnswers !== false,
+    signedIn: () => !!plenum?.signedIn,
+    loadSecret: () => {
+      const stored = store.loadMcpRemote()
+      if (!stored?.secret || !canStorePasswords()) return undefined
+      return { userId: stored.userId, secret: safeStorage.decryptString(Buffer.from(stored.secret, 'base64')) }
+    },
+    saveSecret: (entry: StoredRemoteSecret | undefined) => {
+      if (!entry) return store.saveMcpRemote(undefined)
+      if (!canStorePasswords()) throw new Error(t('Die App kann die Adresse auf diesem Gerät nicht verschlüsselt speichern.'))
+      store.saveMcpRemote({ userId: entry.userId, secret: safeStorage.encryptString(entry.secret).toString('base64') })
+    },
+    emit: (info) => {
+      broadcast('mcp-remote', info)
+      syncSettingsProps()
+    },
+    log
+  })
+  remote.attach(plenumConnection)
+}
+
 // Entwürfe und Öffnen in der App, für den Agenten und den MCP-Server. Ist die Oberfläche freigegeben, baut
 // Plenum das Hauptfenster neu und öffnet den Entwurf, sobald es geladen ist.
 function openDraft(a: AgentAction): boolean {
@@ -1300,6 +1352,7 @@ function applySettings(patch: Partial<AppSettings>): AppSettings {
     void presenceSync.tick()
   }
   if ('agentPermissionMode' in patch) agent?.applyPermissionMode()
+  if ('mcpRemoteAnswers' in patch) remote?.refresh()
   // Experiment aus: laufende Chats und eine offene Anmeldung beenden
   if (patch.agentLab === false) agent?.shutdown()
   if ('callNotesLab' in patch && !!prev.callNotesLab !== !!settings.callNotesLab) {
@@ -1558,7 +1611,9 @@ app.on('before-quit', () => {
   const stopAccounts = released.then(() => Promise.all([...accounts.values()].map((a) => a.stop())))
   shutdownWork = Promise.all([calls?.stopAll(), callNotes?.stopAll(), stopAccounts, ...[...icloud.values()].map((a) => a.stop())]).then(() => undefined)
   void mcp?.stop()
-  void plenum?.stop()
+  // Erst dem Server sagen, dass hier niemand mehr antwortet, dann die Verbindung schließen
+  const remoteStopped = Promise.race([remote?.stop(), new Promise((r) => setTimeout(r, 1_500))]).then(() => plenum?.stop())
+  shutdownWork = Promise.all([shutdownWork, remoteStopped]).then(() => undefined)
   cliSocket?.close()
   agent?.shutdown()
   signatureModel.stop()

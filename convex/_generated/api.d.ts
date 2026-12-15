@@ -8,8 +8,12 @@
  * @module
  */
 
+import type * as crons from "../crons.js";
 import type * as http from "../http.js";
 import type * as lib from "../lib.js";
+import type * as mcpHttp from "../mcpHttp.js";
+import type * as mcpRelay from "../mcpRelay.js";
+import type * as mcpRelayLib from "../mcpRelayLib.js";
 import type * as me from "../me.js";
 import type * as server from "../server.js";
 import type * as sync from "../sync.js";
@@ -22,8 +26,12 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  crons: typeof crons;
   http: typeof http;
   lib: typeof lib;
+  mcpHttp: typeof mcpHttp;
+  mcpRelay: typeof mcpRelay;
+  mcpRelayLib: typeof mcpRelayLib;
   me: typeof me;
   server: typeof server;
   sync: typeof sync;

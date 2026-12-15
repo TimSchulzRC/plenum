@@ -96,7 +96,7 @@ const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
         id: 'mcp',
         label: msg('Claude Code und Codex'),
         icon: PlugConnected20Regular,
-        intro: msg('MCP-Clients auf diesem Gerät lesen darüber Daten aller Konten, etwa Chats, Mails und Kalender. Senden können sie nichts, nur Mail-Entwürfe anlegen und deine Abwesenheit ändern.')
+        intro: msg('MCP-Clients wie Claude Code und Codex lesen darüber Daten aller Konten, etwa Chats, Mails und Kalender. Senden können sie nichts, nur Mail-Entwürfe anlegen und deine Abwesenheit ändern.')
       },
       {
         id: 'labs',

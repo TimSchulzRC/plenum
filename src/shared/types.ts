@@ -928,6 +928,9 @@ export interface AppSettings {
   // Werkzeuge, die der Agent ohne Rückfrage nutzen darf („Immer erlauben“), z. B. mcp__orbis__update
   // Wie viel der Agent ohne Rückfrage darf, Standard auto
   agentPermissionMode?: AgentPermissionMode
+  // MCP von überall: Dieses Gerät beantwortet Aufrufe, die über den Plenum-Server kommen. Fehlt: an
+  // (wirkt erst, wenn der Fernzugriff für das Plenum-Konto eingeschaltet ist).
+  mcpRemoteAnswers?: boolean
 }
 
 // Wie in Outlook: eine Viertelstunde vor Beginn. 0 heißt bei Beginn.

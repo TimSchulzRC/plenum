@@ -58,6 +58,17 @@ export interface SyncDeps {
   emit(state: PlenumAccountState): void
   log: { info(...args: unknown[]): void; warn(...args: unknown[]): void }
   fetch?: (url: string, init?: RequestInit) => Promise<Response>
+  // Angemeldet und verbunden (nach me:hello) oder getrennt. Weitere Abos nutzen dieselbe Verbindung
+  // (MCP von überall, src/main/mcp/remote.ts).
+  connection?(conn: SyncConnection | null): void
+  // Vor dem Abmelden, solange die Verbindung noch steht. Höchstens zwei Sekunden.
+  beforeSignOut?(): Promise<void>
+}
+
+export interface SyncConnection {
+  client: ConvexClient
+  deviceId: string
+  userId: string
 }
 
 interface StoredAccount {
@@ -201,6 +212,9 @@ export class PlenumSync {
 
   async signOut(): Promise<void> {
     const account = this.account
+    if (account && this.deps.beforeSignOut) {
+      await Promise.race([this.deps.beforeSignOut().catch(() => undefined), new Promise((r) => setTimeout(r, 2_000))])
+    }
     this.disconnect()
     this.account = undefined
     this.serverState = undefined
@@ -307,6 +321,7 @@ export class PlenumSync {
       (e) => this.fail(e)
     )
     this.unsubscribe = () => sub()
+    this.deps.connection?.({ client, deviceId: this.account.deviceId, userId: this.account.userId })
   }
 
   private disconnect(): void {
@@ -324,7 +339,10 @@ export class PlenumSync {
     const client = this.client
     this.client = undefined
     this.online = false
-    if (client) void client.close().catch(() => undefined)
+    if (client) {
+      this.deps.connection?.(null)
+      void client.close().catch(() => undefined)
+    }
   }
 
   private async expired(): Promise<void> {

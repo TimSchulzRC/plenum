@@ -74,7 +74,9 @@ export const SETTINGS: { [K in keyof Required<AppSettings>]: Rule } = {
   agentClaudePath: local,
   agentModel: profile(str),
   agentTitleModel: profile(str),
-  agentPermissionMode: local
+  agentPermissionMode: local,
+  // Ob dieses Gerät Aufrufe über den Plenum-Server beantwortet, entscheidet jedes Gerät selbst
+  mcpRemoteAnswers: local
 }
 
 // Zeile auf dem Server. account ist der Konto-Schlüssel oder ''. value null: nicht gesetzt.

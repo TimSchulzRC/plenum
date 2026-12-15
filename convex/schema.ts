@@ -32,7 +32,12 @@ export default defineSchema({
     name: v.string(),
     platform: v.string(),
     appVersion: v.string(),
-    lastSeenAt: v.number()
+    lastSeenAt: v.number(),
+    // MCP von überall (convex/mcpRelay.ts): Schalter „Dieses Gerät beantwortet Aufrufe“, letztes
+    // Lebenszeichen dazu und ob das Gerät ohne Oberfläche läuft (Headless-Client)
+    mcpAnswers: v.optional(v.boolean()),
+    mcpSeenAt: v.optional(v.number()),
+    headless: v.optional(v.boolean())
   }).index('by_user_device', ['userId', 'deviceId']),
 
   // Verbundene Konten (Microsoft, iCloud) ohne Anmeldedaten. key ist auf allen Geräten gleich
@@ -63,4 +68,44 @@ export default defineSchema({
   })
     .index('by_user_name', ['userId', 'name', 'account'])
     .index('by_user', ['userId'])
+,
+
+  // MCP von überall: die Adresse je Nutzer. Das Geheimnis darin kennt nur das Gerät, das es erzeugt hat,
+  // hier steht sein SHA-256.
+  mcpRemote: defineTable({
+    userId: v.string(),
+    secretHash: v.string(),
+    enabled: v.boolean(),
+    changedAt: v.number()
+  })
+    .index('by_user', ['userId'])
+    .index('by_hash', ['secretHash']),
+
+  // Aufrufe an die Adresse, bis ein Gerät sie beantwortet hat. body ist die JSON-RPC-Anfrage als Text
+  // (MCP-Felder wie _meta sind als Feldnamen in Convex nicht erlaubt).
+  mcpCalls: defineTable({
+    userId: v.string(),
+    // Gerät, das antworten soll
+    deviceId: v.string(),
+    status: v.union(v.literal('pending'), v.literal('running')),
+    body: v.string(),
+    // Kopfzeilen des Clients, nur für die Nutzungsdaten auf dem Gerät
+    client: v.object({
+      sessionId: v.optional(v.string()),
+      userAgent: v.optional(v.string()),
+      vendorClient: v.optional(v.string()),
+      protocolVersion: v.optional(v.string())
+    }),
+    claimedAt: v.optional(v.number())
+  }).index('by_device_status', ['userId', 'deviceId', 'status']),
+
+  // Antworten der Geräte. body ist die JSON-RPC-Antwort als Text, große liegen im Dateispeicher (file),
+  // empty heißt: nur Benachrichtigungen, keine Antwort.
+  mcpResults: defineTable({
+    callId: v.id('mcpCalls'),
+    userId: v.string(),
+    body: v.optional(v.string()),
+    file: v.optional(v.id('_storage')),
+    empty: v.optional(v.boolean())
+  }).index('by_call', ['callId'])
 })

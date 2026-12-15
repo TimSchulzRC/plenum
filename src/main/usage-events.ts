@@ -165,6 +165,8 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   }),
   setMcpEnabled: ([on]) => ({ event: 'mcp_toggled', props: { on } }),
   resetMcpToken: () => ({ event: 'mcp_token_reset' }),
+  setMcpRemoteEnabled: ([on]) => ({ event: 'mcp_remote_toggled', props: { on } }),
+  rotateMcpRemote: () => ({ event: 'mcp_remote_rotated' }),
   imageAction: ([, action]) => (action === 'menu' ? null : { event: 'image_action', props: { action } }),
   openNotificationSettings: () => ({ event: 'notification_settings_opened' }),
   // Ergebnis: Zustand der angefragten Freigabe danach (granted, denied …)

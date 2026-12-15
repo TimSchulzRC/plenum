@@ -71,7 +71,7 @@ export default {
   'App': 'App',
   'Updates': 'Updates',
   'Claude Code und Codex': 'Claude Code and Codex',
-  'MCP-Clients auf diesem Gerät lesen darüber Daten aller Konten, etwa Chats, Mails und Kalender. Senden können sie nichts, nur Mail-Entwürfe anlegen und deine Abwesenheit ändern.': 'MCP clients on this device can read data from all accounts, such as chats, email and calendars. They cannot send anything. They can only create mail drafts and change your out-of-office status.',
+  'MCP-Clients wie Claude Code und Codex lesen darüber Daten aller Konten, etwa Chats, Mails und Kalender. Senden können sie nichts, nur Mail-Entwürfe anlegen und deine Abwesenheit ändern.': 'MCP clients such as Claude Code and Codex can read data from all accounts, such as chats, email and calendars. They cannot send anything. They can only create mail drafts and change your out-of-office status.',
   'Datenschutz': 'Privacy',
   'Feedback': 'Feedback',
   'Diagnose': 'Diagnostics',
@@ -153,6 +153,35 @@ export default {
   'Kopieren': 'Copy',
   'Wer die Adresse kennt, kann auf diesem Gerät alles lesen, was Plenum aus deinen Konten lädt, Mail-Entwürfe anlegen und deine Abwesenheit setzen.': 'Anyone with this address can read everything Plenum loads from your accounts on this device, create mail drafts and set your out-of-office status.',
   'Neuer Schlüssel': 'New key',
+
+  // renderer/src/components/McpRemoteSettings.tsx
+  'Neue Adresse erzeugen? Die bisherige hört sofort auf zu gehen. Trag die neue danach in claude.ai und Claude Code ein.':
+    'Create a new address? The current one stops working right away. Then add the new one to claude.ai and Claude Code.',
+  'Von überall': 'From anywhere',
+  'Über den Plenum-Server erreichbar': 'Reachable through the Plenum server',
+  'Für claude.ai, die Claude-App am Handy und Claude Code auf anderen Rechnern. Aufrufe und Ergebnisse laufen über den Plenum-Server, die Anmeldungen bei Microsoft bleiben auf deinen Geräten.':
+    'For claude.ai, the Claude app on your phone and Claude Code on other computers. Requests and results go through the Plenum server, your Microsoft sign-ins stay on your devices.',
+  'Dafür musst du bei Plenum Sync angemeldet sein.': 'Sign in to Plenum Sync to use this.',
+  'Plenum Sync öffnen': 'Open Plenum Sync',
+  'Der Plenum-Server kennt den Fernzugriff noch nicht.': 'The Plenum server doesn’t support remote access yet.',
+  'claude.ai und Claude-App': 'claude.ai and Claude app',
+  'In claude.ai unter Einstellungen › Konnektoren als eigenen Konnektor hinzufügen. Danach steht er auch in der Claude-App am Handy bereit.':
+    'Add it in claude.ai under Settings › Connectors as a custom connector. It then shows up in the Claude app on your phone too.',
+  'Adresse kopieren': 'Copy address',
+  'Claude Code auf einem anderen Rechner': 'Claude Code on another computer',
+  'Die Adresse hat ein anderes Gerät erzeugt, sie steht nur dort. Mit „Neue Adresse“ bekommst du hier eine, die bisherige hört dann auf zu gehen.':
+    'Another device created the address, so it only shows there. “New address” creates one here, and the current one stops working.',
+  'Dieses Gerät beantwortet Aufrufe': 'This device answers requests',
+  'Plenum ohne Oberfläche hat Vorrang, sonst antwortet das Gerät, das sich zuletzt gemeldet hat.': 'Plenum without a window (headless) goes first, otherwise the device that checked in last answers.',
+  'Wer die Adresse kennt, kann über jedes erreichbare Gerät alles lesen, was Plenum aus deinen Konten lädt, Mail-Entwürfe anlegen und deine Abwesenheit setzen.':
+    'Anyone with this address can, through any reachable device, read everything Plenum loads from your accounts, create mail drafts and set your out-of-office status.',
+  'Neue Adresse': 'New address',
+  'Gerade ist kein Gerät erreichbar. Aufrufe bekommen dann eine Fehlermeldung.': 'No device is reachable right now. Requests get an error message.',
+  'dieses Gerät': 'this device',
+  'ohne Oberfläche': 'headless',
+  'erreichbar': 'reachable',
+  'nicht erreichbar': 'not reachable',
+  'antwortet nicht': 'doesn’t answer',
 
   // renderer/src/components/PermissionSettings.tsx
   'Für Anrufe und Besprechungen.': 'For calls and meetings.',

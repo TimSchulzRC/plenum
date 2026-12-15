@@ -4165,6 +4165,30 @@ button {
   padding: 11px 0;
   cursor: pointer;
 }
+.settings .mcp-remote-devices {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.settings .mcp-remote-devices li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+}
+.settings .mcp-remote-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg-3);
+  opacity: 0.45;
+  transform: translateY(-1px);
+}
+.settings .mcp-remote-dot.on {
+  background: var(--success);
+  opacity: 1;
+}
 
 /* ---------- Aktivität ---------- */
 .activity-item {

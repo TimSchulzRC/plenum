@@ -56,7 +56,7 @@ import type {
   TranscriptEntry,
   UpdateState
 } from './types'
-import type { McpInfo } from './mcp'
+import type { McpInfo, McpRemoteInfo } from './mcp'
 import type { AgentAction, AgentChat, AgentChatSummary, AgentItem, AgentPermissionAnswer, AgentPermissionMode, AgentRef, AgentStatus, AgentUpload } from './agent'
 import type { Locale } from './i18n'
 import type { AnalyticsProps, FeedbackKind, UiErrorReport } from './analytics'
@@ -275,6 +275,13 @@ export interface ApiMethods {
   getMcpInfo(): McpInfo
   setMcpEnabled(on: boolean): McpInfo
   resetMcpToken(): McpInfo
+  // MCP von überall über den Plenum-Server. null: App ohne Plenum-Server.
+  getMcpRemote(): McpRemoteInfo | null
+  setMcpRemoteEnabled(on: boolean): McpRemoteInfo
+  // Neue Adresse, die alte antwortet danach nicht mehr
+  rotateMcpRemote(): McpRemoteInfo
+  // Geräte mitschicken, solange die Einstellungen offen sind
+  watchMcpRemoteDevices(on: boolean): void
 
   // Agent (Claude Code des Nutzers). refresh: Installation und Anmeldung neu prüfen.
   getAgentStatus(refresh?: boolean): AgentStatus
@@ -335,6 +342,7 @@ export interface EventMap {
   'activity-updated': { accountId: string }
   'update-state': UpdateState
   mcp: McpInfo
+  'mcp-remote': McpRemoteInfo
   'agent-status': AgentStatus
   'agent-chats': AgentChatSummary[]
   'agent-item': { chatId: string; item: AgentItem }

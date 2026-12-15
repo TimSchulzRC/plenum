@@ -227,6 +227,8 @@ export function settingsChanges(prev: AppSettings, next: AppSettings): TrackedEv
   if ((prev.mailSignatureModel !== false) !== (next.mailSignatureModel !== false)) add('mailSignatureModel', next.mailSignatureModel !== false)
   // Ebenso die Emoji-Kürzel
   if ((prev.emojiShortcuts !== false) !== (next.emojiShortcuts !== false)) add('emojiShortcuts', next.emojiShortcuts !== false)
+  // Ebenso, ob das Gerät Aufrufe über den Plenum-Server beantwortet
+  if ((prev.mcpRemoteAnswers !== false) !== (next.mcpRemoteAnswers !== false)) add('mcpRemoteAnswers', next.mcpRemoteAnswers !== false)
   // Ebenso der eigene Abschnitt für Meeting-Chats
   if ((prev.groupMeetingChats !== false) !== (next.groupMeetingChats !== false)) add('groupMeetingChats', next.groupMeetingChats !== false)
   // Nutzungsdaten: an ist der Standard. Das Ausschalten kommt nie an, danach sendet die App nichts mehr.
@@ -260,6 +262,8 @@ export interface SettingsContext {
   // Hauptkonten (ohne Gastmandanten), für die Terminerinnerung
   mainAccountIds: string[]
   mcpEnabled: boolean
+  // MCP von überall für das Plenum-Konto an
+  mcpRemoteEnabled?: boolean
 }
 
 export function settingsSnapshot(s: AppSettings, ctx: SettingsContext): Record<string, AnalyticsValue> {
@@ -300,6 +304,8 @@ export function settingsSnapshot(s: AppSettings, ctx: SettingsContext): Record<s
     // Minuten vor Beginn oder off. Mehrere Hauptkonten mit verschiedenen Werten: mixed, ohne Konto: null
     setting_eventReminder: reminders.length === 0 ? null : reminders.length > 1 ? 'mixed' : reminders[0] === false ? 'off' : reminders[0],
     setting_mcp: ctx.mcpEnabled,
+    setting_mcpRemote: !!ctx.mcpRemoteEnabled,
+    setting_mcpRemoteAnswers: s.mcpRemoteAnswers !== false,
     setting_agentPermissionMode: s.agentPermissionMode ?? 'auto'
   }
 }

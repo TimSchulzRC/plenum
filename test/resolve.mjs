@@ -7,7 +7,7 @@ const ALIASES = { '@shared/': 'src/shared/', '@/': 'src/renderer/src/' }
 function candidate(url) {
   const path = fileURLToPath(url)
   if (existsSync(path) && statSync(path).isFile()) return url
-  for (const ext of ['.ts', '.tsx', '/index.ts']) if (existsSync(path + ext)) return pathToFileURL(path + ext).href
+  for (const ext of ['.ts', '.tsx', '/index.ts', '.js']) if (existsSync(path + ext)) return pathToFileURL(path + ext).href
   return undefined
 }
 

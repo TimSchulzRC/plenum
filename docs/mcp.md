@@ -8,6 +8,7 @@ Plenum includes a local MCP server. Claude Code, Codex and other MCP clients on 
 - In the headless client, Plenum runs without a window and the MCP server is always on, see [headless.md](headless.md).
 - The address contains a secret key. "New key" in the settings makes old entries invalid. Afterwards remove the old entry (`claude mcp remove --scope user plenum` or `codex mcp remove plenum`) and run the new command.
 - Servers registered under the old name `teams-everywhere` keep working.
+- With Plenum Sync, the same tools are reachable from anywhere through the Plenum server: claude.ai, the Claude app and Claude Code on other computers. See [MCP from anywhere](server.md#mcp-from-anywhere). Paths such as `saved_to` then point to files on the device that answered.
 - iCloud accounts are not available through the server yet.
 
 ## Tools

@@ -1,6 +1,6 @@
 # Plenum server
 
-Plenum Sync is optional. Without it, the app works as before and keeps everything on the device. After signing in to a Plenum account in Settings › Plenum Sync, the app backs up the list of connected accounts and most settings on the Plenum server and brings them to other devices. Later features that store their own data (and the iOS app) build on the same server.
+Plenum Sync is optional. Without it, the app works as before and keeps everything on the device. After signing in to a Plenum account in Settings › Plenum Sync, the app backs up the list of connected accounts and most settings on the Plenum server and brings them to other devices. The server also relays [MCP requests from anywhere](#mcp-from-anywhere) to a running Plenum. Later features that store their own data (and the iOS app) build on the same server.
 
 The server is a [Convex](https://convex.dev) project in `convex/`, with sign-in by [Better Auth](https://better-auth.com) (`@convex-dev/better-auth`, installed locally in `convex/betterAuth/`).
 
@@ -9,7 +9,8 @@ The server is a [Convex](https://convex.dev) project in `convex/`, with sign-in 
 | Synced | Stays on the device |
 | --- | --- |
 | Connected accounts: address, organization ID and name, display name. Guest organizations with their main account. iCloud: Apple ID, address, name. | Microsoft sign-ins and cookies, iCloud passwords, emails, chats, events, call notes |
-| Settings marked `profile`, `account` or `accountRef` in `src/shared/sync/settings.ts` (appearance, email, notifications, event reminders per account, main account) | Settings marked `local`: devices for calls, signatures, agent and its permissions, call notes, usage data consent, presence sync |
+| Settings marked `profile`, `account` or `accountRef` in `src/shared/sync/settings.ts` (appearance, email, notifications, event reminders per account, main account) | Settings marked `local`: devices for calls, signatures, agent and its permissions, call notes, usage data consent, presence sync, whether the device answers MCP requests |
+| Only with MCP from anywhere turned on: each MCP request and its result while it is in flight, deleted right after the answer. A hash of the address's secret. | The secret itself, except on the device that created it |
 
 Every field of `AppSettings` needs an entry in `SETTINGS`, otherwise the typecheck fails. Pick `local` for anything tied to the device, anything that needs something installed on it, and anything that would loosen the device's security.
 
@@ -31,8 +32,59 @@ A new device gets the accounts as placeholders: Microsoft accounts wait for the 
 - `orgs`, `members`: every user gets a personal organization on the first `me:hello`. Accounts and settings belong to it. Teams with several members are prepared in the model but not in the app yet.
 - `devices`: one row per signed-in device with name, platform and app version.
 - `accounts`, `settings`: synced data, see above.
+- `mcpRemote`, `mcpCalls`, `mcpResults` and the `mcp*` fields of `devices`: MCP from anywhere, see below.
 
 `API_VERSION` in `convex/lib.ts` and `src/main/sync/plenum-sync.ts` must match. Raise it only for changes older apps would misread. Apps with a different version stop syncing and say whether the app or the server needs an update.
+
+## MCP from anywhere
+
+The [MCP server](mcp.md) listens only on `127.0.0.1`. To reach it from claude.ai, the Claude app on a phone or Claude Code on another computer, the Plenum server relays requests to a running Plenum with the same Plenum account. Plenum's access to Microsoft depends on the browser session inside the app, so the tools cannot run on the server itself. The device opens no port: it keeps its existing connection to the server and picks requests up from there.
+
+```mermaid
+sequenceDiagram
+    participant C as MCP client (claude.ai, Claude Code)
+    participant H as HTTP action /mcp
+    participant DB as Convex tables
+    participant P as Plenum on a device
+    C->>H: POST /mcp/<secret> (JSON-RPC)
+    H->>DB: look up the secret's hash, pick a device, insert into mcpCalls
+    DB-->>P: subscription mcpRelay:pending
+    P->>DB: claim (atomic)
+    P->>P: run the request with the local MCP tools
+    P->>DB: finish (result in mcpResults, large ones in file storage)
+    H->>DB: poll until the result is there
+    H-->>C: JSON-RPC response
+    H->>DB: delete call, result and file
+```
+
+### Setup
+
+1. Sign in to Plenum Sync.
+2. Settings › Claude Code and Codex › "Reachable through the Plenum server". The device creates a secret and sends only its SHA-256 hash to the server.
+3. Add the address shown there in claude.ai under Settings › Connectors as a custom connector, without OAuth. The Claude app on the phone picks it up from there. For Claude Code on another computer, copy the command, which sends the secret as `Authorization: Bearer`.
+
+The headless client sets the same up in the terminal with `plenum mcp remote on|off|url|rotate`.
+
+### Who answers
+
+- Every device has the switch "This device answers requests" (`mcpRemoteAnswers`, on by default, stays on the device). While the address is on and the switch is on, the device reports to the server every minute (`devices.mcpSeenAt`) and subscribes to its pending calls.
+- The server sends each request to a device that reported in the last 2.5 minutes. Headless instances go first, then the device that reported last.
+- If that device does not take the request within 8 seconds (closed without signing off, offline), the server marks it unreachable and tries the next one, at most three. A device that quits normally signs off right away.
+- With no reachable device, the client gets a JSON-RPC error (code `-32000`) that says so. The same happens if a request takes longer than 120 seconds.
+- Requests may be up to 512 KB. Results up to 800 KB go into the database. Larger ones, up to 15 MB, go into Convex file storage. Above that the client gets an error per request that tells the agent to ask for less.
+- The device runs each request through the same tools as the local server, with the same rights. `draft_mail` opens the draft on the device that answered, and `saved_to` paths point to files there.
+
+### Security
+
+- Anyone with the address can use all tools through any device that answers: read everything Plenum loads from your accounts, create mail drafts and set your out-of-office status.
+- The server stores only the SHA-256 hash of the secret (32 random bytes). Only the device that created it knows the secret. It keeps it encrypted with the system keychain (`mcp-remote.json`) and shows it in the settings. Other devices show that the address exists but not the address itself.
+- "New address" replaces the secret, the old address answers with 404 from then on. Turning it off makes the address answer with 404 until it is turned on again, with the same secret. Signing out of Plenum Sync deletes the secret on that device. The address keeps working for the other devices, turn it off or replace it there.
+- Secret in the path or as a bearer token: the Convex deployment's logs (`npx convex logs`, the dashboard and log streams) record only the route (`POST /mcp/*`), not the path, so the secret does not show up there. A URL gets stored in more places than a header, though: in the client's settings, its logs and any proxy in between. claude.ai connectors take only a URL. Claude Code can send a header, so the command in the settings uses `--header "Authorization: Bearer …"` with the plain `/mcp` address.
+- Results contain whatever the tools return, e.g. the text of a mail an agent reads. They stay in the database only until the HTTP action has answered, usually less than a second, and are deleted right after. A cron job (`convex/crons.ts`) removes anything left behind after ten minutes, for example when a client hung up.
+
+### Server side
+
+`convex/mcpHttp.ts` holds the HTTP action, `convex/mcpRelay.ts` the functions and tables, `convex/mcpRelayLib.ts` limits and helpers (tested in `test/mcp-remote.test.ts`). The app side is `src/main/mcp/remote.ts`. All tables and fields are additive, `API_VERSION` stays the same: an app with the feature reports "The Plenum server doesn't support remote access yet" against an older server, older apps ignore the new tables.
 
 ## Sign-in
 
@@ -80,3 +132,5 @@ The same functions run on the [open-source Convex backend](https://github.com/co
 2. `CONVEX_SELF_HOSTED_URL=<backend> CONVEX_SELF_HOSTED_ADMIN_KEY=<key> npx convex deploy`
 3. Set the variables from the table above. `SITE_URL` is the address of the HTTP actions (port 3211 by default).
 4. Build the app with `PLENUM_SERVER_URL` (port 3210) and `PLENUM_SERVER_SITE_URL` (the `SITE_URL`).
+
+MCP from anywhere works the same on a self-hosted backend: the address is `<SITE_URL>/mcp/<secret>`, and the open-source backend runs the cleanup cron and file storage too (local disk or S3). claude.ai connects from Anthropic's servers, so `SITE_URL` must be reachable from the internet over HTTPS for it. Claude Code on your own network only needs to reach it.

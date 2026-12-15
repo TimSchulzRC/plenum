@@ -88,11 +88,15 @@ Tools and details are in [docs/mcp.md](docs/mcp.md).
 
 Plenum can also run without a window on Linux, macOS or Windows and serve the MCP server to agents there, for example on a home server. It then stays quiet toward Teams: no presence, no ringing, no notifications. One command installs it, and you sign in right in the terminal with `plenum login`, or bring your accounts along with `plenum sync login`. See [docs/headless.md](docs/headless.md).
 
+### From anywhere
+
+With [Plenum Sync](docs/server.md), the same tools also work from claude.ai, the Claude app on your phone and Claude Code on other computers. Turn on "Reachable through the Plenum server" under Settings → Claude Code and Codex and add the address shown there in claude.ai under Settings → Connectors. A running Plenum on one of your devices answers each request, so your Microsoft sign-ins never leave it. Requests and results pass through the Plenum server; how that works is in [docs/server.md](docs/server.md#mcp-from-anywhere).
+
 ## Privacy
 
 - On your computer you sign in on Microsoft's own page in a Plenum window. Plenum never sees your password, and the sign-in stays on your computer.
 - In the [headless client](docs/headless.md) you sign in from the terminal instead. What you type there, including your password, goes to Plenum on the same machine, which types it into Microsoft's page. Plenum neither stores nor logs it.
-- The app talks only to Microsoft and, for iCloud, to Apple. There is no Plenum server.
+- The app talks only to Microsoft and, for iCloud, to Apple. With Plenum Sync, it also talks to the Plenum server, see [docs/server.md](docs/server.md) for what goes there.
 - If you use the agent, your questions and the mails or chats it reads go to Anthropic through your Claude Code, under your Claude plan's terms.
 - Release builds send anonymous usage data and error reports to PostHog in the EU, never messages, names or addresses. Turn it off under Settings → Privacy. Details are in [docs/analytics.md](docs/analytics.md) (German).
 
