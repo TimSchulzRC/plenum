@@ -68,6 +68,8 @@ export interface McpObserver {
   initialize?(client: McpClient): void
   toolCall?(call: ToolCallInfo): void
   feedback?(report: FeedbackInfo): void
+  // false: Rückmeldungen gingen gerade nirgends hin (Nutzungsdaten aus), send_feedback fehlt dann
+  acceptsFeedback?(): boolean
 }
 
 // Rückmeldung des Agenten an die Entwickler, für „Missing capabilities“ in PostHog MCP Analytics. Name, Typen
@@ -174,7 +176,12 @@ export class McpProtocol {
 
   // send_feedback, solange der Beobachter Rückmeldungen annimmt und kein echtes Werkzeug so heißt
   private get feedbackOn(): boolean {
-    return !!this.observer?.feedback && !this.tools.some((t) => t.name === FEEDBACK_TOOL)
+    if (!this.observer?.feedback || this.tools.some((t) => t.name === FEEDBACK_TOOL)) return false
+    try {
+      return this.observer.acceptsFeedback?.() ?? true
+    } catch {
+      return false
+    }
   }
 
   private observe(fn: (o: McpObserver) => void): void {

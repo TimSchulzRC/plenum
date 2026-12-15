@@ -6,8 +6,8 @@
 // Namen, Betreffzeilen oder Suchbegriffe tragen, siehe docs/analytics.md. Einzige Ausnahme ist send_feedback:
 // Der Agent schreibt die Rückmeldung selbst für die Entwickler, ihr Text geht durch PostHogs PII-Filter.
 import { createHash, randomUUID } from 'node:crypto'
-import { sanitizeFreeText } from '@posthog/core'
-import type { AnalyticsProps } from '@shared/analytics'
+import { sanitizeFreeText, shouldRedactKey } from '@posthog/core'
+import { scrubText, type AnalyticsProps } from '@shared/analytics'
 import { FEEDBACK_TOOL, type FeedbackInfo, type McpClient, type ToolCallInfo } from './protocol'
 
 export interface McpServerInfo {
@@ -68,17 +68,25 @@ export function toolCallEvent(server: McpServerInfo, call: ToolCallInfo): McpEve
 const FEEDBACK_TYPES = ['missing_capability', 'issue', 'praise', 'other']
 const SENTIMENTS = ['positive', 'neutral', 'negative', 'mixed']
 
-// Lange Wörter aus Buchstaben und Ziffern wie API-Schlüssel, Tokens oder IDs. Werkzeugnamen wie
-// list_drive_folder haben keine Ziffern und bleiben.
+// Zugangsdaten, die PostHogs PII-Filter nicht kennt: Werte unter Schlüsseln wie password, token oder api_key
+// (JSON, key=value, key: value) und lange Wörter aus Buchstaben und Ziffern wie Schlüssel oder IDs.
+// Werkzeugnamen wie list_drive_folder haben keine Ziffern und bleiben.
 function redactKeys(text: string): string {
-  return text.replace(/[\w+/=.-]{20,}/g, (w) => (/\d/.test(w) && /[a-z]/i.test(w) ? '[redacted]' : w))
+  return text
+    .replace(/("?)([\w-]+)\1(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}]+)/g, (m, q, key, sep) => (shouldRedactKey(key) ? `${q}${key}${q}${sep}"[redacted]"` : m))
+    .replace(/[\w+/=.-]{20,}/g, (w) => (/\d/.test(w) && /[a-z]/i.test(w) ? '[redacted]' : w))
 }
 
+// Telefonnummern im Inlandsformat (0176 12345678, 030/1234567), die PostHogs Filter nur mit Landesvorwahl erkennt
+const DOMESTIC_PHONE = /(?<![\w.+])0\d{2,5}(?:[ /-]?\d){5,}/g
+
 // Wie im SDK @posthog/mcp: Zugangsdaten, Mailadressen, Telefon- und Kartennummern, IP-Adressen und
-// URL-Parameter raus, dann auf 2048 Zeichen (Werkzeugname 256) gekürzt.
+// URL-Parameter raus, dazu Plenums scrubText (Teams-IDs, GUIDs, Pfade). Erst bereinigen, dann auf 2048
+// Zeichen (Werkzeugname 256) kürzen, damit kein halber Treffer übrig bleibt.
 function freeText(v: unknown, max = 2048): string | undefined {
   if (typeof v !== 'string' || !v.trim()) return undefined
-  const clean = sanitizeFreeText(v, { maxStringLength: max, truncationSuffix: '...', redactSecrets: redactKeys })
+  // Riesige Eingaben vorher kappen, die Filter laufen über den ganzen Text
+  const clean = scrubText(sanitizeFreeText(v.slice(0, 16 * max), { maxStringLength: Number.MAX_SAFE_INTEGER, truncationSuffix: '...', redactSecrets: redactKeys }), Number.MAX_SAFE_INTEGER).replace(DOMESTIC_PHONE, '[redacted]')
   return clean.length > max ? `${clean.slice(0, max)}...` : clean
 }
 

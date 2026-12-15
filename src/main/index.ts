@@ -956,7 +956,8 @@ function mcpObserver(name: string): McpObserver {
   return {
     initialize: (client) => send(initializeEvent(server, client)),
     toolCall: (call) => send(toolCallEvent(server, call)),
-    feedback: (report) => send(feedbackEvent(server, report))
+    feedback: (report) => send(feedbackEvent(server, report)),
+    acceptsFeedback: () => analytics.sending
   }
 }
 

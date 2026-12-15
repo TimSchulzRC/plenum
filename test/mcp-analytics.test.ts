@@ -185,6 +185,10 @@ test('MCP-Analytics: send_feedback meldet eine fehlende Fähigkeit, ohne Werkzeu
 })
 
 test('MCP-Analytics: ohne Beobachter für Rückmeldungen kein send_feedback, ein echtes Werkzeug gleichen Namens gewinnt', async () => {
+  const off = new McpProtocol(META, tools(), () => undefined, { feedback: () => undefined, acceptsFeedback: () => false })
+  const lOff = (await off.handle({ jsonrpc: '2.0', id: 9, method: 'tools/list' })) as Listed
+  assert.ok(!lOff.result.tools.some((t) => t.name === FEEDBACK_TOOL))
+
   const plain = new McpProtocol(META, tools())
   const listed = (await plain.handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })) as Listed
   assert.ok(!listed.result.tools.some((t) => t.name === FEEDBACK_TOOL))
@@ -238,6 +242,22 @@ test('MCP-Analytics: $mcp_feedback in der Form des SDK, Freitext ohne Mailadress
   assert.doesNotMatch(text, /unbekannt|geht nicht mit/)
   assert.match(String(p.$mcp_feedback_summary), /^Kein Werkzeug, um .+ eine Mail zu senden\.$/)
   assert.equal(p.$mcp_intent, `${p.$mcp_feedback_summary}\n\n${p.$mcp_feedback_details}`)
+
+  // Zugangsdaten unter bekannten Schlüsseln, Inlandsnummern, Teams-IDs am Ende eines langen Texts
+  const secrets = feedbackEvent(server, {
+    client,
+    startedAt: 1,
+    args: {
+      feedback_type: 'issue',
+      summary: 'get_mail meldete {"password":"SamplePass!","folder":"inbox"} und api_key=Hunter2pass',
+      details: 'Rückruf unter 0176 12345678 oder 030/1234567, Version 1.2.3 bleibt',
+      friction_points: `${'x '.repeat(1020)}19:abcdef0123456789abcdef0123456789@thread.v2`
+    }
+  })
+  const st = JSON.stringify(secrets.props)
+  assert.doesNotMatch(st, /SamplePass|Hunter2pass|12345678|1234567|abcdef0123/)
+  assert.match(String(secrets.props.$mcp_feedback_summary), /"folder":"inbox"/)
+  assert.match(String(secrets.props.$mcp_feedback_details), /Version 1\.2\.3 bleibt/)
 
   // Unbekannter Typ wird other, lange Texte werden gekürzt
   const long = feedbackEvent(server, { client: {}, startedAt: 1, args: { feedback_type: 'wunsch', summary: 'a '.repeat(3000) } })

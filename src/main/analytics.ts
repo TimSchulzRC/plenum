@@ -97,6 +97,11 @@ class Analytics {
     return this.key.length > 0
   }
 
+  // Ereignisse gehen gerade raus: Schlüssel da, Schalter in Einstellungen › Datenschutz an
+  get sending(): boolean {
+    return this.available && this.enabled && !this.shutDown
+  }
+
   get installId(): string | undefined {
     return this.available ? this.state?.installId : undefined
   }
