@@ -11,6 +11,7 @@ function harness(own: Record<string, Availability>, saved: Record<string, Forced
   const stored: Record<string, ForcedStatus>[] = []
   const failing = new Set<string>()
   const unreadable = new Set<string>()
+  const tracked: string[] = []
   const clock = { now: 1_000_000 }
   const sync = new PresenceSync(
     {
@@ -27,6 +28,7 @@ function harness(own: Record<string, Availability>, saved: Record<string, Forced
       },
       saveForced: (f) => stored.push(f),
       log: () => undefined,
+      track: (event, props) => tracked.push(`${event} ${JSON.stringify(props)}`),
       now: () => clock.now
     },
     saved
@@ -42,7 +44,7 @@ function harness(own: Record<string, Availability>, saved: Record<string, Forced
     forcedOnServer.set(id, a as ForcedStatus)
     sync.userSet(id)
   }
-  return { sync, own, calls, stored, failing, unreadable, shown, later, userSets }
+  return { sync, own, calls, stored, failing, unreadable, shown, later, userSets, tracked }
 }
 
 test('Anruf in Konto A: B wird rot, nach dem Anruf wieder grün', async () => {
@@ -204,4 +206,72 @@ test('Konto entfernen: erst den gesetzten Status zurücknehmen', async () => {
   assert.deepEqual(h.calls, ['b:Busy'])
   assert.deepEqual(resets, ['b'])
   assert.deepEqual(h.stored.at(-1), {})
+})
+
+test('Nutzungsdaten: je Abgleich ein Ereignis mit Zahl der Konten, beim Zurücknehmen mit Dauer', async () => {
+  const h = harness({ a: 'Available', b: 'Available', c: 'Away' })
+  await h.later()
+  assert.deepEqual(h.tracked, [])
+
+  h.own.a = 'Busy'
+  await h.later()
+  assert.deepEqual(h.tracked, ['presence_synced {"availability":"Busy","accounts":2}'])
+  // Bleibt rot: kein neues Ereignis
+  await h.later()
+  await h.later()
+  assert.equal(h.tracked.length, 1)
+
+  // Präsentieren: dieselben Konten auf Nicht stören
+  h.own.a = 'DoNotDisturb'
+  await h.later()
+  assert.equal(h.tracked[1], 'presence_synced {"availability":"DoNotDisturb","accounts":2}')
+
+  // Rot seit dem ersten Setzen: 3 × 15 s, dann 15 min, gerundet 16
+  h.own.a = 'Available'
+  await h.later(15 * 60_000)
+  assert.deepEqual(h.tracked.slice(2), ['presence_sync_released {"accounts":2,"minutes":16}'])
+  await h.later()
+  assert.equal(h.tracked.length, 3)
+})
+
+test('Nutzungsdaten: Fehler melden, gescheiterte Konten zählen nicht mit', async () => {
+  const h = harness({ a: 'Busy', b: 'Available', c: 'Available' })
+  h.failing.add('c')
+  await h.later()
+  assert.deepEqual(h.tracked, ['presence_sync_failed {"action":"set","error":"presence 500"}', 'presence_synced {"availability":"Busy","accounts":1}'])
+
+  h.failing.clear()
+  h.failing.add('b')
+  h.own.a = 'Available'
+  await h.later()
+  assert.deepEqual(h.tracked.slice(2), ['presence_sync_failed {"action":"reset","error":"presence 500"}'])
+  h.failing.clear()
+  await h.later()
+  assert.deepEqual(h.tracked.slice(3), ['presence_sync_released {"accounts":1,"minutes":1}'])
+})
+
+test('Nutzungsdaten: Zurücknehmen nach einem Absturz ohne Dauer', async () => {
+  const h = harness({ a: 'Available', b: 'Available' }, { b: 'Busy' })
+  h.sync.enabled = false
+  await h.later()
+  assert.deepEqual(h.tracked, ['presence_sync_released {"accounts":1,"minutes":null}'])
+})
+
+test('Nutzungsdaten: Dauer zählt ab der neuen Phase, auch wenn die alte ohne Zurücknehmen endete', async () => {
+  const h = harness({ a: 'Busy', b: 'Available' })
+  await h.later()
+  assert.deepEqual(h.tracked, ['presence_synced {"availability":"Busy","accounts":1}'])
+  // b selbst gesetzt: nichts mehr zurückzunehmen
+  h.userSets('b', 'Available')
+  h.own.a = 'Available'
+  await h.later(60 * 60_000)
+  assert.equal(h.tracked.length, 1)
+
+  h.own.b = 'Available'
+  h.own.a = 'Busy'
+  await h.later()
+  await h.later()
+  h.own.a = 'Available'
+  await h.later(2 * 60_000)
+  assert.deepEqual(h.tracked.slice(1), ['presence_synced {"availability":"Busy","accounts":1}', 'presence_sync_released {"accounts":1,"minutes":2}'])
 })
