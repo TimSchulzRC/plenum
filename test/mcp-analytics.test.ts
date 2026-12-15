@@ -278,6 +278,11 @@ test('MCP-Analytics: Kürzen halbiert keine IDs, Pfade oder Zugangsdaten', () =>
   const cases: [string, RegExp][] = [
     ['password=Sample[Phrase] rest', /Phrase/],
     ['password="abc def ghi', /def|ghi/],
+    ['response=Error{password=SampleSecret}', /SampleSecret/],
+    ['token="SampleTrailing\\', /SampleTrailing/],
+    [`${pad(408)}ab "/private/Sample Name.txt" tail`, /Sample/],
+    [`${pad(816)}ab "/private/Sample Name.txt" ${'x '.repeat(100)}`, /Sample/],
+    [`${pad(816)}pass password="Sample\\SecretBack ${'x '.repeat(100)}`, /SecretBack/],
     // über die Ausgabegrenze von 2048 Zeichen hinweg
     [`${pad(408)}abc 19:aaaabbbbccccddddeeeeffff11112222@thread.v2 tail`, /aaaabbbb/],
     [`${pad(408)}ab 12345678-1234-1234-1234-123456789012 tail`, /12345678-1234/],

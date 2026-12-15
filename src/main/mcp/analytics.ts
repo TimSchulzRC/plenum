@@ -71,11 +71,26 @@ const SENTIMENTS = ['positive', 'neutral', 'negative', 'mixed']
 // Zugangsdaten, die PostHogs PII-Filter nicht kennt: Werte unter Schlüsseln wie password, token oder
 // authorization (JSON, key=value, key: value, auch mit Bearer/Basic davor) und lange Wörter aus Buchstaben
 // und Ziffern wie Schlüssel oder IDs. Ein Wert beginnt nie mit { oder [, sonst verschluckte ein harmloser
-// Schlüssel ein ganzes JSON-Objekt. Ein Wert in Anführungszeichen ohne Ende reicht bis zum Textende. Werkzeugnamen wie list_drive_folder haben keine Ziffern und bleiben.
-const KEY_VALUE = /(?<![\w-])("?)([\w-]{1,64})\1(\s*[:=]\s*)((?:(?:Bearer|Basic|Token|Digest)\s+)?(?:"(?:[^"\\]|\\.)*(?:"|$)|'(?:[^'\\]|\\.)*(?:'|$)|(?![{[])[^\s,;"']+))/gi
+// Schlüssel ein ganzes JSON-Objekt. Ein Wert in Anführungszeichen ohne Ende reicht bis zum Textende, auch nach einem einzelnen \\.
+// Werkzeugnamen wie list_drive_folder haben keine Ziffern und bleiben.
+// Schlüssel und Trenner werden verbraucht, der Wert nur vorausgelesen: So geht die Suche auch innerhalb des
+// Werts eines harmlosen Schlüssels weiter (response=Error{password=…}).
+const KEY_VALUE = /(?<![\w-])("?)([\w-]{1,64})\1\s*[:=]\s*(?=((?:(?:Bearer|Basic|Token|Digest)\s+)?(?:"(?:[^"\\]|\\.)*\\?(?:"|$)|'(?:[^'\\]|\\.)*\\?(?:'|$)|(?![{[])[^\s,;"']+)))/gi
+function redactPairs(text: string): string {
+  let out = ''
+  let pos = 0
+  for (const m of text.matchAll(KEY_VALUE)) {
+    const end = m.index + m[0].length
+    // Liegt im schon ersetzten Wert eines vorigen Schlüssels
+    if (m.index < pos || !shouldRedactKey(m[2])) continue
+    out += `${text.slice(pos, end)}"[redacted]"`
+    pos = end + m[3].length
+  }
+  return out + text.slice(pos)
+}
+
 function redactKeys(text: string): string {
-  return text
-    .replace(KEY_VALUE, (m, q, key, sep) => (shouldRedactKey(key) ? `${q}${key}${q}${sep}"[redacted]"` : m))
+  return redactPairs(text)
     .replace(/[\w+/=.-]{20,}/g, (w) => (/\d/.test(w) && /[a-z]/i.test(w) ? '[redacted]' : w))
 }
 
@@ -84,12 +99,15 @@ function redactKeys(text: string): string {
 const DOMESTIC_PHONE = /(?<![\w.+])(?:\(0\d{2,5}\)|0\d{2,5})(?:[ ./-]?\d){5,}/g
 
 // Kürzt an einem Leerzeichen, damit kein Token, keine ID und kein Pfad halbiert wird und die Filter danach
-// noch greifen. Ein Wort ohne Leerzeichen bis zur Grenze fällt ganz weg.
+// noch greifen. Ein Wort ohne Leerzeichen bis zur Grenze fällt ganz weg, ebenso ein Text in
+// Anführungszeichen, dessen Ende abgeschnitten wäre ("/Pfad/mit Leerzeichen", Passwörter).
 function clip(text: string, max: number): { text: string; cut: boolean } {
   if (text.length <= max) return { text, cut: false }
   const head = text.slice(0, max + 1)
   const at = head.search(/\s\S*$/)
-  return { text: at > 0 ? head.slice(0, at) : '', cut: true }
+  let out = at > 0 ? head.slice(0, at) : ''
+  if ((out.match(/"/g)?.length ?? 0) % 2 === 1) out = out.slice(0, out.lastIndexOf('"'))
+  return { text: out, cut: true }
 }
 
 // Wie im SDK @posthog/mcp: Zugangsdaten, Mailadressen, Telefon- und Kartennummern, IP-Adressen und
