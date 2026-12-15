@@ -20,6 +20,7 @@ import type { Message } from '@shared/types'
 import { api } from '../api'
 import { clock, duration, messageTime, sameDay } from '../lib/format'
 import { fitImage, isImageOnly, reactionEmoji, renderMessageHtml, REACTIONS } from '../lib/html'
+import { fullSizeImage } from '../lib/media'
 import { PersonAvatar } from './Avatars'
 import { ChatPersonPopover } from './ChatPersonPopover'
 import { ReactionPicker } from './EmojiPicker'
@@ -97,7 +98,10 @@ export const MessageBody = memo(function MessageBody({
               const scope = target.closest('.messages') ?? e.currentTarget
               const imgs = [...scope.querySelectorAll<HTMLImageElement>('img.msg-image')].filter((i) => i.currentSrc || i.src)
               openImage(
-                imgs.map((i) => i.currentSrc || i.src),
+                imgs.map((i) => {
+                  const preview = i.currentSrc || i.src
+                  return { src: fullSizeImage(preview), preview }
+                }),
                 imgs.indexOf(target)
               )
               return
@@ -115,7 +119,7 @@ export const MessageBody = memo(function MessageBody({
             const target = e.target as HTMLElement
             if (!(target instanceof HTMLImageElement) || !target.classList.contains('msg-image')) return
             e.preventDefault()
-            void api.imageAction(target.currentSrc || target.src, 'menu', e.clientX, e.clientY)
+            void api.imageAction(fullSizeImage(target.currentSrc || target.src), 'menu', e.clientX, e.clientY)
           }}
         />
       ) : msg.kind === 'card' ? (
