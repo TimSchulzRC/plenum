@@ -2,6 +2,7 @@
 // WebRTC-Verbindung, Geräte und Ton hält. Videos gehen über die Medienbrücke (BridgeMessage) an die Fenster.
 import type { BridgeMessage, CallDevices, MediaStreamInfo } from '../types'
 import type { VideoSubscription } from './media-control'
+import type { SendLimits } from './video-control'
 import type { BotData } from './transcript'
 import type { NgcMediaInfo, PlannedMedia } from './sdp-ngc'
 
@@ -65,6 +66,8 @@ export type MediaCommand =
   | { op: 'labels'; labels: Record<string, StreamLabel> }
   | { op: 'requestVideo'; subs: VideoSubscription[] }
   | { op: 'sourceId'; id: number }
+  // Vorgabe des Medienservers für das eigene Video (controlVideoStreaming)
+  | { op: 'videoControl'; target: 'camera' | 'share'; limits: SendLimits }
   | { op: 'ringback'; on: boolean }
   // Mitschrift: Mikrofon und Ton der Gegenseite aufnehmen und als NotesAudio schicken
   | { op: 'notes'; on: boolean }
@@ -88,6 +91,7 @@ export type MediaCommandResult = {
   labels: void
   requestVideo: void
   sourceId: void
+  videoControl: void
   ringback: void
   notes: void
   close: void

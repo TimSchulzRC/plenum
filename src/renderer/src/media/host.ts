@@ -10,6 +10,7 @@ import { answerDirection, cameraConstraints, micConstraints, SHARE_CONSTRAINTS, 
 import { LevelHold } from '@shared/calling/speaking'
 import { decodeBotData } from '@shared/calling/transcript'
 import { mungeLocal, videoCodecPreferences } from '@shared/calling/sdp-ngc'
+import { scaleFor, type SendLimits } from '@shared/calling/video-control'
 import {
   remoteStreamId,
   SELF_SCREEN_STREAM,
@@ -88,6 +89,27 @@ function setCodecs(t: RTCRtpTransceiver, codecs: RTCRtpCodec[]): void {
   }
 }
 
+// Ein Schlüsselbild auf jeder aktiven Kodierung. Der Encoder schickt sonst nur auf PLI/FIR eins. Teams nimmt
+// dieselbe Option (useKeyFrameApi) oder ändert kurz scaleResolutionDownBy, was auch eins erzwingt; das bleibt der Rückfall.
+async function requestKeyFrame(sender: RTCRtpSender): Promise<void> {
+  if (!sender.track || sender.track.readyState !== 'live') return
+  const p = sender.getParameters()
+  if (!p.encodings.length || p.encodings.every((e) => e.active === false)) return
+  try {
+    const options = { encodingOptions: p.encodings.map((e) => ({ keyFrame: e.active !== false })) }
+    await (sender.setParameters as (p: RTCRtpSendParameters, o: unknown) => Promise<void>).call(sender, p, options)
+  } catch (err) {
+    log(`Schlüsselbild per Option gescheitert, über die Auflösung: ${String(err).slice(0, 80)}`)
+    const was = p.encodings.map((e) => e.scaleResolutionDownBy ?? 1)
+    const up = sender.getParameters()
+    up.encodings.forEach((e, i) => (e.scaleResolutionDownBy = (was[i] ?? 1) * 1.1))
+    await sender.setParameters(up)
+    const back = sender.getParameters()
+    back.encodings.forEach((e, i) => (e.scaleResolutionDownBy = was[i] ?? 1))
+    await sender.setParameters(back)
+  }
+}
+
 // Felder aus media-source, die der eigene Pegel braucht
 interface AudioLevelStats {
   type: RTCStatsType
@@ -108,6 +130,10 @@ class CallMedia {
   screen: MediaStreamTrack | null = null
   // Empfing die Freigabe-m-Zeile vor dem eigenen Teilen (Besprechung)? Dann empfängt sie danach wieder.
   private shareRecv = false
+  // Letzte Vorgabe des Medienservers für die Kamera; gilt auch nach Kamera- oder Gerätewechsel
+  private cameraLimits: SendLimits | null = null
+  // setParameters nacheinander: Ein zweiter Aufruf vor dem Ende des ersten scheitert in Chromium (InvalidStateError)
+  private paramQueue: Promise<void> = Promise.resolve()
   mcp: MediaControl | null = null
   // Zuletzt gemeldete dominante Sprecher dieser Verbindung
   speakers: number[] = []
@@ -483,10 +509,48 @@ class CallMedia {
     bridge.scan()
     if (!s) return { changed: false, on }
     await s.transceiver.sender.replaceTrack(this.camera)
+    await this.inOrder(() => this.applyCameraLimits())
     const want: RTCRtpTransceiverDirection = on ? 'sendrecv' : 'recvonly'
     const changed = s.transceiver.direction !== want
     s.transceiver.direction = want
     return { changed, on }
+  }
+
+  // Vorgabe des Medienservers: Kamera begrenzen und, wenn verlangt, ein Schlüsselbild senden. Die Freigabe behält
+  // ihre Auflösung (SHARE_CONSTRAINTS) und bekommt nur das Schlüsselbild.
+  videoControl(target: 'camera' | 'share', limits: SendLimits): Promise<void> {
+    return this.inOrder(async () => {
+      if (target === 'camera') {
+        this.cameraLimits = limits
+        await this.applyCameraLimits()
+      }
+      const s = this.slot(target === 'camera' ? 'main-video' : 'applicationsharing-video')
+      if (limits.keyFrame && s) await requestKeyFrame(s.transceiver.sender).catch((e: unknown) => log(`Schlüsselbild gescheitert: ${String(e).slice(0, 80)}`))
+    })
+  }
+
+  private inOrder(fn: () => Promise<void>): Promise<void> {
+    const run = this.paramQueue.then(fn, fn)
+    this.paramQueue = run.catch(() => undefined)
+    return run
+  }
+
+  // Auflösung, Bildrate und Bitrate der Kamera nach der Vorgabe (Teams' updateEncodingsWithCaps)
+  private async applyCameraLimits(): Promise<void> {
+    const l = this.cameraLimits
+    const sender = this.slot('main-video')?.transceiver.sender
+    if (!l || !sender || !this.camera) return
+    const p = sender.getParameters()
+    const e = p.encodings[0]
+    if (!e) return
+    const { width, height } = this.camera.getSettings()
+    // Jede Vorgabe ist vollständig: Was fehlt, ist nicht mehr begrenzt
+    e.scaleResolutionDownBy = l.maxFs !== undefined ? scaleFor(l.maxFs, width, height) : 1
+    if (l.maxFps) e.maxFramerate = l.maxFps
+    else delete e.maxFramerate
+    if (l.maxBitrate) e.maxBitrate = l.maxBitrate
+    else delete e.maxBitrate
+    await sender.setParameters(p).catch((err: unknown) => log(`Kameravorgabe abgelehnt: ${String(err).slice(0, 80)}`))
   }
 
   async setShare(on: boolean): Promise<{ changed: boolean; on: boolean }> {
@@ -566,6 +630,7 @@ class CallMedia {
           throw new Error('device-unavailable')
         }
         await this.slot('main-video')?.transceiver.sender.replaceTrack(this.camera)
+        await this.inOrder(() => this.applyCameraLimits())
       }
     } else {
       const prev = { mic: this.devices.mic, noise: this.noiseSuppression }
@@ -647,6 +712,7 @@ class CallMedia {
     this.meterCtx = null
     for (const t of [this.mic, this.camera, this.screen]) t?.stop()
     this.mic = this.camera = this.screen = null
+    this.cameraLimits = null
     if (this.pc) {
       this.pc.onconnectionstatechange = null
       this.pc.ontrack = null
@@ -999,6 +1065,12 @@ async function run(cmd: MediaCommand): Promise<unknown> {
     case 'sourceId':
       (stagedMedia ?? media).mcp?.setSourceId(cmd.id)
       return
+    case 'videoControl': {
+      // Beide Verbindungen gleich einreihen: Zieht die neue während des Wartens um, käme eine spätere Vorgabe sonst davor
+      const targets = [stagedMedia, media].filter((m): m is CallMedia => !!m)
+      await Promise.all(targets.map((m) => m.videoControl(cmd.target, cmd.limits)))
+      return
+    }
     case 'ringback':
       return media.ringback(cmd.on)
     case 'notes':
