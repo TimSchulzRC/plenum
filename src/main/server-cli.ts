@@ -14,10 +14,10 @@ import { ReadStream } from 'node:tty'
 import { join } from 'node:path'
 import { createInterface, type Interface } from 'node:readline'
 import { resolveLocale, setLocale, t } from '@shared/i18n'
-import { mcpCommand } from '@shared/mcp'
+import { mcpCommand, mcpRemoteCommand, type McpRemoteInfo } from '@shared/mcp'
 import type { AccountStatus, TenantInfo } from '@shared/types'
 import { cliAddress, MAX_SOCKET_PATH, PROOF_HEADER } from './cli-socket'
-import type { AbandonResult, ServerAccount, ServerICloud, ServerSync, SignInPage } from './server-page'
+import type { AbandonResult, ServerAccount, ServerICloud, ServerMcpRemote, ServerSync, SignInPage } from './server-page'
 import { dataName, type AppVariant } from './variant'
 
 const POLL = 350
@@ -132,6 +132,10 @@ export function helpText(): string {
     ['plenum sync status', t('Stand von Plenum Sync zeigen')],
     ['plenum sync logout', t('Bei Plenum Sync abmelden, die Konten bleiben hier')],
     ['plenum mcp', t('Befehle zeigen, die den MCP-Server bei Claude Code und Codex eintragen')],
+    ['plenum mcp remote', t('MCP über den Plenum-Server: Stand zeigen')],
+    ['plenum mcp remote on|off', t('Für claude.ai, die Claude-App und andere Rechner erreichbar machen oder nicht mehr')],
+    ['plenum mcp remote url', t('Adresse und Befehl für Claude Code zeigen')],
+    ['plenum mcp remote rotate', t('Neue Adresse erzeugen, die bisherige hört auf zu gehen')],
     ['plenum update', t('Neueste Version installieren')],
     ['plenum uninstall', t('Plenum von diesem Rechner entfernen')],
     ['plenum serve', t('Im Vordergrund starten (sonst läuft Plenum als Dienst)')]
@@ -681,6 +685,59 @@ function printMcp(term: Terminal, mcp: { url: string; claude: string; codex: str
   term.print(`  ${mcp.url}`, '', t('Für Claude Code:'), `  ${mcp.claude}`, t('Für Codex:'), `  ${mcp.codex}`)
 }
 
+// MCP von überall: dieselbe Adresse wie in den Einstellungen von Plenum mit Fenster (docs/server.md)
+function printRemote(term: Terminal, name: string, info: McpRemoteInfo, address: boolean): void {
+  term.print(t('MCP von überall'))
+  if (info.status === 'connecting') return term.print(`  ${t('Verbindet mit dem Plenum-Server …')}`)
+  if (!info.enabled) return term.print(`  ${t('Aus. Einschalten mit „plenum mcp remote on“.')}`)
+  term.print(`  ${t('An.')} ${info.answering ? t('Dieses Gerät beantwortet Aufrufe.') : t('Dieses Gerät beantwortet keine Aufrufe, ein anderes Gerät mit Plenum muss es tun.')}`)
+  if (!info.url || !info.endpoint || !info.secret) return term.print('', remoteForeign())
+  if (!address) return term.print(`  ${t('Adresse zeigen mit „plenum mcp remote url“.')}`)
+  term.print(
+    '',
+    t('Für claude.ai und die Claude-App (Einstellungen › Konnektoren › eigener Konnektor):'),
+    `  ${info.url}`,
+    t('Für Claude Code auf einem anderen Rechner:'),
+    `  ${mcpRemoteCommand(`${name}-remote`, info.endpoint, info.secret)}`,
+    '',
+    t('Wer die Adresse kennt, kann über jedes erreichbare Gerät alles lesen, was Plenum aus deinen Konten lädt, Mail-Entwürfe anlegen und deine Abwesenheit setzen.')
+  )
+}
+
+const remoteForeign = () => t('Die Adresse hat ein anderes Gerät erzeugt, sie steht nur dort. „plenum mcp remote rotate“ erzeugt hier eine neue, die bisherige hört dann auf zu gehen.')
+
+async function cmdMcpRemote(term: Terminal, client: ServerClient, sub: string | undefined): Promise<number> {
+  let { name, info } = await client.json<ServerMcpRemote>('GET', '/mcp-remote')
+  if (!info || info.status === 'unavailable') throw new CliError(t('Dieser Build kennt keinen Plenum-Server, MCP von überall gibt es hier nicht.'))
+  if (info.status === 'signed-out') throw new CliError(t('Dafür musst du bei Plenum Sync angemeldet sein: „plenum sync login“.'))
+  if (info.status === 'unsupported') throw new CliError(t('Der Plenum-Server kennt den Fernzugriff noch nicht.'))
+  switch (sub ?? 'status') {
+    case 'status':
+      printRemote(term, name, info, false)
+      return 0
+    case 'on':
+      ;({ name, info } = await client.json<ServerMcpRemote>('POST', '/mcp-remote/on', {}))
+      if (info) printRemote(term, name, info, true)
+      return 0
+    case 'off':
+      await client.json<ServerMcpRemote>('POST', '/mcp-remote/off', {})
+      term.print(t('MCP von überall ist aus. Die Adresse antwortet nicht mehr, bis du sie wieder einschaltest.'))
+      return 0
+    case 'url':
+      if (!info.enabled) throw new CliError(t('MCP von überall ist aus. Einschalten mit „plenum mcp remote on“.'))
+      if (!info.url) throw new CliError(remoteForeign())
+      printRemote(term, name, info, true)
+      return 0
+    case 'rotate':
+      if (info.enabled && !isYes(await term.ask(`${t('Neue Adresse erzeugen? Die bisherige hört sofort auf zu gehen.')} ${t('[j/N]')} `), false)) return 1
+      ;({ name, info } = await client.json<ServerMcpRemote>('POST', '/mcp-remote/rotate', {}))
+      if (info) printRemote(term, name, info, true)
+      return 0
+    default:
+      throw new CliError(t('Unbekannter Befehl: {command}', { command: `mcp remote ${sub}` }))
+  }
+}
+
 async function cmdLogin(term: Terminal, client: ServerClient, query: string | undefined): Promise<number> {
   const state = await client.state()
   const { accounts } = state
@@ -956,6 +1013,10 @@ export async function runCli(argv: string[], ctx: CliEnv): Promise<number> {
         return await cmdICloud(term, client, arg)
       case 'sync':
         return await cmdSync(term, client, arg, arg2)
+      case 'mcp':
+        if (arg === 'remote') return await cmdMcpRemote(term, client, arg2)
+        printMcp(term, (await client.state()).mcp)
+        return 0
       default:
         printMcp(term, (await client.state()).mcp)
         return 0

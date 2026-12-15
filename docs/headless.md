@@ -135,7 +135,7 @@ The data folder holds accounts, sign-ins, settings, the MCP key and the logs:
 Plenum with a window uses the same folder. Only one of the two runs at a time for the same user: a second start ends right away.
 
 - **Microsoft sign-ins** are cookies in the data folder, as on the desktop. Electron does not encrypt cookies. On Linux and macOS the headless client makes the data folder readable only for your user (0700), on Windows `%APPDATA%` already is.
-- **Plenum Sync session and iCloud passwords** go into the system keyring when there is one: the login keychain on macOS, DPAPI on Windows, Secret Service or KWallet on a Linux desktop. A Linux server usually has no keyring. There the headless client writes them in plain text into `plenum-account.json` and `icloud.json` in the data folder, readable only for your user (0600), as `gh`, Docker or `.netrc` do with their tokens. Anyone who can read these files can read the cookies next to them too. `plenum sync status` says which of the two applies. Plenum with a window stores no session or password without a keyring.
+- **Plenum Sync session, iCloud passwords and the address for MCP from anywhere** go into the system keyring when there is one: the login keychain on macOS, DPAPI on Windows, Secret Service or KWallet on a Linux desktop. A Linux server usually has no keyring. There the headless client writes them in plain text into `plenum-account.json`, `icloud.json` and `mcp-remote.json` in the data folder, readable only for your user (0600), as `gh`, Docker or `.netrc` do with their tokens. Anyone who can read these files can read the cookies next to them too. `plenum sync status` says which of the two applies. Plenum with a window stores no session or password without a keyring.
 
 ## Connect agents
 
@@ -144,6 +144,23 @@ plenum mcp
 ```
 
 shows the MCP server's address and the commands that add it to Claude Code and Codex, for example `claude mcp add --transport http --scope user plenum '<address>'`. The address contains a secret key, which is stored as `token` in `mcp.json` in the data folder.
+
+### From anywhere
+
+With [Plenum Sync](#plenum-sync) signed in, the headless client can also answer requests from claude.ai, the Claude app on your phone and Claude Code on other computers. The requests go through the Plenum server to this machine, which opens no port for it. How that works and what passes through the server is in [MCP from anywhere](server.md#mcp-from-anywhere).
+
+```sh
+plenum mcp remote on
+```
+
+turns it on and shows the address for claude.ai (Settings › Connectors › custom connector, without OAuth) and the command for Claude Code on another computer. A headless client goes first when several devices answer, so requests reach it even while Plenum with a window runs on your laptop.
+
+- `plenum mcp remote` shows whether it is on and whether this machine answers.
+- `plenum mcp remote url` shows the address again.
+- `plenum mcp remote rotate` creates a new address after asking. The old one stops working right away.
+- `plenum mcp remote off` turns it off. The address answers with 404 until you turn it on again.
+
+The address is shown only on the device that created it. If Plenum with a window created it, `plenum mcp remote rotate` creates one here instead.
 
 ## Commands
 
@@ -158,6 +175,7 @@ shows the MCP server's address and the commands that add it to Claude Code and C
 | `plenum sync status` | State of Plenum Sync |
 | `plenum sync logout` | Sign out of Plenum Sync, the accounts stay here |
 | `plenum mcp` | Commands for Claude Code and Codex |
+| `plenum mcp remote [on\|off\|url\|rotate]` | [MCP from anywhere](#from-anywhere): state, turn on or off, show the address, create a new one |
 | `plenum update` | Install the newest version (runs the install script again) |
 | `plenum uninstall` | Remove Plenum, asks before it deletes accounts and sign-ins |
 | `plenum serve` | Run in the foreground instead of as a service |
@@ -199,6 +217,7 @@ Then open `http://127.0.0.1:47311/server/<token>/` with the token from `mcp.json
 ## Security
 
 - Anyone who can read `mcp.json` has the key and can read your Teams data through the MCP server. Run Plenum under your own user and do not share that user. `plenum status` does not show the key, only `plenum mcp` does.
+- The same goes for `mcp-remote.json` with MCP from anywhere turned on, but from any computer: its address works through the Plenum server. Only `plenum mcp remote url`, `on` and `rotate` show it.
 - The `plenum` command talks to Plenum without the key: on Linux and macOS through a socket in the data folder (`plenum.sock`) that only your user can open, on Windows through a named pipe with a random name, which only your user can read from `plenum.pipe` in the data folder. It never sends the key to whatever listens on the MCP port.
 - What you type during the sign-in, including your password, goes to Plenum on the same machine, which types it into Microsoft's page. Plenum neither stores nor logs it. Input goes only into the field you saw: Plenum checks the page, the field and its label in the same step as it types. If anything has changed, it types nothing and shows the new page. If the page clears or replaces a value, or moves the cursor away before Plenum presses Enter, nothing is sent and the page shows again. What you type after a page changed is thrown away.
 - The code for Plenum Sync goes from the terminal to Plenum and from there to the Plenum server, like the code you type into the settings of Plenum with a window.

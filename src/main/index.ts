@@ -1049,14 +1049,8 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     },
     resetMcpToken: () => mcp.resetToken(),
     getMcpRemote: () => remote?.info() ?? null,
-    setMcpRemoteEnabled: async (on) => {
-      if (!remote) throw new Error('MCP von überall ist nicht verfügbar')
-      return on ? await remote.enable() : await remote.disable()
-    },
-    rotateMcpRemote: async () => {
-      if (!remote) throw new Error('MCP von überall ist nicht verfügbar')
-      return await remote.rotate()
-    },
+    setMcpRemoteEnabled: (on) => (on ? requireRemote().enable() : requireRemote().disable()),
+    rotateMcpRemote: () => requireRemote().rotate(),
     watchMcpRemoteDevices: (on) => remote?.watchDevices(on),
     getAgentStatus: (refresh) => agent.getStatus(refresh),
     agentSignIn: (method) => agent.startSignIn(method),
@@ -1261,31 +1255,38 @@ const terminalDeps: ServerPageDeps = {
         const info = a.info()
         return { id: info.id, appleId: a.record.appleId, label: info.label, status: info.status, statusDetail: info.statusDetail, needsPassword: info.needsPassword }
       }),
-    setICloud: setICloudAccount
+    setICloud: setICloudAccount,
+    mcpRemote: () => remote?.info() ?? null,
+    setMcpRemote: (on) => (on ? requireRemote().enable() : requireRemote().disable()),
+    rotateMcpRemote: () => requireRemote().rotate()
   }
 }
 
+function requireRemote(): RemoteMcp {
+  if (!remote) throw new Error(t('MCP von überall ist nicht verfügbar.'))
+  return remote
+}
+
 // MCP von überall: dieselben Werkzeuge, Aufrufe kommen über den Plenum-Server statt über den Port.
-// Das Geheimnis der Adresse liegt verschlüsselt in mcp-remote.json, nur auf dem Gerät, das es erzeugt hat.
+// Das Geheimnis der Adresse liegt in mcp-remote.json, nur auf dem Gerät, das es erzeugt hat: verschlüsselt mit
+// dem Schlüsselbund, im Headless-Client ohne Schlüsselbund im Klartext mit 0600 (secrets.ts).
 function startRemoteMcp(name: string, tools: ToolDef[]): void {
   const instructions = `${SERVER_INSTRUCTIONS} Diese Verbindung läuft über den Plenum-Server zu Plenum auf einem Gerät des Nutzers. Pfade wie saved_to liegen auf jenem Gerät, nicht bei dir.`
   remote = new RemoteMcp({
     siteUrl: serverEndpoints(process.env, app.isPackaged)?.siteUrl ?? null,
     protocol: mcpProtocol(name, tools, mcpObserver(name, true), instructions),
-    headless: false,
+    headless: serverMode,
     answers: () => settings.mcpRemoteAnswers !== false,
     signedIn: () => !!plenum?.signedIn,
     loadSecret: () => {
       const stored = store.loadMcpRemote()
-      if (!stored?.secret || !canStorePasswords()) return undefined
-      const decrypt = (data: string) => safeStorage.decryptString(Buffer.from(data, 'base64'))
-      return { userId: stored.userId, secret: decrypt(stored.secret), previous: stored.previous ? decrypt(stored.previous) : undefined }
+      if (!stored?.secret || !canStoreSecrets()) return undefined
+      return { userId: stored.userId, secret: decryptSecret(stored.secret), previous: stored.previous ? decryptSecret(stored.previous) : undefined }
     },
     saveSecret: (entry: StoredRemoteSecret | undefined) => {
       if (!entry) return store.saveMcpRemote(undefined)
-      if (!canStorePasswords()) throw new Error(t('Die App kann die Adresse auf diesem Gerät nicht verschlüsselt speichern.'))
-      const encrypt = (text: string) => safeStorage.encryptString(text).toString('base64')
-      store.saveMcpRemote({ userId: entry.userId, secret: encrypt(entry.secret), previous: entry.previous ? encrypt(entry.previous) : undefined })
+      if (!canStoreSecrets()) throw new Error(t('Die App kann die Adresse auf diesem Gerät nicht verschlüsselt speichern.'))
+      store.saveMcpRemote({ userId: entry.userId, secret: encryptSecret(entry.secret), previous: entry.previous ? encryptSecret(entry.previous) : undefined })
     },
     emit: (info) => {
       broadcast('mcp-remote', info)

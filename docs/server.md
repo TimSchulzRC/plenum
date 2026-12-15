@@ -63,7 +63,7 @@ sequenceDiagram
 2. Settings › Claude Code and Codex › "Reachable through the Plenum server". The device creates a secret and sends only its SHA-256 hash to the server.
 3. Add the address shown there in claude.ai under Settings › Connectors as a custom connector, without OAuth. The Claude app on the phone picks it up from there. For Claude Code on another computer, copy the command, which sends the secret as `Authorization: Bearer`.
 
-The headless client sets the same up in the terminal with `plenum mcp remote on|off|url|rotate`.
+The [headless client](headless.md#from-anywhere) sets the same up in the terminal with `plenum mcp remote on|off|url|rotate`, without Plenum with a window.
 
 ### Who answers
 
@@ -77,7 +77,7 @@ The headless client sets the same up in the terminal with `plenum mcp remote on|
 ### Security
 
 - Anyone with the address can use all tools through any device that answers: read everything Plenum loads from your accounts, create mail drafts and set your out-of-office status.
-- The server stores only the SHA-256 hash of the secret (32 random bytes). Only the device that created it knows the secret. It keeps it encrypted with the system keychain (`mcp-remote.json`) and shows it in the settings. Other devices show that the address exists but not the address itself.
+- The server stores only the SHA-256 hash of the secret (32 random bytes). Only the device that created it knows the secret. It keeps it encrypted with the system keychain in `mcp-remote.json`, a headless client without a keyring in plain text readable only for its user (see [headless.md](headless.md#where-plenum-keeps-what)), and shows it in the settings or with `plenum mcp remote url`. Other devices show that the address exists but not the address itself.
 - "New address" replaces the secret, the old address answers with 404 from then on. Turning it off makes the address answer with 404 until it is turned on again, with the same secret. Signing out of Plenum Sync deletes the secret on that device. The address keeps working for the other devices, turn it off or replace it there.
 - Secret in the path or as a bearer token: the Convex deployment's logs (`npx convex logs`, the dashboard and log streams) record only the route (`POST /mcp/*`), not the path, so the secret does not show up there. A URL gets stored in more places than a header, though: in the client's settings, its logs and any proxy in between. claude.ai connectors take only a URL. Claude Code can send a header, so the command in the settings uses `--header "Authorization: Bearer …"` with the plain `/mcp` address.
 - Results contain whatever the tools return, e.g. the text of a mail an agent reads. They stay in the database only until the HTTP action has answered, usually less than a second, and are deleted right after. A cron job (`convex/crons.ts`) removes anything left behind after ten minutes, for example when a client hung up.

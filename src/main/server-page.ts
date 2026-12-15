@@ -10,7 +10,7 @@
 // Ohne Electron-Abhängigkeiten, damit `pnpm test` die Seite mit erfundenen Konten prüfen kann.
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { getLocale, t } from '@shared/i18n'
-import { mcpCommand } from '@shared/mcp'
+import { mcpCommand, type McpRemoteInfo } from '@shared/mcp'
 import type { AccountStatus, TenantInfo } from '@shared/types'
 import type { PlenumAccountState } from '@shared/sync/state'
 import type { SecretStorage } from './secret-format'
@@ -112,6 +112,16 @@ export interface TerminalDeps {
   icloud(): ServerICloud[]
   // Neues iCloud-Konto oder neues Passwort für ein vorhandenes. Prüft die Anmeldung bei iCloud.
   setICloud(appleId: string, password: string): Promise<string>
+  // MCP von überall (mcp/remote.ts), ohne Plenum-Server im Build null
+  mcpRemote(): McpRemoteInfo | null
+  setMcpRemote(on: boolean): Promise<McpRemoteInfo>
+  rotateMcpRemote(): Promise<McpRemoteInfo>
+}
+
+// Antwort der Route mcp-remote. name: Name des MCP-Servers für den Befehl von Claude Code
+export interface ServerMcpRemote {
+  name: string
+  info: McpRemoteInfo | null
 }
 
 export interface ServerPageDeps {
@@ -287,6 +297,14 @@ export async function handleServerPage(req: IncomingMessage, res: ServerResponse
         default:
           return send(404, 'Unbekannte Adresse')
       }
+    }
+    if (term && route === 'mcp-remote') {
+      const name = deps.mcp().name
+      if (method === 'GET' && !id) return send(200, { name, info: term.mcpRemote() } satisfies ServerMcpRemote)
+      if (method !== 'POST') return send(405, 'Methode nicht erlaubt')
+      if (id === 'on' || id === 'off') return send(200, { name, info: await userError(() => term.setMcpRemote(id === 'on')) } satisfies ServerMcpRemote)
+      if (id === 'rotate') return send(200, { name, info: await userError(() => term.rotateMcpRemote()) } satisfies ServerMcpRemote)
+      return send(404, 'Unbekannte Adresse')
     }
     if (term && route === 'icloud' && method === 'POST') {
       const body = (await readJson(req)) as Record<string, unknown>

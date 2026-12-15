@@ -14,6 +14,7 @@ import { handleServerPage, parseFormSubmit, SERVER_PAGE_PREFIX, type FormSubmit,
 import { fillScript, normalizePage, pageSignature } from '../src/main/sign-in-form.ts'
 import { McpProtocol } from '../src/main/mcp/protocol.ts'
 import { McpServer } from '../src/main/mcp/server.ts'
+import type { McpRemoteInfo } from '../src/shared/mcp.ts'
 
 const KEY = 'a'.repeat(32)
 
@@ -685,6 +686,7 @@ test('Geheimnisse: ohne Schlüsselbund als Klartext mit Vorsilbe, verschlüsselt
 
 // Headless-Client mit Plenum Sync und iCloud: wie signInFlow, dazu die Routen nur für den Socket
 function headlessFlow() {
+  remote = { status: 'ready', enabled: false, endpoint: ENDPOINT, foreign: false, answers: true, answering: false }
   const flow = signInFlow()
   const accounts = flow.deps.accounts()
   let sync: ServerSync = { status: 'signed-out', storage: 'file' }
@@ -722,10 +724,26 @@ function headlessFlow() {
       const c = icloud.find((x) => x.appleId === appleId)
       if (c) Object.assign(c, { needsPassword: undefined, status: 'ready' })
       return c?.id ?? 'i2'
+    },
+    mcpRemote: () => remote,
+    setMcpRemote: async (on) => {
+      flow.calls.push(`remote ${on ? 'on' : 'off'}`)
+      remote = on ? withSecret(remote.secret ?? 'a'.repeat(43)) : { ...remote, enabled: false, answering: false }
+      return remote
+    },
+    rotateMcpRemote: async () => {
+      flow.calls.push('remote rotate')
+      remote = withSecret('b'.repeat(43))
+      return remote
     }
   }
   return flow
 }
+
+// MCP von überall im falschen Plenum: erst angemeldet und aus
+const ENDPOINT = 'https://example.convex.site/mcp'
+let remote: McpRemoteInfo
+const withSecret = (secret: string): McpRemoteInfo => ({ ...remote, enabled: true, answering: true, foreign: false, secret, url: `${ENDPOINT}/${secret}` })
 
 test('plenum sync login: Code per Mail im Terminal, falscher Code darf noch einmal, danach die wartenden Konten', async () => {
   const { deps, calls } = headlessFlow()
@@ -805,6 +823,61 @@ test('plenum login <adresse>: neues Konto mit vorausgefüllter Adresse, Logout w
     assert.equal(await runCli(['logout', 'anna@example.com'], { env: { LANG: 'en_US.UTF-8', PLENUM_USER_DATA_DIR: cliDir }, home: '/x', variant: 'stable', input, output }), 1)
     assert.match(output.text, /also goes away on your other devices/)
     assert.ok(!flow.calls.includes('remove a1'))
+  })
+})
+
+test('plenum mcp remote: an, Adresse, neue Adresse nur nach Rückfrage, aus', async () => {
+  const { deps, calls } = headlessFlow()
+  await withServer(deps, async (cliDir) => {
+    const env = { LANG: 'en_US.UTF-8', PLENUM_USER_DATA_DIR: cliDir }
+    const cli = async (args: string[], answer = '') => {
+      const input = new PassThrough()
+      if (answer) input.write(answer)
+      const output = new Collect()
+      const errors = new Collect()
+      const code = await runCli(args, { env, home: '/x', variant: 'stable', input, output, errors })
+      return { code, text: output.text, errors: errors.text }
+    }
+    let r = await cli(['mcp', 'remote'])
+    assert.equal(r.code, 0)
+    assert.match(r.text, /MCP from anywhere\n {2}Off\. Turn it on with "plenum mcp remote on"\./)
+    r = await cli(['mcp', 'remote', 'url'])
+    assert.equal(r.code, 1)
+    assert.match(r.errors, /MCP from anywhere is off/)
+
+    r = await cli(['mcp', 'remote', 'on'])
+    assert.equal(r.code, 0)
+    assert.match(r.text, /On\. This device answers requests\./)
+    assert.match(r.text, new RegExp(`Custom connector\\):\\n {2}${ENDPOINT}/a{43}\\n`, 'i'))
+    assert.match(r.text, new RegExp(`claude mcp add --transport http --scope user plenum-remote '${ENDPOINT}' --header 'Authorization: Bearer a{43}'`))
+    r = await cli(['mcp', 'remote'])
+    assert.match(r.text, /Show the address with "plenum mcp remote url"\./)
+    assert.doesNotMatch(r.text, /a{43}/)
+
+    // Neue Adresse: Nein bricht ab, Ja tauscht
+    r = await cli(['mcp', 'remote', 'rotate'], 'n\n')
+    assert.equal(r.code, 1)
+    assert.ok(!calls.includes('remote rotate'))
+    r = await cli(['mcp', 'remote', 'rotate'], 'y\n')
+    assert.equal(r.code, 0)
+    assert.match(r.text, new RegExp(`${ENDPOINT}/b{43}`))
+
+    // Adresse von einem anderen Gerät: hier unbekannt
+    remote = { ...remote, url: undefined, secret: undefined, foreign: true }
+    r = await cli(['mcp', 'remote', 'url'])
+    assert.equal(r.code, 1)
+    assert.match(r.errors, /Another device created the address/)
+
+    r = await cli(['mcp', 'remote', 'off'])
+    assert.equal(r.code, 0)
+    assert.match(r.text, /MCP from anywhere is off/)
+    assert.deepEqual(calls.filter((c) => c.startsWith('remote')), ['remote on', 'remote rotate', 'remote off'])
+
+    // Ohne Plenum Sync: klarer Hinweis
+    remote = { ...remote, status: 'signed-out' }
+    r = await cli(['mcp', 'remote', 'on'])
+    assert.equal(r.code, 1)
+    assert.match(r.errors, /Sign in to Plenum Sync for this: "plenum sync login"/)
   })
 })
 
