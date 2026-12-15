@@ -125,6 +125,7 @@ const NOT_FEATURES = [
   'app_updated',
   'resource_usage',
   'sync_failed',
+  'presence_synced',
   'presence_sync_released',
   'presence_sync_failed',
   'api_call_failed',
