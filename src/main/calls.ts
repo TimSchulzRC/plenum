@@ -968,11 +968,10 @@ export class CallManager {
     // Läuft schon ein Anruf: auflegen, wie Teams beim Annehmen eines zweiten
     if (this.call) await this.hangup(this.call)
     const { engine, turn } = this.engineOf(ring.acct)
-    const video = mode === 'video'
     const call = this.newCall(ring.acct, 'incoming', ring.info.callerName, engine, ring.invite.multiParty || ring.invite.meeting)
     call.self = ring.session.self
     call.session = ring.session
-    call.cameraOn = video
+    call.cameraOn = mode === 'video'
     call.conversationId = ring.invite.groupChat?.threadId ?? [...ring.acct.chats.values()].find((c) => c.kind === 'oneOnOne' && c.members[0] === ring.invite.callerId)?.id
     if (!ring.invite.multiParty) call.remote = { id: ring.invite.callerId, name: ring.info.callerName }
     else if (ring.info.detail) call.title = ring.info.detail
@@ -984,6 +983,8 @@ export class CallManager {
     try {
       const offerNgc = await ring.attached
       if (!offerNgc) throw new Error('no-offer')
+      // Verlangt der Anruf die Zustimmung zur Aufzeichnung (Teilnehmerliste aus attach), bleibt die Kamera aus
+      const video = mode === 'video' && !call.roster.consentMissing()
       await this.prepareMedia(call, turn, { video, plan: false })
       if (this.call !== call || ring.session.ended) return
       const remote = ngcToLocal(offerNgc, { type: 'offer', meeting: call.meeting })
