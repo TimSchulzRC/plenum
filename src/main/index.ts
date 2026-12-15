@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { chmodSync, existsSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { basename, join } from 'node:path'
 import { AccountService, type AccountRecord, type MeetingStarted, type NotifyPayload } from './account'
 import { EventReminders, fetchRange, joinLink, reminderBody, REMINDER_FETCH_INTERVAL, REMINDER_TICK, startedBody } from './event-reminders'
@@ -17,6 +18,10 @@ import { CallNotes } from './call-notes'
 import { compressAudio, NotesHelper } from './call-notes-helper'
 import { AUTO_LANGUAGE, callNotesLanguage, languageCandidates } from '@shared/call-notes'
 import { store } from './store'
+import { PlenumSync, type SyncConnection } from './sync/plenum-sync'
+import { serverEndpoints } from './sync/server-config'
+import type { PlenumAccountState } from '@shared/sync/state'
+import type { SyncedAccountData } from '@shared/sync/accounts'
 import { createMainWindow, uiWindows, windowIcon } from './windows'
 import { AppTray } from './tray'
 import { MainWindow, releaseSeconds } from './main-window'
@@ -32,6 +37,7 @@ import { isAppError, setupCrashReporting, setupUiAnalytics, trackApiCall, trackA
 import { dockBadge } from '@shared/badge'
 import { primaryAccountId } from '@shared/accounts'
 import { McpServer } from './mcp/server'
+import { RemoteMcp, type StoredRemoteSecret } from './mcp/remote'
 import { McpProtocol, type McpObserver } from './mcp/protocol'
 import { feedbackEvent, initializeEvent, toolCallEvent, type McpEvent } from './mcp/analytics'
 import { createTools, SERVER_INSTRUCTIONS } from './mcp/tools'
@@ -39,6 +45,12 @@ import { mcpAccount } from './mcp/source'
 import { mcpFilesDir, pruneMcpFiles, saveMcpFile } from './mcp/files'
 import type { ToolDef } from './mcp/protocol'
 import { agentWorkspace, AgentService } from './agent/service'
+import { displayProblem, HEADLESS_SCREEN, modeFeatures, serverModeRequested } from './server-mode'
+import { handleServerPage, SERVER_PAGE_PREFIX, type ServerPageDeps } from './server-page'
+import { screenFrame, screenSeq, sendScreenInput } from './remote-screen'
+import { fillSignInForm, readSignInForm } from './sign-in-form'
+import { listenCliSocket, type CliSocket } from './cli-socket'
+import { allowSecretFiles, canStoreSecrets, decryptSecret, encryptSecret, secretStorage } from './secrets'
 import { createAppTools, draftMailTool } from './agent/app-tools'
 import { inProcessServer } from './agent/inprocess'
 import { observedQuery } from './agent/observability'
@@ -65,6 +77,28 @@ app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2')
 app.commandLine.appendSwitch('allow-loopback-in-peer-connection')
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 if (process.env.TM_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', process.env.TM_DEBUG_PORT)
+
+// Headless-Client (server-mode.ts): ohne Fenster, still gegenüber Teams, MCP-Server immer an.
+// Unter Linux läuft `plenum --headless --ozone-platform=headless` ohne X-Server.
+const serverMode = serverModeRequested(process.argv, process.env)
+const features = modeFeatures(serverMode)
+if (serverMode) {
+  // Kein Dock-Symbol und kein Menü unter macOS, auch nicht kurz beim Start
+  if (process.platform === 'darwin') app.setActivationPolicy('accessory')
+  // Ohne Schlüsselbund (Linux-Server) Plenum-Sitzung und iCloud-Passwörter in Dateien mit 0600 (secrets.ts)
+  allowSecretFiles(true)
+  const ozone = app.commandLine.getSwitchValue('ozone-platform')
+  const problem = displayProblem(process.platform, ozone, process.env)
+  if (problem) {
+    console.error(problem)
+    process.exit(1)
+  }
+  if (ozone === 'headless') app.commandLine.appendSwitch('ozone-override-screen-size', HEADLESS_SCREEN)
+  // Keine Oberfläche, die eine GPU bräuchte. Das bisschen Zeichnen fürs Anmeldefenster läuft im Hauptprozess,
+  // das spart den eigenen GPU-Prozess.
+  app.disableHardwareAcceleration()
+  app.commandLine.appendSwitch('in-process-gpu')
+}
 
 // Dev läuft mit eigenem Namen und eigenem Datenordner neben der installierten App:
 // eigene Konten, Einstellungen, Anmeldungen, Logs und Instanzsperre.
@@ -134,7 +168,14 @@ let callNotes: CallNotes | undefined
 let sounds: TeamsSounds
 let updater: Updater
 let mcp: McpServer
+// Headless-Client: Socket (Windows: Named Pipe) für den Befehl „plenum“
+let cliSocket: CliSocket | undefined
 let agent: AgentService
+// Optionales Plenum-Konto: Abgleich von Konten und Einstellungen mit dem Plenum-Server
+let plenum: PlenumSync | undefined
+// MCP von überall (mcp/remote.ts) und die letzte Verbindung von Plenum Sync dafür
+let remote: RemoteMcp | undefined
+let plenumConnection: SyncConnection | null = null
 let quitting = false
 let focusContext: { accountId?: string; conversationId?: string } = {}
 
@@ -166,6 +207,7 @@ function emitAccounts(): void {
 
 function saveRecords(): void {
   store.saveAccounts([...accounts.values()].map((a) => a.record))
+  plenum?.localChanged()
 }
 
 // ---------- iCloud ----------
@@ -193,6 +235,7 @@ function emitICloud(): void {
 
 function saveICloudRecords(): void {
   saveICloud([...icloud.values()].map((a) => ({ record: a.record, password: a.password })))
+  plenum?.localChanged()
 }
 
 function addICloudService(acct: ICloudAccount): void {
@@ -250,9 +293,10 @@ function markDuplicates(): void {
 
 // start: false beim App-Start, dann starten die Konten erst nach markDuplicates
 function addAccountService(rec: AccountRecord, autoShowLogin: boolean, start = true): AccountService {
-  const acct = new AccountService(rec, { autoShowLogin })
+  const acct = new AccountService(rec, { autoShowLogin: autoShowLogin && features.autoSignIn, server: serverMode })
   accounts.set(rec.id, acct)
-  calls?.setupSession(acct)
+  // Ohne Anruf-Trouter klingelt es im Servermodus nicht, Anrufe kommen nur auf den anderen Geräten an
+  if (features.calls) calls?.setupSession(acct)
   watchAccount(acct)
   acct.on('changed', emitAccounts)
   acct.on('record-updated', () => {
@@ -266,14 +310,136 @@ function addAccountService(rec: AccountRecord, autoShowLogin: boolean, start = t
   acct.on('presence', (p) => broadcast('presence', { accountId: rec.id, presence: p }))
   acct.on('typing', (t) => broadcast('typing', { accountId: rec.id, ...t }))
   acct.on('activity-updated', () => broadcast('activity-updated', { accountId: rec.id }))
-  acct.on('notify', (n) => showNotification(n))
-  acct.on('meeting-started', (m) => notifyMeetingStarted(m))
-  // Kalender für Terminerinnerungen gleich holen, sobald das Konto verbunden ist, nicht erst beim nächsten Abruf
-  acct.on('changed', () => {
-    if (acct.engine.status === 'ready' && !reminderFetched.has(acct.id)) void fetchReminders(acct)
-  })
+  if (features.notifications) {
+    acct.on('notify', (n) => showNotification(n))
+    acct.on('meeting-started', (m) => notifyMeetingStarted(m))
+    // Kalender für Terminerinnerungen gleich holen, sobald das Konto verbunden ist, nicht erst beim nächsten Abruf
+    acct.on('changed', () => {
+      if (acct.engine.status === 'ready' && !reminderFetched.has(acct.id)) void fetchReminders(acct)
+    })
+  }
   if (start) acct.start()
   return acct
+}
+
+// Konten entfernen, in den Einstellungen oder auf einem anderen Gerät (Plenum-Konto). Nimmt sie sofort aus
+// den Listen und der gespeicherten Liste, aufgeräumt wird danach. Gastmandanten melden sich über ihr
+// Hauptkonto an und gehen mit ihm. Ein gleichzeitiges addTenant findet das Konto dann nicht mehr.
+async function removeAccounts(ids: string[]): Promise<void> {
+  const icl = ids.flatMap((id) => icloud.get(id) ?? [])
+  for (const ic of icl) icloud.delete(ic.id)
+  const gone: AccountService[] = []
+  for (const id of ids) {
+    const a = accounts.get(id)
+    if (!a) continue
+    for (const acct of [a, ...[...accounts.values()].filter((c) => c.record.parentId === id)]) if (!gone.includes(acct)) gone.push(acct)
+  }
+  for (const acct of gone) {
+    accounts.delete(acct.id)
+    reminders.drop(acct.id)
+    reminderFetched.delete(acct.id)
+  }
+  if (icl.length) saveICloudRecords()
+  if (gone.length) saveRecords()
+  for (const ic of icl) await ic.stop()
+  if (icl.length) emitICloud()
+  // Vom Abgleich gesetzten Status zurücknehmen, solange die Konten noch angemeldet sind
+  await Promise.all(gone.map((acct) => presenceSync?.drop(acct.id, () => acct.setMyPresence('Reset'))))
+  for (const acct of gone) {
+    await calls.removeAccount(acct.id)
+    await acct.stop()
+    await acct.engine.clearData().catch(() => undefined)
+  }
+  if (gone.length) emitAccounts()
+}
+
+// Konten, die ein anderes Gerät ins Plenum-Konto gebracht hat. Microsoft-Konten warten auf die Anmeldung
+// (die Adresse ist schon eingetragen), iCloud-Konten auf das app-spezifische Passwort.
+function addSyncedAccounts(list: { key: string; data: SyncedAccountData }[]): void {
+  const mainByKey = new Map<string, string>()
+  for (const a of accounts.values()) if (!a.record.parentId && a.record.upn) mainByKey.set(`ms:${a.record.upn.trim().toLowerCase()}`, a.id)
+  let ms = false
+  let ic = false
+  for (const { key, data } of list) {
+    if (data.kind === 'icloud') {
+      // Ohne Schlüsselbund lässt sich auch das Passwort später nicht speichern
+      if (!canStorePasswords()) continue
+      if ([...icloud.values()].some((a) => a.record.appleId.toLowerCase() === data.appleId.toLowerCase())) continue
+      const rec: ICloudRecord = { id: randomUUID().slice(0, 8), appleId: data.appleId, displayName: data.displayName, address: data.address, mailUser: data.mailUser, createdAt: Date.now() }
+      const acct = new ICloudAccount(rec, '', icloudServers())
+      addICloudService(acct)
+      acct.start()
+      ic = true
+      continue
+    }
+    const parentId = data.parentKey ? mainByKey.get(data.parentKey) : undefined
+    if (data.parentKey && !parentId) continue
+    if (!data.parentKey && mainByKey.has(key)) continue
+    const rec: AccountRecord = {
+      id: randomUUID().slice(0, 8),
+      upn: data.upn,
+      tenantId: data.tenantId,
+      homeTenantId: data.parentKey ? undefined : data.homeTenantId,
+      tenantName: data.tenantName,
+      displayName: data.displayName,
+      mri: data.parentKey ? undefined : data.mri,
+      parentId,
+      createdAt: Date.now()
+    }
+    addAccountService(rec, false)
+    if (!data.parentKey) mainByKey.set(key, rec.id)
+    ms = true
+  }
+  if (ms) {
+    markDuplicates()
+    saveRecords()
+    emitAccounts()
+  }
+  if (ic) {
+    saveICloudRecords()
+    emitICloud()
+  }
+}
+
+// ---------- Plenum-Konto (siehe sync/plenum-sync.ts) ----------
+
+function startPlenum(): void {
+  plenum = new PlenumSync({
+    dir: app.getPath('userData'),
+    server: serverEndpoints(process.env, app.isPackaged),
+    host: {
+      microsoftRecords: () => [...accounts.values()].map((a) => a.record),
+      icloudRecords: () => [...icloud.values()].map((a) => a.record),
+      settings: () => settings,
+      addAccounts: (list) => addSyncedAccounts(list),
+      removeAccounts: (ids) => void removeAccounts(ids),
+      patchSettings: (patch) => void applySettings(patch)
+    },
+    secrets: { available: canStoreSecrets, encrypt: encryptSecret, decrypt: decryptSecret },
+    device: { name: hostname(), platform: process.platform, appVersion: app.getVersion() },
+    emit: (state) => {
+      broadcast('plenum-account', state)
+      remote?.refresh()
+    },
+    log,
+    connection: (conn) => {
+      plenumConnection = conn
+      remote?.attach(conn)
+    },
+    beforeSignOut: async () => {
+      await remote?.signedOut()
+    }
+  })
+  plenum.start()
+}
+
+function plenumState(): PlenumAccountState {
+  return plenum?.current ?? { status: 'unavailable' }
+}
+
+function requirePlenum(): PlenumSync {
+  if (!plenum) throw new Error(t('Kein Plenum-Server eingerichtet.'))
+  return plenum
 }
 
 // ---------- Terminerinnerungen (siehe event-reminders.ts) ----------
@@ -324,7 +490,7 @@ function setupPresenceSync(): void {
 // settingsProps() geht mit app_started raus, syncSettingsProps() danach nur bei Änderung.
 let sentSettingsProps = ''
 function settingsProps(): ReturnType<typeof settingsSnapshot> {
-  const props = settingsSnapshot(settings, { mainAccountIds: reminderAccounts().map((a) => a.id), mcpEnabled: !!mcp?.info().enabled })
+  const props = settingsSnapshot(settings, { mainAccountIds: reminderAccounts().map((a) => a.id), mcpEnabled: !!mcp?.info().enabled, mcpRemoteEnabled: !!remote?.info().enabled })
   sentSettingsProps = JSON.stringify(props)
   return props
 }
@@ -336,7 +502,8 @@ function syncSettingsProps(): void {
 }
 
 async function fetchReminders(acct: AccountService): Promise<void> {
-  if (acct.record.parentId || acct.isDuplicate) return
+  // Servermodus: keine Mitteilungen, also auch keine Erinnerungen, auch nicht nach Plenum Sync
+  if (!features.notifications || acct.record.parentId || acct.isDuplicate) return
   if (eventReminderFor(settings, acct.id) === false) {
     reminders.drop(acct.id)
     return
@@ -577,6 +744,73 @@ function get(id: string): AccountService {
 }
 
 // ---------- IPC-API ----------
+// Neues Microsoft-Konto: Anmeldefenster öffnet gleich (im Headless-Client über „plenum login“). upn: Adresse, die
+// Microsoft im Anmeldefenster schon einträgt.
+function addAccount(upn?: string): string {
+  const rec: AccountRecord = { id: randomUUID().slice(0, 8), upn, createdAt: Date.now() }
+  const acct = addAccountService(rec, true)
+  saveRecords()
+  acct.showLogin()
+  emitAccounts()
+  return rec.id
+}
+
+function addTenant(id: string, tenantId: string, tenantName?: string): string {
+  const parent = get(id)
+  if (parent.record.parentId) throw new Error(t('Mandanten gehören zum Hauptkonto'))
+  const own = () => tenantId.toLowerCase() === (parent.record.homeTenantId ?? parent.record.tenantId)?.toLowerCase()
+  if (own()) throw new Error(t('Das ist der eigene Mandant des Kontos'))
+  const existing = [...accounts.values()].find((a) => a.record.parentId === id && a.record.tenantId === tenantId)
+  if (existing) return existing.id
+  const rec: AccountRecord = {
+    id: randomUUID().slice(0, 8),
+    parentId: id,
+    tenantId,
+    tenantName,
+    displayName: parent.record.displayName,
+    upn: parent.record.upn,
+    createdAt: Date.now()
+  }
+  // Der Gastmandant meldet sich still über die Sitzung des Hauptkontos an (OwnTokens, guest)
+  log.info('Gastmandant angelegt')
+  analytics.track('tenant_added', {}, { active: true })
+  addAccountService(rec, true)
+  markDuplicates()
+  saveRecords()
+  emitAccounts()
+  return rec.id
+}
+
+// iCloud-Konto mit app-spezifischem Passwort hinzufügen oder ein neues Passwort für ein vorhandenes setzen
+async function setICloudAccount(appleIdRaw: string, passwordRaw: string): Promise<string> {
+  const appleId = appleIdRaw.trim()
+  // App-spezifische Passwörter zeigt Apple als xxxx-xxxx-xxxx-xxxx, Leerzeichen beim Kopieren fallen weg
+  const password = passwordRaw.replace(/\s+/g, '')
+  if (!appleId || !password) throw new Error(t('Apple-ID und Passwort fehlen'))
+  if (!canStorePasswords()) throw new Error(t('Die App kann das Passwort auf diesem Gerät nicht verschlüsselt speichern.'))
+  const existing = [...icloud.values()].find((a) => a.record.appleId.toLowerCase() === appleId.toLowerCase())
+  const rec: ICloudRecord = existing ? { ...existing.record } : { id: randomUUID().slice(0, 8), appleId, createdAt: Date.now() }
+  const acct = new ICloudAccount(rec, password, icloudServers())
+  try {
+    await acct.verify()
+  } catch (e) {
+    await acct.stop()
+    log.warn('iCloud-Anmeldung abgelehnt', (e as Error).name)
+    const auth = e instanceof Error && (e.name === 'AuthError' || (e as { authenticationFailed?: boolean }).authenticationFailed)
+    throw new Error(auth ? t('iCloud hat die Anmeldung abgelehnt. Prüfe die Apple-ID und nimm ein app-spezifisches Passwort, nicht das Passwort der Apple-ID.') : t('iCloud nicht erreichbar.'))
+  }
+  if (existing) {
+    icloud.delete(existing.id)
+    await existing.stop()
+  }
+  addICloudService(acct)
+  acct.start()
+  saveICloudRecords()
+  emitICloud()
+  analytics.track('icloud_account_added', { replaced: !!existing }, { active: true })
+  return rec.id
+}
+
 type Handler<K extends keyof ApiMethods> = (
   ...args: Parameters<ApiMethods[K]>
 ) => ReturnType<ApiMethods[K]> | Promise<ReturnType<ApiMethods[K]>>
@@ -584,99 +818,18 @@ type Handler<K extends keyof ApiMethods> = (
 function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMethods]: Handler<K> } {
   return {
     listAccounts: () => accountList(),
-    addAccount: () => {
-      const rec: AccountRecord = { id: randomUUID().slice(0, 8), createdAt: Date.now() }
-      const acct = addAccountService(rec, true)
-      saveRecords()
-      acct.showLogin()
-      emitAccounts()
-      return rec.id
-    },
-    removeAccount: async (id) => {
-      const ic = icloud.get(id)
-      if (ic) {
-        icloud.delete(id)
-        await ic.stop()
-        saveICloudRecords()
-        emitICloud()
-        return
-      }
-      const a = accounts.get(id)
-      if (!a) return
-      // Gastmandanten melden sich über das Konto an und gehen mit ihm. Erst aus der Liste nehmen,
-      // dann aufräumen: Ein gleichzeitiges addTenant findet das Konto dann nicht mehr.
-      const gone = [a, ...[...accounts.values()].filter((c) => c.record.parentId === id)]
-      for (const acct of gone) {
-        accounts.delete(acct.id)
-        reminders.drop(acct.id)
-        reminderFetched.delete(acct.id)
-      }
-      // Vom Abgleich gesetzten Status zurücknehmen, solange die Konten noch angemeldet sind
-      await Promise.all(gone.map((acct) => presenceSync?.drop(acct.id, () => acct.setMyPresence('Reset'))))
-      for (const acct of gone) {
-        await calls.removeAccount(acct.id)
-        await acct.stop()
-        await acct.engine.clearData().catch(() => undefined)
-      }
-      saveRecords()
-      emitAccounts()
-    },
+    addAccount: () => addAccount(),
+    removeAccount: (id) => removeAccounts([id]),
+    getPlenumAccount: () => plenumState(),
+    requestPlenumCode: (email) => requirePlenum().requestCode(email),
+    verifyPlenumCode: (email, code) => requirePlenum().verifyCode(email, code),
+    cancelPlenumCode: () => plenum?.cancelCode(),
+    signOutPlenum: () => requirePlenum().signOut(),
     listTenants: (id) => get(id).listTenants(),
-    addTenant: async (id, tenantId, tenantName) => {
-      const parent = get(id)
-      if (parent.record.parentId) throw new Error(t('Mandanten gehören zum Hauptkonto'))
-      const own = () => tenantId.toLowerCase() === (parent.record.homeTenantId ?? parent.record.tenantId)?.toLowerCase()
-      if (own()) throw new Error(t('Das ist der eigene Mandant des Kontos'))
-      const existing = [...accounts.values()].find((a) => a.record.parentId === id && a.record.tenantId === tenantId)
-      if (existing) return existing.id
-      const rec: AccountRecord = {
-        id: randomUUID().slice(0, 8),
-        parentId: id,
-        tenantId,
-        tenantName,
-        displayName: parent.record.displayName,
-        upn: parent.record.upn,
-        createdAt: Date.now()
-      }
-      // Der Gastmandant meldet sich still über die Sitzung des Hauptkontos an (OwnTokens, guest)
-      log.info('Gastmandant angelegt')
-      analytics.track('tenant_added', {}, { active: true })
-      addAccountService(rec, true)
-      markDuplicates()
-      saveRecords()
-      emitAccounts()
-      return rec.id
-    },
+    addTenant: (id, tenantId, tenantName) => addTenant(id, tenantId, tenantName),
     showLogin: (id) => get(id).showLogin(),
     listICloudAccounts: () => icloudList(),
-    addICloudAccount: async (appleIdRaw, passwordRaw) => {
-      const appleId = appleIdRaw.trim()
-      // App-spezifische Passwörter zeigt Apple als xxxx-xxxx-xxxx-xxxx, Leerzeichen beim Kopieren fallen weg
-      const password = passwordRaw.replace(/\s+/g, '')
-      if (!appleId || !password) throw new Error(t('Apple-ID und Passwort fehlen'))
-      if (!canStorePasswords()) throw new Error(t('Die App kann das Passwort auf diesem Gerät nicht verschlüsselt speichern.'))
-      const existing = [...icloud.values()].find((a) => a.record.appleId.toLowerCase() === appleId.toLowerCase())
-      const rec: ICloudRecord = existing ? { ...existing.record } : { id: randomUUID().slice(0, 8), appleId, createdAt: Date.now() }
-      const acct = new ICloudAccount(rec, password, icloudServers())
-      try {
-        await acct.verify()
-      } catch (e) {
-        await acct.stop()
-        log.warn('iCloud-Anmeldung abgelehnt', (e as Error).name)
-        const auth = e instanceof Error && (e.name === 'AuthError' || (e as { authenticationFailed?: boolean }).authenticationFailed)
-        throw new Error(auth ? t('iCloud hat die Anmeldung abgelehnt. Prüfe die Apple-ID und nimm ein app-spezifisches Passwort, nicht das Passwort der Apple-ID.') : t('iCloud nicht erreichbar.'))
-      }
-      if (existing) {
-        icloud.delete(existing.id)
-        await existing.stop()
-      }
-      addICloudService(acct)
-      acct.start()
-      saveICloudRecords()
-      emitICloud()
-      analytics.track('icloud_account_added', { replaced: !!existing }, { active: true })
-      return rec.id
-    },
+    addICloudAccount: (appleId, password) => setICloudAccount(appleId, password),
     reloadAccount: (id) => (icloud.has(id) ? icloud.get(id)?.reconnect() : get(id).reconnect()),
     getDebugInfo: (id): DebugInfo => {
       const a = get(id)
@@ -900,6 +1053,10 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
       return info
     },
     resetMcpToken: () => mcp.resetToken(),
+    getMcpRemote: () => remote?.info() ?? null,
+    setMcpRemoteEnabled: (on) => (on ? requireRemote().enable() : requireRemote().disable()),
+    rotateMcpRemote: () => requireRemote().rotate(),
+    watchMcpRemoteDevices: (on) => remote?.watchDevices(on),
     getAgentStatus: (refresh) => agent.getStatus(refresh),
     agentSignIn: (method) => agent.startSignIn(method),
     agentSignInCode: (code) => agent.signInCode(code),
@@ -972,8 +1129,8 @@ function mcpObserver(name: string): McpObserver {
   }
 }
 
-function mcpProtocol(name: string, tools: ToolDef[], observer?: McpObserver): McpProtocol {
-  return new McpProtocol({ name, title: appName, version: app.getVersion(), instructions: SERVER_INSTRUCTIONS }, tools, (tool, err) => {
+function mcpProtocol(name: string, tools: ToolDef[], observer?: McpObserver, instructions = SERVER_INSTRUCTIONS): McpProtocol {
+  return new McpProtocol({ name, title: appName, version: app.getVersion(), instructions }, tools, (tool, err) => {
     log.warn(`[mcp] ${tool} fehlgeschlagen`, err.message)
     // Wie bei den Aufrufen der Oberfläche: HTTP-Fehler der Dienste und Netzwerkabbrüche sind keine Fehler der App
     if (!isAppError(err)) return
@@ -992,29 +1149,165 @@ function mcpProtocol(name: string, tools: ToolDef[], observer?: McpObserver): Mc
 // Stable und Nightly teilen sich Daten und Port, Dev hat beides getrennt und läuft daneben.
 function startMcp(): void {
   const name = variant === 'dev' ? 'plenum-dev' : 'plenum'
+  // Mail-Entwürfe wie beim Agenten in der App. Anhänge nur aus Plenums Ablage, andere Dateien kopiert das
+  // Programm erst dorthin, dann gelten seine eigenen Rechte.
+  // Der Entwurf öffnet sich im Fenster, ohne Fenster (Servermodus) gibt es das Werkzeug nicht
+  const tools = plenumTools('mcp_tool_called', (deps) =>
+    features.ui
+      ? [
+          draftMailTool(
+            { accounts: deps.accounts, act: openDraft, primary: primaryId, fileRoots: () => [mcpFilesDir()] },
+            { files: `saved_to aus read_mail_attachment oder read_file. Andere lokale Dateien erst in den Ordner ${mcpFilesDir()} kopieren (anlegen, falls er fehlt).` }
+          )
+        ]
+      : []
+  )
   mcp = new McpServer({
     file: join(app.getPath('userData'), 'mcp.json'),
     defaultPort: variant === 'dev' ? 47312 : 47311,
     name,
-    // Mail-Entwürfe wie beim Agenten in der App. Anhänge nur aus Plenums Ablage, andere Dateien kopiert das
-    // Programm erst dorthin, dann gelten seine eigenen Rechte.
-    protocol: mcpProtocol(
-      name,
-      plenumTools('mcp_tool_called', (deps) => [
-        draftMailTool(
-          { accounts: deps.accounts, act: openDraft, primary: primaryId, fileRoots: () => [mcpFilesDir()] },
-          { files: `saved_to aus read_mail_attachment oder read_file. Andere lokale Dateien erst in den Ordner ${mcpFilesDir()} kopieren (anlegen, falls er fehlt).` }
-        )
-      ]),
-      mcpObserver(name)
-    ),
+    protocol: mcpProtocol(name, tools, mcpObserver(name)),
     onChange: (info) => broadcast('mcp', info),
-    log: (level, msg) => log[level](msg)
+    log: (level, msg) => log[level](msg),
+    page: serverMode ? { prefix: SERVER_PAGE_PREFIX, handle: (req, res, rest) => handleServerPage(req, res, rest, serverPageDeps) } : undefined,
+    // Servermodus: Der MCP-Server ist der Zweck, also immer an
+    alwaysOn: serverMode
   })
-  void mcp.start()
+  startRemoteMcp(name, tools)
   void pruneMcpFiles().then((gone) => {
     if (gone.length) log.info(`[mcp] ${gone.length} alte Abrufe aus ${mcpFilesDir()} gelöscht`)
   })
+  void mcp.start().then(async () => {
+    if (!serverMode) return
+    try {
+      if (!quitting) cliSocket = await listenCliSocket(app.getPath('userData'), (req, res, rest) => handleServerPage(req, res, rest, terminalDeps))
+    } catch (e) {
+      console.error(`Plenum: ${t('Der Befehl „plenum“ erreicht den Server nicht: {error}', { error: (e as Error).message })}`)
+    }
+    const info = mcp.info()
+    if (!info.running || !info.url) return console.error(`Plenum: ${t('Der MCP-Server läuft nicht.')} ${info.error ?? ''}`)
+    // Die Adressen tragen den Schlüssel: nur im Terminal zeigen, nicht im Protokoll eines Dienstes
+    if (!process.stdout.isTTY) return console.log(`Plenum: ${t('MCP-Server auf Port {port}, Schlüssel in {file}', { port: new URL(info.url).port, file: join(app.getPath('userData'), 'mcp.json') })}`)
+    console.log(`Plenum: ${t('MCP-Server: {url}', { url: info.url })}`)
+    console.log(`Plenum: ${t('Konten und Anmeldung: {url}', { url: `${info.url.replace(/\/mcp\//, `/${SERVER_PAGE_PREFIX}/`)}/` })}`)
+  })
+}
+
+// Konten, die die Seite des Servermodus in diesem Lauf angelegt hat (abandonSignIn)
+const serverAdded = new Set<string>()
+
+// Seite des Servermodus: Konten, Gastmandanten und das Anmeldefenster ohne Bildschirm
+const serverPageDeps: ServerPageDeps = {
+  accounts: () =>
+    [...accounts.values()].map((a) => {
+      const info = a.info()
+      const win = a.signInWindow
+      return {
+        id: info.id,
+        label: info.label,
+        address: a.record.upn,
+        parentId: info.parentId,
+        tenantId: info.tenantId,
+        status: info.status,
+        statusDetail: info.statusDetail,
+        screen: win ? { seq: screenSeq(win) ?? 0 } : undefined,
+        signingIn: a.signingIn || undefined
+      }
+    }),
+  addAccount: (address) => {
+    const id = addAccount(address)
+    serverAdded.add(id)
+    return id
+  },
+  signIn: (id) => get(id).showLogin(),
+  cancelSignIn: (id) => get(id).cancelSignIn(),
+  removeAccount: (id) => removeAccounts([id]),
+  // Nur ein Konto, das dieser Lauf über die Seite angelegt hat: Nach einem Neustart weiß Plenum nicht mehr, ob
+  // Microsoft es schon angemeldet hat. Dann bleibt es, sonst ginge eine fertige Anmeldung verloren.
+  abandonSignIn: async (id) => {
+    const a = get(id)
+    a.cancelSignIn()
+    if (!serverAdded.has(id)) return 'unknown'
+    if (a.signingIn || a.signedIn || a.info().status === 'ready') return 'signed-in'
+    serverAdded.delete(id)
+    await removeAccounts([id])
+    return 'removed'
+  },
+  tenants: (id) => get(id).listTenants(),
+  addTenant,
+  frame: (id) => {
+    const win = accounts.get(id)?.signInWindow
+    return win ? screenFrame(win) : undefined
+  },
+  input: (id, ev) => {
+    const win = accounts.get(id)?.signInWindow
+    if (win) sendScreenInput(win, ev)
+  },
+  form: (id) => {
+    const win = accounts.get(id)?.signInWindow
+    return win ? readSignInForm(win) : undefined
+  },
+  fill: (id, submit) => {
+    const win = accounts.get(id)?.signInWindow
+    return win ? fillSignInForm(win, submit) : 'gone'
+  },
+  mcp: () => mcp.info()
+}
+
+// Socket des Befehls „plenum“: dieselben Routen, dazu Plenum Sync und iCloud-Konten
+const terminalDeps: ServerPageDeps = {
+  ...serverPageDeps,
+  terminal: {
+    sync: () => ({ ...plenumState(), storage: secretStorage() }),
+    requestCode: (email) => requirePlenum().requestCode(email),
+    verifyCode: (email, code) => requirePlenum().verifyCode(email, code),
+    cancelCode: () => plenum?.cancelCode(),
+    signOutSync: () => requirePlenum().signOut(),
+    icloud: () =>
+      [...icloud.values()].map((a) => {
+        const info = a.info()
+        return { id: info.id, appleId: a.record.appleId, label: info.label, status: info.status, statusDetail: info.statusDetail, needsPassword: info.needsPassword }
+      }),
+    setICloud: setICloudAccount,
+    mcpRemote: () => remote?.info() ?? null,
+    setMcpRemote: (on) => (on ? requireRemote().enable() : requireRemote().disable()),
+    rotateMcpRemote: () => requireRemote().rotate()
+  }
+}
+
+function requireRemote(): RemoteMcp {
+  if (!remote) throw new Error(t('MCP von überall ist nicht verfügbar.'))
+  return remote
+}
+
+// MCP von überall: dieselben Werkzeuge, Aufrufe kommen über den Plenum-Server statt über den Port.
+// Das Geheimnis der Adresse liegt in mcp-remote.json, nur auf dem Gerät, das es erzeugt hat: verschlüsselt mit
+// dem Schlüsselbund, im Headless-Client ohne Schlüsselbund im Klartext mit 0600 (secrets.ts).
+function startRemoteMcp(name: string, tools: ToolDef[]): void {
+  const instructions = `${SERVER_INSTRUCTIONS} Diese Verbindung läuft über den Plenum-Server zu Plenum auf einem Gerät des Nutzers. Pfade wie saved_to liegen auf jenem Gerät, nicht bei dir.`
+  remote = new RemoteMcp({
+    siteUrl: serverEndpoints(process.env, app.isPackaged)?.siteUrl ?? null,
+    protocol: mcpProtocol(name, tools, mcpObserver(name), instructions),
+    headless: serverMode,
+    answers: () => settings.mcpRemoteAnswers !== false,
+    signedIn: () => !!plenum?.signedIn,
+    loadSecret: () => {
+      const stored = store.loadMcpRemote()
+      if (!stored?.secret || !canStoreSecrets()) return undefined
+      return { userId: stored.userId, secret: decryptSecret(stored.secret), previous: stored.previous ? decryptSecret(stored.previous) : undefined }
+    },
+    saveSecret: (entry: StoredRemoteSecret | undefined) => {
+      if (!entry) return store.saveMcpRemote(undefined)
+      if (!canStoreSecrets()) throw new Error(t('Die App kann die Adresse auf diesem Gerät nicht verschlüsselt speichern.'))
+      store.saveMcpRemote({ userId: entry.userId, secret: encryptSecret(entry.secret), previous: entry.previous ? encryptSecret(entry.previous) : undefined })
+    },
+    emit: (info) => {
+      broadcast('mcp-remote', info)
+      syncSettingsProps()
+    },
+    log
+  })
+  remote.attach(plenumConnection)
 }
 
 // Entwürfe und Öffnen in der App, für den Agenten und den MCP-Server. Ist die Oberfläche freigegeben, baut
@@ -1075,6 +1368,7 @@ function applySettings(patch: Partial<AppSettings>): AppSettings {
     void presenceSync.tick()
   }
   if ('agentPermissionMode' in patch) agent?.applyPermissionMode()
+  if ('mcpRemoteAnswers' in patch) remote?.refresh()
   // Experiment aus: laufende Chats und eine offene Anmeldung beenden
   if (patch.agentLab === false) agent?.shutdown()
   if ('callNotesLab' in patch && !!prev.callNotesLab !== !!settings.callNotesLab) {
@@ -1089,6 +1383,7 @@ function applySettings(patch: Partial<AppSettings>): AppSettings {
   }
   broadcast('settings', settings)
   pushPrefs()
+  plenum?.localChanged()
   return settings
 }
 
@@ -1132,7 +1427,8 @@ function applyLocale(): void {
   if (next === getLocale()) return
   setLocale(next)
   log.info(`Sprache: ${next}`)
-  buildMenu()
+  // Ohne Fenster gibt es kein Menü (Servermodus)
+  if (features.ui) buildMenu()
   updater.localeChanged()
   broadcast('locale', next)
   for (const a of accounts.values()) a.localeChanged()
@@ -1293,8 +1589,12 @@ if (!isMac) {
   })
 }
 
-app.on('second-instance', () => showMain())
-app.on('activate', () => showMain())
+app.on('second-instance', () => {
+  if (features.ui) showMain()
+})
+app.on('activate', () => {
+  if (features.ui) showMain()
+})
 app.on('browser-window-focus', (_e, win) => trackFocus(win, isUiContents))
 // Signaturen mit Apple Intelligence (native/mail-signatures.swift), gebaut von scripts/native.mjs
 const signatureModel = new SignatureModel(
@@ -1327,6 +1627,10 @@ app.on('before-quit', () => {
   const stopAccounts = released.then(() => Promise.all([...accounts.values()].map((a) => a.stop())))
   shutdownWork = Promise.all([calls?.stopAll(), callNotes?.stopAll(), stopAccounts, ...[...icloud.values()].map((a) => a.stop())]).then(() => undefined)
   void mcp?.stop()
+  // Erst dem Server sagen, dass hier niemand mehr antwortet, dann die Verbindung schließen
+  const remoteStopped = Promise.race([remote?.stop(), new Promise((r) => setTimeout(r, 1_500))]).then(() => plenum?.stop())
+  shutdownWork = Promise.all([shutdownWork, remoteStopped]).then(() => undefined)
+  cliSocket?.close()
   agent?.shutdown()
   signatureModel.stop()
   notesHelper.close()
@@ -1353,11 +1657,25 @@ app.on('window-all-closed', () => {
 })
 
 void app.whenReady().then(() => {
+  // Headless-Client: Datenordner nur für den Benutzer. Ohne Schlüsselbund liegen dort Geheimnisse im Klartext
+  // (secrets.ts), Electron legt ihn sonst mit den Rechten der umask an.
+  if (serverMode && process.platform !== 'win32') {
+    try {
+      chmodSync(app.getPath('userData'), 0o700)
+    } catch (e) {
+      log.warn(`Datenordner: Rechte nicht gesetzt (${(e as Error).message})`)
+    }
+  }
   settings = store.loadSettings()
   setLocale(resolveLocale(settings.language, app.getPreferredSystemLanguages()))
   setTimeFormat(settings.timeFormat)
   if (migration === 'legacy-running' && legacyDataDir) {
     const legacyName = basename(legacyDataDir)
+    if (serverMode) {
+      console.error(`Plenum: „${legacyName}“ läuft noch. Erst beenden, dann Plenum neu starten.`)
+      app.quit()
+      return
+    }
     dialog.showMessageBoxSync({
       type: 'warning',
       message: t('Bitte beende zuerst „{name}“', { name: legacyName }),
@@ -1373,8 +1691,9 @@ void app.whenReady().then(() => {
   // Dev läuft als Electron.app aus node_modules und hätte sonst deren Icon. Erzeugt von `pnpm run icons`,
   // PR-Builds bringen das Dev-Icon im Bundle mit.
   if (variant === 'dev' && !app.isPackaged) app.dock?.setIcon(join(app.getAppPath(), 'build/icon-dev.png'))
-  refreshNotificationIcon()
-  if (!isMac) tray.start()
+  // Startet unter macOS Notification Center neu, im Headless-Client gibt es keine Mitteilungen
+  if (features.notifications) refreshNotificationIcon()
+  if (!isMac && features.ui) tray.start()
   nativeTheme.themeSource = settings.theme
   analytics.setEnabled(settings.usageData !== false)
   const launch = analytics.init({ variant, dynamic: () => ({ account_count: accounts.size }) })
@@ -1389,7 +1708,9 @@ void app.whenReady().then(() => {
     () => app.quit()
   )
   lastUpdate = updater.state
-  buildMenu()
+  // Ohne Oberfläche auch ohne Electrons Standardmenü und dessen Tastenkürzel
+  if (features.ui) buildMenu()
+  else Menu.setApplicationMenu(null)
   setupIpc()
   // Beginnt ein Anruf, verschwindet die Erinnerung an diese Besprechung gleich, nicht erst im nächsten Takt
   calls = new CallManager((event, payload) => {
@@ -1418,9 +1739,10 @@ void app.whenReady().then(() => {
   // Aufgehobenen Ton löschen, sobald seine Zeit um ist
   setInterval(() => callNotes?.expire(), 60 * 60_000)
   sounds = new TeamsSounds({ dir: join(app.getPath('userData'), 'sounds'), fetch: (url) => net.fetch(url), log: (text) => log.info(text) })
-  setTimeout(() => void sounds.warm(), 20_000)
+  if (features.calls) setTimeout(() => void sounds.warm(), 20_000)
   pushPrefs()
-  handleMediaProtocol((id) => accounts.get(id), (id) => icloud.get(id))
+  // Bilder und Vorschauen nur für die Oberfläche. Electron startet dafür einen eigenen Renderer-Prozess.
+  if (features.ui) handleMediaProtocol((id) => accounts.get(id), (id) => icloud.get(id))
 
   const records = store.loadAccounts()
   // Das Anmeldefenster öffnet beim Start nur für das Hauptkonto von selbst
@@ -1434,11 +1756,14 @@ void app.whenReady().then(() => {
     addICloudService(acct)
     acct.start()
   }
+  startPlenum()
   startMcp()
-  startAgent()
-  showMain()
-  setInterval(fetchAllReminders, REMINDER_FETCH_INTERVAL)
-  setInterval(remindEvents, REMINDER_TICK)
+  if (features.agent) startAgent()
+  if (features.ui) showMain()
+  if (features.notifications) {
+    setInterval(fetchAllReminders, REMINDER_FETCH_INTERVAL)
+    setInterval(remindEvents, REMINDER_TICK)
+  }
 
   if (launch.updatedFrom) analytics.track('app_updated', { from_version: launch.updatedFrom })
   analytics.track(
@@ -1446,22 +1771,26 @@ void app.whenReady().then(() => {
     { launch_ms: Math.round(process.uptime() * 1000), first_launch: launch.firstLaunch, updated_from: launch.updatedFrom, notifications: settings.notifications, language: getLocale(), language_setting: settings.language ?? 'system' },
     {
       active: true,
-      set: { app_version: app.getVersion(), app_channel: variant, os_version: process.getSystemVersion(), arch: process.arch, account_count: accounts.size, ...settingsProps() },
+      set: { app_version: app.getVersion(), app_channel: variant, os_version: process.getSystemVersion(), arch: process.arch, account_count: accounts.size, plenum_account: plenum?.signedIn ?? false, ...settingsProps() },
       setOnce: { first_version: app.getVersion() }
     }
   )
 
-  // Präsenz: Aktivität melden, damit sie nicht auf „Abwesend“ fällt, solange man am Rechner ist
-  const reportActivity = (): void => {
-    const idle = powerMonitor.getSystemIdleTime()
-    const locked = powerMonitor.getSystemIdleState(1) === 'locked'
-    for (const a of accounts.values()) a.reportActivity(idle, locked)
+  // Präsenz: Aktivität melden, damit sie nicht auf „Abwesend“ fällt, solange man am Rechner ist.
+  // Der Servermodus legt gar keinen Präsenz-Endpunkt an, Teams bildet den Status aus den anderen Geräten.
+  if (features.presence) {
+    const reportActivity = (): void => {
+      const idle = powerMonitor.getSystemIdleTime()
+      const locked = powerMonitor.getSystemIdleState(1) === 'locked'
+      for (const a of accounts.values()) a.reportActivity(idle, locked)
+    }
+    setInterval(reportActivity, 30_000)
+    setTimeout(reportActivity, 5_000)
+    powerMonitor.on('lock-screen', reportActivity)
+    powerMonitor.on('unlock-screen', reportActivity)
+    // Status zwischen den Konten abgleichen setzt den Status in Teams, im Servermodus nie
+    setupPresenceSync()
   }
-  setInterval(reportActivity, 30_000)
-  setupPresenceSync()
-  setTimeout(reportActivity, 5_000)
-  powerMonitor.on('lock-screen', reportActivity)
-  powerMonitor.on('unlock-screen', reportActivity)
   powerMonitor.on('suspend', () => {
     calls?.suspend()
     for (const a of accounts.values()) a.suspend()
@@ -1470,11 +1799,11 @@ void app.whenReady().then(() => {
     calls?.resume()
     for (const a of accounts.values()) a.resume()
     // Termine können sich im Ruhezustand geändert haben
-    fetchAllReminders()
+    if (features.notifications) fetchAllReminders()
   })
   startResourceMonitor({ accounts: () => accounts.values(), calls: () => calls, uiWindows })
   setTimeout(pushPrefs, 5000)
-  updater.start()
+  if (features.updates) updater.start()
 })
 
 export { accounts, calls }

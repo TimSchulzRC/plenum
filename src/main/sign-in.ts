@@ -4,6 +4,7 @@
 import { BrowserWindow, shell, type Session, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { redactAuthUrl, sameRedirect } from './engine/silent-auth'
+import { watchScreen } from './remote-screen'
 
 export interface SignInWindowOptions {
   session: Session
@@ -13,6 +14,8 @@ export interface SignInWindowOptions {
   log: (line: string) => void
   // Weiterleitung an die Redirect-URI (mit Code oder Fehler). Das Fenster schließt danach.
   onRedirect: (location: string) => void
+  // Servermodus: ohne Bildschirm rendern, Bild und Eingaben über die Seite des Servers (remote-screen.ts)
+  offscreen?: boolean
 }
 
 export function openSignInWindow(o: SignInWindowOptions): BrowserWindow {
@@ -21,7 +24,9 @@ export function openSignInWindow(o: SignInWindowOptions): BrowserWindow {
     height: 700,
     title: o.title,
     backgroundColor: '#ffffff',
+    show: !o.offscreen,
     webPreferences: {
+      offscreen: !!o.offscreen,
       session: o.session,
       preload: join(__dirname, '../preload/sign-in.js'),
       contextIsolation: true,
@@ -31,6 +36,7 @@ export function openSignInWindow(o: SignInWindowOptions): BrowserWindow {
     }
   })
   const wc = win.webContents
+  if (o.offscreen) watchScreen(win)
   let done = false
   const redirected = (url: string, c: WebContents): boolean => {
     if (!sameRedirect(url, o.redirectUri)) return false
@@ -69,6 +75,11 @@ export function openSignInWindow(o: SignInWindowOptions): BrowserWindow {
     })
     c.setWindowOpenHandler(({ url }) => {
       if (redirected(url, c)) return { action: 'deny' }
+      // Ohne Bildschirm sähe niemand ein weiteres Fenster
+      if (o.offscreen) {
+        o.log(`Anmeldefenster: neues Fenster verhindert ${redactAuthUrl(url).slice(0, 120)}`)
+        return { action: 'deny' }
+      }
       // Hilfeseiten und Links aus der Anmeldung im Browser, Anmeldefenster des Anbieters hier
       if (isLoginPopup(url)) {
         return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: { session: o.session } } }

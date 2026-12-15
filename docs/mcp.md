@@ -5,8 +5,10 @@ Plenum includes a local MCP server. Claude Code, Codex and other MCP clients on 
 ## Connection
 
 - The server listens only on `127.0.0.1`, port 47311 (dev: 47312), and runs while the app is open. If the port is taken, the app picks a free one and shows the new address.
+- In the headless client, Plenum runs without a window and the MCP server is always on, see [headless.md](headless.md).
 - The address contains a secret key. "New key" in the settings makes old entries invalid. Afterwards remove the old entry (`claude mcp remove --scope user plenum` or `codex mcp remove plenum`) and run the new command.
 - Servers registered under the old name `teams-everywhere` keep working.
+- With Plenum Sync, the same tools are reachable from anywhere through the Plenum server: claude.ai, the Claude app and Claude Code on other computers. See [MCP from anywhere](server.md#mcp-from-anywhere). Paths such as `saved_to` then point to files on the device that answered.
 - iCloud accounts are not available through the server yet.
 
 ## Tools
@@ -37,5 +39,5 @@ Plenum includes a local MCP server. Claude Code, Codex and other MCP clients on 
 - `search_mail` lets Exchange search the whole mailbox with words or KQL (`from:`, `subject:`, `hasattachments:true`).
 - `get_mail` returns HTML mail as readable text, table cells separated by "|" and links with their target.
 - While an account has no mail token yet, the mail tools say so in their answer.
-- `draft_mail` opens a new mail, reply, reply-all or forward in Plenum's editor, the same way the agent in the app does. For replies it takes the `message_id` from `get_mail` or `list_mail` and fills in recipients, subject and the quoted thread. Plenum adds your signature and saves the draft to Drafts right away, so it also shows up in Outlook. Nothing is sent: you review the draft and send it yourself. If Plenum's window is closed, it opens again with the draft. Attachments are local paths from the "Plenum MCP" temp folder, e.g. `saved_to` from `read_file`. An agent copies other files into that folder first, so its own file permissions apply.
+- `draft_mail` opens a new mail, reply, reply-all or forward in Plenum's editor, the same way the agent in the app does. For replies it takes the `message_id` from `get_mail` or `list_mail` and fills in recipients, subject and the quoted thread. Plenum adds your signature and saves the draft to Drafts right away, so it also shows up in Outlook. Nothing is sent: you review the draft and send it yourself. If Plenum's window is closed, it opens again with the draft. The [headless client](headless.md) has no window and no `draft_mail`. Attachments are local paths from the "Plenum MCP" temp folder, e.g. `saved_to` from `read_file`. An agent copies other files into that folder first, so its own file permissions apply.
 - `set_out_of_office` turns on the automatic replies of the mailbox, optionally only between `start` and `end` (ISO 8601, or `15:00` for today). During that time Teams shows the purple "Out of office" status and the reply as a note on your profile. Exchange turns it on and off by itself, so Plenum does not need to be running. Teams picks up the change after a few minutes. Without `account` it applies to all main accounts. Guest tenants share the mailbox of their main account. Replies you leave out stay as they are.

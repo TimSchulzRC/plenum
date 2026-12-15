@@ -68,10 +68,14 @@ Der Server läuft auf deinem Gerät. Er liest Chats, Kanäle, Dateien, Anrufverl
 
 Werkzeuge und Einzelheiten stehen in [docs/mcp.md](docs/mcp.md) (englisch).
 
+### Von überall
+
+Mit [Plenum Sync](docs/server.md) gehen dieselben Werkzeuge auch aus claude.ai, der Claude-App am Handy und Claude Code auf anderen Rechnern. Unter Einstellungen → Claude Code und Codex „Über den Plenum-Server erreichbar“ einschalten und die Adresse in claude.ai unter Einstellungen → Konnektoren eintragen. Jeden Aufruf beantwortet ein laufendes Plenum auf einem deiner Geräte, die Anmeldungen bei Microsoft bleiben dort. Aufrufe und Ergebnisse laufen über den Plenum-Server, wie genau, steht in [docs/server.md](docs/server.md#mcp-from-anywhere) (englisch).
+
 ## Datenschutz
 
 - Du meldest dich auf der Seite von Microsoft an. Plenum sieht dein Passwort nie, und die Anmeldung bleibt auf deinem Rechner.
-- Die App spricht nur mit Microsoft und bei iCloud mit Apple. Einen Plenum-Server gibt es nicht.
+- Die App spricht nur mit Microsoft und bei iCloud mit Apple. Mit Plenum Sync spricht sie auch mit dem Plenum-Server, was dort landet, steht in [docs/server.md](docs/server.md) (englisch).
 - Release-Builds senden anonyme Nutzungsdaten und Fehlerberichte an PostHog in der EU, nie Nachrichten, Namen oder Adressen. Unter Einstellungen → Datenschutz lässt sich das ausschalten. Einzelheiten stehen in [docs/analytics.md](docs/analytics.md).
 
 Sicherheitslücken: [SECURITY.md](SECURITY.md).

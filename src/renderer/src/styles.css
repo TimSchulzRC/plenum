@@ -928,8 +928,9 @@ button {
 .settings .tenant-list .fui-Switch {
   flex-shrink: 0;
 }
-/* Badges mit etwas Luft, sonst wirkt der Text gequetscht */
-.settings .fui-Badge:not(.fui-PresenceBadge) {
+/* Badges mit etwas Luft, sonst wirkt der Text gequetscht (auch „Beta“ in der Seitenleiste) */
+.settings .fui-Badge:not(.fui-PresenceBadge),
+.settings-nav .fui-Badge {
   height: 20px;
   padding: 0 8px;
   border-radius: 10px;
@@ -4073,9 +4074,16 @@ button {
   background: var(--content);
 }
 .settings h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 22px;
   letter-spacing: -0.02em;
   margin: 0 0 6px;
+}
+.settings-beta {
+  flex-shrink: 0;
+  letter-spacing: normal;
 }
 .settings-intro {
   margin: 0 0 18px;
@@ -4119,6 +4127,21 @@ button {
 }
 .settings .hint a {
   color: var(--brand-fg);
+}
+
+/* Plenum-Konto */
+.settings .plenum-form .fui-Input {
+  width: 240px;
+}
+.settings .plenum-form .fui-Input.plenum-code {
+  width: 120px;
+}
+.settings .plenum-form .fui-Input.plenum-code input {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+}
+.settings .hint.plenum-status-error {
+  color: var(--danger-fg);
 }
 
 /* Berechtigungen */
@@ -4171,6 +4194,30 @@ button {
 .settings .mcp-more summary {
   padding: 11px 0;
   cursor: pointer;
+}
+.settings .mcp-remote-devices {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.settings .mcp-remote-devices li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+}
+.settings .mcp-remote-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg-3);
+  opacity: 0.45;
+  transform: translateY(-1px);
+}
+.settings .mcp-remote-dot.on {
+  background: var(--success);
+  opacity: 1;
 }
 
 /* ---------- Aktivität ---------- */

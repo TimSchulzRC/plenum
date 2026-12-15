@@ -1,0 +1,84 @@
+name: Headless-Client
+
+# Installiert den Headless-Client (docs/headless.md) mit den Skripten aus diesem Stand unter Linux, macOS und
+# Windows: App bauen, installieren, ohne Fenster starten, „plenum status“, Microsoft-Anmeldeseite als Text,
+# deinstallieren. Läuft nur, wenn sich am Headless-Client etwas ändert, und von Hand.
+
+on:
+  pull_request:
+    paths:
+      - scripts/install-headless.*
+      - scripts/uninstall-headless.*
+      - scripts/headless-smoke.*
+      - src/main/server-*.ts
+      - src/main/cli-socket.ts
+      - src/main/secrets.ts
+      - src/main/secret-format.ts
+      - electron.vite.config.ts
+      - .github/workflows/headless.yml
+  workflow_dispatch:
+
+concurrency:
+  group: headless-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+          - name: macOS
+            os: macos-latest
+          - name: Windows
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: AppImage bauen
+        if: runner.os == 'Linux'
+        run: pnpm run dist:linux
+
+      # Wie die Release-ZIP: ditto behält Symlinks und Signatur der Frameworks
+      - name: App bauen und als ZIP packen
+        if: runner.os == 'macOS'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          CSC_FOR_PULL_REQUEST: "true"
+        run: |
+          set -euo pipefail
+          pnpm exec electron-vite build
+          pnpm exec electron-builder --mac --dir --arm64
+          ditto -c -k --sequesterRsrc --keepParent release/mac-arm64/Plenum.app release/Plenum-0.1.0-mac-arm64.zip
+
+      - name: ZIP bauen
+        if: runner.os == 'Windows'
+        run: pnpm run dist:win
+
+      - name: Installieren, prüfen, entfernen
+        if: runner.os != 'Windows'
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Linux ]]; then pkg=(release/Plenum-*-linux-x86_64.AppImage); else pkg=(release/Plenum-*-mac-arm64.zip); fi
+          scripts/headless-smoke.sh "${pkg[0]}"
+
+      - name: Installieren, prüfen, entfernen
+        if: runner.os == 'Windows'
+        run: scripts/headless-smoke.ps1 (Get-Item release/Plenum-*-win-x64.zip).FullName

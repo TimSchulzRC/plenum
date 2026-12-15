@@ -87,6 +87,7 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
       tenantName: 'iCloud',
       status: this.status,
       statusDetail: this.statusDetail,
+      needsPassword: !this.password || undefined,
       unread: 0,
       teamsUnread: 0,
       activityUnread: 0
@@ -119,6 +120,8 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
 
   private async connect(): Promise<void> {
     clearTimeout(this.retryTimer)
+    // Vom Plenum-Konto auf dieses Gerät gekommen: Das Passwort bleibt auf jedem Gerät, also erst eingeben
+    if (!this.password) return this.setStatus('login-required', t('Gib auf diesem Gerät das app-spezifische Passwort ein.'))
     this.setStatus('connecting')
     try {
       await this.verify()

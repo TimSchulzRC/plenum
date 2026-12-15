@@ -24,19 +24,21 @@
     "dev": "node scripts/dev-app.mjs && node scripts/native.mjs && electron-vite dev",
     "build": "electron-vite build",
     "start": "node scripts/dev-app.mjs && electron-vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p convex/tsconfig.json",
     "test": "node --import ./test/register.mjs --test \"test/**/*.test.ts\"",
     "dist": "electron-vite build && node scripts/native.mjs && electron-builder --mac --dir",
     "dist:dmg": "electron-vite build && node scripts/native.mjs && electron-builder --mac dmg",
     "dist:release": "electron-vite build && node scripts/native.mjs && electron-builder --mac dmg zip --arm64 --x64 --publish never",
     "dist:linux": "electron-vite build && electron-builder --linux AppImage",
     "dist:linux:release": "electron-vite build && electron-builder --linux AppImage deb --x64 --arm64 --publish never",
+    "dist:win": "electron-vite build && electron-builder --win zip --x64 --publish never",
     "icons": "node scripts/icons.mjs",
     "teams-emoji": "node scripts/teams-emoji.mjs",
     "unicode-emoji": "node scripts/unicode-emoji.mjs"
   },
   "devDependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.337",
+    "@convex-dev/better-auth": "0.13.1",
     "@fluentui/react-components": "^9.75.3",
     "@fluentui/react-icons": "^2.0.347",
     "@posthog/ai": "8.24.6",
@@ -45,6 +47,8 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "better-auth": "1.7.30",
+    "convex": "1.51.2",
     "date-fns": "^4.1.0",
     "dompurify": "^3.5.1",
     "electron": "45.6.1",
@@ -134,6 +138,20 @@
           "Keywords": "Teams;Chat;Mail;Calendar;Outlook;"
         }
       }
+    },
+    "win": {
+      "target": [
+        "zip"
+      ],
+      "icon": "build/icon.png",
+      "executableName": "Plenum",
+      "artifactName": "Plenum-${version}-win-${arch}.${ext}",
+      "extraResources": [
+        {
+          "from": "build/icon.png",
+          "to": "icon.png"
+        }
+      ]
     },
     "toolsets": {
       "appimage": "1.0.3"

@@ -57,6 +57,8 @@ Aktionen aus der Oberfläche tragen zusätzlich `duration_ms`, die Dauer des Auf
 | `setting_primaryAccount` | `chosen`, `default` (nie das Konto) |
 | `setting_eventReminder` | Minuten vor Beginn, `off`, `mixed` (Hauptkonten mit verschiedenen Werten), fehlt ohne Hauptkonto |
 | `setting_mcp` | MCP-Server an (`true`, `false`) |
+| `setting_mcpRemote` | MCP von überall für das Plenum-Konto an (`true`, `false`), ohne Plenum Sync `false` |
+| `setting_mcpRemoteAnswers` | Dieses Gerät beantwortet Aufrufe über den Plenum-Server (`true`, `false`, Standard `true`) |
 | `setting_orbisDesign` | Neues Design an (`true`, `false`) |
 | `setting_orbisAccent` | Akzentfarbe des neuen Designs: `amber` (Standard), `orange`, `rose`, `violet`, `blue`, `teal`, `green`, `graphite`. Steht auch bei ausgeschaltetem Design da |
 | `setting_agentPermissionMode` | Rechte des Agenten (`auto`, `bypass`, `ask`) |
@@ -70,7 +72,7 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `app_started` | Start | `launch_ms`, `first_launch`, `updated_from`, `notifications`, `language` (Sprache der Oberfläche: `de`, `en`), `language_setting` (`system`, `de`, `en`) |
 | `app_updated` | erster Start nach einem Update | `from_version` |
 | `app_focused` | ein Fenster der App bekommt den Fokus, höchstens alle 30 Minuten | `route` |
-| `$screen` | Ansicht gewechselt | `$screen_name`: `welcome`, `chat`, `teams`, `activity`, `mail`, `calendar`, `calls`, `files`, `settings`; bei `settings` zusätzlich `settings_page` (`accounts`, `appearance`, `notifications`, `devices`, `permissions`, `updates`, `mcp`, `privacy`, `feedback`, `diagnostics`); bei `activity` und `calls` mit mehreren Konten zusätzlich `grouped_by_account` (Liste nach Konto gruppiert) |
+| `$screen` | Ansicht gewechselt | `$screen_name`: `welcome`, `chat`, `teams`, `activity`, `mail`, `calendar`, `calls`, `files`, `settings`; bei `settings` zusätzlich `settings_page` (`accounts`, `plenum`, `appearance`, `notifications`, `devices`, `permissions`, `updates`, `mcp`, `privacy`, `feedback`, `diagnostics`); bei `activity` und `calls` mit mehreren Konten zusätzlich `grouped_by_account` (Liste nach Konto gruppiert) |
 | `keyboard_shortcut` | Tastenkürzel im Hauptfenster | `shortcut` |
 | `setting_changed` | Einstellung geändert (z. B. `language` mit `system`, `de`, `en`), auch der Schalter „Nach Konto gruppieren“ in Aktivität und Anrufen (`groupActivityByAccount`, `groupCallsByAccount`) und die Wischaktionen der Mailliste (`mailSwipeLeft`, `mailSwipeRight` mit `delete`, `archive`, `read`, `flag`, `none`), die Verzögerung beim Senden von Mails (`mailSendDelay` mit den Sekunden, `0` für sofort), das Hauptkonto in Einstellungen › Konten (`primaryAccount` mit `changed`, ohne das Konto), die Terminerinnerung eines Kontos (`eventReminder` mit den Minuten vor Beginn oder `off`, ohne das Konto), das neue Design (`orbisDesign`) und seine Akzentfarbe (`orbisAccent` mit dem Namen der Farbe), die Rechte des Agenten (`agentPermissionMode` mit `auto`, `bypass`, `ask`), der Abgleich des Status aller Microsoft-Konten (`syncPresence`), die Mitschrift von Anrufen (`callNotesMode` mit `always`, `manual`, `callNotesLanguage` mit `de-DE`, `en-US`, `ui`), das Wiedereinschalten der Nutzungsdaten (`usageData` mit `true`) | `setting`, `value` |
 | `feedback_sent` | Feedback abgeschickt | `kind`, `message`, `message_length` |
@@ -89,6 +91,7 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `sign_in_needed` | stille Anmeldung geht nicht, höchstens alle 30 Minuten je Konto und Grund | `reason` (`interaction`: Microsoft will eine Eingabe, `config`: Anmeldung abgelehnt, `denied`: Teams lehnt ab, `identity`: Token aus einem anderen Mandanten), `guest` |
 | `sync_failed` | Synchronisierung gescheitert, höchstens alle 30 Minuten | `kind`, `status`, `error` |
 | `sign_in_window_opened`, `account_reconnect_clicked`, `connection_details_opened` | Knöpfe in Einstellungen und Menü | |
+| `plenum_code_requested`, `plenum_signed_in`, `plenum_signed_out` | Plenum-Konto: Code angefordert, angemeldet, abgemeldet (ohne Adresse) | |
 
 ### Chats und Kanäle
 
@@ -185,11 +188,15 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 
 ### MCP-Server für Claude Code und Codex
 
+Aufrufe über den Plenum-Server (MCP von überall) tragen in den `$mcp_`-Ereignissen zusätzlich `mcp_remote: true`. Sie gehen von dem Gerät aus, das geantwortet hat. Ob ein Gerät antwortet, zählt `setting_changed` mit `mcpRemoteAnswers`.
+
 | Ereignis | Wann | Eigenschaften |
 | --- | --- | --- |
 | `mcp_toggled` | Server ein- oder ausgeschaltet | `on` |
-| `mcp_command_copied` | Befehl oder Konfiguration kopiert | `client` (`claude`, `codex`, `json`, `toml`) |
+| `mcp_command_copied` | Befehl, Konfiguration oder Adresse kopiert | `client` (`claude`, `codex`, `json`, `toml`, für MCP von überall `remote_url` und `remote_claude`) |
 | `mcp_token_reset` | neuer Schlüssel | |
+| `mcp_remote_toggled` | MCP von überall ein- oder ausgeschaltet | `on` |
+| `mcp_remote_rotated` | neue Adresse für MCP von überall | |
 | `mcp_tool_called` | ein Agent ruft ein Werkzeug auf, je Werkzeug höchstens alle 10 Minuten | `tool` (nur der Name, nie Argumente oder Ergebnisse) |
 | `$mcp_initialize` | ein Agent verbindet sich (Handshake) | wie bei `$mcp_tool_call`, ohne Werkzeug |
 | `$mcp_tool_call` | jeder Werkzeugaufruf eines Agenten, für [MCP Analytics](https://posthog.com/docs/mcp-analytics) in PostHog | `$mcp_tool_name`, `$mcp_duration_ms`, `$mcp_is_error`, bei Fehlern `$mcp_error_type` (`api_4xx`, `api_5xx`, `validation` oder die Fehlerklasse) und `$mcp_error_status`; Client aus dem Handshake und den Kopfzeilen (`$mcp_client_name`, `$mcp_client_version`, `$mcp_protocol_version`, `$mcp_client_user_agent`, `$mcp_vendor_client`), `$mcp_server_name`, `$mcp_server_version`, `$mcp_source` |

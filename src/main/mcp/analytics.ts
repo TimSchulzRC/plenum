@@ -40,7 +40,8 @@ function clientProps(server: McpServerInfo, c: McpClient): AnalyticsProps {
     $mcp_client_version: c.version,
     $mcp_protocol_version: c.protocolVersion,
     $mcp_client_user_agent: c.userAgent,
-    $mcp_vendor_client: c.vendorClient
+    $mcp_vendor_client: c.vendorClient,
+    ...(c.remote ? { mcp_remote: true } : {})
   }
 }
 

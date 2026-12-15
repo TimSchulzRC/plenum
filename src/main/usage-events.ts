@@ -52,6 +52,9 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   showLogin: () => ({ event: 'sign_in_window_opened' }),
   reloadAccount: () => ({ event: 'account_reconnect_clicked' }),
   getDebugInfo: () => ({ event: 'connection_details_opened' }),
+  requestPlenumCode: () => ({ event: 'plenum_code_requested' }),
+  verifyPlenumCode: () => ({ event: 'plenum_signed_in' }),
+  signOutPlenum: () => ({ event: 'plenum_signed_out' }),
 
   sendMessage: ([accountId, conversationId, html, opts], ctx) => ({
     event: 'message_sent',
@@ -162,6 +165,8 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   }),
   setMcpEnabled: ([on]) => ({ event: 'mcp_toggled', props: { on } }),
   resetMcpToken: () => ({ event: 'mcp_token_reset' }),
+  setMcpRemoteEnabled: ([on]) => ({ event: 'mcp_remote_toggled', props: { on } }),
+  rotateMcpRemote: () => ({ event: 'mcp_remote_rotated' }),
   imageAction: ([, action]) => (action === 'menu' ? null : { event: 'image_action', props: { action } }),
   openNotificationSettings: () => ({ event: 'notification_settings_opened' }),
   // Ergebnis: Zustand der angefragten Freigabe danach (granted, denied …)

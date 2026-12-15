@@ -1,3 +1,5 @@
 # electron-winstaller baut nur für Windows-Installer, die App erscheint nur für macOS.
 allowBuilds:
   electron-winstaller: false
+  # Convex bündelt die Server-Funktionen mit esbuild, das sein Binary im Installationsskript holt
+  esbuild: true
