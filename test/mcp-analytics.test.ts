@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { FEEDBACK_TOOL, McpProtocol, type FeedbackInfo, type McpClient, type ToolCallInfo, type ToolDef } from '../src/main/mcp/protocol.ts'
 import { McpServer } from '../src/main/mcp/server.ts'
 import { feedbackEvent, initializeEvent, mcpSessionId, toolCallEvent } from '../src/main/mcp/analytics.ts'
+import { sanitizeProps } from '../src/shared/analytics.ts'
 
 class Expected extends Error {
   readonly expected = true
@@ -267,6 +268,24 @@ test('MCP-Analytics: $mcp_feedback in der Form des SDK, Freitext ohne Mailadress
   assert.equal(long.props.$mcp_feedback_type, 'other')
   assert.ok(String(long.props.$mcp_feedback_summary).length <= 2051)
   assert.ok((long.maxText ?? 0) >= String(long.props.$mcp_intent).length)
+})
+
+test('MCP-Analytics: Kürzen halbiert keine IDs, Pfade oder Zugangsdaten', () => {
+  const server = { name: 'plenum', version: '1.2.3' }
+  // So wie es gesendet wird: feedbackEvent, dann sanitizeProps mit scrubText
+  const sent = (summary: string) => JSON.stringify(sanitizeProps(feedbackEvent(server, { client: {}, startedAt: 1, args: { feedback_type: 'issue', summary } }).props, 5000))
+  const pad = (n: number) => 'word '.repeat(n)
+  const cases: [string, RegExp][] = [
+    ['password=Sample[Phrase] rest', /Phrase/],
+    ['password="abc def ghi', /def|ghi/],
+    // über die Ausgabegrenze von 2048 Zeichen hinweg
+    [`${pad(408)}abc 19:aaaabbbbccccddddeeeeffff11112222@thread.v2 tail`, /aaaabbbb/],
+    [`${pad(408)}ab 12345678-1234-1234-1234-123456789012 tail`, /12345678-1234/],
+    [`${pad(408)}ab "/Users/timothy/Documents/secret.txt" tail`, /timothy/],
+    // über die Eingabegrenze von 4096 Zeichen hinweg, Anführungszeichen ohne Ende
+    [`${pad(816)}pass password="SampleSecretWithoutEnd ${'x '.repeat(100)}`, /SampleSecret/]
+  ]
+  for (const [text, leak] of cases) assert.doesNotMatch(sent(text), leak, text.slice(-60))
 })
 
 test('MCP-Analytics über HTTP: initialize vergibt eine Session-ID, Folgeaufrufe tragen sie', async () => {

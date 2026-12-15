@@ -71,8 +71,8 @@ const SENTIMENTS = ['positive', 'neutral', 'negative', 'mixed']
 // Zugangsdaten, die PostHogs PII-Filter nicht kennt: Werte unter Schlüsseln wie password, token oder
 // authorization (JSON, key=value, key: value, auch mit Bearer/Basic davor) und lange Wörter aus Buchstaben
 // und Ziffern wie Schlüssel oder IDs. Ein Wert beginnt nie mit { oder [, sonst verschluckte ein harmloser
-// Schlüssel ein ganzes JSON-Objekt. Werkzeugnamen wie list_drive_folder haben keine Ziffern und bleiben.
-const KEY_VALUE = /(?<![\w-])("?)([\w-]{1,64})\1(\s*[:=]\s*)((?:(?:Bearer|Basic|Token|Digest)\s+)?(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;{}[\]"']+))/gi
+// Schlüssel ein ganzes JSON-Objekt. Ein Wert in Anführungszeichen ohne Ende reicht bis zum Textende. Werkzeugnamen wie list_drive_folder haben keine Ziffern und bleiben.
+const KEY_VALUE = /(?<![\w-])("?)([\w-]{1,64})\1(\s*[:=]\s*)((?:(?:Bearer|Basic|Token|Digest)\s+)?(?:"(?:[^"\\]|\\.)*(?:"|$)|'(?:[^'\\]|\\.)*(?:'|$)|(?![{[])[^\s,;"']+))/gi
 function redactKeys(text: string): string {
   return text
     .replace(KEY_VALUE, (m, q, key, sep) => (shouldRedactKey(key) ? `${q}${key}${q}${sep}"[redacted]"` : m))
@@ -83,14 +83,26 @@ function redactKeys(text: string): string {
 // Filter nur mit Landesvorwahl erkennt
 const DOMESTIC_PHONE = /(?<![\w.+])(?:\(0\d{2,5}\)|0\d{2,5})(?:[ ./-]?\d){5,}/g
 
+// Kürzt an einem Leerzeichen, damit kein Token, keine ID und kein Pfad halbiert wird und die Filter danach
+// noch greifen. Ein Wort ohne Leerzeichen bis zur Grenze fällt ganz weg.
+function clip(text: string, max: number): { text: string; cut: boolean } {
+  if (text.length <= max) return { text, cut: false }
+  const head = text.slice(0, max + 1)
+  const at = head.search(/\s\S*$/)
+  return { text: at > 0 ? head.slice(0, at) : '', cut: true }
+}
+
 // Wie im SDK @posthog/mcp: Zugangsdaten, Mailadressen, Telefon- und Kartennummern, IP-Adressen und
-// URL-Parameter raus, dann auf 2048 Zeichen (Werkzeugname 256) gekürzt. Teams-IDs und GUIDs fängt redactKeys
-// schon vor dem Kürzen. Plenums scrubText läuft danach beim Senden über jede Eigenschaft (sanitizeProps).
+// URL-Parameter raus, dann auf 2048 Zeichen (Werkzeugname 256) gekürzt. Plenums scrubText (Teams-IDs, GUIDs,
+// Pfade) läuft beim Senden über jede Eigenschaft (sanitizeProps); weil nur an Leerzeichen gekürzt wird,
+// sieht es dort ganze Treffer.
 function freeText(v: unknown, max = 2048): string | undefined {
   if (typeof v !== 'string' || !v.trim()) return undefined
   // Längere Eingaben vorher kappen: Die Filter laufen synchron im Hauptprozess über den ganzen Text
-  const clean = sanitizeFreeText(v.slice(0, 2 * max), { maxStringLength: Number.MAX_SAFE_INTEGER, truncationSuffix: '...', redactSecrets: redactKeys }).replace(DOMESTIC_PHONE, '[redacted]')
-  return clean.length > max ? `${clean.slice(0, max)}...` : clean
+  const input = clip(v, 2 * max).text
+  const clean = sanitizeFreeText(input, { maxStringLength: Number.MAX_SAFE_INTEGER, truncationSuffix: '...', redactSecrets: redactKeys }).replace(DOMESTIC_PHONE, '[redacted]')
+  const out = clip(clean, max)
+  return out.cut ? `${out.text}...` : out.text
 }
 
 // $mcp_feedback für den Reiter „Missing capabilities“ (feedback_type missing_capability) in PostHog MCP Analytics.
