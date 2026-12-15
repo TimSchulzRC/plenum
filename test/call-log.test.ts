@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mapCallLog } from '../src/main/engine/parse.ts'
+import { isEventType, mapCallLog } from '../src/main/engine/parse.ts'
 import { mcpAccount } from '../src/main/mcp/source.ts'
 
 const ME = '8:orgid:me'
@@ -58,6 +58,11 @@ test('Gruppenanruf nennt alle Teilnehmer ohne mich und Bots, ein Anruf zu zweit 
   assert.deepEqual(mapCallLog(raw(group), ME)?.participants, ['8:orgid:anna', '8:orgid:bernd'])
   const two = { target: '8:orgid:anna', targetParticipant: participant('8:orgid:anna'), participantList: [participant(ME), participant('8:orgid:anna')] }
   assert.equal(mapCallLog(raw(two), ME)?.participants, undefined)
+})
+
+test('Anruf, Aufzeichnung, Transkript und Systemmeldung sind in der Chatvorschau keine Nachricht', () => {
+  for (const type of ['Event/Call', 'RichText/Media_CallRecording', 'RichText/Media_CallTranscript', 'ThreadActivity/AddMember', 'Control/Typing', undefined]) assert.equal(isEventType(type), true, type)
+  for (const type of ['Text', 'RichText/Html', 'RichText/Media_Card']) assert.equal(isEventType(type), false, type)
 })
 
 test('Normaler ausgehender Anruf bleibt mit Gegenüber und Dauer', () => {

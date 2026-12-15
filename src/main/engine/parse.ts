@@ -98,6 +98,12 @@ export function messageKind(type: string, deleted: boolean): MessageKind {
   return 'unknown'
 }
 
+// Anruf-, Aufzeichnungs- oder Systemereignis statt einer Nachricht, für die Vorschau in der Chatliste
+export function isEventType(type: string | undefined): boolean {
+  const kind = messageKind(type ?? '', false)
+  return !type || kind === 'call' || kind === 'system' || /^Control\//i.test(type)
+}
+
 export type NameLookup = (mri: string) => string | undefined
 
 export function systemText(type: string, content: string, names: NameLookup): string {

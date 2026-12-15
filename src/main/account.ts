@@ -23,6 +23,7 @@ import {
   mapActivity,
   mapCallLog,
   mapChatsvcMessage,
+  isEventType,
   mriFromLink,
   mutedFromAlerts,
   parseHorizon,
@@ -682,7 +683,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
               text: previewText(last),
               time: lastTime,
               isMine: last.from === myMri || !!c.isLastMessageFromMe,
-              event: !countsForSort(last.messageType) || undefined
+              event: isEventType(last.messageType) || undefined
             }
           : prev?.lastMessage,
         lastActivity: sortTime,
@@ -800,7 +801,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
           text: previewText(lm),
           time,
           isMine: from === myMri,
-          event: !countsForSort(lm.messagetype) || undefined
+          event: isEventType(lm.messagetype) || undefined
         }
       : prev?.lastMessage
     const lastId = lastMessage ? Number(lastMessage.id) : 0

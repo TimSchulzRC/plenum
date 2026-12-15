@@ -1127,7 +1127,11 @@ test('get_person_timeline: Namensvettern mit eigener Adresse bleiben getrennt, d
       '19:andere@unq.gbl.spaces': [msg(2, other, 'Andere Anna', { fromName: 'Anna Berg' })],
       '19:gast@thread.v2': [msg(2, guest, 'Anna als Gast', { fromName: 'Anna Berg' }), msg(2.5, '8:orgid:bernd', 'Bernd als Gast')]
     },
-    notes: [{ ...({} as CallNoteInfo), id: 'n3', peerMri: other, participants: ['Anna Berg'], start: NOW - 3 * H, summary: { overview: '', points: [], decisions: [], tasks: ['Andere Aufgabe'] } }],
+    notes: [
+      { ...({} as CallNoteInfo), id: 'n3', peerMri: other, participants: ['Anna Berg'], start: NOW - 3 * H },
+      // Begann als 1:1 mit Bernd, dann kam Anna dazu
+      { ...({} as CallNoteInfo), id: 'n4', peerMri: '8:orgid:bernd', participants: ['Bernd Klein', 'Anna Berg'], start: NOW - 2 * H }
+    ],
     people: { [other]: { displayName: 'Anna Berg', email: 'a.berg@andere.de' }, [guest]: { displayName: 'Anna Berg', email: 'anna@firma.de' } },
     profiles: { '8:orgid:dora': { displayName: 'Dora Lang', email: 'dora@firma.de' } }
   })
@@ -1139,13 +1143,19 @@ test('get_person_timeline: Namensvettern mit eigener Adresse bleiben getrennt, d
   assert.ok(!texts(byId).includes('Bernd als Gast'))
   assert.deepEqual(
     byId.timeline.filter((e: { source: string }) => e.source === 'call_note').map((e: { note_id: string }) => e.note_id),
-    ['n1']
+    ['n1', 'n4']
   )
   const byMail = await json('get_person_timeline', { person: 'a.berg@andere.de' })
   assert.deepEqual(texts(byMail), ['Andere Anna'])
   const byName = await call('get_person_timeline', { person: 'Anna Berg' })
   assert.equal(byName.isError, true)
   assert.match(byName.content[0].text!, /Anna Berg <anna@firma\.de>.*Anna Berg <a\.berg@andere\.de>/)
+
+  // Gleicher Name ohne bekannte Adresse: Ob es dieselbe Person ist, bleibt offen, also nachfragen
+  const unsure = timelineSetup({ chats: [chat('19:ohne@unq.gbl.spaces', 'Anna Berg', 2, { kind: 'oneOnOne', members: ['8:orgid:anna-ohne'], memberNames: { '8:orgid:anna-ohne': 'Anna Berg' } })] })
+  const both = await unsure.call('get_person_timeline', { person: 'Anna Berg' })
+  assert.equal(both.isError, true)
+  assert.match(both.content[0].text!, /id 8:orgid:anna\).*id 8:orgid:anna-ohne\)|id 8:orgid:anna-ohne\).*id 8:orgid:anna\)/)
 
   // id aus dem Verzeichnis, Profil noch nicht im Speicher: Die Adresse kommt nachgeladen
   const dora = await json('get_person_timeline', { person: '8:orgid:dora' })

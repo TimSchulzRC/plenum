@@ -935,12 +935,12 @@ async function resolveWho(accounts: McpAccount[], query: string): Promise<{ who:
       if (hits.length) break
     }
   }
-  // Eine Person je Name und Adresse: Dieselbe Person hat in jedem Mandanten eine eigene MRI, Einträge ohne Adresse
-  // zählen zu ihr. Zwei Adressen bei gleichem Namen sind zwei Personen.
+  // Eine Person je Adresse: Dieselbe Person hat in jedem Mandanten eine eigene MRI. Gleicher Name ohne gemeinsame
+  // Adresse reicht nicht, das können zwei Personen sein.
   const key = (k: Known) => nameWords(k.name).sort().join(' ') || k.mri
   const persons: Known[][] = []
   for (const k of hits) {
-    const same = persons.find((g) => key(g[0]) === key(k) && (!k.email || g.every((x) => !x.email || x.email === k.email)))
+    const same = k.email ? persons.find((g) => g.some((x) => x.email === k.email)) : undefined
     if (same) same.push(k)
     else persons.push([k])
   }
@@ -1711,11 +1711,14 @@ export function createTools(deps: ToolDeps): ToolDef[] {
           return store
             .list()
             .filter((n) => n.start >= since && (until === undefined || n.start < until) && (!ids || ids.has(n.accountId)))
-            // 1:1-Anruf: Die Gegenseite entscheidet, Teilnehmernamen nur ohne sie (Gruppen, Besprechungen)
+            // 1:1-Anruf: Die Gegenseite entscheidet. Teilnehmernamen zählen in Gruppen und Besprechungen und wenn
+            // zum Anruf weitere Personen dazukamen.
             .filter((n) => {
               const a = accounts.find((x) => x.id === n.accountId)
-              if (n.kind === 'call' && n.peerMri) return isWho(who, { ...(a ? memberOf(a, undefined, n.peerMri) : { mri: n.peerMri }), name: n.participants[0] })
-              return (!!n.peerMri && who.mris.has(n.peerMri)) || n.participants.some((p) => hasWords(p, who.words))
+              const names = n.participants.some((p) => hasWords(p, who.words))
+              if (n.kind === 'call' && n.peerMri)
+                return isWho(who, { ...(a ? memberOf(a, undefined, n.peerMri) : { mri: n.peerMri }), name: n.participants[0] }) || (n.participants.length > 1 && names)
+              return (!!n.peerMri && who.mris.has(n.peerMri)) || names
             })
             .map((n) => ({ t: n.start, out: { time: localIso(n.start), source: 'call_note', ...formatNote(n, accounts.find((a) => a.id === n.accountId)) } }))
         })()
