@@ -1,4 +1,4 @@
-// Plenum-Konto: Anmeldung am Plenum-Server und Abgleich (main/sync, Einstellungen › Plenum-Konto)
+// Plenum Sync: Anmeldung am Plenum-Server mit dem Plenum-Konto und Abgleich (main/sync, Einstellungen › Plenum Sync)
 export default {
   // main/sync/plenum-sync.ts
   'Kein Plenum-Server eingerichtet.': 'No Plenum server is set up.',
@@ -19,8 +19,8 @@ export default {
   // main/icloud/account.ts
   'Gib auf diesem Gerät das app-spezifische Passwort ein.': 'Enter the app-specific password on this device.',
 
-  // Einstellungen › Plenum-Konto
-  'Plenum-Konto': 'Plenum account',
+  // Einstellungen › Plenum Sync
+  'Plenum Sync': 'Plenum Sync',
   'Optional. Mit einem Plenum-Konto sichert die App deine verbundenen Konten und Einstellungen auf dem Plenum-Server und bringt sie auf deine anderen Geräte.':
     'Optional. With a Plenum account, the app backs up your connected accounts and settings on the Plenum server and brings them to your other devices.',
   'Abgleich fehlgeschlagen': 'Sync failed',
@@ -53,7 +53,7 @@ export default {
   'Verbindet mit dem Server …': 'Connecting to the server…',
 
   // Willkommensbildschirm
-  'Konten von einem anderen Gerät über das Plenum-Konto holen': 'Get accounts from another device with your Plenum account',
+  'Konten über Plenum Sync von einem anderen Gerät holen': 'Get accounts from another device with Plenum Sync',
 
   // iCloud-Konto vom Plenum-Konto
   'Passwort für iCloud': 'Password for iCloud',

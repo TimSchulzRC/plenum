@@ -58,7 +58,7 @@ const GROUPS: { label: Msg; pages: PageInfo[] }[] = [
       { id: 'accounts', label: msg('Konten'), icon: PersonCircle20Regular },
       {
         id: 'plenum',
-        label: msg('Plenum-Konto'),
+        label: msg('Plenum Sync'),
         icon: CloudSync20Regular,
         intro: msg('Optional. Mit einem Plenum-Konto sichert die App deine verbundenen Konten und Einstellungen auf dem Plenum-Server und bringt sie auf deine anderen Geräte.')
       },

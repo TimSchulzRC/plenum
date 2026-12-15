@@ -7,7 +7,7 @@ import { useStore } from '../store'
 import { ipcErrorText } from '../lib/calendar'
 import { fmt } from '../lib/format'
 
-// Einstellungen › Plenum-Konto: optional anmelden (Code per Mail), danach gleicht die App Konten und
+// Einstellungen › Plenum Sync: optional anmelden (Code per Mail), danach gleicht die App Konten und
 // Einstellungen mit dem Plenum-Server ab. Ohne Anmeldung bleibt alles nur auf dem Gerät.
 export function PlenumAccountSettings(): JSX.Element {
   const state = useStore((s) => s.plenum)

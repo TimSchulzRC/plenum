@@ -257,7 +257,7 @@ function Welcome(): JSX.Element {
         </Button>
         {plenum && (
           <Button appearance="subtle" onClick={() => useStore.getState().openSettings('plenum')}>
-            {t('Konten von einem anderen Gerät über das Plenum-Konto holen')}
+            {t('Konten über Plenum Sync von einem anderen Gerät holen')}
           </Button>
         )}
         <LeftoverNotes />

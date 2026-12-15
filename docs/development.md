@@ -57,6 +57,6 @@ node scripts/readme-screenshots.mjs
 ## More
 
 - How versions and releases are made: [releasing.md](releasing.md) (German)
-- Plenum account, sync and self-hosting the server: [server.md](server.md)
+- Plenum Sync, the Plenum account and self-hosting the server: [server.md](server.md)
 - Which usage events the app sends: [analytics.md](analytics.md) (German)
 - Rules for pull requests: [CONTRIBUTING.md](../CONTRIBUTING.md)

@@ -1,4 +1,4 @@
-// Stand des Plenum-Kontos für die Oberfläche (Einstellungen › Plenum-Konto)
+// Stand des Plenum-Kontos für die Oberfläche (Einstellungen › Plenum Sync)
 export type PlenumAccountStatus =
   // Kein Server eingebaut (Build ohne PLENUM_SERVER_URL): Die Seite fehlt
   | 'unavailable'

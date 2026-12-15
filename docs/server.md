@@ -1,6 +1,6 @@
 # Plenum server
 
-The Plenum account is optional. Without it, the app works as before and keeps everything on the device. After signing in, the app backs up the list of connected accounts and most settings on the Plenum server and brings them to other devices. Later features that store their own data (and the iOS app) build on the same server.
+Plenum Sync is optional. Without it, the app works as before and keeps everything on the device. After signing in to a Plenum account in Settings › Plenum Sync, the app backs up the list of connected accounts and most settings on the Plenum server and brings them to other devices. Later features that store their own data (and the iOS app) build on the same server.
 
 The server is a [Convex](https://convex.dev) project in `convex/`, with sign-in by [Better Auth](https://better-auth.com) (`@convex-dev/better-auth`, installed locally in `convex/betterAuth/`).
 
