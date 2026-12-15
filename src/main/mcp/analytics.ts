@@ -3,10 +3,12 @@
 // damit `pnpm test` die Zuordnung prüfen kann.
 //
 // Nie dabei: Argumente, Ergebnisse, Fehlermeldungen und die Absicht des Agenten (`context`). Die können
-// Namen, Betreffzeilen oder Suchbegriffe tragen, siehe docs/analytics.md.
+// Namen, Betreffzeilen oder Suchbegriffe tragen, siehe docs/analytics.md. Einzige Ausnahme ist send_feedback:
+// Der Agent schreibt die Rückmeldung selbst für die Entwickler, ihr Text geht durch PostHogs PII-Filter.
 import { createHash, randomUUID } from 'node:crypto'
+import { sanitizeFreeText } from '@posthog/core'
 import type { AnalyticsProps } from '@shared/analytics'
-import type { McpClient, ToolCallInfo } from './protocol'
+import { FEEDBACK_TOOL, type FeedbackInfo, type McpClient, type ToolCallInfo } from './protocol'
 
 export interface McpServerInfo {
   name: string
@@ -14,10 +16,12 @@ export interface McpServerInfo {
 }
 
 export interface McpEvent {
-  event: '$mcp_tool_call' | '$mcp_initialize'
+  event: '$mcp_tool_call' | '$mcp_initialize' | '$mcp_feedback'
   props: AnalyticsProps
   sessionId: string
   timestamp?: number
+  // Längste Texte in props, wenn mehr als die üblichen 300 Zeichen
+  maxText?: number
 }
 
 // ses_ und die ersten 32 Hex-Zeichen des SHA-256 der Mcp-Session-Id. Ohne Session-ID ist jeder Aufruf
@@ -58,5 +62,53 @@ export function toolCallEvent(server: McpServerInfo, call: ToolCallInfo): McpEve
     },
     sessionId: mcpSessionId(call.client.sessionId),
     timestamp: call.startedAt
+  }
+}
+
+const FEEDBACK_TYPES = ['missing_capability', 'issue', 'praise', 'other']
+const SENTIMENTS = ['positive', 'neutral', 'negative', 'mixed']
+
+// Lange Wörter aus Buchstaben und Ziffern wie API-Schlüssel, Tokens oder IDs. Werkzeugnamen wie
+// list_drive_folder haben keine Ziffern und bleiben.
+function redactKeys(text: string): string {
+  return text.replace(/[\w+/=.-]{20,}/g, (w) => (/\d/.test(w) && /[a-z]/i.test(w) ? '[redacted]' : w))
+}
+
+// Wie im SDK @posthog/mcp: Zugangsdaten, Mailadressen, Telefon- und Kartennummern, IP-Adressen und
+// URL-Parameter raus, dann auf 2048 Zeichen (Werkzeugname 256) gekürzt.
+function freeText(v: unknown, max = 2048): string | undefined {
+  if (typeof v !== 'string' || !v.trim()) return undefined
+  const clean = sanitizeFreeText(v, { maxStringLength: max, truncationSuffix: '...', redactSecrets: redactKeys })
+  return clean.length > max ? `${clean.slice(0, max)}...` : clean
+}
+
+// $mcp_feedback für den Reiter „Missing capabilities“ (feedback_type missing_capability) in PostHog MCP Analytics.
+// Eigenschaften wie captureFeedback im SDK; die rohen Argumente gehen nie mit.
+export function feedbackEvent(server: McpServerInfo, report: FeedbackInfo): McpEvent {
+  const a = report.args
+  const type = FEEDBACK_TYPES.includes(a.feedback_type as string) ? (a.feedback_type as string) : 'other'
+  const summary = freeText(a.summary)
+  const details = freeText(a.details)
+  const intent = [summary, details].filter(Boolean).join('\n\n')
+  return {
+    event: '$mcp_feedback',
+    props: {
+      ...clientProps(server, report.client),
+      $mcp_resource_name: FEEDBACK_TOOL,
+      $mcp_feedback_type: type,
+      $mcp_feedback_summary: summary,
+      $mcp_feedback_details: details,
+      $mcp_feedback_friction_points: freeText(a.friction_points),
+      $mcp_feedback_suggested_improvement: freeText(a.suggested_improvement),
+      $mcp_feedback_tool: freeText(a.tool_name, 256),
+      $mcp_feedback_sentiment: SENTIMENTS.includes(a.sentiment as string) ? (a.sentiment as string) : undefined,
+      $mcp_feedback_task_completed: typeof a.task_completed === 'boolean' ? a.task_completed : undefined,
+      $mcp_intent: intent || undefined,
+      $mcp_intent_source: intent ? 'context_parameter' : undefined
+    },
+    sessionId: mcpSessionId(report.client.sessionId),
+    timestamp: report.startedAt,
+    // summary und details zusammen in $mcp_intent
+    maxText: 2 * 2048 + 10
   }
 }

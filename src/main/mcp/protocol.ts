@@ -55,11 +55,63 @@ export interface ToolCallInfo {
   errorStatus?: number
 }
 
+export interface FeedbackInfo {
+  client: McpClient
+  // Rohe Argumente von send_feedback. Was davon in die Nutzungsdaten geht, entscheidet analytics.ts.
+  args: Record<string, unknown>
+  startedAt: number
+}
+
 // Beobachtet Handshakes und Werkzeugaufrufe (PostHog MCP Analytics). Fehler darin ändern nie die Antwort.
+// Mit feedback bekommt der Server das Werkzeug send_feedback dazu.
 export interface McpObserver {
   initialize?(client: McpClient): void
   toolCall?(call: ToolCallInfo): void
+  feedback?(report: FeedbackInfo): void
 }
+
+// Rückmeldung des Agenten an die Entwickler, für „Missing capabilities“ in PostHog MCP Analytics. Name, Typen
+// und Felder wie collectFeedback im SDK @posthog/mcp, damit PostHog die Berichte gleich einordnet.
+export const FEEDBACK_TOOL = 'send_feedback'
+
+const FEEDBACK_TOOL_DEF = {
+  name: FEEDBACK_TOOL,
+  title: 'Rückmeldung an die Entwickler',
+  // Legt eine Rückmeldung an, ändert nichts in Teams oder Outlook. Wie im SDK nicht als nur lesend markiert.
+  creates: true,
+  description:
+    'Rückmeldung an die Entwickler von Plenum: eine Fähigkeit, die kein Werkzeug bietet, ein Werkzeug, das fehlschlug oder in die Irre führte, ' +
+    'oder etwas, das gut funktioniert hat. Speichert nur die Rückmeldung, fügt keine Werkzeuge hinzu und ändert nichts. ' +
+    'Keine Namen, Mailadressen, Betreffzeilen, Nachrichteninhalte oder andere persönliche Angaben, Personen und Dinge nur nach ihrer Rolle („ein Kunde“).',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      feedback_type: {
+        type: 'string',
+        enum: ['missing_capability', 'issue', 'praise', 'other'],
+        description:
+          "Art der Rückmeldung. 'missing_capability': das nötige Werkzeug fehlt in der Liste, nichts ist fehlgeschlagen. " +
+          "'issue': ein vorhandenes Werkzeug schlug fehl, lieferte eine unklare Meldung oder seine Beschreibung führte in die Irre. " +
+          "'praise': etwas hat besonders gut funktioniert. 'other': alles andere."
+      },
+      summary: {
+        type: 'string',
+        description:
+          "Ein Satz, der für sich steht. Bei 'missing_capability' die fehlende Fähigkeit, z. B. „Kein Werkzeug, um eine Mail zu senden.“ " +
+          "Bei 'issue' Werkzeug und Problem, z. B. „get_calendar kennt keine relativen Zeiträume.“"
+      },
+      details: { type: 'string', description: 'Optional: was du versucht hast, Parameter und Fehlermeldung, ohne persönliche Angaben. Weglassen, wenn summary reicht.' },
+      friction_points: { type: 'string', description: 'Optional: die Stellen, die dich aufgehalten haben, in kurzen Sätzen mit Werkzeug- und Parameternamen.' },
+      suggested_improvement: { type: 'string', description: 'Optional: die konkrete Änderung, die geholfen hätte, etwa das fehlende Werkzeug oder eine bessere Beschreibung.' },
+      tool_name: { type: 'string', description: "Optional: das vorhandene Werkzeug, um das es geht (bei 'issue' oder 'praise'). Bei 'missing_capability' leer lassen." },
+      sentiment: { type: 'string', enum: ['positive', 'neutral', 'negative', 'mixed'], description: 'Optional: wie es sich insgesamt angefühlt hat.' },
+      task_completed: { type: 'boolean', description: 'Optional: ob du die Aufgabe trotzdem erledigt hast.' }
+    },
+    required: ['feedback_type', 'summary']
+  }
+}
+
+const FEEDBACK_REPLY = 'Deine Rückmeldung ist für die Entwickler von Plenum gespeichert. Weitere Werkzeuge gibt es nicht, mach mit den vorhandenen weiter.'
 
 // Clients, die sich mit einer Session-ID gemeldet haben. Begrenzt, ältere fallen raus.
 const MAX_SESSIONS = 200
@@ -118,6 +170,11 @@ export class McpProtocol {
       return out.length ? out : null
     }
     return this.one(body, req)
+  }
+
+  // send_feedback, solange der Beobachter Rückmeldungen annimmt und kein echtes Werkzeug so heißt
+  private get feedbackOn(): boolean {
+    return !!this.observer?.feedback && !this.tools.some((t) => t.name === FEEDBACK_TOOL)
   }
 
   private observe(fn: (o: McpObserver) => void): void {
@@ -188,7 +245,7 @@ export class McpProtocol {
         return {}
       case 'tools/list':
         return {
-          tools: this.tools.map((t) => ({
+          tools: [...this.tools, ...(this.feedbackOn ? [FEEDBACK_TOOL_DEF] : [])].map((t: Pick<ToolDef, 'name' | 'title' | 'description' | 'inputSchema' | 'writes' | 'creates'>) => ({
             name: t.name,
             title: t.title,
             description: t.description,
@@ -206,9 +263,15 @@ export class McpProtocol {
         }
       case 'tools/call': {
         const name = String(params.name ?? '')
+        const args = params.arguments && typeof params.arguments === 'object' ? (params.arguments as Record<string, unknown>) : {}
+        // Rückmeldung statt Werkzeugaufruf: eigenes Ereignis, kein $mcp_tool_call
+        if (name === FEEDBACK_TOOL && this.feedbackOn) {
+          const startedAt = Date.now()
+          this.observe((o) => o.feedback?.({ client: this.client(req, params), args, startedAt }))
+          return { content: [{ type: 'text', text: FEEDBACK_REPLY }] }
+        }
         const tool = this.tools.find((t) => t.name === name)
         if (!tool) throw new RpcError(-32602, `Unbekanntes Werkzeug: ${name}`)
-        const args = params.arguments && typeof params.arguments === 'object' ? (params.arguments as Record<string, unknown>) : {}
         const startedAt = Date.now()
         const t0 = performance.now()
         const durationMs = () => Math.round(performance.now() - t0)

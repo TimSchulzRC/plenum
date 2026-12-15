@@ -138,5 +138,8 @@
     "toolsets": {
       "appimage": "1.0.3"
     }
+  },
+  "dependencies": {
+    "@posthog/core": "1.73.1"
   }
 }

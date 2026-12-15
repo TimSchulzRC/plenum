@@ -3,9 +3,9 @@ import { test } from 'node:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { McpProtocol, type McpClient, type ToolCallInfo, type ToolDef } from '../src/main/mcp/protocol.ts'
+import { FEEDBACK_TOOL, McpProtocol, type FeedbackInfo, type McpClient, type ToolCallInfo, type ToolDef } from '../src/main/mcp/protocol.ts'
 import { McpServer } from '../src/main/mcp/server.ts'
-import { initializeEvent, mcpSessionId, toolCallEvent } from '../src/main/mcp/analytics.ts'
+import { feedbackEvent, initializeEvent, mcpSessionId, toolCallEvent } from '../src/main/mcp/analytics.ts'
 
 class Expected extends Error {
   readonly expected = true
@@ -50,11 +50,13 @@ function tools(): ToolDef[] {
 function observed() {
   const inits: McpClient[] = []
   const calls: ToolCallInfo[] = []
+  const feedback: FeedbackInfo[] = []
   const protocol = new McpProtocol(META, tools(), () => undefined, {
     initialize: (c) => inits.push(c),
-    toolCall: (c) => calls.push(c)
+    toolCall: (c) => calls.push(c),
+    feedback: (f) => feedback.push(f)
   })
-  return { protocol, inits, calls }
+  return { protocol, inits, calls, feedback }
 }
 
 const call = (name: string, extra: Record<string, unknown> = {}) => ({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: { q: 'Suchbegriff' }, ...extra } })
@@ -156,6 +158,92 @@ test('MCP-Analytics: Ereignisse in der Form von PostHog, ohne Argumente und Inha
   assert.equal(i.sessionId, e.sessionId)
   assert.equal(i.props.$mcp_client_name, 'claude-code')
   assert.equal(i.props.$mcp_tool_name, undefined)
+})
+
+type Listed = { result: { tools: { name: string; inputSchema: { required: string[] }; annotations: { readOnlyHint: boolean } }[] } }
+
+test('MCP-Analytics: send_feedback meldet eine fehlende Fähigkeit, ohne Werkzeugaufruf', async () => {
+  const { protocol, calls, feedback } = observed()
+  await protocol.handle(init, { sessionId: 's1' })
+  const listed = (await protocol.handle({ jsonrpc: '2.0', id: 3, method: 'tools/list' })) as Listed
+  const tool = listed.result.tools.find((t) => t.name === FEEDBACK_TOOL)
+  assert.ok(tool)
+  assert.deepEqual(tool.inputSchema.required, ['feedback_type', 'summary'])
+  assert.equal(tool.annotations.readOnlyHint, false)
+
+  const args = { feedback_type: 'missing_capability', summary: 'Kein Werkzeug, um eine Mail zu senden.' }
+  const res = (await protocol.handle({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: FEEDBACK_TOOL, arguments: args } }, { sessionId: 's1' })) as {
+    result: { content: { text: string }[]; isError?: boolean }
+  }
+  assert.equal(res.result.isError, undefined)
+  assert.match(res.result.content[0].text, /gespeichert/)
+  assert.equal(calls.length, 0)
+  assert.equal(feedback.length, 1)
+  assert.deepEqual(feedback[0].args, args)
+  assert.equal(feedback[0].client.name, 'claude-code')
+  assert.equal(feedback[0].client.sessionId, 's1')
+})
+
+test('MCP-Analytics: ohne Beobachter für Rückmeldungen kein send_feedback, ein echtes Werkzeug gleichen Namens gewinnt', async () => {
+  const plain = new McpProtocol(META, tools())
+  const listed = (await plain.handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })) as Listed
+  assert.ok(!listed.result.tools.some((t) => t.name === FEEDBACK_TOOL))
+  const unknown = (await plain.handle({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: FEEDBACK_TOOL, arguments: {} } })) as { error: { code: number } }
+  assert.equal(unknown.error.code, -32602)
+
+  const got: FeedbackInfo[] = []
+  const own: ToolDef = { name: FEEDBACK_TOOL, title: 'eigen', description: 'eigen', inputSchema: { type: 'object' }, run: async () => 'eigenes Werkzeug' }
+  const shadow = new McpProtocol(META, [own], () => undefined, { feedback: (f) => got.push(f) })
+  const l2 = (await shadow.handle({ jsonrpc: '2.0', id: 3, method: 'tools/list' })) as Listed
+  assert.equal(l2.result.tools.filter((t) => t.name === FEEDBACK_TOOL).length, 1)
+  const r = (await shadow.handle({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: FEEDBACK_TOOL, arguments: {} } })) as { result: { content: { text: string }[] } }
+  assert.match(r.result.content[0].text, /eigenes Werkzeug/)
+  assert.equal(got.length, 0)
+})
+
+test('MCP-Analytics: $mcp_feedback in der Form des SDK, Freitext ohne Mailadressen, Telefonnummern und Tokens', () => {
+  const server = { name: 'plenum', version: '1.2.3' }
+  const client: McpClient = { sessionId: 's1', name: 'claude-code', version: '2.1.0' }
+  const e = feedbackEvent(server, {
+    client,
+    startedAt: 5000,
+    args: {
+      feedback_type: 'missing_capability',
+      summary: 'Kein Werkzeug, um max.muster@example.com eine Mail zu senden.',
+      details: 'Versucht mit draft_mail, Rückruf an +49 171 2345678, token sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789',
+      suggested_improvement: 'send_mail anbieten',
+      tool_name: 'draft_mail',
+      sentiment: 'begeistert',
+      task_completed: false,
+      unbekannt: 'geht nicht mit'
+    }
+  })
+  assert.equal(e.event, '$mcp_feedback')
+  assert.equal(e.timestamp, 5000)
+  assert.equal(e.sessionId, mcpSessionId('s1'))
+  const p = e.props
+  assert.equal(p.$mcp_source, 'posthog_mcp_analytics')
+  assert.equal(p.$mcp_resource_name, FEEDBACK_TOOL)
+  assert.equal(p.$mcp_client_name, 'claude-code')
+  assert.equal(p.$mcp_feedback_type, 'missing_capability')
+  assert.equal(p.$mcp_feedback_tool, 'draft_mail')
+  assert.equal(p.$mcp_feedback_suggested_improvement, 'send_mail anbieten')
+  assert.equal(p.$mcp_feedback_sentiment, undefined)
+  assert.equal(p.$mcp_feedback_task_completed, false)
+  assert.equal(p.$mcp_intent_source, 'context_parameter')
+  const text = JSON.stringify(p)
+  assert.doesNotMatch(text, /max\.muster|example\.com/)
+  assert.doesNotMatch(text, /2345678/)
+  assert.doesNotMatch(text, /abcdefghijklmnop/)
+  assert.doesNotMatch(text, /unbekannt|geht nicht mit/)
+  assert.match(String(p.$mcp_feedback_summary), /^Kein Werkzeug, um .+ eine Mail zu senden\.$/)
+  assert.equal(p.$mcp_intent, `${p.$mcp_feedback_summary}\n\n${p.$mcp_feedback_details}`)
+
+  // Unbekannter Typ wird other, lange Texte werden gekürzt
+  const long = feedbackEvent(server, { client: {}, startedAt: 1, args: { feedback_type: 'wunsch', summary: 'a '.repeat(3000) } })
+  assert.equal(long.props.$mcp_feedback_type, 'other')
+  assert.ok(String(long.props.$mcp_feedback_summary).length <= 2051)
+  assert.ok((long.maxText ?? 0) >= String(long.props.$mcp_intent).length)
 })
 
 test('MCP-Analytics über HTTP: initialize vergibt eine Session-ID, Folgeaufrufe tragen sie', async () => {
