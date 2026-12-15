@@ -14,6 +14,8 @@ The agent is an experiment for now. It stays hidden (no sidebar, no page, no spa
 ## What the agent gets
 
 - The mail, chat or channel that is open goes with the question, content included, so the agent does not have to search first. A chip above the input shows it. Click the chip to leave it out. Type `@` to attach more mails, chats, channels or people.
+- Pick a person with `@` and the agent gets everything with them from the last 30 days: chats, mails, calls, call notes and meetings (`get_person_timeline`).
+- Before the agent reports a task, promise or request as open, it checks what came afterwards with the same people in every channel. A call-back from a call note is done if the person wrote in chat afterwards that it is no longer needed.
 - The agent has the same tools as the [MCP server](mcp.md) (chats, channels, files, mail, attachments, calendar, calls, activity, people) for all accounts. They run inside the app, so the MCP server does not have to be on.
 - `draft_mail` opens a reply, reply-all, forward or new mail in the editor of the right account, with recipients and quoted thread set as the Reply button sets them. `draft_chat_message` puts a draft into a chat's input. `open_in_plenum` shows a mail or chat. None of them sends anything. You review the draft and send it yourself.
 - Answers link their sources as `plenum://mail/<account>/<id>` or `plenum://chat/<account>/<id>`. A click opens the mail or chat in Plenum.

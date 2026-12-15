@@ -466,6 +466,7 @@ export function toolNeedsPermission(tool: string): boolean {
 const PLENUM_LABELS: Record<string, () => string> = {
   list_accounts: () => t('Konten abgefragt'),
   search_people: () => t('Personen gesucht'),
+  get_person_timeline: () => t('Verlauf mit Person gelesen'),
   list_conversations: () => t('Chats aufgelistet'),
   list_teams: () => t('Teams aufgelistet'),
   get_messages: () => t('Chat gelesen'),

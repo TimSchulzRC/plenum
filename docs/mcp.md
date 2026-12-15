@@ -14,6 +14,7 @@ Plenum includes a local MCP server. Claude Code, Codex and other MCP clients on 
 | Area | Tools |
 | --- | --- |
 | Accounts and people | `list_accounts`, `search_people` |
+| Everything with one person | `get_person_timeline` |
 | Chats and channels | `list_conversations`, `list_teams`, `get_messages`, `search_messages` |
 | Files | `search_drive`, `list_drive_locations`, `list_drive_folder`, `list_files`, `read_file` |
 | Calls, activity, calendar | `get_call_history`, `get_call_notes`, `get_activity`, `get_calendar` |
@@ -30,6 +31,9 @@ Plenum includes a local MCP server. Claude Code, Codex and other MCP clients on 
 - Files in guest tenants are not available yet.
 - `get_call_history` gives each call its start (`time`, including ringing) and, for calls that were answered, the conversation from pickup to hang-up (`from`, `to`, `duration_sec`). With `since` and `until` an agent reads the calls of one day, e.g. for time tracking.
 - `get_call_notes` reads the notes Plenum took of calls and meetings on this Mac (Settings › Labs › "Take notes of calls"): who was there, when, and the summary with key points, decisions and tasks. With `note_id` it returns the whole transcript with speaker and time. Without the experiment, or on Linux, it says that notes are off.
+- `get_person_timeline` lists everything with one person in time order, newest last: the 1:1 chat, their and your messages in group and meeting chats, mails from and to them, calls, call notes and meetings, including the next 14 days. `person` takes a name, a mail address or an id from `search_people` or `get_call_history`. Plenum looks for the person among your chat partners first, then in the directory. If a name fits several people, the tool lists them and asks for the full name, address or id. It reads every 1:1 chat with the person and the 8 most recently active group and meeting chats, and searches mail with `participants:`. Group calls count for everyone who was in them.
+- Agents use `get_person_timeline` to check whether a task, promise or request still holds. The server instructions tell them to look at what came after the source, in every channel, before they report something as open. Example: a call note says you will call Anna back, and Anna wrote in chat afterwards that this is no longer needed.
+- `get_call_history` and `get_call_notes` add `later_chat` when the last message in the chat with the other side came after the call ended. This comes from the chat list and costs no extra request. Call and system events do not count, so when a later call covers a message, only `get_person_timeline` shows it.
 - `search_mail` lets Exchange search the whole mailbox with words or KQL (`from:`, `subject:`, `hasattachments:true`).
 - `get_mail` returns HTML mail as readable text, table cells separated by "|" and links with their target.
 - While an account has no mail token yet, the mail tools say so in their answer.

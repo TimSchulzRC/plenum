@@ -96,6 +96,8 @@ export function mcpAccount(acct: AccountService): McpAccount {
     chats: () => [...acct.chats.values()],
     teams: () => acct.teams,
     name: names,
+    person: (mri) => acct.people.get(mri),
+    profile: async (mri) => (await acct.getPeople([mri]).catch(() => []))[0],
     async messages(conversationId, pageSize, older): Promise<Page<Message>> {
       const myMri = acct.record.mri ?? ''
       const res = await page(acct, conversationId, pageSize, older)

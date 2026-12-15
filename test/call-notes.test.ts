@@ -1120,7 +1120,7 @@ test('MCP get_call_notes: Liste mit Zusammenfassung, Transkript per note_id, aus
     get: (id: string) => (id === 'n1' ? { ...info, locale: 'de-DE', transcript: [{ id: '1', speaker: 'Anna', at: T0 + 60_000, text: 'Hallo' }] } : null)
   }
   let on = true
-  const account = { id: 'a1', info: () => ({ id: 'a1', upn: 'tim@firma.de', label: 'Firma', status: 'ready' }) } as never
+  const account = { id: 'a1', info: () => ({ id: 'a1', upn: 'tim@firma.de', label: 'Firma', status: 'ready' }), chats: () => [] } as never
   const tools = createTools({ accounts: () => [account], saveFile: async (n) => n, callNotes: () => (on ? store : null) })
   const tool = tools.find((t) => t.name === 'get_call_notes')!
   const list = (await tool.run({})) as { notes: any[] }

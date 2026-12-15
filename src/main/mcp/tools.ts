@@ -50,6 +50,10 @@ export interface McpAccount {
   chats(): ChatSummary[]
   teams(): Team[]
   name(mri: string): string | undefined
+  // Bekannte Person zur MRI (Name, Mailadresse), ohne Abruf
+  person?(mri: string): Person | undefined
+  // Profil zur MRI, wenn nötig aus dem Verzeichnis
+  profile?(mri: string): Promise<Person | undefined>
   // Neueste zuerst oder in beliebiger Reihenfolge; older ist die Adresse der älteren Seite
   messages(conversationId: string, pageSize: number, older?: string): Promise<Page<Message>>
   callLog(pageSize: number, older?: string): Promise<Page<CallLogEntry>>
@@ -319,14 +323,14 @@ function kindMatches(kind: string, filter: string): boolean {
 
 // ---------- Nachrichten ----------
 
-function formatMessage(m: Message, a: McpAccount): Record<string, unknown> {
+function formatMessage(m: Message, a: McpAccount, maxText = MAX_TEXT): Record<string, unknown> {
   const o: Record<string, unknown> = { id: m.id, time: localIso(m.time), from: m.fromName || a.name(m.from) || m.from || undefined }
   if (m.isMine) o.mine = true
   if (m.parentId && m.parentId !== m.id) o.reply_to = m.parentId
   if (m.kind === 'deleted') return { ...o, deleted: true }
   if (m.kind === 'system' || m.kind === 'call') return { ...o, event: m.systemText || m.kind }
   if (m.subject) o.subject = m.subject
-  o.text = clip(m.text, MAX_TEXT)
+  o.text = clip(m.text, maxText)
   if (m.importance) o.importance = m.importance
   if (m.editedTime) o.edited = localIso(m.editedTime)
   if (m.attachments.length) o.files = m.attachments.map((f) => ({ name: f.name, type: f.fileType, size: f.size, url: f.url }))
@@ -736,6 +740,298 @@ export async function findMail<T>(deps: ToolDeps, accountArg: unknown, fn: (a: M
     }
   }
   throw new ToolError(`Die Mail ist in keinem Konto zu finden (${(last as Error)?.message ?? 'unbekannt'}). Gib account aus list_mail an.`)
+}
+
+// ---------- Anrufe und Mitschriften ----------
+
+// Anrufverlauf der Konten ab since, neueste zuerst. keep wählt Einträge aus (verpasste, eine Person).
+async function readCalls(
+  deps: ToolDeps,
+  accountArg: unknown,
+  o: { since?: number; until?: number; limit: number; keep?: (e: CallLogEntry, a: McpAccount) => boolean }
+): Promise<{ calls: { e: CallLogEntry; a: McpAccount }[]; errors: string[]; warnings: string[] }> {
+  const { ready, warnings } = readyAccounts(deps, accountArg)
+  const errors: string[] = []
+  const all = await pool(ready, 2, async (a) => {
+    const out: CallLogEntry[] = []
+    let older: string | undefined
+    try {
+      for (let page = 0; page < 10 && out.length < o.limit; page++) {
+        const res = await a.callLog(o.until || o.keep ? 100 : Math.min(100, o.limit), older)
+        let reached = false
+        for (const e of res.items) {
+          if (o.since && e.time < o.since) reached = true
+          else if (o.until && e.time >= o.until) continue
+          else if (!o.keep || o.keep(e, a)) out.push(e)
+        }
+        older = res.older
+        // Seiten ganz ohne Einträge (z. B. nur Testanrufe) beenden die Suche nicht, solange es ältere gibt
+        if (reached || !older) break
+      }
+    } catch (e) {
+      errors.push(`${label(a)}: ${(e as Error).message}`)
+    }
+    return out.map((e) => ({ e, a }))
+  })
+  return {
+    calls: all
+      .flat()
+      .sort((x, y) => y.e.time - x.e.time)
+      .slice(0, o.limit),
+    errors,
+    warnings
+  }
+}
+
+function formatCall(e: CallLogEntry, a: McpAccount): Record<string, unknown> {
+  return {
+    time: localIso(e.time),
+    direction: e.direction,
+    state: e.state,
+    from: localIso(e.connectedAt),
+    to: localIso(e.endedAt),
+    duration_sec: e.durationSec,
+    peer: e.peerName || (e.peerMri ? a.name(e.peerMri) : undefined) || e.peerMri,
+    peer_id: e.peerMri,
+    participants: e.participants?.map((m) => a.name(m) || m),
+    call_type: e.callType,
+    conversation_id: e.threadId,
+    conversation: e.threadId ? titleOf(a, e.threadId).title : undefined,
+    account: label(a)
+  }
+}
+
+function formatNote(n: CallNoteInfo, account: McpAccount | undefined): Record<string, unknown> {
+  return {
+    note_id: n.id,
+    kind: n.kind,
+    title: n.title,
+    direction: n.direction,
+    start: localIso(n.start),
+    end: localIso(n.end),
+    duration_min: n.end ? Math.max(1, Math.round((n.end - n.start) / 60_000)) : undefined,
+    participants: n.participants,
+    status: n.status,
+    // Code wie model-unavailable (Apple Intelligence aus) oder locale-unsupported
+    error: n.error,
+    summary: n.summary,
+    transcript_lines: n.lines,
+    conversation_id: n.conversationId,
+    account: account ? label(account) : undefined
+  }
+}
+
+// Chat mit der Gegenseite (1:1) oder Chat der Besprechung, dessen letzte Nachricht nach after kam. Nur aus der
+// Chatliste, ohne Abruf. Zeigt dem Agenten, dass eine Aufgabe aus dem Anruf überholt sein kann. Ein Anruf- oder
+// Systemereignis zählt nicht. Verdeckt es eine echte Nachricht, fehlt der Hinweis, get_person_timeline liest sie.
+function laterChat(a: McpAccount, after: number, ref: { peerMri?: string; conversationId?: string }): Record<string, unknown> | undefined {
+  const conv = ref.conversationId ? baseId(ref.conversationId) : undefined
+  const c = a
+    .chats()
+    .filter((x) => !x.hidden && ((!!conv && x.id === conv) || (!!ref.peerMri && x.kind === 'oneOnOne' && x.members.includes(ref.peerMri))))
+    .filter((x) => !!x.lastMessage && !x.lastMessage.event && x.lastMessage.time > after)
+    .sort((x, y) => y.lastMessage!.time - x.lastMessage!.time)[0]
+  const last = c?.lastMessage
+  if (!c || !last) return undefined
+  return {
+    conversation_id: c.id,
+    title: c.title || undefined,
+    last_message: { from: last.fromName || a.name(last.from) || undefined, time: localIso(last.time), text: clip(last.text, 300) }
+  }
+}
+
+// ---------- Verlauf mit einer Person ----------
+
+// In so vielen Gruppen- und Besprechungschats mit der Person liest der Verlauf, den zuletzt aktiven. 1:1-Chats immer.
+const TIMELINE_CHATS = 8
+// Seiten zu 200 Nachrichten je Chat
+const TIMELINE_PAGES = 5
+const TIMELINE_TEXT = 1500
+
+// Name als Wörter, klein und ohne Satzzeichen. „Berg, Anna“ und „Anna Berg“ haben dieselben Wörter.
+function nameWords(s: string | undefined): string[] {
+  return (s ?? '')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+}
+
+// Alle Wörter aus want stehen im Namen: „Anna Berg (Fabrikam)“ passt auf Anna Berg, „Anna“ allein nicht
+function hasWords(name: string | undefined, want: string[]): boolean {
+  if (!want.length || !name) return false
+  const ws = new Set(nameWords(name))
+  return want.every((w) => ws.has(w))
+}
+
+// Wer gemeint ist: Teams-Kennungen (in jedem Mandanten eine eigene), Mailadressen und der Name als Wörter
+interface Who {
+  name: string
+  mris: Set<string>
+  emails: Set<string>
+  words: string[]
+}
+
+interface Known {
+  mri: string
+  name?: string
+  email?: string
+}
+
+// Teams-Kennung und Adresse entscheiden: Wer eine andere hat, ist eine andere Person, auch bei gleichem Namen. Den
+// Namen vergleichen nur Einträge ohne beides (Telefonnummern, Teilnehmer einer Mitschrift).
+function isWho(w: Who, p: { mri?: string; name?: string; email?: string }): boolean {
+  if (p.mri && w.mris.has(p.mri)) return true
+  if (p.email && w.emails.has(p.email.toLowerCase())) return true
+  if ((p.mri?.startsWith('8:') && w.mris.size) || (p.email && w.emails.size)) return false
+  return hasWords(p.name, w.words)
+}
+
+const addressOf = (p: Person | undefined): string | undefined => [p?.email, p?.upn].find((x) => x?.includes('@'))?.toLowerCase()
+
+function memberOf(a: McpAccount, c: ChatSummary | undefined, mri: string): Known {
+  const p = a.person?.(mri)
+  return { mri, name: c?.memberNames?.[mri] || (p && p.displayName !== mri ? p.displayName : undefined) || a.name(mri), email: addressOf(p) }
+}
+
+// Personen aus den Chats der Konten, ohne Abruf
+function knownPeople(accounts: McpAccount[]): Known[] {
+  const out = new Map<string, Known>()
+  for (const a of accounts)
+    for (const c of a.chats()) {
+      if (c.kind === 'channel' || c.kind === 'system') continue
+      for (const m of c.members) if (!out.has(m)) out.set(m, memberOf(a, c, m))
+    }
+  return [...out.values()]
+}
+
+// Person aus Name, Mailadresse oder id: erst unter den Chatpartnern, dann im Verzeichnis. Passt ein Name auf
+// mehrere Personen, gewinnt der genau gleiche, sonst nennt der Fehler die Auswahl.
+async function resolveWho(accounts: McpAccount[], query: string): Promise<{ who: Who; known: boolean }> {
+  const q = query.trim()
+  const isId = /^\d+:/.test(q)
+  const email = !isId && q.includes('@') ? q.toLowerCase().replace(/^mailto:/, '') : undefined
+  const words = isId || email ? [] : nameWords(q)
+  if (!isId && !email && !words.length) throw new ToolError(`person: „${q}“ ist weder Name noch E-Mail-Adresse noch id`)
+  const fits = (k: Known) => (isId ? k.mri === q : email ? k.email === email : hasWords(k.name, words))
+  let hits = knownPeople(accounts).filter(fits)
+  if (!hits.length && isId) {
+    const p = accounts.map((a) => a.person?.(q)).find(Boolean)
+    if (p) hits = [{ mri: q, name: p.displayName !== q ? p.displayName : undefined, email: addressOf(p) }]
+  }
+  // Ohne Adresse fehlen Mails und Termine: Profil nachladen (ids aus dem Verzeichnis stehen noch nicht im Speicher)
+  if (isId && !hits.some((k) => k.email)) {
+    for (const a of accounts) {
+      const p = await a.profile?.(q).catch(() => undefined)
+      const address = addressOf(p)
+      if (!p || !address) continue
+      hits = [...hits, { mri: q, name: p.displayName !== q ? p.displayName : undefined, email: address }]
+      break
+    }
+  }
+  if (!hits.length && !isId) {
+    for (const a of accounts) {
+      const found = await a.searchPeople(email ?? q).catch(() => [] as Person[])
+      hits = found.map((p) => ({ mri: p.mri, name: p.displayName, email: addressOf(p) })).filter(fits)
+      if (hits.length) break
+    }
+  }
+  // Eine Person je Adresse: Dieselbe Person hat in jedem Mandanten eine eigene MRI. Gleicher Name ohne gemeinsame
+  // Adresse reicht nicht, das können zwei Personen sein.
+  const key = (k: Known) => nameWords(k.name).sort().join(' ') || k.mri
+  const persons: Known[][] = []
+  for (const k of hits) {
+    const same = k.email ? persons.find((g) => g.some((x) => x.email === k.email)) : undefined
+    if (same) same.push(k)
+    else persons.push([k])
+  }
+  if (persons.length > 1 && words.length) {
+    const exact = persons.filter((g) => key(g[0]) === [...words].sort().join(' '))
+    if (exact.length !== 1) {
+      const list = (exact.length ? exact : persons).slice(0, 8).map((g) => {
+        const address = g.find((x) => x.email)?.email
+        return `${g[0].name ?? g[0].mri}${address ? ` <${address}>` : ''} (id ${g[0].mri})`
+      })
+      throw new ToolError(`„${q}“ passt auf mehrere Personen: ${list.join(', ')}. Nimm den vollen Namen, die E-Mail-Adresse oder die id.`)
+    }
+    hits = exact[0]
+  }
+  const name = hits.find((k) => k.name)?.name
+  return {
+    who: {
+      name: name ?? q,
+      mris: new Set([...hits.map((k) => k.mri), ...(isId ? [q] : [])].filter((m) => !m.startsWith('mailto:'))),
+      emails: new Set([...hits.map((k) => k.email), email].filter((x): x is string => !!x)),
+      words: name ? nameWords(name) : words
+    },
+    known: hits.length > 0
+  }
+}
+
+interface Entry {
+  t: number
+  out: Record<string, unknown>
+}
+
+// Chats mit der Person: 1:1 ganz, in Gruppen- und Besprechungschats ihre und meine Nachrichten, ab since.
+async function whoChats(
+  accounts: McpAccount[],
+  who: Who,
+  since: number,
+  until: number | undefined,
+  errors: string[],
+  warnings: string[]
+): Promise<{ entries: Entry[]; read: string[] }> {
+  // lastActivity zählt keine Anrufereignisse und fällt dann auf die Anlage des Chats zurück, lastMessage zählt sie
+  const active = (c: ChatSummary) => Math.max(c.lastActivity, c.lastMessage?.time ?? 0)
+  const direct: { a: McpAccount; c: ChatSummary }[] = []
+  const groups: { a: McpAccount; c: ChatSummary }[] = []
+  for (const a of accounts)
+    for (const c of a.chats()) {
+      if (c.kind === 'channel' || c.kind === 'system' || c.hidden || !c.members.some((m) => isWho(who, memberOf(a, c, m)))) continue
+      if (c.kind === 'oneOnOne') direct.push({ a, c })
+      else if (!active(c) || active(c) >= since) groups.push({ a, c })
+    }
+  groups.sort((x, y) => active(y.c) - active(x.c))
+  if (groups.length > TIMELINE_CHATS) warnings.push(`Gelesen sind die ${TIMELINE_CHATS} zuletzt aktiven von ${groups.length} Gruppenchats mit der Person. Weitere über search_messages mit from.`)
+  const chosen = [...direct, ...groups.slice(0, TIMELINE_CHATS)]
+  const lists = await pool(chosen, 4, async ({ a, c }): Promise<Entry[]> => {
+    const title = titleOf(a, c.id).title || c.title
+    const keep = (m: Message) =>
+      (m.kind === 'text' || m.kind === 'card') &&
+      (until === undefined || m.time < until) &&
+      (c.kind === 'oneOnOne' || m.isMine || isWho(who, { ...memberOf(a, c, m.from), name: m.fromName || memberOf(a, c, m.from).name }))
+    const out: Entry[] = []
+    try {
+      // Seitenweise bis since, gefiltert beim Lesen: In vollen Gruppenchats liegen ihre Nachrichten oft weit hinten
+      let older: string | undefined
+      for (let page = 0; ; page++) {
+        if (page === TIMELINE_PAGES) {
+          warnings.push(`Chat ${title}: nur die neuesten ${TIMELINE_PAGES * 200} Nachrichten gelesen, ältere über get_messages.`)
+          break
+        }
+        const res = await a.messages(c.id, 200, older)
+        let reached = false
+        for (const m of res.items) {
+          if (m.time && m.time < since) reached = true
+          else if (keep(m)) out.push({ t: m.time, out: { time: localIso(m.time), source: 'chat', conversation_id: c.id, conversation: title, account: label(a), ...formatMessage(m, a, TIMELINE_TEXT) } })
+        }
+        older = res.older
+        if (reached || !older || !res.items.length) break
+      }
+    } catch (e) {
+      errors.push(`Chat ${title}: ${(e as Error).message}`)
+    }
+    return out
+  })
+  return { entries: lists.flat(), read: chosen.map(({ a, c }) => titleOf(a, c.id).title || c.title) }
+}
+
+// Termine mit der Person: als Organisator, unter den Eingeladenen oder im Chat der Besprechung
+function meetingWith(a: McpAccount, e: CalendarEvent, who: Who): boolean {
+  if (isWho(who, { name: e.organizer, email: e.organizerEmail })) return true
+  if ((e.attendees ?? []).some((x) => isWho(who, { name: x.name, email: x.email }))) return true
+  const c = e.threadId ? a.chats().find((x) => x.id === baseId(e.threadId!)) : undefined
+  return !!c && c.members.some((m) => isWho(who, memberOf(a, c, m)))
 }
 
 // ---------- Schemas ----------
@@ -1156,7 +1452,7 @@ export function createTools(deps: ToolDeps): ToolDef[] {
       name: 'get_call_history',
       title: 'Anrufverlauf',
       description:
-        'Liest den Anrufverlauf (eingehend, ausgehend, verpasst) mit Gesprächspartner, die neuesten zuerst. time ist der Beginn mit Klingeln, from und to das Gespräch von der Annahme bis zum Auflegen, duration_sec dessen Dauer. Für einen bestimmten Tag since und until setzen.',
+        'Liest den Anrufverlauf (eingehend, ausgehend, verpasst) mit Gesprächspartner, die neuesten zuerst. time ist der Beginn mit Klingeln, from und to das Gespräch von der Annahme bis zum Auflegen, duration_sec dessen Dauer. Für einen bestimmten Tag since und until setzen. later_chat: Chat mit der Gegenseite, in dem nach dem Anruf noch geschrieben wurde. Ob ein Rückruf noch nötig ist, zeigt get_person_timeline mit peer_id.',
       inputSchema: schema({
         account: ACCOUNT_PROP,
         missed_only: { type: 'boolean', description: 'Nur verpasste Anrufe' },
@@ -1165,50 +1461,13 @@ export function createTools(deps: ToolDeps): ToolDef[] {
         limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Standard 50' }
       }),
       run: async (args) => {
-        const { ready, warnings } = readyAccounts(deps, args.account)
-        const since = parseTime(args.since, 'since')
-        const until = parseTime(args.until, 'until')
-        const limit = int(args.limit, 50, 1, 500)
-        const errors: string[] = []
-        const all = await pool(ready, 2, async (a) => {
-          const out: CallLogEntry[] = []
-          let older: string | undefined
-          try {
-            for (let page = 0; page < 10 && out.length < limit; page++) {
-              const res = await a.callLog(until ? 100 : Math.min(100, limit), older)
-              let reached = false
-              for (const e of res.items) {
-                if (since && e.time < since) reached = true
-                else if (until && e.time >= until) continue
-                else if (!args.missed_only || e.state === 'missed') out.push(e)
-              }
-              older = res.older
-              // Seiten ganz ohne Einträge (z. B. nur Testanrufe) beenden die Suche nicht, solange es ältere gibt
-              if (reached || !older) break
-            }
-          } catch (e) {
-            errors.push(`${label(a)}: ${(e as Error).message}`)
-          }
-          return out.map((e) => ({ e, a }))
+        const { calls, errors, warnings } = await readCalls(deps, args.account, {
+          since: parseTime(args.since, 'since'),
+          until: parseTime(args.until, 'until'),
+          limit: int(args.limit, 50, 1, 500),
+          keep: args.missed_only ? (e) => e.state === 'missed' : undefined
         })
-        const entries = all
-          .flat()
-          .sort((x, y) => y.e.time - x.e.time)
-          .slice(0, limit)
-          .map(({ e, a }) => ({
-            time: localIso(e.time),
-            direction: e.direction,
-            state: e.state,
-            from: localIso(e.connectedAt),
-            to: localIso(e.endedAt),
-            duration_sec: e.durationSec,
-            peer: e.peerName || (e.peerMri ? a.name(e.peerMri) : undefined) || e.peerMri,
-            peer_id: e.peerMri,
-            call_type: e.callType,
-            conversation_id: e.threadId,
-            conversation: e.threadId ? titleOf(a, e.threadId).title : undefined,
-            account: label(a)
-          }))
+        const entries = calls.map(({ e, a }) => ({ ...formatCall(e, a), later_chat: laterChat(a, e.endedAt ?? e.time, { peerMri: e.peerMri, conversationId: e.threadId }) }))
         return { calls: entries, errors: errors.length ? errors : undefined, warnings: warnings.length ? warnings : undefined }
       }
     },
@@ -1216,7 +1475,7 @@ export function createTools(deps: ToolDeps): ToolDef[] {
       name: 'get_call_notes',
       title: 'Mitschriften von Anrufen',
       description:
-        'Liest Mitschriften von Anrufen und Besprechungen, die Plenum auf diesem Mac aufgenommen hat: Teilnehmer, Zeitraum und Zusammenfassung (Überblick, Punkte, Entscheidungen, Aufgaben), die neuesten zuerst. Mit note_id das ganze Transkript mit Sprecher und Uhrzeit. Nur mit dem Experiment „Anrufe mitschreiben“ (macOS).',
+        'Liest Mitschriften von Anrufen und Besprechungen, die Plenum auf diesem Mac aufgenommen hat: Teilnehmer, Zeitraum und Zusammenfassung (Überblick, Punkte, Entscheidungen, Aufgaben), die neuesten zuerst. Mit note_id das ganze Transkript mit Sprecher und Uhrzeit. Nur mit dem Experiment „Anrufe mitschreiben“ (macOS). Aufgaben daraus können überholt sein: later_chat ist ein Chat, in dem danach noch geschrieben wurde, get_person_timeline mit since = end zeigt alles, was danach kam.',
       inputSchema: schema({
         note_id: { type: 'string', description: 'Mitschrift aus einer vorigen Antwort: liefert dazu das Transkript' },
         account: ACCOUNT_PROP,
@@ -1227,27 +1486,11 @@ export function createTools(deps: ToolDeps): ToolDef[] {
         const store = deps.callNotes?.()
         if (!store) throw new ToolError('Mitschriften sind aus. Es gibt sie nur auf dem Mac mit dem Experiment „Anrufe mitschreiben“ unter Einstellungen › Experimente.')
         const all = deps.accounts()
-        const accountOf = (id: string) => {
-          const a = all.find((x) => x.id === id)
-          return a ? label(a) : undefined
+        const head = (n: CallNoteInfo) => {
+          const a = all.find((x) => x.id === n.accountId)
+          const later = a?.info().status === 'ready' ? laterChat(a, n.end ?? n.start, { peerMri: n.peerMri, conversationId: n.conversationId }) : undefined
+          return { ...formatNote(n, a), later_chat: later }
         }
-        const head = (n: CallNoteInfo) => ({
-          note_id: n.id,
-          kind: n.kind,
-          title: n.title,
-          direction: n.direction,
-          start: localIso(n.start),
-          end: localIso(n.end),
-          duration_min: n.end ? Math.max(1, Math.round((n.end - n.start) / 60_000)) : undefined,
-          participants: n.participants,
-          status: n.status,
-          // Code wie model-unavailable (Apple Intelligence aus) oder locale-unsupported
-          error: n.error,
-          summary: n.summary,
-          transcript_lines: n.lines,
-          conversation_id: n.conversationId,
-          account: accountOf(n.accountId)
-        })
         const id = str(args.note_id)
         if (id) {
           const n = store.get(id)
@@ -1386,6 +1629,141 @@ export function createTools(deps: ToolDeps): ToolDef[] {
       }
     },
     {
+      name: 'get_person_timeline',
+      title: 'Verlauf mit einer Person',
+      description:
+        'Alles mit einer Person aus allen Quellen in zeitlicher Reihenfolge, das Neueste unten: Chats (1:1 ganz, aus Gruppenchats ihre und meine Nachrichten), E-Mails von und an sie, Anrufe, Mitschriften und Termine mit ihr, auch kommende. Damit prüfst du, ob eine Aufgabe, Zusage oder Bitte noch gilt: since auf den Zeitpunkt der Quelle setzen (Ende des Anrufs, Eingang der Mail), was danach kam, gilt. source sagt, woher ein Eintrag stammt. Termine findet es über Organisator, Teilnehmerliste oder den Chat der Besprechung. Ganze Mails über get_mail, ältere Chatnachrichten über get_messages, Transkripte über get_call_notes.',
+      inputSchema: schema(
+        {
+          person: { type: 'string', description: 'Name, E-Mail-Adresse oder id (id aus search_people, peer_id aus get_call_history)' },
+          since: { type: 'string', description: 'Ab diesem Zeitpunkt (ISO 8601). Standard: vor 30 Tagen' },
+          until: { type: 'string', description: 'Bis zu diesem Zeitpunkt (ISO 8601). Standard: jetzt, Termine bis 14 Tage voraus' },
+          account: ACCOUNT_PROP,
+          limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Höchstzahl Einträge, die neuesten bleiben. Standard 60' }
+        },
+        ['person']
+      ),
+      run: async (args) => {
+        const query = str(args.person)
+        if (!query) throw new ToolError('person fehlt')
+        const { ready, warnings } = readyAccounts(deps, args.account)
+        const t0 = now()
+        const since = parseTime(args.since, 'since') ?? t0 - 30 * DAY
+        const until = parseTime(args.until, 'until')
+        if (until !== undefined && until <= since) throw new ToolError('until muss nach since liegen')
+        const limit = int(args.limit, 60, 1, 200)
+        const { who, known } = await resolveWho(ready, query)
+        if (!known) warnings.push(`„${query}“ ist weder unter den Chatpartnern noch im Verzeichnis. Gesucht wurde nur nach ${who.words.length ? 'dem Namen' : 'der Adresse'}.`)
+        const errors: string[] = []
+        // Termine auch voraus, höchstens 62 Tage wie get_calendar
+        const calEnd = until ?? t0 + 14 * DAY
+        const calStart = Math.max(since, calEnd - 62 * DAY)
+        const searched = { chats: [] as string[], mail: false, calls: false, call_notes: false, calendar: { start: localIso(calStart), end: localIso(calEnd) } }
+
+        const chats = whoChats(ready, who, since, until, errors, warnings).then((r) => {
+          searched.chats = r.read
+          return r.entries
+        })
+
+        const mailQuery = who.emails.size ? [...who.emails].map((e) => `participants:${e}`).join(' OR ') : who.words.map((w) => `participants:${w}`).join(' ')
+        const mails = (async (): Promise<Entry[]> => {
+          if (!mailQuery) {
+            warnings.push('E-Mail: ohne Adresse oder Namen nicht durchsucht')
+            return []
+          }
+          try {
+            const r = await runMailQuery(deps, args.account, { query: mailQuery, since, until, unreadOnly: false, limit: 40 })
+            searched.mail = true
+            for (const x of (r.errors as string[] | undefined) ?? []) errors.push(`E-Mail ${x}`)
+            // Hinweise der Mailsuche (Konto ohne Mailzugriff), ohne den für search_mail gedachten zu weiteren Treffern
+            for (const x of (r.warnings as string[] | undefined) ?? []) if (!warnings.includes(x) && !x.startsWith('Es gibt weitere')) warnings.push(`E-Mail: ${x}`)
+            if (r.more) warnings.push(`Es gibt mehr Mails mit der Person als hier stehen. Alle zeigt search_mail mit query ${mailQuery}.`)
+            return (r.mails as Record<string, unknown>[]).map(({ received, ...m }) => ({ t: Date.parse(String(received)), out: { time: received, source: 'mail', ...m } }))
+          } catch (e) {
+            warnings.push(`E-Mail nicht durchsucht: ${(e as Error).message}`)
+            return []
+          }
+        })()
+
+        const calls = readCalls(deps, args.account, {
+          since,
+          until,
+          limit: 50,
+          keep: (e, a) =>
+            (!!e.peerMri ? isWho(who, { ...memberOf(a, undefined, e.peerMri), name: e.peerName || a.name(e.peerMri) }) : hasWords(e.peerName, who.words)) ||
+            (e.participants ?? []).some((m) => isWho(who, memberOf(a, undefined, m)))
+        }).then((r): Entry[] => {
+          searched.calls = r.errors.length < ready.length
+          for (const x of r.errors) errors.push(`Anrufe ${x}`)
+          return r.calls.map(({ e, a }) => {
+            const f = formatCall(e, a)
+            return { t: e.time, out: { time: f.time, source: 'call', ...f } }
+          })
+        })
+
+        // Mitschriften liegen auf dem Mac, auch die von Konten, die gerade nicht verbunden sind
+        const notes = ((): Entry[] => {
+          const store = deps.callNotes?.()
+          searched.call_notes = !!store
+          if (!store) return []
+          const accounts = deps.accounts()
+          const ids = args.account ? new Set(resolveAccounts(deps, args.account).map((a) => a.id)) : undefined
+          return store
+            .list()
+            .filter((n) => n.start >= since && (until === undefined || n.start < until) && (!ids || ids.has(n.accountId)))
+            // 1:1-Anruf: Die Gegenseite entscheidet. Teilnehmernamen zählen in Gruppen und Besprechungen und wenn
+            // zum Anruf weitere Personen dazukamen.
+            .filter((n) => {
+              const a = accounts.find((x) => x.id === n.accountId)
+              const names = n.participants.some((p) => hasWords(p, who.words))
+              if (n.kind === 'call' && n.peerMri)
+                return isWho(who, { ...(a ? memberOf(a, undefined, n.peerMri) : { mri: n.peerMri }), name: n.participants[0] }) || (n.participants.length > 1 && names)
+              return (!!n.peerMri && who.mris.has(n.peerMri)) || names
+            })
+            .map((n) => ({ t: n.start, out: { time: localIso(n.start), source: 'call_note', ...formatNote(n, accounts.find((a) => a.id === n.accountId)) } }))
+        })()
+
+        const meetings = pool(ready, 2, async (a): Promise<Entry[]> => {
+          try {
+            return (await a.calendar(calStart, calEnd))
+              .filter((e) => meetingWith(a, e, who))
+              .map((e) => ({
+                t: e.start,
+                out: {
+                  time: localIso(e.start),
+                  source: 'meeting',
+                  subject: e.subject,
+                  end: localIso(e.end),
+                  all_day: e.isAllDay || undefined,
+                  location: e.location || undefined,
+                  organizer: e.organizer || undefined,
+                  cancelled: e.isCancelled || undefined,
+                  my_response: e.myResponse,
+                  upcoming: e.start > t0 || undefined,
+                  conversation_id: e.threadId,
+                  account: label(a)
+                }
+              }))
+          } catch (e) {
+            errors.push(`Kalender ${label(a)}: ${(e as Error).message}`)
+            return []
+          }
+        }).then((lists) => uniqueBy(lists.flat(), (x) => `${x.out.subject}\n${x.t}`))
+
+        const all = (await Promise.all([chats, mails, calls, notes, meetings])).flat().sort((x, y) => x.t - y.t)
+        const kept = all.slice(-limit)
+        return {
+          person: { name: who.name, emails: who.emails.size ? [...who.emails] : undefined, ids: who.mris.size ? [...who.mris] : undefined },
+          range: { since: localIso(since), until: localIso(until ?? t0) },
+          timeline: kept.map((x) => x.out),
+          older_omitted: all.length - kept.length || undefined,
+          searched,
+          errors: errors.length ? errors : undefined,
+          warnings: warnings.length ? warnings : undefined
+        }
+      }
+    },
+    {
       name: 'list_mail_folders',
       title: 'E-Mail-Ordner',
       description: 'Listet die E-Mail-Ordner der Postfächer (oberste Ebene) mit Zahl ungelesener und aller Mails. folder_id oder Name gehen an list_mail und search_mail.',
@@ -1464,7 +1842,7 @@ export function createTools(deps: ToolDeps): ToolDef[] {
       name: 'get_mail',
       title: 'E-Mail lesen',
       description:
-        'Liest eine E-Mail vollständig: Absender, alle Empfänger, Datum und den Text (HTML als lesbarer Text, Links mit Ziel in Klammern, zitierte Vorgänger bleiben drin). Anhänge stehen unter attachments, ihren Inhalt liefert read_mail_attachment. Markiert nichts als gelesen.',
+        'Liest eine E-Mail vollständig: Absender, alle Empfänger, Datum und den Text (HTML als lesbarer Text, Links mit Ziel in Klammern, zitierte Vorgänger bleiben drin). Anhänge stehen unter attachments, ihren Inhalt liefert read_mail_attachment. Markiert nichts als gelesen. Ob sich eine Bitte darin später per Chat, Anruf oder Termin erledigt hat, zeigt get_person_timeline mit since = received.',
       inputSchema: schema(
         {
           message_id: { type: 'string', description: 'Aus list_mail oder search_mail' },
@@ -1611,6 +1989,9 @@ export const SERVER_INSTRUCTIONS = [
   'Dateien in OneDrive, SharePoint und Kanälen: search_drive (Microsoft Search, auch im Dateiinhalt) oder list_drive_locations und list_drive_folder, Inhalt über read_file mit drive_id und item_id.',
   'In Chats geteilte Dateien: list_files oder die files/images einer Nachricht, Inhalt über read_file mit url.',
   'Anrufe: get_call_history, Mitschriften mit Zusammenfassung und Transkript (nur Mac): get_call_notes. Erwähnungen und Antworten: get_activity. Termine: get_calendar.',
+  'Alles mit einer Person über alle Quellen (Chats, Mails, Anrufe, Mitschriften, Termine) in zeitlicher Reihenfolge: get_person_timeline.',
+  'Aktueller Stand: Eine Aufgabe, Zusage oder Bitte aus einer Quelle (Mitschrift, Mail, Chat, verpasster Anruf) kann sich danach über einen anderen Kanal erledigt oder geändert haben. Bevor du sie als offen oder gültig nennst, prüfe für jede beteiligte Person mit get_person_timeline (since = Zeitpunkt der Quelle), was danach kam. Das Neueste gilt. Beispiel: Laut Mitschrift soll ich Anna zurückrufen, danach schrieb sie im Chat, dass sich das erledigt hat: Die Aufgabe ist erledigt.',
+  'Offene Aufgaben (was ist heute zu tun, was ist noch offen) kommen aus mehreren Quellen: Aufgaben in Mitschriften (get_call_notes), Mails im Posteingang (ungelesene und markierte, flagged), ungelesene Chats, verpasste Anrufe und Termine. Sieh in alle und prüfe jede Aufgabe wie oben.',
   'Abwesenheit (lila Status „Nicht im Büro“ mit automatischen Antworten, z. B. Urlaub oder halber Tag): get_out_of_office, set_out_of_office.',
   'E-Mail: list_mail (Ordner, Standard Posteingang) oder search_mail (Exchange-Suche im ganzen Postfach) liefern message_id, get_mail den vollen Text, read_mail_attachment einen Anhang.',
   'Ohne account gelten die Werkzeuge für alle Konten. Zeiten sind Ortszeit mit Versatz (ISO 8601).'

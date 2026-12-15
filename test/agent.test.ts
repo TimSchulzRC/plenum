@@ -574,6 +574,36 @@ test('a session whose start fails counts as ended', async () => {
   assert.equal(await Promise.race([s.finished.then(() => 'ended'), new Promise((r) => setTimeout(() => r('pending'), 200))]), 'ended')
 })
 
+test('a person reference brings the history with that person across all sources', async () => {
+  const { AgentService, AGENT_INSTRUCTIONS } = await import('../src/main/agent/service.ts')
+  const dir = mkdtempSync(join(tmpdir(), 'plenum-agent-'))
+  try {
+    const seen: Record<string, unknown>[] = []
+    const svc = new AgentService({
+      dir,
+      tools: [{ name: 'get_person_timeline', description: '', inputSchema: { type: 'object' }, run: async (args: Record<string, unknown>) => (seen.push(args), { content: [{ type: 'text', text: 'Verlauf mit Anna' }] }) }] as never,
+      server: () => {
+        throw new Error('kein Server im Test')
+      },
+      settings: () => ({}),
+      emitStatus: () => undefined,
+      emitChats: () => undefined,
+      emitItem: () => undefined,
+      openExternal: () => undefined,
+      log: () => undefined
+    })
+    const resolve = (svc as unknown as { resolve(refs: AgentRef[]): Promise<{ content?: string }[]> }).resolve.bind(svc)
+    const [r] = await resolve([{ kind: 'person', accountId: 'acc-1', id: '8:orgid:anna', title: 'Anna Berg', subtitle: 'anna@firma.de' }])
+    assert.equal(r.content, 'Verlauf mit Anna')
+    assert.deepEqual(seen, [{ person: '8:orgid:anna', limit: 40 }])
+    // Und die Regel, vor einer offenen Aufgabe nachzusehen, was danach kam
+    assert.match(AGENT_INSTRUCTIONS, /get_person_timeline .*since set to the time of the source/)
+    svc.shutdown()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('the system prompt names the chat folder', async () => {
   const { chatFolderInstruction, AGENT_INSTRUCTIONS } = await import('../src/main/agent/service.ts')
   assert.match(chatFolderInstruction('/w/chats/c1'), /This chat's folder is \/w\/chats\/c1\./)

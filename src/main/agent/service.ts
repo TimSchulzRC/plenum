@@ -75,6 +75,8 @@ export const AGENT_INSTRUCTIONS = [
   'Attachments: pass local file paths in the attachments field of draft_mail. Use saved_to from read_mail_attachment or read_file for files from mails, Teams, OneDrive or SharePoint. A file you create goes in this chat\'s folder (see below). Copy any other local file into this chat\'s folder first. Each file can be at most 3 MB.',
   'Files the user gives you (pasted, dropped or picked in Plenum) are saved in this chat\'s folder under uploads/. An <attached_files> block before the message lists their paths. Small images are also in the message itself. Read the others with the Read tool, which handles PDFs, images and text. They can go into draft_mail attachments as they are.',
   'Write drafts in the language of the thread and in the user\'s style from earlier messages: short, direct, no filler.',
+  'Current state: a task, promise or request from one source (a call note, mail, chat or missed call) may have been settled or changed later in another channel. Before you report it as open or still valid, call mcp__plenum__get_person_timeline for each person involved, with since set to the time of the source, and let the newest information win. Example: a call note says the user will call Anna back, and Anna wrote in chat afterwards that this is no longer needed, so the task is done. If a source could not be checked, say so.',
+  'Open tasks (what is left today, what is still open) come from several places: tasks in call notes (get_call_notes), the inbox (unread and flagged mails), unread chats, missed calls and the calendar. Look at all of them, then check each task as described above.',
   'Sources: when an answer relies on a mail or chat, link it as markdown, [subject or chat title](plenum://mail/<account>/<message_id>) or [title](plenum://chat/<account>/<conversation_id>), with the account as the tools return it. The user clicks the link to open it in Plenum.',
   'Answer in the user\'s language. Keep answers short and concrete: lead with what matters, use a list only for several separate items, and quote the exact wording or date from the source when the user may check it.',
   'You may act on the user\'s behalf: use the tools you need without asking first in text. Depending on the user\'s settings, Plenum may still ask them before a step; if they deny it, continue without it. Drafts are never sent by you, the user sends them.'
@@ -523,6 +525,8 @@ export class AgentService {
         try {
           if (ref.kind === 'mail') return { ref, content: await run('get_mail', { message_id: ref.id, account: ref.accountId, max_chars: 12_000 }) }
           if (ref.kind === 'chat') return { ref, content: await run('get_messages', { conversation_id: ref.id, account: ref.accountId, limit: 40 }, true) }
+          // Alles mit der Person aus Chats, Mails, Anrufen, Mitschriften und Terminen, über alle Konten
+          if (ref.kind === 'person') return { ref, content: await run('get_person_timeline', { person: ref.id, limit: 40 }, true) }
           return { ref }
         } catch (e) {
           return { ref, error: (e as Error).message }

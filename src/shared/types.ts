@@ -103,6 +103,8 @@ export interface MessagePreview {
   text: string
   time: number
   isMine: boolean
+  // Anruf- oder Systemereignis statt einer Nachricht
+  event?: boolean
 }
 
 export interface ChatSummary {
@@ -641,6 +643,8 @@ export interface CallLogEntry {
   callType?: string
   threadId?: string
   isVideo?: boolean
+  // Gruppenanruf: alle Teilnehmer ohne mich (MRI)
+  participants?: string[]
 }
 
 // ---------- Mitschriften (Experiment callNotesLab, nur macOS) ----------
