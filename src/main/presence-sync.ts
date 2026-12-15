@@ -35,6 +35,8 @@ export interface PresenceSyncDeps {
   force(id: string, availability: ForcedStatus | null): Promise<void>
   saveForced(forced: Record<string, ForcedStatus>): void
   log(line: string): void
+  // Nutzungsdaten (docs/analytics.md): wie oft die App Konten setzt und zurücknimmt, ohne Konto-IDs
+  track?(event: 'presence_synced' | 'presence_sync_released' | 'presence_sync_failed', props: Record<string, string | number | null>): void
   now?: () => number
 }
 
@@ -46,6 +48,8 @@ export class PresenceSync {
   private readonly userChosen = new Set<string>()
   private readonly last = new Map<string, { availability: Availability; at: number }>()
   private running?: Promise<void>
+  // Beginn der roten Phase, für die Dauer beim Zurücknehmen. Nach einem Neustart unbekannt.
+  private phaseStartedAt?: number
   private readonly deps: PresenceSyncDeps
   private readonly now: () => number
 
@@ -113,8 +117,14 @@ export class PresenceSync {
     if (!target) {
       this.userChosen.clear()
       const release = ids.filter((id) => this.forced.has(id))
-      if (release.length) this.deps.log(`Status abgleichen: wieder frei, ${release.length} Konto/Konten zurückgesetzt`)
-      await Promise.all(release.map((id) => this.release(id)))
+      if (release.length) {
+        this.deps.log(`Status abgleichen: wieder frei, ${release.length} Konto/Konten zurückgesetzt`)
+        const released = (await Promise.all(release.map((id) => this.release(id)))).filter(Boolean).length
+        const minutes = this.phaseStartedAt === undefined ? null : Math.round((this.now() - this.phaseStartedAt) / 60_000)
+        if (released) this.deps.track?.('presence_sync_released', { accounts: released, minutes })
+      }
+      // Auch wenn nichts mehr zurückzunehmen war (selbst gesetzt, Konto entfernt): die nächste Phase beginnt neu
+      if (this.forced.size === 0) this.phaseStartedAt = undefined
       return
     }
     const set = ids.filter((id) => {
@@ -126,27 +136,37 @@ export class PresenceSync {
     })
     if (set.length === 0) return
     this.deps.log(`Status abgleichen: ${sources.map((id) => `${id} ${states.get(id)}`).join(', ')}, setze ${set.length} Konto/Konten auf ${target}`)
-    await Promise.all(
+    const done = await Promise.all(
       set.map(async (id) => {
         try {
           await this.deps.force(id, target)
           this.forced.set(id, target)
+          return true
         } catch (e) {
           this.deps.log(`Status abgleichen: ${id} nicht gesetzt (${(e as Error).message})`)
+          this.deps.track?.('presence_sync_failed', { action: 'set', error: (e as Error).message })
+          return false
         }
       })
     )
     this.save()
+    const accounts = done.filter(Boolean).length
+    if (accounts === 0) return
+    this.phaseStartedAt ??= startedAt
+    this.deps.track?.('presence_synced', { availability: target, accounts })
   }
 
-  private async release(id: string): Promise<void> {
+  private async release(id: string): Promise<boolean> {
     try {
       await this.deps.force(id, null)
       this.forced.delete(id)
       this.releasedAt.set(id, this.now())
       this.save()
+      return true
     } catch (e) {
       this.deps.log(`Status abgleichen: ${id} nicht zurückgesetzt (${(e as Error).message})`)
+      this.deps.track?.('presence_sync_failed', { action: 'reset', error: (e as Error).message })
+      return false
     }
   }
 

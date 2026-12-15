@@ -114,7 +114,8 @@ const SETTINGS = [
   'eventReminder',
   'mcp',
   'orbisDesign',
-  'orbisAccent'
+  'orbisAccent',
+  'syncPresence'
 ]
 
 // Hintergrund, Fehler und Updates: keine Funktion, die jemand wählt
@@ -124,6 +125,8 @@ const NOT_FEATURES = [
   'app_updated',
   'resource_usage',
   'sync_failed',
+  'presence_sync_released',
+  'presence_sync_failed',
   'api_call_failed',
   'ui_crashed',
   'child_process_crashed',
@@ -438,6 +441,25 @@ LIMIT 500`,
         name: 'Neues Design: aktive Installationen pro Woche',
         description: 'Wie viele aktive Installationen das neue Design (Einstellungen › Darstellung › Neues Design) an (true) oder aus (false) haben, nach dem Stand der Einstellung (setting_orbisDesign).',
         query: trends([ev(ACTIVE, { math: 'dau' })], { breakdown: 'setting_orbisDesign', breakdownType: 'person', interval: 'week', from: '-90d' })
+      },
+      {
+        name: 'Status abgleichen: aktive Installationen pro Woche',
+        description:
+          'Wie viele aktive Installationen „Status abgleichen“ (Einstellungen › Konten) an (true) oder aus (false) haben, nach dem Stand der Einstellung (setting_syncPresence). Den Schalter gibt es erst ab zwei Microsoft-Konten.',
+        query: trends([ev(ACTIVE, { math: 'dau' })], { breakdown: 'setting_syncPresence', breakdownType: 'person', interval: 'week', from: '-90d' })
+      },
+      {
+        name: 'Status abgleichen: Abgleiche pro Woche',
+        description:
+          'Wie oft die App andere Konten auf rot gesetzt hat (presence_synced, ein Ereignis je Abgleich), bei wie vielen Installationen, und wie oft Setzen oder Zurücknehmen scheiterte (presence_sync_failed, höchstens alle 30 min).',
+        query: trends(
+          [
+            ev('presence_synced', { custom_name: 'Abgleiche' }),
+            ev('presence_synced', { math: 'dau', custom_name: 'Installationen mit Abgleich' }),
+            ev('presence_sync_failed', { custom_name: 'Fehler' })
+          ],
+          { interval: 'week', from: '-90d' }
+        )
       },
       {
         name: 'Akzentfarben im neuen Design (30 Tage)',

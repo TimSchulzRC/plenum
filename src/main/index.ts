@@ -308,7 +308,10 @@ function setupPresenceSync(): void {
       },
       force: (id, availability) => get(id).setMyPresence(availability ?? 'Reset'),
       saveForced: (forced) => store.savePresenceSync(forced),
-      log: (line) => log.info(line)
+      log: (line) => log.info(line),
+      // Fehler höchstens alle 30 Minuten je Richtung, sonst alle 15 s eins, solange der Dienst streikt
+      track: (event, props) =>
+        analytics.track(event, props, event === 'presence_sync_failed' ? { throttle: { key: `presence-sync-${props.action}`, ms: 30 * 60_000 } } : {})
     },
     store.loadPresenceSync()
   )
