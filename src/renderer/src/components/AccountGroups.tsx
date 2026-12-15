@@ -2,7 +2,7 @@
 // und der Schalter, der Aktivität und Anrufe nach Konto gruppiert.
 import { Avatar, Tooltip } from '@fluentui/react-components'
 import { ChevronDown16Regular, ChevronRight16Regular, GroupList20Regular, Warning20Regular } from '@fluentui/react-icons'
-import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { accountTitle, colorOrder, orderAccounts } from '@shared/accounts'
 import type { AccountInfo } from '@shared/types'
 import { t } from '@shared/i18n'
@@ -34,10 +34,25 @@ export function useAccounts(): AccountList {
   }, [all])
 }
 
-export function AccountHead({ account, unread: count, open, style, onToggle }: { account: AccountInfo; unread: number; open: boolean; style: CSSProperties; onToggle: () => void }): JSX.Element {
+export function AccountHead({
+  account,
+  unread: count,
+  open,
+  style,
+  hint,
+  onToggle
+}: {
+  account: AccountInfo
+  unread: number
+  open: boolean
+  style: CSSProperties
+  // zweite Zeile im Tooltip, etwa wie man mehrere Konten aufklappt
+  hint?: string
+  onToggle: (e: MouseEvent) => void
+}): JSX.Element {
   const { name, sub } = accountTitle(account)
   return (
-    <button className="acct-head" style={style} onClick={onToggle} aria-expanded={open} title={[name, sub].filter(Boolean).join(' · ')}>
+    <button className="acct-head" style={style} onClick={onToggle} aria-expanded={open} title={[[name, sub].filter(Boolean).join(' · '), hint].filter(Boolean).join('\n')}>
       {account.parentId ? <Avatar shape="square" size={20} name={name} color="colorful" /> : <PersonAvatar mri={account.mri} name={account.label} size={20} accountId={account.id} showPresence={false} />}
       <span className="acct-name">{name}</span>
       <span className="acct-sub">{sub}</span>
