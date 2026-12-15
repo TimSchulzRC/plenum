@@ -8,6 +8,7 @@ import main from './main'
 import files from './files'
 import agent from './agent'
 import sync from './sync'
+import mobile from './mobile'
 
 export const en = {
   ...common,
@@ -18,5 +19,6 @@ export const en = {
   ...main,
   ...files,
   ...agent,
-  ...sync
+  ...sync,
+  ...mobile
 }

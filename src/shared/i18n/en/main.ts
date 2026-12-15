@@ -369,5 +369,15 @@ export default {
   'Unbekannter Befehl: {command}': 'Unknown command: {command}',
   'Keine Eingabe mehr, abgebrochen.': 'No more input, stopped.',
   'Der Pfad zum Datenordner ist für den Socket zu lang: {path}': 'The path to the data folder is too long for the socket: {path}',
-  'Der Befehl „plenum“ erreicht den Server nicht: {error}': 'The "plenum" command cannot reach the server: {error}'
+  'Der Befehl „plenum“ erreicht den Server nicht: {error}': 'The "plenum" command cannot reach the server: {error}',
+  // main/phone (iPhone-App)
+  'Die Anfrage der iPhone-App ist ungültig ({field}).': 'The request from the iPhone app is invalid ({field}).',
+  'Das gibt es nicht mehr.': 'This no longer exists.',
+  'Das hat auf dem Gerät nicht geklappt.': 'That didn’t work on the device.',
+  'Dieses Konto ist auf diesem Gerät nicht verbunden.': 'This account isn’t connected on this device.',
+  'Dieses Konto ist auf diesem Gerät gerade nicht angemeldet.': 'This account isn’t signed in on this device right now.',
+  'Das geht mit iCloud-Konten nicht.': 'That doesn’t work with iCloud accounts.',
+  'Gastmandanten haben kein Postfach.': 'Guest organizations have no mailbox.',
+  'Abrufbar sind nur Bilder aus Teams-Nachrichten.': 'Only images from Teams messages can be loaded.',
+  'Das Ergebnis ist mit {size} MB zu groß für den Plenum-Server (höchstens {max} MB).': 'At {size} MB, the result is too large for the Plenum server (at most {max} MB).'
 } satisfies Record<string, string>

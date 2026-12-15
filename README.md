@@ -92,11 +92,17 @@ Plenum can also run without a window on Linux, macOS or Windows and serve the MC
 
 With [Plenum Sync](docs/server.md), the same tools also work from claude.ai, the Claude app on your phone and Claude Code on other computers. Turn on "Reachable through the Plenum server" under Settings → Claude Code and Codex and add the address shown there in claude.ai under Settings → Connectors. A running Plenum on one of your devices answers each request, so your Microsoft sign-ins never leave it. Requests and results pass through the Plenum server; how that works is in [docs/server.md](docs/server.md#mcp-from-anywhere).
 
+## iPhone
+
+The iPhone app in `apps/mobile` shows your calendar, chats and mail from all accounts in one place, sends replies and gives you notifications you can turn off per account, person or chat. It looks and works like an app from Apple: native tab bar, Liquid Glass, menus and sheets.
+
+The phone does not sign in to Microsoft itself. It asks a running Plenum with the same [Plenum Sync](docs/server.md) account, ideally the [headless client](docs/headless.md) on a home server, and that Plenum also forwards new messages as notifications. There is no App Store build yet: build it yourself with Xcode, see [docs/mobile.md](docs/mobile.md) and [apps/mobile/README.md](apps/mobile/README.md).
+
 ## Privacy
 
 - On your computer you sign in on Microsoft's own page in a Plenum window. Plenum never sees your password, and the sign-in stays on your computer.
 - In the [headless client](docs/headless.md) you sign in from the terminal instead. What you type there, including your password, goes to Plenum on the same machine, which types it into Microsoft's page. Plenum neither stores nor logs it.
-- The app talks only to Microsoft and, for iCloud, to Apple. With Plenum Sync, it also talks to the Plenum server, see [docs/server.md](docs/server.md) for what goes there.
+- The app talks only to Microsoft and, for iCloud, to Apple. With Plenum Sync, it also talks to the Plenum server, see [docs/server.md](docs/server.md) for what goes there. The iPhone app gets everything through the Plenum server from a running Plenum, and notifications through Apple's push service ([docs/mobile.md](docs/mobile.md)).
 - If you use the agent, your questions and the mails or chats it reads go to Anthropic through your Claude Code, under your Claude plan's terms.
 - Release builds send anonymous usage data and error reports to PostHog in the EU, never messages, names or addresses. Turn it off under Settings → Privacy. Details are in [docs/analytics.md](docs/analytics.md) (German).
 

@@ -1,3 +1,8 @@
+# Die Electron-App im Wurzelordner und die iPhone-App (apps/mobile) teilen sich eine Installation
+packages:
+  - .
+  - apps/*
+
 # electron-winstaller baut nur für Windows-Installer, die App erscheint nur für macOS.
 allowBuilds:
   electron-winstaller: false

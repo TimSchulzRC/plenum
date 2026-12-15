@@ -1,14 +1,15 @@
 // MCP von überall, Seite des Geräts: Plenum beantwortet Aufrufe, die über den Plenum-Server kommen
 // (convex/mcpRelay.ts). Die Instanz baut die Verbindung selbst auf (das Abo von Plenum Sync), einen
 // offenen Port braucht sie nicht. Jeder Aufruf läuft durch dieselben Werkzeuge wie beim lokalen
-// MCP-Server, mit denselben Rechten.
+// MCP-Server, mit denselben Rechten. Das Lebenszeichen, mit dem der Server das Gerät findet, sendet
+// phone/presence.ts, auch für die iPhone-App.
 //
 // Ohne Electron-Abhängigkeiten, damit `pnpm test` und Beweisskripte die Klasse direkt nutzen können.
 import { createHash, randomBytes } from 'node:crypto'
 import type { ConvexClient } from 'convex/browser'
 import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
-import { HEARTBEAT_MS, INLINE_RESULT_BYTES, MAX_RESULT_BYTES, REACHABLE_MS, UNAVAILABLE, secretId } from '../../../convex/mcpRelayLib'
+import { INLINE_RESULT_BYTES, MAX_RESULT_BYTES, REACHABLE_MS, UNAVAILABLE, secretId } from '../../../convex/mcpRelayLib'
 import { t } from '@shared/i18n'
 import type { McpRemoteDevice, McpRemoteInfo } from '@shared/mcp'
 import type { McpProtocol, RequestInfo } from './protocol'
@@ -32,8 +33,6 @@ export interface RemoteMcpDeps {
   // Site-Adresse des Plenum-Servers (….convex.site), null ohne Server im Build
   siteUrl: string | null
   protocol: McpProtocol
-  // Läuft ohne Oberfläche (Headless-Client): bekommt Aufrufe vor Geräten mit Oberfläche
-  headless: boolean
   // Schalter „Dieses Gerät beantwortet Aufrufe“
   answers(): boolean
   signedIn(): boolean
@@ -89,7 +88,6 @@ export class RemoteMcp {
   private unsubConfig?: () => void
   private unsubPending?: () => void
   private unsubDevices?: () => void
-  private heartbeat?: NodeJS.Timeout
   private refreshTimer?: NodeJS.Timeout
   private replacing?: Promise<void>
   // Weist zurück, sobald die Verbindung wechselt oder abbricht. ConvexClient.close() lässt offene Mutationen
@@ -155,7 +153,7 @@ export class RemoteMcp {
     this.unsubConfig = undefined
     this.unsubDevices?.()
     this.unsubDevices = undefined
-    this.stopAnswering(false)
+    this.stopAnswering()
     this.conn = undefined
     this.config = undefined
     this.devices = undefined
@@ -171,14 +169,9 @@ export class RemoteMcp {
     this.emit()
   }
 
-  // Beim Beenden oder Abmelden: dem Server sagen, dass hier niemand mehr antwortet. Höchstens 1,5 s.
+  // Beim Beenden oder Abmelden. Abmelden beim Server tut presence.ts.
   async stop(): Promise<void> {
-    const conn = this.conn
-    const was = this.answering
     this.detach()
-    if (conn && was) {
-      await Promise.race([this.announceWith(conn, false), new Promise((r) => setTimeout(r, 1_500))])
-    }
   }
 
   // Schalter oder Anmeldung geändert
@@ -300,7 +293,7 @@ export class RemoteMcp {
   private update(): void {
     const want = !!this.conn && !!this.config?.enabled && this.deps.answers() && !this.unsupported
     if (want && !this.answering) this.startAnswering()
-    else if (!want && this.answering) this.stopAnswering(true)
+    else if (!want && this.answering) this.stopAnswering()
     this.emit()
   }
 
@@ -308,16 +301,6 @@ export class RemoteMcp {
     const conn = this.conn
     if (!conn) return
     this.answering = true
-    void this.announceWith(conn, true)
-    this.heartbeat = setInterval(() => void this.announceWith(conn, true), HEARTBEAT_MS)
-    // Nach einem Verbindungsabbruch gleich melden: Hat der Server das Gerät inzwischen als nicht erreichbar
-    // markiert (Aufruf nicht übernommen), wäre es sonst bis zum nächsten Lebenszeichen außen vor.
-    let connections = conn.client.connectionState().connectionCount
-    const unsubConnection = conn.client.subscribeToConnectionState((state) => {
-      if (state.connectionCount === connections) return
-      connections = state.connectionCount
-      if (this.conn === conn && this.answering) void this.announceWith(conn, true)
-    })
     const sub = conn.client.onUpdate(
       api.mcpRelay.pending,
       { deviceId: conn.deviceId },
@@ -327,30 +310,16 @@ export class RemoteMcp {
       },
       (e) => this.deps.log.warn('[mcp-remote] Abo der Aufrufe fehlgeschlagen', e.message)
     )
-    this.unsubPending = () => {
-      sub()
-      unsubConnection()
-    }
+    this.unsubPending = () => sub()
     this.deps.log.info('[mcp-remote] beantwortet Aufrufe über den Plenum-Server')
   }
 
-  private stopAnswering(announce: boolean): void {
-    clearInterval(this.heartbeat)
-    this.heartbeat = undefined
+  private stopAnswering(): void {
     this.unsubPending?.()
     this.unsubPending = undefined
     if (!this.answering) return
     this.answering = false
     this.deps.log.info('[mcp-remote] beantwortet keine Aufrufe mehr')
-    if (announce && this.conn) void this.announceWith(this.conn, false)
-  }
-
-  private async announceWith(conn: RemoteConnection, answers: boolean): Promise<void> {
-    try {
-      await conn.client.mutation(api.mcpRelay.announce, { deviceId: conn.deviceId, answers, headless: this.deps.headless })
-    } catch (e) {
-      this.deps.log.warn('[mcp-remote] Lebenszeichen fehlgeschlagen', (e as Error).message)
-    }
   }
 
   private async handle(conn: RemoteConnection, callId: Id<'mcpCalls'>): Promise<void> {

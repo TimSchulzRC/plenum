@@ -1,6 +1,6 @@
 # Plenum server
 
-Plenum Sync is optional. Without it, the app works as before and keeps everything on the device. After signing in to a Plenum account in Settings › Plenum Sync, the app backs up the list of connected accounts and most settings on the Plenum server and brings them to other devices. The server also relays [MCP requests from anywhere](#mcp-from-anywhere) to a running Plenum. Later features that store their own data (and the iOS app) build on the same server.
+Plenum Sync is optional. Without it, the app works as before and keeps everything on the device. After signing in to a Plenum account in Settings › Plenum Sync, the app backs up the list of connected accounts and most settings on the Plenum server and brings them to other devices. The server also relays [MCP requests from anywhere](#mcp-from-anywhere) and the requests of the [iPhone app](#iphone-app) to a running Plenum, and sends the app's notifications. Later features that store their own data build on the same server.
 
 The server is a [Convex](https://convex.dev) project in `convex/`, with sign-in by [Better Auth](https://better-auth.com) (`@convex-dev/better-auth`, installed locally in `convex/betterAuth/`).
 
@@ -11,6 +11,7 @@ The server is a [Convex](https://convex.dev) project in `convex/`, with sign-in 
 | Connected accounts: address, organization ID and name, display name. Guest organizations with their main account. iCloud: Apple ID, address, name. | Microsoft sign-ins and cookies, iCloud passwords, emails, chats, events, call notes |
 | Settings marked `profile`, `account` or `accountRef` in `src/shared/sync/settings.ts` (appearance, email, notifications, event reminders per account, main account) | Settings marked `local`: devices for calls, signatures, agent and its permissions, call notes, usage data consent, presence sync, whether the device answers MCP requests |
 | Only with MCP from anywhere turned on: each MCP request and its result while it is in flight, deleted right after the answer. A hash of the address's secret. | The secret itself, except on the device that created it |
+| Only with the iPhone app: each request of the app and its result until the app has read it, the keys of the accounts that are signed in on each device, the app's push tokens and notification settings, and the keys of events that went out as notifications (two days). See [iPhone app](#iphone-app). | Everything else the app shows. It comes from a device with Plenum each time |
 
 Every field of `AppSettings` needs an entry in `SETTINGS`, otherwise the typecheck fails. Pick `local` for anything tied to the device, anything that needs something installed on it, and anything that would loosen the device's security.
 
@@ -33,6 +34,7 @@ A new device gets the accounts as placeholders: Microsoft accounts wait for the 
 - `devices`: one row per signed-in device with name, platform and app version.
 - `accounts`, `settings`: synced data, see above.
 - `mcpRemote`, `mcpCalls`, `mcpResults` and the `mcp*` fields of `devices`: MCP from anywhere, see below.
+- `phoneCalls`, `pushTokens`, `notificationPrefs`, `pushSent`, `apnsAuth` and the fields `phoneApi` and `relayAccounts` of `devices`: the iPhone app, see below.
 
 `API_VERSION` in `convex/lib.ts` and `src/main/sync/plenum-sync.ts` must match. Raise it only for changes older apps would misread. Apps with a different version stop syncing and say whether the app or the server needs an update.
 
@@ -67,7 +69,7 @@ The [headless client](headless.md#from-anywhere) sets the same up in the termina
 
 ### Who answers
 
-- Every device has the switch "This device answers requests" (`mcpRemoteAnswers`, on by default, stays on the device). While the address is on and the switch is on, the device reports to the server every minute (`devices.mcpSeenAt`) and subscribes to its pending calls.
+- Every device has the switch "This device answers requests" (`mcpRemoteAnswers`, on by default, stays on the device). It is in Settings › Plenum Sync and, with the address on, in Settings › Claude Code and Codex. While the device is signed in to Plenum Sync and the switch is on, it reports to the server every minute (`devices.mcpSeenAt`, see [Presence](#presence)). While the address is on as well, it subscribes to its pending MCP calls.
 - The server sends each request to a device that reported in the last 2.5 minutes. Headless instances go first. Otherwise requests stay with the device that answered last, so an agent's `read_file` and a later `draft_mail` with that file run on the same device. With no such device, the one that reported last gets the request.
 - If that device does not take the request within 8 seconds (closed without signing off, offline), the server marks it unreachable and tries the next one, at most three. A device that quits normally signs off right away.
 - With no reachable device, the client gets a JSON-RPC error (code `-32000`) that says so. The same happens if a request takes longer than 120 seconds.
@@ -85,6 +87,59 @@ The [headless client](headless.md#from-anywhere) sets the same up in the termina
 ### Server side
 
 `convex/mcpHttp.ts` holds the HTTP action, `convex/mcpRelay.ts` the functions and tables, `convex/mcpRelayLib.ts` limits and helpers (tested in `test/mcp-remote.test.ts`). The app side is `src/main/mcp/remote.ts`. All tables and fields are additive, `API_VERSION` stays the same: an app with the feature reports "The Plenum server doesn't support remote access yet" against an older server, older apps ignore the new tables.
+
+## iPhone app
+
+The iPhone app (`apps/mobile`, see [mobile.md](mobile.md)) cannot talk to Microsoft itself either: the sign-ins live in the browser session of Plenum on a Mac, a PC or the [headless client](headless.md). So the app sends each request through the Plenum server to a device with the same Plenum account. The device runs it with its accounts and writes the result back. Microsoft does not push to third-party apps, so a running Plenum also forwards new messages, mails and calls to the server, which sends them to the iPhone through APNs.
+
+```mermaid
+sequenceDiagram
+    participant A as iPhone app
+    participant S as Plenum server
+    participant P as Plenum on a device
+    participant M as Microsoft
+    A->>S: phone:request (method, account key, arguments)
+    S->>S: pick a reachable device that has the account, insert into phoneCalls
+    S-->>P: subscription phone:pending
+    P->>S: claim (atomic)
+    P->>M: run the request with the account's sign-in
+    P->>S: finish (result, large ones in file storage)
+    S-->>A: subscription phone:result
+    A->>S: ack: call, result and file are deleted
+```
+
+### Requests
+
+- The contract is `src/shared/phone/api.ts`: method names, arguments, results and error codes. The device side is `src/main/phone/`: `api.ts` checks the arguments and calls the same account methods as the desktop UI, `relay.ts` picks up, runs and answers the calls (`convex/phone.ts` on the server).
+- Accounts are addressed by their key (`ms:<address>`, `icloud:<apple id>`, the same as for [sync](#sync)), never by the local ID of a device. Results that carry an account ID carry the key instead.
+- The server sends a request to a reachable device that has the account signed in and knows the app's `PHONE_API_VERSION`. Headless instances go first, then the device that reported last. If the device does not take the request within 6 seconds, the server marks it unreachable and tries the next one, at most three. After 60 seconds the app gets a timeout.
+- Results up to 800 KB stay in the database, larger ones up to 15 MB go to file storage. Above that the device answers with the error `too-large`. The app deletes the call and its result as soon as it has read it (`phone:ack`). A cron job removes anything left behind after ten minutes.
+- Sending a mail creates a draft with the account's default Outlook signature, like the editor on the Mac, and sends it. If sending fails, the mail stays in Drafts.
+- Images: profile pictures come from Teams, images in messages only from Teams' image service (`isAmsView`), the same rule as for the MCP tools. The device never sends its tokens to any other address an app request names.
+- The device logs only method names, durations and sizes, never arguments or results.
+
+### Presence
+
+The server has to know which device is reachable and which accounts are signed in there. One component sends this for both the iPhone app and MCP from anywhere (`src/main/phone/presence.ts`): `phone:announce` with the switch, the API version and the keys of the accounts that are signed in right now. It sends it
+
+- every minute while the device is signed in to Plenum Sync and "This device answers requests" is on, whether or not the MCP address is on,
+- right away when an account signs in or out, and after a dropped connection,
+- with "answers: no" when the switch goes off, on signing out of Plenum Sync and on quitting.
+
+Against an older server without `phone:announce`, the device falls back to `mcpRelay:announce`, which MCP from anywhere already understood.
+
+### Notifications
+
+Plenum subscribes to `push:config`. Only while an iPhone with this Plenum account has registered for notifications and they are on in the app (`active`) does the device forward anything (`src/main/phone/push.ts`):
+
+- new chat and channel messages, mentions and replies from the activity feed, new mails in the inbox, meetings someone started, and incoming calls (Plenum with a window only, the headless client has no call registration). Event reminders are not forwarded, the app schedules them on the iPhone itself.
+- Each event has a key that is the same on every device, for example `chat:<account>:<chat>:<message>`. If several devices run, the server sends one notification per key. It keeps the keys, without content, for two days (`pushSent`).
+- The device checks the app's notification settings first. Muted accounts, kinds, people and chats never leave the device.
+- With "Show preview" off in the app, the device sends neither sender name nor text. The server puts in the kind ("New message") and the account instead, and leaves out IDs of chats and mails.
+- With preview on, title and text go to the action `apns:notify`, which hands them straight to Apple. The action first asks the internal mutation `push:accept` whether to send, passing only key, account, kind, sender and chat, never title or text. So the content is in no table and in no arguments of a scheduled function (Convex keeps those for up to seven days).
+- The device collects events for 400 ms and sends at most 50 per call. A failed call is logged and dropped, not retried.
+
+The app registers its APNs device token with `push:register` (one per installation, deleted on `push:unregister` or when Apple reports it gone). The server signs in to APNs with the key from the deployment variables `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_PRIVATE_KEY` (see [mobile.md](mobile.md)).
 
 ## Sign-in
 
