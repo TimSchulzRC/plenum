@@ -98,11 +98,17 @@ export function reachable(d: DeviceRow, now: number): boolean {
 }
 
 // Wer den Aufruf bekommt: erreichbar, Schalter an, noch nicht versucht. Headless-Instanzen zuerst (sie
-// laufen durch), sonst das Gerät mit dem jüngsten Lebenszeichen.
-export function pickDevice<T extends DeviceRow>(devices: T[], now: number, exclude: string[] = []): T | undefined {
+// laufen durch), dann das Gerät, das zuletzt geantwortet hat (last), sonst das jüngste Lebenszeichen. So
+// bleiben die Aufrufe eines Agenten auf einem Gerät: draft_mail findet die Datei, die read_file dort abgelegt hat.
+export function pickDevice<T extends DeviceRow>(devices: T[], now: number, exclude: string[] = [], last?: string): T | undefined {
   return devices
     .filter((d) => reachable(d, now) && !exclude.includes(d.deviceId))
-    .sort((a, b) => Number(!!b.headless) - Number(!!a.headless) || (b.mcpSeenAt ?? 0) - (a.mcpSeenAt ?? 0))[0]
+    .sort(
+      (a, b) =>
+        Number(!!b.headless) - Number(!!a.headless) ||
+        Number(b.deviceId === last) - Number(a.deviceId === last) ||
+        (b.mcpSeenAt ?? 0) - (a.mcpSeenAt ?? 0)
+    )[0]
 }
 
 // Wartezeit zwischen zwei Blicken auf den Aufruf: erst kurz, dann bis 500 ms, nach 10 s bis 1 s

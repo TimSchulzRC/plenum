@@ -52,7 +52,7 @@ test('Fehler in derselben Form wie die Anfrage', () => {
   assert.equal(rpcErrors({ jsonrpc: '2.0', method: 'n' }, -32000, 'weg'), null)
 })
 
-test('Wer antwortet: erreichbar mit Schalter, Headless zuerst, dann das jüngste Lebenszeichen', () => {
+test('Wer antwortet: erreichbar mit Schalter, Headless zuerst, dann das letzte Gerät, dann das jüngste Lebenszeichen', () => {
   const devices = [
     { deviceId: 'mac', name: 'Mac', mcpAnswers: true, mcpSeenAt: NOW - 1_000 },
     { deviceId: 'laptop', name: 'Laptop', mcpAnswers: true, mcpSeenAt: NOW - 5_000 },
@@ -66,6 +66,10 @@ test('Wer antwortet: erreichbar mit Schalter, Headless zuerst, dann das jüngste
   assert.equal(pickDevice(devices, NOW, ['server', 'mac'])?.deviceId, 'laptop')
   assert.equal(pickDevice(devices, NOW, ['server', 'mac', 'laptop']), undefined)
   assert.equal(pickDevice([], NOW), undefined)
+  // Das Gerät, das zuletzt geantwortet hat, bleibt dran, Headless geht trotzdem vor
+  assert.equal(pickDevice(devices, NOW, ['server'], 'laptop')?.deviceId, 'laptop')
+  assert.equal(pickDevice(devices, NOW, [], 'laptop')?.deviceId, 'server')
+  assert.equal(pickDevice(devices, NOW, ['server'], 'still')?.deviceId, 'mac')
 })
 
 test('Warten: erst kurz, dann höchstens 500 ms, nach 10 s höchstens 1 s', () => {
@@ -105,8 +109,23 @@ class FakeClient {
     return this.run(ref, args)
   }
 
-  async action(ref: unknown, args: Record<string, unknown>) {
-    return this.run(ref, args)
+  connections = 1
+  connectionSubs: ((s: { connectionCount: number }) => void)[] = []
+
+  connectionState() {
+    return { connectionCount: this.connections }
+  }
+
+  subscribeToConnectionState(cb: (s: { connectionCount: number }) => void) {
+    this.connectionSubs.push(cb)
+    return () => {
+      this.connectionSubs = this.connectionSubs.filter((c) => c !== cb)
+    }
+  }
+
+  reconnect() {
+    this.connections++
+    for (const cb of this.connectionSubs) cb({ connectionCount: this.connections })
   }
 
   private run(ref: unknown, args: Record<string, unknown>) {
@@ -130,7 +149,7 @@ class FakeClient {
 
 const tick = () => new Promise((r) => setTimeout(r, 10))
 
-function setup(opts: { answers?: boolean; stored?: StoredRemoteSecret; tools?: ToolDef[] } = {}) {
+function setup(opts: { answers?: boolean; stored?: StoredRemoteSecret; tools?: ToolDef[]; saveFails?: boolean } = {}) {
   const client = new FakeClient()
   let answers = opts.answers ?? true
   let stored = opts.stored
@@ -147,6 +166,7 @@ function setup(opts: { answers?: boolean; stored?: StoredRemoteSecret; tools?: T
     signedIn: () => true,
     loadSecret: () => stored,
     saveSecret: (s) => {
+      if (opts.saveFails && s) throw new Error('kein Schlüsselbund')
       stored = s
     },
     emit: (info) => infos.push(info),
@@ -210,7 +230,7 @@ test('Gerät: nur Benachrichtigungen ergeben eine leere Antwort', async () => {
   await remote.stop()
 })
 
-test('Gerät: große Antworten in den Dateispeicher, zu große als Fehler', async () => {
+test('Gerät: große Antworten ganz an finish, zu große als Fehler', async () => {
   const big = (n: number): ToolDef => ({ name: `big${n}`, title: '', description: '', inputSchema: {}, run: async () => ({ content: [{ type: 'text', text: 'x'.repeat(n) }] }) })
   const { client, remote, conn } = setup({ tools: [big(INLINE_RESULT_BYTES + 10), big(MAX_RESULT_BYTES + 10)] })
   let next = 0
@@ -220,17 +240,36 @@ test('Gerät: große Antworten in den Dateispeicher, zu große als Fehler', asyn
   client.push('mcpRelay:config', { enabled: true, secretId: 'x' })
   client.push('mcpRelay:pending', ['call-1'])
   await tick()
-  const stored = client.named('mcpRelay:storeResult')
+  const stored = client.named('mcpRelay:finish')
   assert.equal(stored.length, 1)
   assert.ok(String(stored[0].args.body).length > INLINE_RESULT_BYTES)
   client.push('mcpRelay:pending', ['call-2'])
   await tick()
   const finish = client.named('mcpRelay:finish')
-  assert.equal(finish.length, 1)
-  const answer = JSON.parse(String(finish[0].args.body))
+  assert.equal(finish.length, 2)
+  const answer = JSON.parse(String(finish[1].args.body))
   assert.equal(answer.id, 1)
   assert.equal(answer.error.code, -32000)
   assert.match(answer.error.message, /zu groß für den Fernzugriff/)
+  await remote.stop()
+})
+
+test('Gerät: meldet sich nach einem Verbindungsabbruch sofort wieder', async () => {
+  const { client, remote, conn, setAnswers } = setup()
+  remote.attach(conn)
+  client.push('mcpRelay:config', { enabled: true, secretId: 'x' })
+  await tick()
+  assert.equal(client.named('mcpRelay:announce').length, 1)
+  client.reconnect()
+  await tick()
+  assert.deepEqual(client.named('mcpRelay:announce')[1].args, { deviceId: 'dev-1', answers: true, headless: false })
+  setAnswers(false)
+  remote.refresh()
+  await tick()
+  const after = client.named('mcpRelay:announce').length
+  client.reconnect()
+  await tick()
+  assert.equal(client.named('mcpRelay:announce').length, after)
   await remote.stop()
 })
 
@@ -273,6 +312,74 @@ test('Adresse: Einschalten erzeugt ein Geheimnis, der Server bekommt nur den Has
   // Das Abo bestätigt es später
   client.push('mcpRelay:config', { enabled: true, secretId: secretId(hash) })
   assert.equal(remote.info().url, info.url)
+  await remote.stop()
+})
+
+test('Adresse: Speichern geht nicht, dann bleibt der Server unberührt', async () => {
+  const { client, remote, conn } = setup({ saveFails: true })
+  remote.attach(conn)
+  client.push('mcpRelay:config', { enabled: false, secretId: null })
+  await assert.rejects(remote.enable(), /kein Schlüsselbund/)
+  assert.equal(client.named('mcpRelay:setSecret').length, 0)
+  await remote.stop()
+})
+
+test('Adresse: lehnt der Server die neue ab, gilt die bisherige weiter', async () => {
+  const old = { userId: 'user-1', secret: 'c'.repeat(43) }
+  const oldId = secretId(createHash('sha256').update(old.secret).digest('hex'))
+  const { client, remote, conn, stored } = setup({ stored: old })
+  client.answers['mcpRelay:setSecret'] = () => {
+    throw new Error('offline')
+  }
+  remote.attach(conn)
+  client.push('mcpRelay:config', { enabled: true, secretId: oldId })
+  await assert.rejects(remote.rotate(), /offline/)
+  assert.equal(stored()?.previous, old.secret)
+  assert.notEqual(stored()?.secret, old.secret)
+  assert.equal(remote.info().secret, old.secret)
+  await remote.stop()
+  // Neustart, bevor der Server die neue Adresse kennt: Die bisherige steht weiter da
+  const again = setup({ stored: stored() })
+  again.remote.attach(again.conn)
+  again.client.push('mcpRelay:config', { enabled: true, secretId: oldId })
+  assert.equal(again.remote.info().secret, old.secret)
+  assert.equal(again.remote.info().foreign, false)
+  await again.remote.stop()
+})
+
+test('Adresse: nur eine neue Adresse zur Zeit', async () => {
+  const { client, remote, conn, stored } = setup()
+  let confirm: () => void = () => undefined
+  client.answers['mcpRelay:setSecret'] = (a) => new Promise((r) => (confirm = () => r({ secretId: String(a.hash).slice(0, 16) })))
+  remote.attach(conn)
+  client.push('mcpRelay:config', { enabled: true, secretId: 'x' })
+  const first = remote.rotate()
+  const second = remote.rotate()
+  await tick()
+  assert.equal(client.named('mcpRelay:setSecret').length, 1)
+  confirm()
+  const [a, b] = await Promise.all([first, second])
+  assert.equal(a.secret, stored()?.secret)
+  assert.equal(b.secret, stored()?.secret)
+  await remote.stop()
+})
+
+test('Adresse: neue Verbindung während des Tauschs gibt einen Fehler, danach geht es wieder', async () => {
+  const { client, remote, conn } = setup()
+  client.answers['mcpRelay:setSecret'] = () => new Promise(() => undefined)
+  remote.attach(conn)
+  client.push('mcpRelay:config', { enabled: true, secretId: 'x' })
+  const hanging = remote.rotate()
+  await tick()
+  // Plenum Sync baut den Client neu, die Mutation auf dem alten bleibt für immer offen
+  const fresh = new FakeClient()
+  fresh.answers['mcpRelay:setSecret'] = (a) => ({ secretId: String(a.hash).slice(0, 16) })
+  remote.attach({ ...conn, client: fresh as never })
+  await assert.rejects(hanging, /Verbindung zum Plenum-Server ist abgebrochen/)
+  fresh.push('mcpRelay:config', { enabled: true, secretId: 'x' })
+  const info = await remote.rotate()
+  assert.equal(fresh.named('mcpRelay:setSecret').length, 1)
+  assert.ok(info.secret)
   await remote.stop()
 })
 

@@ -55,6 +55,7 @@ export default {
 
   // main/mcp/remote.ts und index.ts: MCP von überall
   'Noch nicht mit dem Plenum-Server verbunden.': 'Not connected to the Plenum server yet.',
+  'Die Verbindung zum Plenum-Server ist abgebrochen. Versuch es noch einmal.': 'The connection to the Plenum server dropped. Try again.',
   'Die App kann die Adresse auf diesem Gerät nicht verschlüsselt speichern.': 'The app can’t store the address encrypted on this device.',
 
   // Willkommensbildschirm

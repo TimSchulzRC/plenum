@@ -30,8 +30,8 @@ export const mcpEndpoint = httpAction(async (ctx, request) => {
   const { secret, form } = secretFrom(url.pathname, request.headers.get('authorization'))
   const reject = () => (form === 'path' ? plain(404, 'Unbekannte Adresse') : plain(401, 'Schlüssel fehlt oder ist falsch', { 'www-authenticate': 'Bearer' }))
   if (!secret) return reject()
-  const owner = await ctx.runQuery(internal.mcpRelay.resolve, { hash: await sha256(secret) })
-  if (!owner) return reject()
+  const hash = await sha256(secret)
+  if (!(await ctx.runQuery(internal.mcpRelay.resolve, { hash }))) return reject()
   // Kein SSE-Strom und keine Sitzungen zum Beenden
   if (request.method !== 'POST') return plain(405, 'Nur POST', { allow: 'POST' })
 
@@ -69,8 +69,9 @@ export const mcpEndpoint = httpAction(async (ctx, request) => {
     if (value) client[key] = value
   }
 
-  const queued = await ctx.runMutation(internal.mcpRelay.enqueue, { userId: owner.userId, body: raw, client })
-  if (!queued) return json(rpcErrors(body, UNAVAILABLE, MESSAGES.noDevice), headers)
+  const queued = await ctx.runMutation(internal.mcpRelay.enqueue, { hash, body: raw, client })
+  if (queued.status === 'denied') return reject()
+  if (queued.status === 'none') return json(rpcErrors(body, UNAVAILABLE, MESSAGES.noDevice), headers)
   const callId = queued.callId
   let device = queued.name
   const tried = [queued.deviceId]
@@ -94,7 +95,7 @@ export const mcpEndpoint = httpAction(async (ctx, request) => {
       const now = Date.now()
       if (now - started > CALL_MS) return json(rpcErrors(body, UNAVAILABLE, MESSAGES.timeout(device)), headers)
       if (state.status === 'pending' && now > claimBy) {
-        const next = tried.length < MAX_TRIES ? await ctx.runMutation(internal.mcpRelay.retarget, { callId, exclude: tried }) : { status: 'none' as const }
+        const next = await ctx.runMutation(internal.mcpRelay.retarget, { callId, exclude: tried, move: tried.length < MAX_TRIES })
         if (next.status === 'moved') {
           tried.push(next.deviceId)
           device = next.name

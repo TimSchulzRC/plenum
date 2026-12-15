@@ -172,7 +172,8 @@ export default {
   'Die Adresse hat ein anderes Gerät erzeugt, sie steht nur dort. Mit „Neue Adresse“ bekommst du hier eine, die bisherige hört dann auf zu gehen.':
     'Another device created the address, so it only shows there. “New address” creates one here, and the current one stops working.',
   'Dieses Gerät beantwortet Aufrufe': 'This device answers requests',
-  'Plenum ohne Oberfläche hat Vorrang, sonst antwortet das Gerät, das sich zuletzt gemeldet hat.': 'Plenum without a window (headless) goes first, otherwise the device that checked in last answers.',
+  'Plenum ohne Oberfläche hat Vorrang. Sonst bleibt es beim Gerät, das zuletzt geantwortet hat, solange es erreichbar ist.':
+    'Plenum without a window (headless) goes first. Otherwise requests stay with the device that answered last, as long as it is reachable.',
   'Wer die Adresse kennt, kann über jedes erreichbare Gerät alles lesen, was Plenum aus deinen Konten lädt, Mail-Entwürfe anlegen und deine Abwesenheit setzen.':
     'Anyone with this address can, through any reachable device, read everything Plenum loads from your accounts, create mail drafts and set your out-of-office status.',
   'Neue Adresse': 'New address',

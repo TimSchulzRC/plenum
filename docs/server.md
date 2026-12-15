@@ -68,7 +68,7 @@ The headless client sets the same up in the terminal with `plenum mcp remote on|
 ### Who answers
 
 - Every device has the switch "This device answers requests" (`mcpRemoteAnswers`, on by default, stays on the device). While the address is on and the switch is on, the device reports to the server every minute (`devices.mcpSeenAt`) and subscribes to its pending calls.
-- The server sends each request to a device that reported in the last 2.5 minutes. Headless instances go first, then the device that reported last.
+- The server sends each request to a device that reported in the last 2.5 minutes. Headless instances go first. Otherwise requests stay with the device that answered last, so an agent's `read_file` and a later `draft_mail` with that file run on the same device. With no such device, the one that reported last gets the request.
 - If that device does not take the request within 8 seconds (closed without signing off, offline), the server marks it unreachable and tries the next one, at most three. A device that quits normally signs off right away.
 - With no reachable device, the client gets a JSON-RPC error (code `-32000`) that says so. The same happens if a request takes longer than 120 seconds.
 - Requests may be up to 512 KB. Results up to 800 KB go into the database. Larger ones, up to 15 MB, go into Convex file storage. Above that the client gets an error per request that tells the agent to ask for less.

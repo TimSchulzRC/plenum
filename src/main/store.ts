@@ -54,10 +54,10 @@ export const store = {
     writeJson('presence-sync.json', forced)
   },
   // Geheimnis der Adresse für MCP von überall (mcp/remote.ts), verschlüsselt, nur für den Benutzer lesbar
-  loadMcpRemote(): { userId: string; secret: string } | undefined {
-    return readJson<{ userId: string; secret: string } | undefined>('mcp-remote.json', undefined)
+  loadMcpRemote(): { userId: string; secret: string; previous?: string } | undefined {
+    return readJson<{ userId: string; secret: string; previous?: string } | undefined>('mcp-remote.json', undefined)
   },
-  saveMcpRemote(data: { userId: string; secret: string } | undefined): void {
+  saveMcpRemote(data: { userId: string; secret: string; previous?: string } | undefined): void {
     const target = file('mcp-remote.json')
     if (!data) return rmSync(target, { force: true })
     const tmp = `${target}.${process.pid}.tmp`

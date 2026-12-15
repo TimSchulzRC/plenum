@@ -23,6 +23,9 @@ export interface RemoteConnection {
 export interface StoredRemoteSecret {
   userId: string
   secret: string
+  // Das bisherige, solange nicht sicher ist, dass der Server das neue kennt (neue Adresse ohne Verbindung,
+  // App beendet, bevor der Server bestätigt hat)
+  previous?: string
 }
 
 export interface RemoteMcpDeps {
@@ -88,12 +91,15 @@ export class RemoteMcp {
   private unsubDevices?: () => void
   private heartbeat?: NodeJS.Timeout
   private refreshTimer?: NodeJS.Timeout
+  private replacing?: Promise<void>
+  // Weist zurück, sobald die Verbindung wechselt oder abbricht. ConvexClient.close() lässt offene Mutationen
+  // sonst für immer offen.
+  private lost?: { promise: Promise<never>; reject: (e: Error) => void }
   private answering = false
   private watching = false
   private devices?: DeviceRow[]
   private readonly inflight = new Set<string>()
   // Gerade erzeugt, noch nicht bestätigt: verhindert, dass das Abo kurz „anderes Gerät“ meldet
-  private fresh?: StoredRemoteSecret
   private stored?: StoredRemoteSecret | null
 
   private readonly deps: RemoteMcpDeps
@@ -112,6 +118,10 @@ export class RemoteMcp {
     this.detach()
     this.conn = conn ?? undefined
     if (conn) {
+      let reject: (e: Error) => void = () => undefined
+      const promise = new Promise<never>((_, r) => (reject = r))
+      promise.catch(() => undefined)
+      this.lost = { promise, reject }
       const sub = conn.client.onUpdate(
         api.mcpRelay.config,
         {},
@@ -139,6 +149,8 @@ export class RemoteMcp {
   }
 
   private detach(): void {
+    this.lost?.reject(new Error(t('Die Verbindung zum Plenum-Server ist abgebrochen. Versuch es noch einmal.')))
+    this.lost = undefined
     this.unsubConfig?.()
     this.unsubConfig = undefined
     this.unsubDevices?.()
@@ -154,7 +166,6 @@ export class RemoteMcp {
   // Abmelden von Plenum Sync: Das Geheimnis gehört zum Konto und bleibt nicht auf dem Gerät
   async signedOut(): Promise<void> {
     await this.stop()
-    this.fresh = undefined
     this.stored = null
     this.deps.saveSecret(undefined)
     this.emit()
@@ -214,14 +225,14 @@ export class RemoteMcp {
   async enable(): Promise<McpRemoteInfo> {
     const conn = this.requireConn()
     // Schon ein Geheimnis da (auch von einem anderen Gerät): dieselbe Adresse wieder an
-    if (this.config?.secretId) await conn.client.mutation(api.mcpRelay.setEnabled, { enabled: true })
+    if (this.config?.secretId) await this.untilLost(conn.client.mutation(api.mcpRelay.setEnabled, { enabled: true }))
     else await this.newSecret(conn)
     return this.info()
   }
 
   async disable(): Promise<McpRemoteInfo> {
     const conn = this.requireConn()
-    await conn.client.mutation(api.mcpRelay.setEnabled, { enabled: false })
+    await this.untilLost(conn.client.mutation(api.mcpRelay.setEnabled, { enabled: false }))
     return this.info()
   }
 
@@ -231,20 +242,29 @@ export class RemoteMcp {
     return this.info()
   }
 
-  private async newSecret(conn: RemoteConnection): Promise<void> {
+  // Erst auf dem Gerät speichern, mit dem bisherigen daneben, dann am Server tauschen: Geht das Speichern
+  // nicht (kein Schlüsselbund, Platte voll), bleibt alles, wie es war. Kommt die Änderung nicht beim Server
+  // an, findet secret() weiter das bisherige, auch nach einem Neustart.
+  private newSecret(conn: RemoteConnection): Promise<void> {
+    // Nur eine neue Adresse zur Zeit: Eine zweite würde das noch unbestätigte Geheimnis der ersten überschreiben
+    this.replacing ??= this.replaceSecret(conn).finally(() => (this.replacing = undefined))
+    return this.replacing
+  }
+
+  private async replaceSecret(conn: RemoteConnection): Promise<void> {
     const secret = randomBytes(32).toString('base64url')
-    const entry = { userId: conn.userId, secret }
-    this.fresh = entry
-    try {
-      const { secretId: id } = await conn.client.mutation(api.mcpRelay.setSecret, { hash: hash(secret) })
-      this.deps.saveSecret(entry)
-      this.stored = entry
-      // Das Abo kann später kommen als die Antwort
-      this.config = { enabled: true, secretId: id }
-    } finally {
-      this.fresh = undefined
-    }
+    const entry: StoredRemoteSecret = { userId: conn.userId, secret, previous: this.secret() }
+    this.deps.saveSecret(entry)
+    this.stored = entry
+    const { secretId: id } = await this.untilLost(conn.client.mutation(api.mcpRelay.setSecret, { hash: hash(secret) }))
+    // Das Abo kann später kommen als die Antwort
+    this.config = { enabled: true, secretId: id }
     this.update()
+  }
+
+  // Aktionen aus den Einstellungen: Bricht die Verbindung ab, kommt ein Fehler statt ewigen Wartens
+  private untilLost<T>(run: Promise<T>): Promise<T> {
+    return this.lost ? Promise.race([run, this.lost.promise]) : run
   }
 
   private requireConn(): RemoteConnection {
@@ -253,11 +273,8 @@ export class RemoteMcp {
     return this.conn
   }
 
-  // Das gültige Geheimnis, wenn dieses Gerät es kennt
-  private secret(): string | undefined {
-    const conn = this.conn
-    const id = this.config?.secretId
-    if (!conn || !id) return undefined
+  // Gespeichertes Geheimnis, beim ersten Bedarf von der Platte
+  private storedSecret(): StoredRemoteSecret | null {
     if (this.stored === undefined) {
       try {
         this.stored = this.deps.loadSecret() ?? null
@@ -266,10 +283,16 @@ export class RemoteMcp {
         this.stored = null
       }
     }
-    for (const s of [this.fresh, this.stored]) {
-      if (s && s.userId === conn.userId && secretId(hash(s.secret)) === id) return s.secret
-    }
-    return undefined
+    return this.stored
+  }
+
+  // Das gültige Geheimnis, wenn dieses Gerät es kennt
+  private secret(): string | undefined {
+    const conn = this.conn
+    const id = this.config?.secretId
+    const s = this.storedSecret()
+    if (!conn || !id || s?.userId !== conn.userId) return undefined
+    return [s.secret, s.previous].find((x) => x && secretId(hash(x)) === id)
   }
 
   // ---------- Aufrufe beantworten ----------
@@ -287,6 +310,14 @@ export class RemoteMcp {
     this.answering = true
     void this.announceWith(conn, true)
     this.heartbeat = setInterval(() => void this.announceWith(conn, true), HEARTBEAT_MS)
+    // Nach einem Verbindungsabbruch gleich melden: Hat der Server das Gerät inzwischen als nicht erreichbar
+    // markiert (Aufruf nicht übernommen), wäre es sonst bis zum nächsten Lebenszeichen außen vor.
+    let connections = conn.client.connectionState().connectionCount
+    const unsubConnection = conn.client.subscribeToConnectionState((state) => {
+      if (state.connectionCount === connections) return
+      connections = state.connectionCount
+      if (this.conn === conn && this.answering) void this.announceWith(conn, true)
+    })
     const sub = conn.client.onUpdate(
       api.mcpRelay.pending,
       { deviceId: conn.deviceId },
@@ -296,7 +327,10 @@ export class RemoteMcp {
       },
       (e) => this.deps.log.warn('[mcp-remote] Abo der Aufrufe fehlgeschlagen', e.message)
     )
-    this.unsubPending = () => sub()
+    this.unsubPending = () => {
+      sub()
+      unsubConnection()
+    }
     this.deps.log.info('[mcp-remote] beantwortet Aufrufe über den Plenum-Server')
   }
 
@@ -349,8 +383,7 @@ export class RemoteMcp {
         bytes = Buffer.byteLength(body)
       }
       const inline = bytes <= INLINE_RESULT_BYTES
-      if (inline) await conn.client.mutation(api.mcpRelay.finish, { callId, deviceId: conn.deviceId, body })
-      else await conn.client.action(api.mcpRelay.storeResult, { callId, deviceId: conn.deviceId, body })
+      await conn.client.mutation(api.mcpRelay.finish, { callId, deviceId: conn.deviceId, body })
       this.deps.log.info(`[mcp-remote] ${what} beantwortet (${Date.now() - started} ms, ${Math.round(bytes / 1024)} KB${inline ? '' : ' über den Dateispeicher'})`)
     } catch (e) {
       this.deps.log.warn('[mcp-remote] Antwort nicht zurückgeschrieben', (e as Error).message)

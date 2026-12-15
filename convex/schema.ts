@@ -38,7 +38,10 @@ export default defineSchema({
     mcpAnswers: v.optional(v.boolean()),
     mcpSeenAt: v.optional(v.number()),
     headless: v.optional(v.boolean())
-  }).index('by_user_device', ['userId', 'deviceId']),
+  })
+    .index('by_user_device', ['userId', 'deviceId'])
+    // Zuletzt gemeldete Geräte zuerst: Alte Anmeldungen derselben Installation verdecken keine lebenden
+    .index('by_user_mcp_seen', ['userId', 'mcpSeenAt']),
 
   // Verbundene Konten (Microsoft, iCloud) ohne Anmeldedaten. key ist auf allen Geräten gleich
   // (accountKey in src/shared/sync). Entfernte Konten bleiben als deleted stehen, sonst brächte ein Gerät,
@@ -76,7 +79,9 @@ export default defineSchema({
     userId: v.string(),
     secretHash: v.string(),
     enabled: v.boolean(),
-    changedAt: v.number()
+    changedAt: v.number(),
+    // Gerät, das zuletzt einen Aufruf übernommen hat: Es bleibt dran, solange es erreichbar ist
+    lastDeviceId: v.optional(v.string())
   })
     .index('by_user', ['userId'])
     .index('by_hash', ['secretHash']),
@@ -85,8 +90,9 @@ export default defineSchema({
   // (MCP-Felder wie _meta sind als Feldnamen in Convex nicht erlaubt).
   mcpCalls: defineTable({
     userId: v.string(),
-    // Gerät, das antworten soll
+    // Gerät, das antworten soll, und seit wann (für retarget: hat es sich seitdem gemeldet?)
     deviceId: v.string(),
+    assignedAt: v.number(),
     status: v.union(v.literal('pending'), v.literal('running')),
     body: v.string(),
     // Kopfzeilen des Clients, nur für die Nutzungsdaten auf dem Gerät

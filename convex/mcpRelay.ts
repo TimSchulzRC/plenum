@@ -6,21 +6,19 @@
 // 2. Die HTTP-Aktion legt einen Aufruf in mcpCalls an, für ein erreichbares Gerät mit eingeschaltetem
 //    Schalter (Headless-Instanzen zuerst).
 // 3. Das Gerät hat `pending` abonniert, übernimmt den Aufruf mit `claim` (atomar), führt ihn über seinen
-//    lokalen MCP aus und schreibt das Ergebnis mit `finish` zurück, große über `storeResult` in den
-//    Dateispeicher.
+//    lokalen MCP aus und schreibt das Ergebnis mit `finish` zurück, große in den Dateispeicher.
 // 4. Die HTTP-Aktion wartet darauf, antwortet und löscht Aufruf, Ergebnis und Datei. Was liegen bleibt,
 //    räumt der Cron weg.
 import { ConvexError, v } from 'convex/values'
 import { internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
-import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
+import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
 import { requireUser, userId } from './lib'
 import { INLINE_RESULT_BYTES, MAX_RESULT_BYTES, STALE_MS, isSecretHash, pickDevice, secretId } from './mcpRelayLib'
 
 const MAX_DEVICES = 50
-const BATCH = 200
-
-const byteLength = (s: string) => new TextEncoder().encode(s).length
+// Aufrufe bis 512 KB und Ergebnisse bis 800 KB: 4 je Lauf bleiben sicher unter 16 MiB gelesenen Daten je Transaktion
+const BATCH = 4
 
 async function remoteRow(ctx: QueryCtx | MutationCtx, user: string) {
   return await ctx.db
@@ -29,10 +27,12 @@ async function remoteRow(ctx: QueryCtx | MutationCtx, user: string) {
     .unique()
 }
 
+// Die zuletzt gemeldeten zuerst. Jede neue Anmeldung bei Plenum Sync legt eine neue Zeile an, die alten bleiben.
 async function userDevices(ctx: QueryCtx | MutationCtx, user: string) {
   return await ctx.db
     .query('devices')
-    .withIndex('by_user_device', (q) => q.eq('userId', user))
+    .withIndex('by_user_mcp_seen', (q) => q.eq('userId', user))
+    .order('desc')
     .take(MAX_DEVICES)
 }
 
@@ -46,10 +46,9 @@ async function deleteCall(ctx: MutationCtx, callId: Id<'mcpCalls'>): Promise<voi
 }
 
 async function deleteResult(ctx: MutationCtx, r: { _id: Id<'mcpResults'>; file?: Id<'_storage'> }): Promise<void> {
-  if (r.file) {
-    // Schon weg (zweiter Aufräumer): kein Fehler
-    await ctx.storage.delete(r.file).catch(() => undefined)
-  }
+  // Datei und Zeile entstehen und verschwinden in derselben Transaktion. Fehlt die Datei trotzdem (im
+  // Dashboard gelöscht), soll das den Cron nicht dauerhaft aufhalten.
+  if (r.file && (await ctx.db.system.get('_storage', r.file))) await ctx.storage.delete(r.file)
   await ctx.db.delete(r._id)
 }
 
@@ -150,71 +149,36 @@ export const claim = mutation({
     const call = await ctx.db.get(callId)
     if (!call || call.userId !== user || call.deviceId !== deviceId || call.status !== 'pending') return null
     await ctx.db.patch(callId, { status: 'running', claimedAt: Date.now() })
+    const row = await remoteRow(ctx, user)
+    if (row && row.lastDeviceId !== deviceId) await ctx.db.patch(row._id, { lastDeviceId: deviceId })
     return { body: call.body, client: call.client }
   }
 })
 
-interface ResultArgs {
-  callId: Id<'mcpCalls'>
-  deviceId: string
-  body?: string
-  file?: Id<'_storage'>
-  empty?: boolean
-}
-
-// Ergebnis speichern, wenn der Aufruf noch läuft und diesem Gerät gehört. Sonst (abgelaufen, schon
-// beantwortet) false, eine Datei dazu wird gelöscht.
-async function saveResult(ctx: MutationCtx, user: string, a: ResultArgs): Promise<boolean> {
-  const call = await ctx.db.get(a.callId)
-  const existing = call
-    ? await ctx.db
-        .query('mcpResults')
-        .withIndex('by_call', (q) => q.eq('callId', a.callId))
-        .first()
-    : null
-  if (!call || call.userId !== user || call.deviceId !== a.deviceId || call.status !== 'running' || existing) {
-    if (a.file) await ctx.storage.delete(a.file).catch(() => undefined)
-    return false
-  }
-  await ctx.db.insert('mcpResults', { callId: a.callId, userId: user, body: a.body, file: a.file, empty: a.empty })
-  return true
-}
-
+// Ergebnis speichern, wenn der Aufruf noch läuft und diesem Gerät gehört, sonst (abgelaufen, schon
+// beantwortet) false. Große Ergebnisse landen im Dateispeicher, in derselben Transaktion wie die Zeile.
 export const finish = mutation({
   args: { callId: v.id('mcpCalls'), deviceId: v.string(), body: v.optional(v.string()), empty: v.optional(v.boolean()) },
   handler: async (ctx, a) => {
     const user = await requireUser(ctx)
     if ((a.body === undefined) === !a.empty) throw new ConvexError('invalid-result')
-    if (a.body !== undefined && byteLength(a.body) > INLINE_RESULT_BYTES) throw new ConvexError('result-too-large')
-    return await saveResult(ctx, user, a)
-  }
-})
-
-// Große Ergebnisse: Der Server legt sie selbst in den Dateispeicher, so gehört jede Datei zu einem Aufruf
-export const storeResult = action({
-  args: { callId: v.id('mcpCalls'), deviceId: v.string(), body: v.string() },
-  handler: async (ctx, a): Promise<boolean> => {
-    const user = (await ctx.auth.getUserIdentity())?.subject
-    if (!user) throw new ConvexError('unauthenticated')
-    if (byteLength(a.body) > MAX_RESULT_BYTES) throw new ConvexError('result-too-large')
-    const open: boolean = await ctx.runQuery(internal.mcpRelay.isRunning, { callId: a.callId, deviceId: a.deviceId, userId: user })
-    if (!open) return false
-    const file = await ctx.storage.store(new Blob([a.body], { type: 'application/json' }))
-    return await ctx.runMutation(internal.mcpRelay.saveFile, { callId: a.callId, deviceId: a.deviceId, userId: user, file })
-  }
-})
-
-export const isRunning = internalQuery({
-  args: { callId: v.id('mcpCalls'), deviceId: v.string(), userId: v.string() },
-  handler: async (ctx, a) => {
+    const blob = a.body === undefined ? undefined : new Blob([a.body], { type: 'application/json' })
+    if (blob && blob.size > MAX_RESULT_BYTES) throw new ConvexError('result-too-large')
     const call = await ctx.db.get(a.callId)
-    return !!call && call.userId === a.userId && call.deviceId === a.deviceId && call.status === 'running'
+    if (!call || call.userId !== user || call.deviceId !== a.deviceId || call.status !== 'running') return false
+    const existing = await ctx.db
+      .query('mcpResults')
+      .withIndex('by_call', (q) => q.eq('callId', a.callId))
+      .first()
+    if (existing) return false
+    if (blob && blob.size > INLINE_RESULT_BYTES) {
+      const file = await ctx.storage.store(blob)
+      await ctx.db.insert('mcpResults', { callId: a.callId, userId: user, file })
+    } else {
+      await ctx.db.insert('mcpResults', { callId: a.callId, userId: user, body: a.body, empty: a.empty })
+    }
+    return true
   }
-})
-
-export const saveFile = internalMutation({
-  args: { callId: v.id('mcpCalls'), deviceId: v.string(), userId: v.string(), file: v.id('_storage') },
-  handler: async (ctx, a) => await saveResult(ctx, a.userId, { callId: a.callId, deviceId: a.deviceId, file: a.file })
 })
 
 // ---------- Für die HTTP-Aktion (mcpHttp.ts) ----------
@@ -237,30 +201,42 @@ const clientInfo = v.object({
   protocolVersion: v.optional(v.string())
 })
 
+// Prüft das Geheimnis noch einmal: Zwischen resolve und hier kann die Adresse aus- oder neu erzeugt worden
+// sein, etwa während ein Client den Inhalt langsam schickt.
 export const enqueue = internalMutation({
-  args: { userId: v.string(), body: v.string(), client: clientInfo },
+  args: { hash: v.string(), body: v.string(), client: clientInfo },
   handler: async (ctx, a) => {
-    const device = pickDevice(await userDevices(ctx, a.userId), Date.now())
-    if (!device) return null
-    const callId = await ctx.db.insert('mcpCalls', { userId: a.userId, deviceId: device.deviceId, status: 'pending', body: a.body, client: a.client })
-    return { callId, deviceId: device.deviceId, name: device.name }
+    const row = await ctx.db
+      .query('mcpRemote')
+      .withIndex('by_hash', (q) => q.eq('secretHash', a.hash))
+      .first()
+    if (!row?.enabled) return { status: 'denied' as const }
+    const device = pickDevice(await userDevices(ctx, row.userId), Date.now(), [], row.lastDeviceId)
+    if (!device) return { status: 'none' as const }
+    const callId = await ctx.db.insert('mcpCalls', { userId: row.userId, deviceId: device.deviceId, assignedAt: Date.now(), status: 'pending', body: a.body, client: a.client })
+    return { status: 'queued' as const, callId, deviceId: device.deviceId, name: device.name }
   }
 })
 
 // Das Gerät hat den Aufruf nicht rechtzeitig übernommen: Es gilt als nicht erreichbar, bis es sich
-// wieder meldet, und der Aufruf geht an das nächste.
+// wieder meldet, und der Aufruf geht an das nächste (move). Gibt es keins, ist der Aufruf in derselben
+// Transaktion weg, damit ihn kein Gerät mehr spät übernimmt, während der Client schon den Fehler hat.
+// Hat sich das Gerät seit der Zuweisung gemeldet, etwa nach einem Verbindungsabbruch, bleibt es erreichbar.
 export const retarget = internalMutation({
-  args: { callId: v.id('mcpCalls'), exclude: v.array(v.string()) },
-  handler: async (ctx, { callId, exclude }) => {
+  args: { callId: v.id('mcpCalls'), exclude: v.array(v.string()), move: v.boolean() },
+  handler: async (ctx, { callId, exclude, move }) => {
     const call = await ctx.db.get(callId)
     if (!call) return { status: 'gone' as const }
     if (call.status !== 'pending') return { status: 'running' as const }
     const devices = await userDevices(ctx, call.userId)
     const silent = devices.find((d) => d.deviceId === call.deviceId)
-    if (silent?.mcpSeenAt) await ctx.db.patch(silent._id, { mcpSeenAt: 0 })
-    const next = pickDevice(devices, Date.now(), [...exclude, call.deviceId])
-    if (!next) return { status: 'none' as const }
-    await ctx.db.patch(callId, { deviceId: next.deviceId })
+    if (silent?.mcpSeenAt && silent.mcpSeenAt < call.assignedAt) await ctx.db.patch(silent._id, { mcpSeenAt: 0 })
+    const next = move ? pickDevice(devices, Date.now(), [...exclude, call.deviceId], (await remoteRow(ctx, call.userId))?.lastDeviceId) : null
+    if (!next) {
+      await deleteCall(ctx, callId)
+      return { status: 'none' as const }
+    }
+    await ctx.db.patch(callId, { deviceId: next.deviceId, assignedAt: Date.now() })
     return { status: 'moved' as const, deviceId: next.deviceId, name: next.name }
   }
 })

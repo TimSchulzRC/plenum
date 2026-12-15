@@ -1278,12 +1278,14 @@ function startRemoteMcp(name: string, tools: ToolDef[]): void {
     loadSecret: () => {
       const stored = store.loadMcpRemote()
       if (!stored?.secret || !canStorePasswords()) return undefined
-      return { userId: stored.userId, secret: safeStorage.decryptString(Buffer.from(stored.secret, 'base64')) }
+      const decrypt = (data: string) => safeStorage.decryptString(Buffer.from(data, 'base64'))
+      return { userId: stored.userId, secret: decrypt(stored.secret), previous: stored.previous ? decrypt(stored.previous) : undefined }
     },
     saveSecret: (entry: StoredRemoteSecret | undefined) => {
       if (!entry) return store.saveMcpRemote(undefined)
       if (!canStorePasswords()) throw new Error(t('Die App kann die Adresse auf diesem Gerät nicht verschlüsselt speichern.'))
-      store.saveMcpRemote({ userId: entry.userId, secret: safeStorage.encryptString(entry.secret).toString('base64') })
+      const encrypt = (text: string) => safeStorage.encryptString(text).toString('base64')
+      store.saveMcpRemote({ userId: entry.userId, secret: encrypt(entry.secret), previous: entry.previous ? encrypt(entry.previous) : undefined })
     },
     emit: (info) => {
       broadcast('mcp-remote', info)
