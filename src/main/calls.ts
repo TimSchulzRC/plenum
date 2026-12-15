@@ -217,6 +217,9 @@ interface Ring {
   invite: IncomingInvite
   attached: Promise<string | undefined>
   info: IncomingCall
+  // Teilnehmerliste aus der Zeit des Klingelns: Die Antwort auf attach bringt die volle Liste, danach kommen nur
+  // Änderungen. Wer im laufenden Anruf nichts ändert, fehlte sonst nach dem Annehmen.
+  early: SessionEvent[]
 }
 
 function osName(): string {
@@ -874,12 +877,14 @@ export class CallManager {
     const { engine } = this.engineOf(acct)
     const self = this.selfOf(acct, engine, inv.ownParticipantId)
     let ring: Ring | undefined
+    const early: SessionEvent[] = []
     const session = engine.createSession('incoming', {
       self,
       applyAnswer: async () => undefined,
       answerOffer: async (sdp, o) => (this.call?.session === session ? this.answerOffer(this.call, sdp, o) : null),
       onEvent: (e) => {
         if (this.call?.session === session) this.onSessionEvent(this.call, e)
+        else if (e.type === 'conversation' || e.type === 'roster') early.push(e)
         else if (e.type === 'ended' && ring) this.ringEnded(ring, e.reason)
       }
     })
@@ -894,7 +899,7 @@ export class CallManager {
       isVideo: inv.video,
       detail: inv.meeting ? t('Besprechung') : inv.multiParty ? chat?.title || t('Gruppenanruf') : undefined
     }
-    ring = { acct, session, invite: inv, info, attached: session.attach() }
+    ring = { acct, session, invite: inv, info, attached: session.attach(), early }
     ring.attached.catch((e) => {
       log.warn('incoming attach failed', (e as Error).message)
       this.ringEnded(ring!, 'failed')
@@ -972,6 +977,7 @@ export class CallManager {
     if (!ring.invite.multiParty) call.remote = { id: ring.invite.callerId, name: ring.info.callerName }
     else if (ring.info.detail) call.title = ring.info.detail
     this.call = call
+    for (const e of ring.early.splice(0)) this.onSessionEvent(call, e)
     this.beginStats('incoming')
     this.publish()
     this.openCallWindow()
