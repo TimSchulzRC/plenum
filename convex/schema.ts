@@ -70,8 +70,7 @@ export default defineSchema({
     deviceId: v.string()
   })
     .index('by_user_name', ['userId', 'name', 'account'])
-    .index('by_user', ['userId'])
-,
+    .index('by_user', ['userId']),
 
   // MCP von überall: die Adresse je Nutzer. Das Geheimnis darin kennt nur das Gerät, das es erzeugt hat,
   // hier steht sein SHA-256.
