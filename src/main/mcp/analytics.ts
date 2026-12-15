@@ -71,7 +71,7 @@ const SENTIMENTS = ['positive', 'neutral', 'negative', 'mixed']
 // Zugangsdaten, die PostHogs PII-Filter nicht kennt: Werte unter Schlüsseln wie password, token oder
 // authorization (JSON, key=value, key: value, auch mit Bearer/Basic davor) und lange Wörter aus Buchstaben
 // und Ziffern wie Schlüssel oder IDs. Ein Wert beginnt nie mit { oder [, sonst verschluckte ein harmloser
-// Schlüssel ein ganzes JSON-Objekt. Ein Wert in Anführungszeichen ohne Ende reicht bis zum Textende, auch nach einem einzelnen \\.
+// Schlüssel ein ganzes JSON-Objekt. Ein Wert in Anführungszeichen ohne Ende reicht bis zum Textende, auch nach einem einzelnen Backslash.
 // Werkzeugnamen wie list_drive_folder haben keine Ziffern und bleiben.
 // Schlüssel und Trenner werden verbraucht, der Wert nur vorausgelesen: So geht die Suche auch innerhalb des
 // Werts eines harmlosen Schlüssels weiter (response=Error{password=…}).
