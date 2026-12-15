@@ -39,6 +39,8 @@ interface TrackOptions {
   sessionId?: string
   // Zeitpunkt des Ereignisses, wenn er vor dem Senden liegt (Beginn eines Werkzeugaufrufs)
   timestamp?: number
+  // Längste Texte in props, Standard 300 Zeichen. Rückmeldungen von Agenten über send_feedback sind länger.
+  maxText?: number
 }
 
 export interface ErrorOptions {
@@ -95,6 +97,11 @@ class Analytics {
     return this.key.length > 0
   }
 
+  // Ereignisse gehen gerade raus: Schlüssel da, Schalter in Einstellungen › Datenschutz an
+  get sending(): boolean {
+    return this.available && this.enabled && !this.shutDown
+  }
+
   get installId(): string | undefined {
     return this.available ? this.state?.installId : undefined
   }
@@ -146,7 +153,7 @@ class Analytics {
     const properties: Record<string, unknown> = {
       ...this.base,
       ...sanitizeProps(this.dynamic()),
-      ...sanitizeProps(props),
+      ...sanitizeProps(props, opts.maxText),
       $session_id: opts.sessionId ?? this.session.current(now, opts.active ?? false)
     }
     if (opts.set) properties.$set = sanitizeProps(opts.set)

@@ -33,7 +33,7 @@ import { dockBadge } from '@shared/badge'
 import { primaryAccountId } from '@shared/accounts'
 import { McpServer } from './mcp/server'
 import { McpProtocol, type McpObserver } from './mcp/protocol'
-import { initializeEvent, toolCallEvent, type McpEvent } from './mcp/analytics'
+import { feedbackEvent, initializeEvent, toolCallEvent, type McpEvent } from './mcp/analytics'
 import { createTools, SERVER_INSTRUCTIONS } from './mcp/tools'
 import { mcpAccount } from './mcp/source'
 import { mcpFilesDir, pruneMcpFiles, saveMcpFile } from './mcp/files'
@@ -948,13 +948,22 @@ function plenumTools(event: string, extra: (deps: { accounts: () => ReturnType<t
   }))
 }
 
-// PostHog MCP Analytics: Handshakes und Werkzeugaufrufe externer Agenten, nur Werkzeug, Client, Dauer und Fehlerart
+// PostHog MCP Analytics: Handshakes und Werkzeugaufrufe externer Agenten, nur Werkzeug, Client, Dauer und Fehlerart.
+// Dazu Rückmeldungen über send_feedback (fehlende Fähigkeiten, Probleme, Lob).
 function mcpObserver(name: string): McpObserver {
   const server = { name, version: app.getVersion() }
-  const send = (e: McpEvent) => analytics.track(e.event, e.props, { sessionId: e.sessionId, timestamp: e.timestamp })
+  const send = (e: McpEvent) => analytics.track(e.event, e.props, { sessionId: e.sessionId, timestamp: e.timestamp, maxText: e.maxText })
   return {
     initialize: (client) => send(initializeEvent(server, client)),
-    toolCall: (call) => send(toolCallEvent(server, call))
+    toolCall: (call) => send(toolCallEvent(server, call)),
+    // send_feedback nur in Builds mit PostHog-Schlüssel. Ist der Schalter aus, antwortet das Werkzeug entsprechend.
+    feedback: analytics.available
+      ? (report) => {
+          if (!analytics.sending) return false
+          send(feedbackEvent(server, report))
+          return true
+        }
+      : undefined
   }
 }
 
