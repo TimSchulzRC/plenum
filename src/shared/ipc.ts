@@ -109,6 +109,8 @@ export interface ApiMethods {
   // GIFs über die Giphy-Suche von Teams, leer für die beliebten
   searchGifs(accountId: string, query: string): Gif[]
   getPeople(accountId: string, mris: string[]): Person[]
+  // Teams-Profil zu einer Mailadresse, etwa für die Karte eines Empfängers. null, wenn Teams sie nicht kennt.
+  getMailPerson(accountId: string, address: string): Person | null
   getPresence(accountId: string, mris: string[]): Record<string, Presence>
   setMyPresence(accountId: string, availability: Availability | 'Reset'): void
   // Abwesenheit (automatische Antworten im Postfach), nur Hauptkonten. set liefert den neuen Stand.

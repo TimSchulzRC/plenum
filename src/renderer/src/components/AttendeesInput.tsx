@@ -1,10 +1,21 @@
-import { Popover, PopoverSurface, Tag, TagGroup, useFieldControlProps_unstable } from '@fluentui/react-components'
+import {
+  InteractionTag,
+  InteractionTagPrimary,
+  InteractionTagSecondary,
+  Popover,
+  PopoverSurface,
+  PopoverTrigger,
+  TagGroup,
+  useFieldControlProps_unstable
+} from '@fluentui/react-components'
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { Person } from '@shared/types'
 import { t } from '@shared/i18n'
+import { track } from '../analytics'
 import { api } from '../api'
 import { parseAttendees, takeAddresses } from '../lib/calendar'
 import { MailAvatar, PersonAvatar } from './Avatars'
+import { PersonCard } from './PersonCard'
 
 const MAX = 6
 const address = (p: Person) => [p.email, p.upn].find((a) => a?.includes('@'))
@@ -21,6 +32,86 @@ export interface Attendee {
   name?: string
   mri?: string
   accountId?: string
+}
+
+// Profilkarte eines Chips: Name und Adresse stehen sofort da, Bild und Position aus Teams kommen nach.
+// Aus dem Verzeichnis gewählte haben eine MRI, getippte Adressen sucht der Hauptprozess in Teams.
+function RecipientCard({ attendee: a, accountId }: { attendee: Attendee; accountId?: string }): JSX.Element {
+  const acct = a.accountId ?? accountId
+  const key = `${acct}|${a.mri ?? ''}|${a.address}`
+  const [found, setFound] = useState<{ key: string; person: Person | null } | null>(null)
+  useEffect(() => {
+    if (!acct) return
+    let alive = true
+    const load = a.mri ? api.getPeople(acct, [a.mri]).then(([p]) => (p && p.displayName !== a.mri ? p : null)) : api.getMailPerson(acct, a.address)
+    load.then(
+      (person) => alive && setFound({ key, person }),
+      () => alive && setFound({ key, person: null })
+    )
+    return () => {
+      alive = false
+    }
+  }, [key, acct, a.mri, a.address])
+  const person = found?.key === key ? found.person : null
+  return (
+    <PersonCard
+      accountId={acct ?? ''}
+      name={a.name ?? a.address}
+      // Die Adresse, an die die Mail geht, auch wenn das Profil eine andere als Hauptadresse führt
+      person={{ ...person, mri: person?.mri ?? a.mri ?? '', displayName: person?.displayName || a.name || a.address, email: a.address }}
+      // Name und Adresse stehen immer da, Bild und Position kommen still nach
+      state="found"
+      context="recipient"
+      writeMail={false}
+    />
+  )
+}
+
+// Ein Empfänger als Chip: Klick zeigt die Karte, nur das Kreuz entfernt ihn, Ziehen verschiebt ihn in ein anderes Feld
+function AttendeeChip({ attendee: a, accountId, disabled, onDragStart }: { attendee: Attendee; accountId?: string; disabled?: boolean; onDragStart: (e: DragEvent) => void }): JSX.Element {
+  const [open, setOpen] = useState(false)
+  const name = a.name ?? a.address
+  return (
+    <InteractionTag
+      value={a.address}
+      shape="circular"
+      appearance="outline"
+      draggable={!disabled}
+      onDragStart={(e) => {
+        // React reicht Ereignisse aus dem Portal der Karte hierher durch: markierten Text dort nicht als Chip ziehen
+        if (!e.currentTarget.contains(e.target as Node)) return
+        setOpen(false)
+        onDragStart(e)
+      }}
+      onDragEnd={() => (dragging = null)}
+    >
+      <Popover
+        withArrow
+        positioning="below-start"
+        open={open}
+        onOpenChange={(_e, d) => {
+          setOpen(d.open)
+          if (d.open) track('person_card_opened', { context: 'recipient' })
+        }}
+      >
+        <PopoverTrigger>
+          <InteractionTagPrimary
+            // Fluent setzt keinen Typ: Im Mailformular schickte ein Klick sonst die Mail ab
+            type="button"
+            hasSecondaryAction
+            title={a.name ? `${a.name} <${a.address}>` : a.address}
+            media={a.mri ? <PersonAvatar mri={a.mri} name={name} size={20} accountId={a.accountId} showPresence={false} /> : undefined}
+          >
+            {name}
+          </InteractionTagPrimary>
+        </PopoverTrigger>
+        <PopoverSurface className="pcard-surface">
+          <RecipientCard attendee={a} accountId={accountId} />
+        </PopoverSurface>
+      </Popover>
+      <InteractionTagSecondary aria-label={t('{name} entfernen', { name })} title={t('{name} entfernen', { name })} />
+    </InteractionTag>
+  )
 }
 
 // Alle Adressen des Felds: die Chips und was an fertigen Adressen noch als Text dasteht
@@ -203,26 +294,18 @@ export function AttendeesInput({
         {value.length > 0 && (
           <TagGroup className="attendee-chips" size="small" disabled={disabled} onDismiss={(_e, d) => remove(String(d.value))} aria-label={label}>
             {value.map((a) => (
-              <Tag
+              <AttendeeChip
                 key={a.address}
-                value={a.address}
-                shape="circular"
-                appearance="outline"
-                dismissible
-                dismissIcon={{ 'aria-label': t('{name} entfernen', { name: a.name ?? a.address }) }}
-                title={a.name ? `${a.name} <${a.address}>` : a.address}
-                media={a.mri ? <PersonAvatar mri={a.mri} name={a.name ?? a.address} size={20} accountId={a.accountId} showPresence={false} /> : undefined}
-                draggable={!disabled}
+                attendee={a}
+                accountId={accountId}
+                disabled={disabled}
                 onDragStart={(e) => {
                   dragging = { attendee: a, from: listId, remove: () => onChange(value.filter((x) => x.address !== a.address)) }
                   // Nur dieser Typ: Als Text landete der Chip sonst auch im Textfeld oder im Mailtext
                   e.dataTransfer.setData(DRAG_TYPE, a.address)
                   e.dataTransfer.effectAllowed = 'move'
                 }}
-                onDragEnd={() => (dragging = null)}
-              >
-                {a.name ?? a.address}
-              </Tag>
+              />
             ))}
           </TagGroup>
         )}

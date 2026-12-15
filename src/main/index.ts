@@ -715,6 +715,8 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     getChannelMembers: (id, teamId, channelId) => get(id).getChannelMembers(teamId, channelId),
     searchGifs: (id, q) => get(id).searchGifs(q),
     getPeople: (id, mris) => get(id).getPeople(mris),
+    // iCloud- und Google-Konten haben kein Teams-Verzeichnis
+    getMailPerson: async (id, address) => (await accounts.get(id)?.getMailPerson(address)) ?? null,
     getPresence: (id, mris) => get(id).getPresence(mris),
     // Erst nach dem Setzen: Scheitert es, bleibt der Status beim Abgleich und wird später zurückgenommen
     setMyPresence: async (id, av) => {

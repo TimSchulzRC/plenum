@@ -10,7 +10,7 @@ import { presenceLabel, presenceStatus } from './Avatars'
 import './person-card.css'
 
 // Wo die Karte steht, für die Nutzungsdaten
-export type PersonCardContext = 'call' | 'chat'
+export type PersonCardContext = 'call' | 'chat' | 'recipient'
 
 // Lange Adressen umbrechen statt kürzen. Name und Domain sind je ein Block, so bricht die
 // Zeile zuerst vor dem @ und erst dann innerhalb eines Teils.
@@ -36,6 +36,7 @@ export function PersonCard({
   external,
   presence,
   actions,
+  writeMail = true,
   noneText = t('Zu dieser Person gibt es keine Profilangaben.')
 }: {
   accountId: string
@@ -46,6 +47,8 @@ export function PersonCard({
   external?: boolean
   presence?: Presence
   actions?: ReactNode
+  // Adresse als Link und Knopf „E-Mail“. Aus, wo man der Person gerade schreibt (Empfänger im Mailformular).
+  writeMail?: boolean
   noneText?: string
 }): JSX.Element {
   const email = person?.email || person?.upn
@@ -92,18 +95,22 @@ export function PersonCard({
       {email && (
         <div className="pcard-row">
           <Mail20Regular />
-          <button className="pcard-link" onClick={mail} title={t('E-Mail schreiben')}>
-            {breakableAddress(email)}
-          </button>
+          {writeMail ? (
+            <button className="pcard-link" onClick={mail} title={t('E-Mail schreiben')}>
+              {breakableAddress(email)}
+            </button>
+          ) : (
+            <span className="pcard-link pcard-addr">{breakableAddress(email)}</span>
+          )}
           <Tooltip content={copied ? t('Kopiert') : t('Adresse kopieren')} relationship="label" withArrow>
             <Button appearance="subtle" size="small" icon={copied ? <Checkmark20Regular /> : <Copy20Regular />} onClick={copy} aria-label={t('Adresse kopieren')} />
           </Tooltip>
         </div>
       )}
-      {(actions || email) && (
+      {(actions || (email && writeMail)) && (
         <div className="pcard-actions">
           {actions}
-          {email && (
+          {email && writeMail && (
             <Button size="small" icon={<Mail20Regular />} onClick={mail}>
               {t('E-Mail##Profilkarte')}
             </Button>

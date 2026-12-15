@@ -2695,8 +2695,18 @@ button {
 .attendee-chips.attendee-chips {
   display: contents;
 }
-.attendee-chips .fui-Tag {
+.attendee-chips .fui-InteractionTag {
   max-width: 100%;
+  min-width: 0;
+}
+/* Lange Namen kürzen, das Kreuz bleibt sichtbar */
+.attendee-chips .fui-InteractionTagPrimary {
+  min-width: 0;
+}
+.attendee-chips .fui-InteractionTagPrimary__primaryText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .attendee-text {
   flex: 1;
