@@ -52,10 +52,16 @@ function cliBuild(): Plugin {
   }
 }
 
+// Google-Konten: OAuth-Anwendung der App (Desktop-Client). Ohne sie kann sich die App nicht mit Google verbinden.
+const google = {
+  __GOOGLE_CLIENT_ID__: JSON.stringify(process.env.GOOGLE_CLIENT_ID?.trim() ?? ''),
+  __GOOGLE_CLIENT_SECRET__: JSON.stringify(process.env.GOOGLE_CLIENT_SECRET?.trim() ?? '')
+}
+
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin(), cliBuild()],
-    define: { ...posthog, ...server },
+    define: { ...posthog, ...server, ...google },
     resolve: { alias: { '@shared': resolve('src/shared') } },
     build: {
       rollupOptions: {

@@ -12,6 +12,7 @@ export default {
   'Alle Posteingänge': 'All inboxes',
   'Kein Postfach': 'No mailbox',
   'Gastzugänge haben kein eigenes Postfach.': 'Guest accounts don’t have their own mailbox.',
+  'Kein Konto ist für E-Mail eingeschaltet. Das änderst du in den Einstellungen unter Konten.': 'No account is turned on for email. You can change this in Settings under Accounts.',
   'E-Mail': 'Email',
   'Neue E-Mail': 'New email',
   'Neu laden': 'Refresh',
@@ -311,7 +312,7 @@ export default {
   'Mail nicht geändert': 'Email not changed',
   'Mail nicht gelöscht': 'Email not deleted',
   'Das Postfach hat keinen Papierkorb': 'The mailbox has no trash folder',
-  'Mit iCloud-Konten kann die App bisher keine Mails senden.': "The app can't send email from iCloud accounts yet.",
+  'Mit iCloud- und Google-Konten kann die App bisher keine Mails senden.': "The app can't send email from iCloud and Google accounts yet.",
   'Apple-ID und Passwort fehlen': 'Apple ID and password are missing',
   'Die App kann das Passwort auf diesem Gerät nicht verschlüsselt speichern.': 'The app can’t store the password encrypted on this device.',
   'iCloud hat die Anmeldung abgelehnt. Prüfe die Apple-ID und nimm ein app-spezifisches Passwort, nicht das Passwort der Apple-ID.':
@@ -319,10 +320,10 @@ export default {
   'iCloud ({account}) nimmt das gespeicherte Passwort nicht mehr an.': 'iCloud ({account}) no longer accepts the saved password.',
   'Passwort eingeben': 'Enter password',
   'Kein Microsoft-Konto': 'No Microsoft account',
-  'iCloud-Konten zeigen nur Mail und Kalender. Für Chats, Teams, Aktivität und Anrufe melde dich mit einem Microsoft-Konto an.':
-    'iCloud accounts only show email and calendar. For chats, teams, activity and calls, sign in with a Microsoft account.',
+  'iCloud- und Google-Konten zeigen nur Mail und Kalender. Für Chats, Teams, Aktivität und Anrufe melde dich mit einem Microsoft-Konto an.':
+    'iCloud and Google accounts only show email and calendar. For chats, teams, activity and calls, sign in with a Microsoft account.',
   'Microsoft-Konto hinzufügen': 'Add Microsoft account',
-  'Oder ein iCloud-Konto hinzufügen (Mail und Kalender)': 'Or add an iCloud account (email and calendar)',
+  'Google und iCloud: Mail und Kalender, ohne Teams': 'Google and iCloud: email and calendar, without Teams',
   'Neues Passwort für iCloud': 'New password for iCloud',
   'iCloud-Konto hinzufügen': 'Add iCloud account',
   'iCloud nimmt das gespeicherte Passwort nicht mehr an. Leg ein neues app-spezifisches Passwort an und gib es hier ein.':
@@ -346,14 +347,52 @@ export default {
   'In diesen Kalender kann die App keine Termine schreiben': 'The app can’t add events to this calendar',
   'Termine in Microsoft-Konten lassen sich nicht in einen anderen Kalender verschieben.': 'Events in Microsoft accounts can’t be moved to another calendar.',
   'Die Kalender von {names} sind noch nicht geladen': 'The calendars of {names} haven’t loaded yet',
-  'Aus iCloud verschickt die App keine Einladungen. Wähle ein Microsoft-Konto als Organisator oder entferne die Teilnehmer.': 'The app doesn’t send invitations from iCloud. Choose a Microsoft account as organizer or remove the attendees.',
+  'Aus {service} verschickt die App keine Einladungen. Wähle ein Microsoft-Konto als Organisator oder entferne die Teilnehmer.': 'The app doesn’t send invitations from {service}. Choose a Microsoft account as organizer or remove the attendees.',
   'Mehrere Konten möglich.': 'You can pick several accounts.',
-  'Aus iCloud geht nur ein Blocker.': 'From iCloud, only blocking time works.',
-  'iCloud-Termine verschickt die App ohne Einladungen.': 'The app creates iCloud events without invitations.',
+  'Aus {service} geht nur ein Blocker.': 'From {service}, only blocking time works.',
+  '{service}-Termine verschickt die App ohne Einladungen.': 'The app creates {service} events without invitations.',
   'Kalender in {name}: {calendar}': 'Calendar in {name}: {calendar}',
   'Kalender: {calendar}': 'Calendar: {calendar}',
   'In einen anderen Kalender verschieben. Bei einer Serie wandern alle Termine mit.': 'Move to another calendar. For a series, all its events move.',
   'Wird verschoben …': 'Moving…',
+
+  // Google (main/google, components/GoogleDialog.tsx, Einstellungen › Konten)
+  'Google hat die Anmeldung zurückgezogen. Melde dich neu an.': 'Google revoked the sign-in. Sign in again.',
+  'Google nicht erreichbar.': 'Can’t reach Google.',
+  'Bei der Anmeldung wurde der Zugriff auf Gmail nicht erlaubt. Melde dich neu an und lass den Haken bei Gmail.':
+    'Access to Gmail wasn’t allowed during sign-in. Sign in again and leave Gmail checked.',
+  'Bei der Anmeldung wurde der Zugriff auf den Google Kalender nicht erlaubt. Melde dich neu an und lass den Haken beim Kalender.':
+    'Access to Google Calendar wasn’t allowed during sign-in. Sign in again and leave Calendar checked.',
+  'Termine nicht geladen': 'Events not loaded',
+  'Google-Termine legt die App ohne Einladungen und ohne Teams-Besprechung an.': 'The app creates Google events without invitations or a Teams meeting.',
+  'Die App kann die Anmeldung auf diesem Gerät nicht verschlüsselt speichern.': 'The app can’t store the sign-in encrypted on this device.',
+  'Angemeldet. Du kannst dieses Fenster schließen und zu Plenum zurückkehren.': 'Signed in. You can close this window and return to Plenum.',
+  'Anmeldung nicht abgeschlossen. Versuch es in Plenum noch einmal.': 'Sign-in not completed. Try again in Plenum.',
+  'Anmeldung abgebrochen.': 'Sign-in cancelled.',
+  'Die Anmeldung im Browser hat zu lange gedauert. Versuch es noch einmal.': 'Signing in in the browser took too long. Try again.',
+  'Du hast den Zugriff im Browser abgelehnt.': 'You declined access in the browser.',
+  'Google hat die Anmeldung abgelehnt.': 'Google rejected the sign-in.',
+  'Dieser Build von Plenum kann sich nicht mit Google verbinden.': 'This build of Plenum can’t connect to Google.',
+  'Gmail-Adresse': 'Gmail address',
+  'Zeigt Google den Hinweis, dass die App nicht überprüft ist, geht es unter „Erweitert“ weiter.':
+    'If Google says the app isn’t verified, continue under “Advanced”.',
+  'Google ({account}) nimmt die gespeicherte Anmeldung nicht mehr an.': 'Google ({account}) no longer accepts the saved sign-in.',
+  'Neu anmelden': 'Sign in again',
+  'Google-Konto hinzufügen': 'Add Google account',
+  'Bei Google neu anmelden': 'Sign in to Google again',
+  'Google nimmt die gespeicherte Anmeldung für {account} nicht mehr an. Melde dich im Browser neu an.':
+    'Google no longer accepts the saved sign-in for {account}. Sign in again in the browser.',
+  'Plenum zeigt dann deine Gmail-Mails und deinen Google Kalender neben den anderen Konten. Senden geht mit Google noch nicht.':
+    'Plenum then shows your Gmail and Google Calendar next to your other accounts. Sending with Google isn’t supported yet.',
+  'Die Anmeldung läuft im Browser direkt bei Google. Lass dort die Haken für Gmail und Kalender gesetzt.':
+    'You sign in with Google directly in the browser. Leave Gmail and Calendar checked there.',
+  'Warte auf die Anmeldung im Browser …': 'Waiting for sign-in in the browser…',
+  'Im Browser anmelden': 'Sign in in browser',
+  'Mail lesen und Kalender. Senden, Chats und Anrufe gehen mit Google nicht.': 'Reads email and calendar. Sending, chats and calls don’t work with Google.',
+  'Google-Konto {account} entfernen? Plenum meldet sich bei Google ab und löscht die gespeicherte Anmeldung.':
+    'Remove Google account {account}? Plenum signs out of Google and deletes the saved sign-in.',
+  'Verwenden für': 'Use for',
+  'Chats, Teams und Anrufe bleiben an.': 'Chats, teams and calls stay on.',
 
   // components/MailReactions.tsx
   'Feiern': 'Celebrate',

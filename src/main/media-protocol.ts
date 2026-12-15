@@ -1,6 +1,6 @@
 import { protocol } from 'electron'
 import type { AccountService } from './account'
-import type { ICloudAccount } from './icloud/account'
+import type { ImapAccount } from './imap-account'
 import { classify } from './engine/tokens'
 import { mayReceiveTokens } from './engine/hosts'
 import { log } from './log'
@@ -49,7 +49,7 @@ function remember(key: string, e: CacheEntry): void {
 // tmimg://mailcid/<accountId>/<content-id>?m=<messageId>: eingebettetes Bild einer Mail
 // iCloud-Konten liefern nur eingebettete Bilder ihrer Mails, Profilbilder gibt es dort nicht.
 // tmimg://preview/<id>/<Name>.pdf: PDF der Dateivorschau (preview-files.ts)
-export function handleMediaProtocol(getAccount: (id: string) => AccountService | undefined, getICloud: (id: string) => ICloudAccount | undefined): void {
+export function handleMediaProtocol(getAccount: (id: string) => AccountService | undefined, getICloud: (id: string) => ImapAccount | undefined): void {
   protocol.handle(MEDIA_SCHEME, async (req) => {
     const u = new URL(req.url)
     const [, accountId, rawId] = u.pathname.split('/')

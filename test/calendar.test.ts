@@ -329,6 +329,16 @@ test('Kalenderauswahl: ohne eigene Wahl Microsoft nur der Hauptkalender, iCloud 
   assert.equal(calendarShown({ [calendarKey('a1', 'default')]: true }, ['a1'], ms, { id: 'default', isDefault: true }), true)
 })
 
+test('Kalenderauswahl Google: alle, die Google selbst zeigt, nicht angehakte erst nach eigener Wahl', () => {
+  const g = { id: 'g1', kind: 'google' }
+  assert.equal(calendarShown({}, [], g, { id: 'sam@gmail.com', isDefault: true }), true)
+  assert.equal(calendarShown({}, [], g, { id: 'feiertage' }), true)
+  assert.equal(calendarShown({}, [], g, { id: 'team', hidden: true }), false)
+  assert.equal(calendarShown({ [calendarKey('g1', 'team')]: true }, [], g, { id: 'team', hidden: true }), true)
+  // Ohne Liste hat ein Google-Konto wie iCloud noch keinen Kalender für neue Termine
+  assert.deepEqual(writableCalendars({ kind: 'google' }, undefined), [])
+})
+
 test('Monatsübersicht: sechs volle Wochen ab Montag', () => {
   const days = monthGrid(new Date(2026, 11, 1))
   assert.equal(days.length, 42)

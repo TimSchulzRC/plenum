@@ -437,7 +437,7 @@ export function runAgentAction(a: AgentAction): void {
 export function linkAccount(link: AgentLink): string | undefined {
   const s = useStore.getState()
   const q = link.account.toLowerCase()
-  const all = [...s.accounts, ...s.icloudAccounts]
+  const all = [...s.accounts, ...s.otherAccounts]
   const exact = all.filter((a) => a.id.toLowerCase() === q || a.upn?.toLowerCase() === q)
   const matches = exact.length ? exact : all.filter((a) => [a.label, a.displayName].some((x) => x?.toLowerCase() === q))
   if (link.kind === 'chat') {

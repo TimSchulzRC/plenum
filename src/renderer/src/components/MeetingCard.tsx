@@ -1,7 +1,7 @@
 import { Button, Spinner } from '@fluentui/react-components'
 import { CalendarArrowRight20Regular, CalendarCancel16Regular, Clock16Regular, Location16Regular, Person16Regular, Video20Regular } from '@fluentui/react-icons'
 import { useEffect, useState } from 'react'
-import { accountTitle } from '@shared/accounts'
+import { accountTitle, isMicrosoft } from '@shared/accounts'
 import { t } from '@shared/i18n'
 import { REPLY_RESPONSE, replySources } from '@shared/rsvp'
 import type { AccountInfo, CalendarEvent, EventReply } from '@shared/types'
@@ -46,7 +46,7 @@ export function MeetingCard({
     ev && account
       ? replySources(
           [{ accountId: account.id, event: ev }],
-          () => account.kind !== 'icloud',
+          () => isMicrosoft(account),
           () => ({ address: account.upn, name: account.displayName })
         )
       : []

@@ -31,7 +31,7 @@ import { countResponses, eventAttendees, ownResponse, type OwnResponse } from '@
 import { REPLY_RESPONSE, replySources } from '@shared/rsvp'
 import { api } from '../api'
 import { clock, fmt } from '../lib/format'
-import { accountTitle } from '@shared/accounts'
+import { accountTitle, isMicrosoft } from '@shared/accounts'
 import {
   accountColor,
   allDayOn,
@@ -53,7 +53,7 @@ import {
   type CalendarChoice,
   type MergedEvent
 } from '../lib/calendar'
-import { mailAccounts, useMailAccounts, usePrimaryAccount, useStore } from '../store'
+import { calendarAccounts, useCalendarAccounts, usePrimaryAccount, useStore } from '../store'
 import { NewEventDialog, type EventDraft } from '../components/NewEventDialog'
 import { MailAvatar } from '../components/Avatars'
 import { CalendarSidebar, type CalendarList } from '../components/CalendarSidebar'
@@ -101,8 +101,9 @@ function store(key: string, value: unknown): void {
 export function CalendarView(): JSX.Element {
   // Gastmandanten haben im fremden Mandanten kein Postfach und damit keinen Kalender. Besprechungen
   // dort landen im Kalender des Kontos, zu dem der Gastzugang gehört.
-  // iCloud-Konten zeigen ihren Kalender mit und nehmen neue Termine auf, nur ohne Einladungen
-  const accounts = useMailAccounts()
+  // iCloud- und Google-Konten zeigen ihren Kalender mit und nehmen neue Termine auf, nur ohne Einladungen.
+  // Konten mit ausgeschaltetem Kalender (Einstellungen › Konten) fehlen.
+  const accounts = useCalendarAccounts()
   // Hauptkonto: Standard für neue Termine und bevorzugt beim Beitreten
   const primaryId = usePrimaryAccount()?.id
   const [anchor, setAnchor] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }))
@@ -153,7 +154,7 @@ export function CalendarView(): JSX.Element {
   useEffect(() => {
     let alive = true
     const load = () => {
-      for (const a of mailAccounts()) {
+      for (const a of calendarAccounts()) {
         api
           .getCalendars(a.id)
           .then((list) => alive && setLists((l) => (sameList(l[a.id]?.list, list) ? l : { ...l, [a.id]: { list } })))
@@ -196,7 +197,7 @@ export function CalendarView(): JSX.Element {
   useEffect(() => {
     const base = `${anchor.getTime()}|${reload}|${statusKey}`
     const load = (force: boolean) => {
-      for (const a of mailAccounts()) {
+      for (const a of calendarAccounts()) {
         const want = wantedRef.current[a.id]
         const listError = lists[a.id]?.error && !lists[a.id]?.list
         if (!want && !listError) continue
@@ -257,16 +258,17 @@ export function CalendarView(): JSX.Element {
     for (const target of targets) {
       const a = byId(target.accountId)
       const list = lists[target.accountId]?.list
-      const cal = (target.calendarId ? list?.find((c) => c.id === target.calendarId) : list?.find((c) => c.isDefault)) ?? (a?.kind === 'icloud' ? undefined : { id: 'default', isDefault: true, name: '' })
+      const cal = (target.calendarId ? list?.find((c) => c.id === target.calendarId) : list?.find((c) => c.isDefault)) ?? (a?.kind ? undefined : { id: 'default', isDefault: true, name: '' })
       if (a && cal && !shown(a, cal)) show.push({ accountId: a.id, calendarId: cal.id, on: true })
     }
     if (show.length) setShown(show)
   }
 
-  // Termin in einen anderen Kalender seines Kontos. Graph und Outlook können das nicht, nur iCloud (CalDAV MOVE).
+  // Termin in einen anderen Kalender seines Kontos. Graph und Outlook können das nicht, nur iCloud (CalDAV MOVE)
+  // und Google (events.move).
   const moveTargets = (s: Merged['sources'][number]): CalendarInfo[] | undefined => {
     const a = byId(s.accountId)
-    if (a?.kind !== 'icloud' || a.status !== 'ready' || s.event.isCancelled) return undefined
+    if (!a?.kind || a.status !== 'ready' || s.event.isCancelled) return undefined
     const current = calendarOf(s.accountId, s.event.calendarId)
     const cals = writableCalendars(a, lists[s.accountId]?.list)
     return current && !current.readOnly && cals.length > 1 ? cals : undefined
@@ -380,16 +382,16 @@ export function CalendarView(): JSX.Element {
   const replyable = (m: Merged) =>
     replySources(
       m.sources,
-      (id) => !!byId(id) && byId(id)?.kind !== 'icloud',
+      (id) => isMicrosoft(byId(id)),
       (id) => ({ address: byId(id)?.upn, name: byId(id)?.displayName }),
       preferred(m).accountId
     )
 
-  // Löschen geht in Microsoft-Kalendern des Kontos selbst, nicht in iCloud, geteilten oder schreibgeschützten Kalendern
+  // Löschen geht in Microsoft-Kalendern des Kontos selbst, nicht in iCloud, Google, geteilten oder schreibgeschützten Kalendern
   const deletable = (m: Merged) =>
     m.sources.filter((s) => {
       const cal = calendarOf(s.accountId, s.event.calendarId)
-      return byId(s.accountId)?.kind !== 'icloud' && !cal?.owner && !cal?.readOnly
+      return isMicrosoft(byId(s.accountId)) && !cal?.owner && !cal?.readOnly
     })
 
   // Gelöschte Kopien gleich aus der Ansicht nehmen, der nächste Abruf bestätigt es
@@ -1184,9 +1186,9 @@ function JoinButton({
   byId: (id: string) => AccountInfo | undefined
   onJoin: (accountId: string) => void
 }): JSX.Element {
-  // Ein iCloud-Kalender nimmt über das Hauptkonto teil, zur Wahl stehen nur Microsoft-Konten
+  // Ein iCloud- oder Google-Kalender nimmt über das Hauptkonto teil, zur Wahl stehen nur Microsoft-Konten
   const all = joinSources(m.sources)
-  const own = all.filter((s) => byId(s.accountId)?.kind !== 'icloud')
+  const own = all.filter((s) => isMicrosoft(byId(s.accountId)))
   const sources = own.length ? own : all.slice(0, 1)
   const main = sources.find((s) => s.accountId === active) ?? sources[0]
   if (sources.length < 2) {

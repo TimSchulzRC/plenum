@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { accountKey, knownAfterFailedUpload, localAccounts, reconcileAccounts, type ServerAccount } from '../src/shared/sync/accounts.ts'
+import { setAccountPart } from '../src/shared/accounts.ts'
 import { confirmSettings, localEntries, noteLocalSettings, reconcileSettings, type AccountKeys, type SettingRow, type SettingsSyncState } from '../src/shared/sync/settings.ts'
 import type { AppSettings } from '../src/shared/types.ts'
 import { ServerAuth, ServerAuthError, siteUrlFor } from '../src/main/sync/server-auth.ts'
@@ -159,6 +160,20 @@ test('Einstellungen je Konto wandern über den Konto-Schlüssel', () => {
   assert.deepEqual(sent(plan, 'eventReminders'), [row('eventReminders', 5, NOW, 'ms:a@x.com')])
   // Das fehlende Konto kommt später, bis dahin kein gemeinsamer Stand
   assert.equal(plan.state.known['eventReminders@ms:gone@x.com'], undefined)
+})
+
+test('Mail oder Kalender eines Kontos: Wiedereinschalten geht auch hoch', () => {
+  const k = keys({ local1: 'ms:a@x.com' })
+  const id = 'accountParts@ms:a@x.com'
+  const state: SettingsSyncState = { known: { [id]: { json: '{"mail":false}', changedAt: 1 } }, pending: {} }
+  const on = setAccountPart({ local1: { mail: false } }, 'local1', 'mail', true)
+  const noted = noteLocalSettings(state, localEntries({ ...base, accountParts: on }, k), 42)
+  assert.deepEqual(noted.pending[id], { at: 42, json: '{}' })
+  const plan = reconcileSettings({ settings: { ...base, accountParts: on }, keys: k, server: [row('accountParts', { mail: false }, 1, 'ms:a@x.com')], state: noted, now: NOW })
+  assert.deepEqual(sent(plan, 'accountParts'), [row('accountParts', {}, 42, 'ms:a@x.com')])
+  // Vom Server: nur Teile, die aus sind
+  const bad = reconcileSettings({ settings: base, keys: k, server: [row('accountParts', { mail: true }, 5, 'ms:a@x.com')], state: empty, now: NOW })
+  assert.deepEqual(bad.patch, {})
 })
 
 test('Hauptkonto als Verweis über den Schlüssel', () => {

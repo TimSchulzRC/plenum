@@ -1,4 +1,4 @@
-import { Avatar, Button, Dropdown, Input, Option, Radio, RadioGroup, Switch, Badge, Textarea } from '@fluentui/react-components'
+import { Avatar, Button, Checkbox, Dropdown, Input, Option, Radio, RadioGroup, Switch, Badge, Textarea } from '@fluentui/react-components'
 import {
   Alert20Regular,
   ArrowLeft20Regular,
@@ -18,7 +18,7 @@ import {
 } from '@fluentui/react-icons'
 import { Fragment, useEffect, useRef, useState, type ComponentType } from 'react'
 import { FEEDBACK_MAX_LENGTH, type FeedbackKind } from '@shared/analytics'
-import { EVENT_REMINDER_CHOICES, MAIL_SEND_DELAY_CHOICES, MAIL_SWIPE_DEFAULTS, MAX_MAIL_SEND_DELAY, eventReminderFor, mailSendDelayFor, type AccountInfo, type AppSettings, type DebugInfo, type MailSwipeAction, type SettingsPage, type TenantInfo } from '@shared/types'
+import { EVENT_REMINDER_CHOICES, MAIL_SEND_DELAY_CHOICES, MAIL_SWIPE_DEFAULTS, MAX_MAIL_SEND_DELAY, eventReminderFor, mailSendDelayFor, type AccountInfo, type AccountPart, type AppSettings, type DebugInfo, type MailSwipeAction, type SettingsPage, type TenantInfo } from '@shared/types'
 import { api } from '../api'
 import { USAGE_DATA_DOC } from '../analytics'
 import { PersonAvatar } from './Avatars'
@@ -36,11 +36,12 @@ import { defaultSignature, useMailSignatures } from '../lib/mail-signatures'
 import { SignaturePreview } from './SignaturePreview'
 import { UpdateChanges } from './UpdateChanges'
 import { openICloudDialog } from './ICloudDialog'
+import { openGoogleDialog } from './GoogleDialog'
 import { isMac, shortcut } from '../lib/platform'
 import { ACCENTS, accentChoice, type AccentName } from '../lib/accent'
 import { useDarkMode, useOrbisDesign } from '../theme'
 import { Segmented, Select } from './Select'
-import { accountTitle, primaryAccountId } from '@shared/accounts'
+import { accountTitle, accountUses, isMicrosoft, primaryAccountId, setAccountPart } from '@shared/accounts'
 import { AUTO_LANGUAGE, CALL_NOTE_LANGUAGES, callNotesLanguage, languageName } from '@shared/call-notes'
 import { LOCALES, getLocale, intlLocale, msg, t, tn, type LanguageSetting, type Locale, type Msg, type TimeFormat } from '@shared/i18n'
 
@@ -224,7 +225,7 @@ function useSet(): (patch: Partial<AppSettings>) => void {
 
 function AccountsPage(): JSX.Element {
   const accounts = useStore((s) => s.accounts)
-  const icloud = useStore((s) => s.icloudAccounts)
+  const others = useStore((s) => s.otherAccounts)
   const settings = useStore((s) => s.settings)
   const set = useSet()
   const top = accounts.filter((a) => !a.parentId || !accounts.some((p) => p.id === a.parentId))
@@ -283,10 +284,11 @@ function AccountsPage(): JSX.Element {
             </div>
             <AccountButtons account={a} />
           </div>
+          {!a.parentId && <AccountPartsRow account={a} />}
           {!a.parentId && <Tenants account={a} />}
         </section>
       ))}
-      {icloud.map((a) => (
+      {others.map((a) => (
         <section key={a.id} className="acct-card">
           <div className="row acct-row">
             <Avatar name={a.label} size={36} color="colorful" />
@@ -294,7 +296,7 @@ function AccountsPage(): JSX.Element {
               <div className="acct-title">
                 <span className="acct-label">{a.label}</span>
                 <Badge appearance="tint" color="informative" size="small">
-                  iCloud
+                  {a.kind === 'google' ? 'Google' : 'iCloud'}
                 </Badge>
               </div>
               <div className="hint acct-meta">
@@ -303,18 +305,27 @@ function AccountsPage(): JSX.Element {
               </div>
             </div>
             <div className="acct-actions">
-              {a.status === 'login-required' && (
-                <Button size="small" appearance="primary" onClick={() => openICloudDialog(a.appleId ?? a.label, !!a.needsPassword)}>
-                  {t('Passwort eingeben')}
-                </Button>
-              )}
+              {a.status === 'login-required' &&
+                (a.kind === 'google' ? (
+                  <Button size="small" appearance="primary" onClick={() => openGoogleDialog(a.upn ?? a.label)}>
+                    {t('Neu anmelden')}
+                  </Button>
+                ) : (
+                  <Button size="small" appearance="primary" onClick={() => openICloudDialog(a.appleId ?? a.label, !!a.needsPassword)}>
+                    {t('Passwort eingeben')}
+                  </Button>
+                ))}
               <Button size="small" onClick={() => void api.reloadAccount(a.id)}>
                 {t('Neu verbinden')}
               </Button>
               <Button
                 size="small"
                 onClick={() => {
-                  if (confirm(t('iCloud-Konto {account} entfernen? Das gespeicherte Passwort wird gelöscht.', { account: a.upn ?? a.label }))) void api.removeAccount(a.id)
+                  const text =
+                    a.kind === 'google'
+                      ? t('Google-Konto {account} entfernen? Plenum meldet sich bei Google ab und löscht die gespeicherte Anmeldung.', { account: a.upn ?? a.label })
+                      : t('iCloud-Konto {account} entfernen? Das gespeicherte Passwort wird gelöscht.', { account: a.upn ?? a.label })
+                  if (confirm(text)) void api.removeAccount(a.id)
                 }}
               >
                 {t('Entfernen')}
@@ -322,13 +333,17 @@ function AccountsPage(): JSX.Element {
             </div>
           </div>
           {/* Unter der Zeile über die volle Breite, sonst bricht der Satz neben den Knöpfen um */}
-          <div className="hint acct-note">{t('Mail lesen und Kalender. Senden, Chats und Anrufe gehen mit iCloud nicht.')}</div>
+          <div className="hint acct-note">
+            {a.kind === 'google' ? t('Mail lesen und Kalender. Senden, Chats und Anrufe gehen mit Google nicht.') : t('Mail lesen und Kalender. Senden, Chats und Anrufe gehen mit iCloud nicht.')}
+          </div>
+          <AccountPartsRow account={a} />
         </section>
       ))}
-      <div className="row" style={{ gap: 8 }}>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <Button appearance="primary" onClick={() => void api.addAccount()}>
           {t('Microsoft-Konto hinzufügen')}
         </Button>
+        <Button onClick={() => openGoogleDialog()}>{t('Google-Konto hinzufügen')}</Button>
         <Button onClick={() => openICloudDialog()}>{t('iCloud-Konto hinzufügen')}</Button>
       </div>
     </>
@@ -1288,6 +1303,33 @@ function AccountButtons({ account: a }: { account: AccountInfo }): JSX.Element {
 }
 
 // Gastmandanten eines Kontos. Eingeschaltete laufen als eigener Block in der Chatliste.
+// Wofür das Konto in der App da ist: Mail und Kalender lassen sich je Konto abschalten. Ein Konto mit Mail aus
+// fehlt in der Mail-Ansicht, in der Suche und bei der Zahl ungelesener Mails und meldet keine neuen Mails. Mit
+// Kalender aus fehlt es im Kalender und erinnert nicht an Termine. Chats und Anrufe hängen nicht daran.
+const PARTS: { part: AccountPart; label: () => string }[] = [
+  { part: 'mail', label: () => t('E-Mail') },
+  { part: 'calendar', label: () => t('Kalender') }
+]
+
+function AccountPartsRow({ account }: { account: AccountInfo }): JSX.Element {
+  const settings = useStore((s) => s.settings)
+  const set = useSet()
+  return (
+    <div className="acct-parts">
+      <span className="hint">{t('Verwenden für')}</span>
+      {PARTS.map(({ part, label }) => (
+        <Checkbox
+          key={part}
+          label={label()}
+          checked={accountUses(settings, account.id, part)}
+          onChange={(_e, d) => set({ accountParts: setAccountPart(useStore.getState().settings?.accountParts, account.id, part, d.checked === true) })}
+        />
+      ))}
+      {isMicrosoft(account) && <span className="hint">{t('Chats, Teams und Anrufe bleiben an.')}</span>}
+    </div>
+  )
+}
+
 function Tenants({ account }: { account: AccountInfo }): JSX.Element | null {
   const accounts = useStore((s) => s.accounts)
   const [tenants, setTenants] = useState<TenantInfo[] | null>(null)

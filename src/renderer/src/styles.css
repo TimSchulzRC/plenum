@@ -2550,7 +2550,32 @@ button {
   flex-direction: column;
   gap: 12px;
 }
-/* Dialog „iCloud-Konto hinzufügen“ */
+/* Mail und Kalender je Konto an oder aus, bündig mit dem Namen (36 px Bild + 12 px Abstand) */
+.settings .row.acct-row:has(+ .acct-parts) {
+  padding-bottom: 2px;
+  border-bottom: 0;
+}
+.settings .acct-parts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 2px;
+  margin: 0 0 6px 48px;
+}
+.settings .acct-parts > .hint:first-child {
+  margin-right: 2px;
+}
+.settings .acct-parts > .hint:last-child:not(:first-child) {
+  margin-left: 6px;
+}
+.settings .acct-note + .acct-parts {
+  margin-top: -6px;
+}
+.settings .acct-parts .fui-Checkbox__label {
+  font-size: 13px;
+  padding-left: 6px;
+}
+/* Dialog „iCloud-Konto hinzufügen“, auch für Google */
 .icloud-form {
   display: flex;
   flex-direction: column;
@@ -2562,6 +2587,9 @@ button {
 }
 .icloud-form > .fui-Field {
   align-self: stretch;
+}
+.icloud-form .google-error {
+  color: var(--danger-fg);
 }
 /* ---------- Nachricht weiterleiten ---------- */
 .forward-dialog {

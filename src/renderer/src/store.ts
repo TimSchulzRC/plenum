@@ -1,8 +1,8 @@
 import { createContext, useContext, useMemo } from 'react'
 import { create } from 'zustand'
-import type { AccountInfo, AccountSnapshot, AppSettings, CallState, NavigateRequest, Presence, SettingsPage, UpdateState } from '@shared/types'
+import type { AccountInfo, AccountPart, AccountSnapshot, AppSettings, CallState, NavigateRequest, Presence, SettingsPage, UpdateState } from '@shared/types'
 import { api, onEvent } from './api'
-import { primaryAccountId } from '@shared/accounts'
+import { accountUses, primaryAccountId } from '@shared/accounts'
 import type { PlenumAccountState } from '@shared/sync/state'
 import { groupedByAccount } from '@shared/analytics'
 import { t } from '@shared/i18n'
@@ -14,8 +14,8 @@ export type { Selection, View }
 
 interface MainState extends NavState {
   accounts: AccountInfo[]
-  // iCloud-Konten (kind 'icloud'): nur in Mail und Kalender, nicht in Chats, Aktivität und Anrufen
-  icloudAccounts: AccountInfo[]
+  // Konten ohne Teams (kind 'icloud' oder 'google'): nur in Mail und Kalender, nicht in Chats, Aktivität und Anrufen
+  otherAccounts: AccountInfo[]
   snapshots: Record<string, AccountSnapshot>
   callState: CallState | null
   // Ende des letzten eigenen Anrufs (ms seit 1970): Der Anrufverlauf lädt kurz danach neu
@@ -47,7 +47,7 @@ let lastSettingsPage: SettingsPage = 'accounts'
 
 export const useStore = create<MainState>((set, get) => ({
   accounts: [],
-  icloudAccounts: [],
+  otherAccounts: [],
   snapshots: {},
   view: 'chat',
   selection: {},
@@ -110,17 +110,24 @@ function loadSnapshot(id: string): void {
   void api.getSnapshot(id).then((snap) => snap && useStore.setState((st) => ({ snapshots: { ...st.snapshots, [id]: snap } })))
 }
 
-// Konten mit Postfach und Kalender: Microsoft-Konten ohne Gastmandanten, dann die iCloud-Konten
-export function useMailAccounts(): AccountInfo[] {
-  const accounts = useStore((s) => s.accounts)
-  const icloud = useStore((s) => s.icloudAccounts)
-  return useMemo(() => [...accounts.filter((a) => !a.parentId), ...icloud], [accounts, icloud])
+// Konten mit Postfach und Kalender: Microsoft-Konten ohne Gastmandanten, dann iCloud und Google. Ohne die
+// Konten, deren Mail bzw. Kalender in Einstellungen › Konten aus ist.
+type PartState = Pick<MainState, 'accounts' | 'otherAccounts' | 'settings'>
+export function partAccounts(s: PartState, part: AccountPart): AccountInfo[] {
+  return [...s.accounts.filter((a) => !a.parentId), ...s.otherAccounts].filter((a) => accountUses(s.settings, a.id, part))
 }
 
-export function mailAccounts(): AccountInfo[] {
-  const s = useStore.getState()
-  return [...s.accounts.filter((a) => !a.parentId), ...s.icloudAccounts]
+function usePartAccounts(part: AccountPart): AccountInfo[] {
+  const accounts = useStore((s) => s.accounts)
+  const others = useStore((s) => s.otherAccounts)
+  const parts = useStore((s) => s.settings?.accountParts)
+  return useMemo(() => partAccounts({ accounts, otherAccounts: others, settings: parts ? ({ accountParts: parts } as AppSettings) : undefined }, part), [accounts, others, parts, part])
 }
+
+export const useMailAccounts = (): AccountInfo[] => usePartAccounts('mail')
+export const useCalendarAccounts = (): AccountInfo[] => usePartAccounts('calendar')
+export const mailAccounts = (): AccountInfo[] => partAccounts(useStore.getState(), 'mail')
+export const calendarAccounts = (): AccountInfo[] => partAccounts(useStore.getState(), 'calendar')
 
 // Hauptkonto aus den Einstellungen, ersatzweise das erste Konto
 export function usePrimaryAccount(): AccountInfo | undefined {
@@ -224,12 +231,12 @@ export function initStore(): void {
   let navReady = false
   let queued: NavigateRequest | undefined
   onEvent('navigate', (n) => (navReady ? applyNavigate(n) : (queued = n)))
-  void Promise.all([api.listAccounts(), api.getSettings(), api.getCallState(), api.restoreMainState(), api.listICloudAccounts()]).then(async ([accounts, settings, call, restored, icloudAccounts]) => {
+  void Promise.all([api.listAccounts(), api.getSettings(), api.getCallState(), api.restoreMainState(), api.listOtherAccounts()]).then(async ([accounts, settings, call, restored, otherAccounts]) => {
     const primary = primaryAccountId(accounts, settings.primaryAccountId)
     const nav = restored.nav
     useStore.setState({
       accounts,
-      icloudAccounts,
+      otherAccounts,
       settings,
       callState: call,
       currentAccountId: nav ? keepCurrent(nav.currentAccountId, accounts, primary) : primary,
@@ -256,7 +263,7 @@ export function initStore(): void {
       return { accounts, currentAccountId: keepCurrent(s.currentAccountId, accounts, primaryAccountId(accounts, s.settings?.primaryAccountId)) }
     })
   })
-  onEvent('icloud-accounts', (icloudAccounts) => useStore.setState({ icloudAccounts }))
+  onEvent('other-accounts', (otherAccounts) => useStore.setState({ otherAccounts }))
   onEvent('snapshot', (snap) => useStore.setState((s) => ({ snapshots: { ...s.snapshots, [snap.accountId]: snap } })))
   onEvent('presence', ({ accountId, presence }) =>
     useStore.setState((s) => {

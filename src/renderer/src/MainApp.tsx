@@ -12,6 +12,7 @@ import { Rail } from './components/Rail'
 import { SettingsDialog } from './components/SettingsDialog'
 import { ForwardDialog } from './components/ForwardDialog'
 import { ICloudDialog, openICloudDialog } from './components/ICloudDialog'
+import { GoogleDialog, openGoogleDialog } from './components/GoogleDialog'
 import { UpdateButton } from './components/UpdateButton'
 import { showUpdateButton, updateStatusText } from './update'
 import { TitleBar, statusText } from './components/TitleBar'
@@ -43,6 +44,7 @@ export default function MainApp(): JSX.Element {
     <>
       <MainContent />
       <ICloudDialog />
+      <GoogleDialog />
       <ForwardDialog />
     </>
   )
@@ -50,7 +52,7 @@ export default function MainApp(): JSX.Element {
 
 function MainContent(): JSX.Element {
   const accounts = useStore((s) => s.accounts)
-  const icloud = useStore((s) => s.icloudAccounts)
+  const others = useStore((s) => s.otherAccounts)
   const agentLab = useAgentLab()
   // Ohne das Experiment gibt es die Seite des Agenten nicht, etwa nach dem Ausschalten auf dieser Seite
   const view = useStore((s) => (s.view === 'agent' && !s.settings?.agentLab ? 'chat' : s.view))
@@ -97,18 +99,18 @@ function MainContent(): JSX.Element {
 
   if (!settingsLoaded) return <div className="app" />
 
-  if (accounts.length === 0 && icloud.length === 0) return <Welcome />
+  if (accounts.length === 0 && others.length === 0) return <Welcome />
 
   // Mail, Dateien, Aktivität und Anrufe zeigen alle Konten und warten nicht auf das ausgewählte. Der Kalender auch,
-  // sobald ein iCloud-Kalender dabei ist. Mit nur einem Konto bleibt es bei der Ladeanzeige mit Anmeldeknopf, außer
+  // sobald ein iCloud- oder Google-Kalender dabei ist. Mit nur einem Konto bleibt es bei der Ladeanzeige mit Anmeldeknopf, außer
   // bei Anrufen mit Mitschriften: Die liegen auf dem Mac und bleiben auch vor der Anmeldung erreichbar.
   const allAccounts =
-    view === 'mail' || view === 'files' || (view === 'calendar' && icloud.length > 0) || (accounts.length > 1 && (view === 'activity' || view === 'calls')) || (view === 'calls' && notesLab)
+    view === 'mail' || view === 'files' || (view === 'calendar' && others.length > 0) || (accounts.length > 1 && (view === 'activity' || view === 'calls')) || (view === 'calls' && notesLab)
   let content: JSX.Element
   if (view === 'mail') content = <MailView />
   else if (view === 'agent') content = <AgentView />
   else if (view === 'calendar' && allAccounts) content = <CalendarView />
-  // Nur iCloud: Chats, Teams, Dateien, Aktivität und Anrufe gibt es dort nicht
+  // Nur iCloud oder Google: Chats, Teams, Dateien, Aktivität und Anrufe gibt es dort nicht
   else if (accounts.length === 0) content = <NoMicrosoft />
   else if (view === 'files') content = <FilesView />
   else if (!snapshot && !allAccounts) content = <Loading />
@@ -131,10 +133,10 @@ function MainContent(): JSX.Element {
           .map((a) => (
             <AccountBanner key={a.id} account={a} multi={accounts.length > 1} />
           ))}
-        {icloud
+        {others
           .filter((a) => a.status === 'login-required' || a.status === 'error')
           .map((a) => (
-            <ICloudBanner key={a.id} account={a} />
+            <OtherBanner key={a.id} account={a} />
           ))}
         <div className="work-row">
           <div className="workspace" style={{ flex: 1 }}>
@@ -151,21 +153,28 @@ function MainContent(): JSX.Element {
   )
 }
 
-function ICloudBanner({ account }: { account: AccountInfo }): JSX.Element {
+// Hinweis für ein iCloud- oder Google-Konto, das nicht verbunden ist
+function OtherBanner({ account }: { account: AccountInfo }): JSX.Element {
   const login = account.status === 'login-required'
+  const google = account.kind === 'google'
+  const who = account.upn ?? account.label
   return (
     <div className="banner warn">
       <Warning20Regular />
       <span style={{ flex: 1 }}>
-        {login && account.needsPassword
-          ? t('iCloud ({account}) braucht auf diesem Gerät noch das app-spezifische Passwort.', { account: account.upn ?? account.label })
-          : login
-            ? t('iCloud ({account}) nimmt das gespeicherte Passwort nicht mehr an.', { account: account.upn ?? account.label })
-            : `iCloud: ${account.statusDetail ?? t('iCloud nicht erreichbar.')}`}
+        {google
+          ? login
+            ? t('Google ({account}) nimmt die gespeicherte Anmeldung nicht mehr an.', { account: who })
+            : `Google: ${account.statusDetail ?? t('Google nicht erreichbar.')}`
+          : login && account.needsPassword
+            ? t('iCloud ({account}) braucht auf diesem Gerät noch das app-spezifische Passwort.', { account: who })
+            : login
+              ? t('iCloud ({account}) nimmt das gespeicherte Passwort nicht mehr an.', { account: who })
+              : `iCloud: ${account.statusDetail ?? t('iCloud nicht erreichbar.')}`}
       </span>
       {login ? (
-        <Button size="small" appearance="primary" onClick={() => openICloudDialog(account.appleId ?? account.label, !!account.needsPassword)}>
-          {t('Passwort eingeben')}
+        <Button size="small" appearance="primary" onClick={() => (google ? openGoogleDialog(who) : openICloudDialog(account.appleId ?? account.label, !!account.needsPassword))}>
+          {google ? t('Neu anmelden') : t('Passwort eingeben')}
         </Button>
       ) : (
         <Button size="small" onClick={() => void api.reloadAccount(account.id)}>
@@ -176,13 +185,13 @@ function ICloudBanner({ account }: { account: AccountInfo }): JSX.Element {
   )
 }
 
-// Nur iCloud-Konten: Chats, Teams, Aktivität und Anrufe brauchen ein Microsoft-Konto
+// Nur iCloud- oder Google-Konten: Chats, Teams, Aktivität und Anrufe brauchen ein Microsoft-Konto
 function NoMicrosoft(): JSX.Element {
   return (
     <div className="main-pane">
       <div className="empty-state">
         <h2>{t('Kein Microsoft-Konto')}</h2>
-        <div style={{ maxWidth: 420 }}>{t('iCloud-Konten zeigen nur Mail und Kalender. Für Chats, Teams, Aktivität und Anrufe melde dich mit einem Microsoft-Konto an.')}</div>
+        <div style={{ maxWidth: 420 }}>{t('iCloud- und Google-Konten zeigen nur Mail und Kalender. Für Chats, Teams, Aktivität und Anrufe melde dich mit einem Microsoft-Konto an.')}</div>
         <Button appearance="primary" onClick={() => void api.addAccount()}>
           {t('Microsoft-Konto hinzufügen')}
         </Button>
@@ -252,9 +261,15 @@ function Welcome(): JSX.Element {
         <Button appearance="primary" size="large" onClick={() => void api.addAccount()}>
           {t('Anmelden')}
         </Button>
-        <Button appearance="subtle" onClick={() => openICloudDialog()}>
-          {t('Oder ein iCloud-Konto hinzufügen (Mail und Kalender)')}
-        </Button>
+        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <Button appearance="subtle" onClick={() => openGoogleDialog()}>
+            {t('Google-Konto hinzufügen')}
+          </Button>
+          <Button appearance="subtle" onClick={() => openICloudDialog()}>
+            {t('iCloud-Konto hinzufügen')}
+          </Button>
+        </div>
+        <div style={{ color: 'var(--fg-3)', fontSize: 12, marginTop: -8 }}>{t('Google und iCloud: Mail und Kalender, ohne Teams')}</div>
         {plenum && (
           <Button appearance="subtle" onClick={() => useStore.getState().openSettings('plenum')}>
             {t('Konten über Plenum Sync von einem anderen Gerät holen')}
