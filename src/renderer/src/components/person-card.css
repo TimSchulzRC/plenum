@@ -79,6 +79,13 @@
 .pcard-link:hover {
   text-decoration: underline;
 }
+/* Nur zum Lesen und Markieren, kein Link */
+.pcard-link.pcard-addr {
+  color: var(--colorNeutralForeground1);
+  cursor: text;
+  user-select: text;
+  text-decoration: none;
+}
 .pcard-actions {
   display: flex;
   gap: 8px;

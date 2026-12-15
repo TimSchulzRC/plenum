@@ -1818,6 +1818,15 @@ export class AccountService extends EventEmitter<AccountEvents> {
     return known ? Promise.resolve(known) : this.mailPeople.resolve(a)
   }
 
+  // Ohne Teams-Token (Anmeldung läuft) gibt es keine Suche, dann bleibt die Karte bei Name und Adresse
+  async getMailPerson(address: string): Promise<Person | null> {
+    if (!this.engine.tokens.has('mt')) return null
+    const mri = await this.mriForMailAddress(address)
+    if (!mri) return null
+    const [p] = await this.getPeople([mri])
+    return p && p.displayName !== mri ? p : null
+  }
+
   private async lookupMailAddresses(list: string[]): Promise<Map<string, string>> {
     const res = await this.api.fetchShortProfilesByMail(list)
     return mailMatches(list, res?.value ?? [])
