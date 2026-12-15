@@ -30,11 +30,12 @@ function Install-PlenumHeadless {
   $MarkTask = 'Plenum headless client, installed by install-headless.ps1'
   $De = [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'de'
 
-  function Say([string]$de, [string]$en) {
-    if ($De) { Write-Host ([Net.WebUtility]::HtmlDecode($de)) } else { Write-Host $en }
+  # PowerShell does not tell $De from $de, so the parameters have other names
+  function Say([string]$german, [string]$english) {
+    if ($De) { Write-Host ([Net.WebUtility]::HtmlDecode($german)) } else { Write-Host $english }
   }
-  function Fail([string]$de, [string]$en) {
-    if ($De) { throw [Net.WebUtility]::HtmlDecode($de) } else { throw $en }
+  function Fail([string]$german, [string]$english) {
+    if ($De) { throw [Net.WebUtility]::HtmlDecode($german) } else { throw $english }
   }
 
   # Windows Defender and the indexer hold new files for a moment
@@ -127,14 +128,10 @@ function Install-PlenumHeadless {
   }
 
   # cmd reads a batch file line by line while it runs. Update and uninstall replace or delete this file, so they
-  # run inside a block that cmd has read completely, and leave it with exit /b.
+  # first end the batch with "(goto)" and then run the rest of the block, which cmd has already read. The
+  # scripts they start find the folder of the installation from their own path.
   function Write-Command {
     New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
-    $keep = ''
-    if ($env:PLENUM_NO_SERVICE) { $keep = 'set "PLENUM_NO_SERVICE=1"' }
-    $update = "`$f = Join-Path `$env:TEMP ('plenum-' + [guid]::NewGuid() + '.ps1'); " +
-      "try { Invoke-WebRequest -UseBasicParsing -Uri '$Raw/install-headless.ps1' -OutFile `$f } catch { Write-Host `$_.Exception.Message; exit 1 }; " +
-      "`$LASTEXITCODE = 0; & `$f; `$code = `$LASTEXITCODE; Remove-Item -LiteralPath `$f -ErrorAction SilentlyContinue; exit `$code"
     $lines = @(
       '@echo off',
       $MarkCommand,
@@ -145,22 +142,34 @@ function Install-PlenumHeadless {
       '  exit /b',
       ')',
       'if /i "%~1"=="update" (',
-      '  set "PLENUM_HOME=%~dp0.."',
-      "  $keep",
-      "  powershell -NoProfile -ExecutionPolicy Bypass -Command `"$update`"",
-      '  exit /b',
+      '  (goto) 2>nul & powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\update.ps1"',
       ')',
       'if /i "%~1"=="uninstall" (',
-      '  set "PLENUM_HOME=%~dp0.."',
-      '  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\uninstall.ps1"',
-      '  exit /b',
+      '  (goto) 2>nul & powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\uninstall.ps1"',
       ')',
       'set ELECTRON_RUN_AS_NODE=1',
       '"%~dp0..\app\Plenum.exe" "%~dp0..\app\resources\app.asar\out\cli\cli.js" %*'
     )
     $tmp = Join-Path $BinDir '.plenum.cmd.new'
-    [IO.File]::WriteAllText($tmp, (($lines | Where-Object { $_.Trim() -ne '' }) -join "`r`n") + "`r`n", [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText($tmp, ($lines -join "`r`n") + "`r`n", [Text.Encoding]::ASCII)
     Move-Item -LiteralPath $tmp -Destination $Command -Force
+
+    # "plenum update": the newest install script for the folder of this installation, with or without a service
+    $noService = ''
+    if ($env:PLENUM_NO_SERVICE) { $noService = "`$env:PLENUM_NO_SERVICE = '1'" }
+    $update = @(
+      '# "plenum update" for the Plenum headless client, written by install-headless.ps1. Every update writes it again.',
+      '$ErrorActionPreference = ''Stop''',
+      '[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12',
+      '$env:PLENUM_HOME = $PSScriptRoot',
+      $noService,
+      '$file = Join-Path ([IO.Path]::GetTempPath()) (''plenum-install-'' + [guid]::NewGuid().ToString(''N'') + ''.ps1'')',
+      "try { Invoke-WebRequest -UseBasicParsing -Uri '$Raw/install-headless.ps1' -OutFile `$file } catch { Write-Host `$_.Exception.Message -ForegroundColor Red; exit 1 }",
+      '$LASTEXITCODE = 0',
+      'try { & $file } finally { Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue }',
+      'exit $LASTEXITCODE'
+    )
+    [IO.File]::WriteAllText((Join-Path $Root 'update.ps1'), (($update | Where-Object { $_ -ne '' }) -join "`r`n") + "`r`n", [Text.Encoding]::ASCII)
   }
 
   function Copy-Uninstaller {

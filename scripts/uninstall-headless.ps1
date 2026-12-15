@@ -20,11 +20,12 @@ function Uninstall-PlenumHeadless {
   $MarkTask = 'Plenum headless client, installed by install-headless.ps1'
   $De = [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'de'
 
-  function Say([string]$de, [string]$en) {
-    if ($De) { Write-Host ([Net.WebUtility]::HtmlDecode($de)) } else { Write-Host $en }
+  # PowerShell does not tell $De from $de, so the parameters have other names
+  function Say([string]$german, [string]$english) {
+    if ($De) { Write-Host ([Net.WebUtility]::HtmlDecode($german)) } else { Write-Host $english }
   }
-  function Fail([string]$de, [string]$en) {
-    if ($De) { throw [Net.WebUtility]::HtmlDecode($de) } else { throw $en }
+  function Fail([string]$german, [string]$english) {
+    if ($De) { throw [Net.WebUtility]::HtmlDecode($german) } else { throw $english }
   }
   function Remove-Folder([string]$path) {
     if (-not (Test-Path -LiteralPath $path)) { return }
@@ -34,13 +35,20 @@ function Uninstall-PlenumHeadless {
   }
 
   # Question in the console. Without one (input redirected): no.
-  function Confirm-Purge([string]$de, [string]$en) {
+  function Confirm-Purge([string]$german, [string]$english) {
     if ([Console]::IsInputRedirected) { Write-Host ''; return $false }
-    if ($De) { $answer = Read-Host ([Net.WebUtility]::HtmlDecode($de) + ' [j/N]') } else { $answer = Read-Host ($en + ' [y/N]') }
+    if ($De) { $answer = Read-Host ([Net.WebUtility]::HtmlDecode($german) + ' [j/N]') } else { $answer = Read-Host ($english + ' [y/N]') }
     return $answer -match '^(j|ja|y|yes)$'
   }
 
-  if ($env:PLENUM_HOME) { $Root = [IO.Path]::GetFullPath($env:PLENUM_HOME) } else { $Root = Join-Path $env:LOCALAPPDATA 'Programs\plenum' }
+  # "plenum uninstall" starts the copy in the folder of the installation
+  if ($env:PLENUM_HOME) {
+    $Root = [IO.Path]::GetFullPath($env:PLENUM_HOME)
+  } elseif ($PSScriptRoot -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot '.plenum-headless'))) {
+    $Root = $PSScriptRoot
+  } else {
+    $Root = Join-Path $env:LOCALAPPDATA 'Programs\plenum'
+  }
   $Root = $Root.TrimEnd('\')
   $BinDir = Join-Path $Root 'bin'
   $AppDir = Join-Path $Root 'app'
@@ -115,7 +123,7 @@ function Uninstall-PlenumHeadless {
     # Only a folder install-headless.ps1 created, and in it only what the script put there
     if (Test-Path -LiteralPath $Root) {
       if ($ours) {
-        foreach ($item in @($AppDir, $OldDir, (Join-Path $Root '.new'), (Join-Path $Root 'uninstall.ps1'))) { Remove-Folder $item }
+        foreach ($item in @($AppDir, $OldDir, (Join-Path $Root '.new'), (Join-Path $Root 'update.ps1'), (Join-Path $Root 'uninstall.ps1'))) { Remove-Folder $item }
         if ((Test-Path -LiteralPath $BinDir) -and @(Get-ChildItem -LiteralPath $BinDir -Force).Count -eq 0) { Remove-Item -LiteralPath $BinDir }
         Say "App entfernt ($Root)." "Removed the app ($Root)."
       } else {
