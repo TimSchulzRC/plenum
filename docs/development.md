@@ -22,7 +22,7 @@ scripts/linux-smoke.sh release/Plenum-<version>-linux-x86_64.AppImage # starts i
 
 Before every start, `scripts/dev-app.mjs` writes the name, a separate bundle ID (`io.github.timschulzrc.teamseverywhere.dev`) and the dev icon into the Electron.app under `node_modules` and signs it ad hoc again. That way the Dock and notifications show the dev icon, and macOS asks for notification permission separately for dev.
 
-Every pull request gets a ready-made dev build to download. It also runs as "Plenum (dev)" with the same data folder (see [releasing.md](releasing.md#pr-builds), German).
+Every pull request gets a ready-made Linux dev build to download, and a Mac build once it has the label `mac-build`. Both run as "Plenum (dev)" with the same data folder (see [releasing.md](releasing.md#pr-builds), German).
 
 Stable and nightly share the folder `~/Library/Application Support/Plenum` (Linux: `~/.config/Plenum`).
 
