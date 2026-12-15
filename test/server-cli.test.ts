@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { spawnSync } from 'node:child_process'
 import { connect } from 'node:net'
 import { join } from 'node:path'
@@ -847,48 +847,46 @@ test('Anmeldeseite: autocomplete ist eine Liste, getrennt an Leerzeichen', () =>
   assert.match(fillScript('d', [], []), /\.split\(\/\\s\+\/\)/)
 })
 
-test('Befehl plenum unter Windows: nichts mit Inhalt an eine Pipe ohne Nachweis', async () => {
+test('Befehl plenum unter Windows: nichts mit Inhalt an eine Pipe ohne Nachweis oder über eine neue Verbindung', async () => {
   const dir = shortDir()
   const seen: string[] = []
-  const srv = createServer((req, res) => {
-    let body = ''
-    req.on('data', (c: Buffer) => (body += c.toString()))
-    req.on('end', () => {
-      seen.push(`${req.method} ${req.url} ${body}`)
-      res.writeHead(200, { 'content-type': 'application/json', 'x-plenum-proof': req.headers['x-test-proof'] ?? 'falsch' })
-      res.end('{}')
-    })
-  })
-  const sock = join(dir, 's')
-  await new Promise<void>((r) => srv.listen(sock, r))
-  try {
-    // Fremder Server unter dem alten Namen: Das Passwort geht nicht hinaus
-    await assert.rejects(new ServerClient(sock, 'a'.repeat(32)).json('POST', '/fill/x', { password: 'geheim' }), /Plenum/)
-    assert.deepEqual(seen, ['GET /state '])
-    // Mit Nachweis: erst die Probe, dann die Anfrage, danach ohne Probe
-    seen.length = 0
-    const proof = 'b'.repeat(32)
-    const srv2 = createServer((req, res) => {
-      seen.push(`${req.method} ${req.url}`)
-      req.resume()
+  const servers: Server[] = []
+  // Antwortet mit dem Nachweis proof, schließt nach /state die Verbindung, wenn close gesetzt ist
+  const serve = async (name: string, proof: string, close = false): Promise<string> => {
+    const srv = createServer((req, res) => {
+      let body = ''
+      req.on('data', (c: Buffer) => (body += c.toString()))
       req.on('end', () => {
-        res.writeHead(200, { 'content-type': 'application/json', 'x-plenum-proof': proof })
+        seen.push(`${req.method} ${req.url} ${body}`.trim())
+        res.writeHead(200, { 'content-type': 'application/json', 'x-plenum-proof': proof, ...(close ? { connection: 'close' } : {}) })
         res.end('{}')
       })
     })
-    await new Promise<void>((r) => srv2.listen(join(dir, 't'), r))
-    try {
-      const client = new ServerClient(join(dir, 't'), proof)
-      await client.json('POST', '/fill/x', { password: 'geheim' })
-      await client.json('POST', '/fill/x', { password: 'geheim' })
-      assert.deepEqual(seen, ['GET /state', 'POST /fill/x', 'POST /fill/x'])
-    } finally {
-      srv2.close()
-      srv2.closeAllConnections()
-    }
+    servers.push(srv)
+    const path = join(dir, name)
+    await new Promise<void>((r) => srv.listen(path, r))
+    return path
+  }
+  const right = 'b'.repeat(32)
+  try {
+    // Fremder Server unter dem alten Namen: Das Passwort geht nicht hinaus
+    await assert.rejects(new ServerClient(await serve('a', 'falsch'), right).json('POST', '/fill/x', { password: 'geheim' }), /Plenum/)
+    assert.deepEqual(seen, ['GET /state'])
+    // Nachweis kam, dann eine neue Verbindung: Die könnte schon woanders landen
+    seen.length = 0
+    await assert.rejects(new ServerClient(await serve('b', right, true), right).json('POST', '/fill/x', { password: 'geheim' }), /Plenum/)
+    assert.deepEqual(seen, ['GET /state'])
+    // Mit Nachweis: jede Anfrage mit Inhalt direkt nach einer Probe über dieselbe Verbindung
+    seen.length = 0
+    const client = new ServerClient(await serve('c', right), right)
+    await client.json('POST', '/fill/x', { password: 'geheim' })
+    await client.json('POST', '/fill/x', { password: 'geheim' })
+    assert.deepEqual(seen, ['GET /state', 'POST /fill/x {"password":"geheim"}', 'GET /state', 'POST /fill/x {"password":"geheim"}'])
   } finally {
-    srv.close()
-    srv.closeAllConnections()
+    for (const srv of servers) {
+      srv.close()
+      srv.closeAllConnections()
+    }
     rmSync(dir, { recursive: true, force: true })
   }
 })

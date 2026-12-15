@@ -7,7 +7,8 @@
 // „plenum serve“, „update“ und „uninstall“ erledigt das Startskript aus der Installation (scripts/install-headless.sh,
 // unter Windows scripts/install-headless.ps1).
 import { fstatSync, openSync } from 'node:fs'
-import { request } from 'node:http'
+import { Agent, request } from 'node:http'
+import type { Socket } from 'node:net'
 import { homedir } from 'node:os'
 import { ReadStream } from 'node:tty'
 import { join } from 'node:path'
@@ -161,18 +162,22 @@ interface Response {
 // Schlüssel. Ohne Adresse (keine plenum.pipe unter Windows) läuft Plenum nicht.
 export class ServerClient {
   private readonly socket: string | undefined
-  // Windows: Nachweis aus plenum.pipe. Eine Antwort ohne ihn kommt nicht von Plenum, und bevor eine Antwort ihn
-  // gezeigt hat, geht nichts mit Inhalt hinaus (Passwörter, Codes).
+  // Windows: Nachweis aus plenum.pipe. Eine Antwort ohne ihn kommt nicht von Plenum. Etwas mit Inhalt
+  // (Passwörter, Codes) geht nur über die Verbindung, deren Antwort ihn eben gezeigt hat: Eine neue Verbindung
+  // könnte schon bei einem anderen Prozess unter dem alten Namen landen.
   private readonly proof: string | undefined
-  private proven = false
+  private readonly agent: Agent | undefined
+  private proven: Socket | undefined
 
   constructor(socket: string | undefined, proof?: string) {
     this.socket = socket
     this.proof = proof
+    // Eine Verbindung, die offen bleibt, damit die Anfrage mit Inhalt die eben geprüfte nimmt
+    this.agent = proof ? new Agent({ keepAlive: true, maxSockets: 1 }) : undefined
   }
 
   async call(method: 'GET' | 'POST', path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
-    if (this.proof && !this.proven && body !== undefined) await this.send('GET', '/state', undefined, signal)
+    if (this.proof && body !== undefined) await this.send('GET', '/state', undefined, signal)
     return this.send(method, path, body, signal)
   }
 
@@ -190,6 +195,7 @@ export class ServerClient {
       const req = request(
         {
           socketPath: this.socket,
+          agent: this.agent,
           method,
           path,
           headers: data ? { 'content-type': 'application/json', 'content-length': data.length } : {},
@@ -202,7 +208,7 @@ export class ServerClient {
               res.resume()
               return fail(notRunning())
             }
-            this.proven = true
+            this.proven = res.socket
           }
           const chunks: Buffer[] = []
           res.on('data', (c: Buffer) => chunks.push(c))
@@ -234,7 +240,15 @@ export class ServerClient {
         else if (e.code === 'ENOENT' || e.code === 'ECONNREFUSED') fail(notRunning())
         else fail(new CliError(t('Keine Verbindung zu Plenum ({error}).', { error: e.message })))
       })
-      req.end(data)
+      if (this.proof && data) {
+        req.once('socket', (s: Socket) => {
+          if (s !== this.proven || s.destroyed) {
+            req.destroy()
+            return fail(notRunning())
+          }
+          req.end(data)
+        })
+      } else req.end(data)
     })
   }
 
@@ -972,7 +986,8 @@ function windowsConsoleInput(): NodeJS.ReadableStream | undefined {
   }
   if (!needsConsoleInput(stdin)) return undefined
   try {
-    return new ReadStream(openSync('CONIN$', 'r+'))
+    // Als Gerät: Node machte aus „CONIN$“ einen Pfad im aktuellen Ordner
+    return new ReadStream(openSync('\\\\.\\CONIN$', 'r+'))
   } catch {
     return undefined
   }

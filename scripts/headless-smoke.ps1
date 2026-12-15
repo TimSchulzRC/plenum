@@ -60,7 +60,8 @@ $status = Invoke-Plenum 'status'
 if ($status.Code -ne 0) { Fail "plenum status failed with $($status.Code)" }
 if ($status.Text -notmatch 'Plenum is running without a window\.') { Fail 'unexpected status' }
 if ($status.Text -notmatch 'No account yet') { Fail 'the data folder was not empty' }
-$pipe = Get-Content -LiteralPath (Join-Path $data 'plenum.pipe')
+# Only the name: the second line is the proof the command checks
+$pipe = @(Get-Content -LiteralPath (Join-Path $data 'plenum.pipe'))[0]
 Write-Host "CLI pipe: $pipe"
 
 Write-Host '== plenum login nobody@example.com'
@@ -69,6 +70,58 @@ $login = Invoke-Plenum 'login nobody@example.com' 120
 if ($login.Text -notmatch 'New account nobody@example\.com') { Fail 'login did not start' }
 if ($login.Text -notmatch 'login\.(microsoftonline\.com|live\.com)') { Fail 'no Microsoft sign-in page' }
 if ((Invoke-Plenum 'status').Text -notmatch 'No account yet') { Fail 'the abandoned account stayed' }
+
+Write-Host '== plenum icloud in a console: hidden password prompt'
+# A real console through ConPTY: plenum.cmd starts Plenum.exe without input of its own, and the command has to read
+# the console. The made-up password must not show, and iCloud then refuses it.
+& python -m pip install --quiet --disable-pip-version-check pywinpty
+if ($LASTEXITCODE -ne 0) { Fail 'pip install pywinpty failed' }
+$console = Join-Path $temp 'plenum-console.py'
+[IO.File]::WriteAllText($console, @'
+import re, sys, threading, time
+from winpty import PtyProcess
+
+p = PtyProcess.spawn(['cmd.exe', '/d', '/c', sys.argv[1], 'icloud', 'nobody@example.com'], dimensions=(40, 250))
+chunks = []
+
+def read():
+    while True:
+        try:
+            chunks.append(p.read(4096))
+        except EOFError:
+            return
+
+threading.Thread(target=read, daemon=True).start()
+
+def text():
+    return re.sub(r'\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)', '', ''.join(chunks))
+
+def until(s, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if s in text():
+            return True
+        time.sleep(0.2)
+    return False
+
+ok = until('App-specific password (hidden):', 90)
+if ok:
+    p.write('abcd-efgh-ijkl-mnop\r')
+    ok = until('Checking the iCloud sign-in', 30)
+    end = time.time() + 60
+    while p.isalive() and time.time() < end:
+        time.sleep(0.5)
+out = text()
+print(out)
+if p.isalive():
+    p.terminate(force=True)
+if not ok:
+    sys.exit('plenum did not ask for the password or did not read the answer from the console')
+if 'abcd-efgh' in out:
+    sys.exit('the password showed in the console')
+'@)
+& python $console $plenum
+if ($LASTEXITCODE -ne 0) { Fail 'hidden password prompt in a console failed' }
 
 Write-Host '== Uninstall'
 $env:PLENUM_PURGE = '1'
