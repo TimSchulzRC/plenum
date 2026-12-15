@@ -59,7 +59,8 @@ function RecipientCard({ attendee: a, accountId }: { attendee: Attendee; account
       name={a.name ?? a.address}
       // Die Adresse, an die die Mail geht, auch wenn das Profil eine andere als Hauptadresse führt
       person={{ ...person, mri: person?.mri ?? a.mri ?? '', displayName: person?.displayName || a.name || a.address, email: a.address }}
-      state={found?.key === key || !acct ? 'found' : 'loading'}
+      // Name und Adresse stehen immer da, Bild und Position kommen still nach
+      state="found"
       context="recipient"
       writeMail={false}
     />
@@ -77,6 +78,8 @@ function AttendeeChip({ attendee: a, accountId, disabled, onDragStart }: { atten
       appearance="outline"
       draggable={!disabled}
       onDragStart={(e) => {
+        // React reicht Ereignisse aus dem Portal der Karte hierher durch: markierten Text dort nicht als Chip ziehen
+        if (!e.currentTarget.contains(e.target as Node)) return
         setOpen(false)
         onDragStart(e)
       }}
@@ -106,7 +109,7 @@ function AttendeeChip({ attendee: a, accountId, disabled, onDragStart }: { atten
           <RecipientCard attendee={a} accountId={accountId} />
         </PopoverSurface>
       </Popover>
-      <InteractionTagSecondary type="button" aria-label={t('{name} entfernen', { name })} title={t('{name} entfernen', { name })} />
+      <InteractionTagSecondary aria-label={t('{name} entfernen', { name })} title={t('{name} entfernen', { name })} />
     </InteractionTag>
   )
 }
