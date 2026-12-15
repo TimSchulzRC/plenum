@@ -928,8 +928,9 @@ button {
 .settings .tenant-list .fui-Switch {
   flex-shrink: 0;
 }
-/* Badges mit etwas Luft, sonst wirkt der Text gequetscht */
-.settings .fui-Badge:not(.fui-PresenceBadge) {
+/* Badges mit etwas Luft, sonst wirkt der Text gequetscht (auch „Beta“ in der Seitenleiste) */
+.settings .fui-Badge:not(.fui-PresenceBadge),
+.settings-nav .fui-Badge {
   height: 20px;
   padding: 0 8px;
   border-radius: 10px;

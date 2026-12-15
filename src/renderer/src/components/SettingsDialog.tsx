@@ -194,7 +194,7 @@ export function SettingsDialog(): JSX.Element | null {
         <div className="settings" key={current.id}>
           <h1>
             {t(current.label)}
-            {current.beta && <BetaBadge size="medium" />}
+            {current.beta && <BetaBadge />}
           </h1>
           {current.intro && <p className="settings-intro">{t(current.intro)}</p>}
           {current.id === 'accounts' && <AccountsPage />}
@@ -1192,9 +1192,9 @@ function FeedbackSection(): JSX.Element {
   )
 }
 
-function BetaBadge({ size = 'small' }: { size?: 'small' | 'medium' }): JSX.Element {
+function BetaBadge(): JSX.Element {
   return (
-    <Badge appearance="tint" color="brand" size={size} className="settings-beta">
+    <Badge appearance="tint" color="brand" size="small" className="settings-beta">
       {t('Beta')}
     </Badge>
   )
