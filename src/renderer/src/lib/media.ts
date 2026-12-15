@@ -31,3 +31,28 @@ export function needsProxy(url: string): boolean {
     return false
   }
 }
+
+// Teams verweist im Chat auf die Vorschau "imgo" (höchstens 800 Pixel breit, als JPEG komprimiert).
+// Großansicht, Herunterladen und Kopieren brauchen das Original: die Ansicht "imgpsh_fullsize_anim",
+// die auch GIFs animiert lässt. Andere Bilder bleiben, wie sie sind.
+const AMS_HOSTS = /(^|\.)(asm\.skype\.com|asyncgw\.teams\.microsoft\.com)$|\.ams\./
+const AMS_VIEW = /^(\/v1\/objects\/[^/]+\/views\/)imgo$/
+
+export function fullSizeImage(src: string): string {
+  try {
+    const u = new URL(src)
+    if (u.protocol === 'tmimg:' && u.host === 'proxy') {
+      const inner = u.searchParams.get('u')
+      const full = inner ? fullSizeImage(inner) : inner
+      if (!full || full === inner) return src
+      u.searchParams.set('u', full)
+      return u.toString()
+    }
+    const m = u.protocol === 'https:' && AMS_HOSTS.test(u.hostname) ? u.pathname.match(AMS_VIEW) : null
+    if (!m) return src
+    u.pathname = `${m[1]}imgpsh_fullsize_anim`
+    return u.toString()
+  } catch {
+    return src
+  }
+}

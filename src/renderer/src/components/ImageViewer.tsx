@@ -13,10 +13,17 @@ import { create } from 'zustand'
 import { t } from '@shared/i18n'
 import { api } from '../api'
 
-// Alle Bilder des Chats in Lesereihenfolge und das gerade gezeigte
-const useViewer = create<{ list: string[]; index: number }>(() => ({ list: [], index: 0 }))
+// Ein Bild der Großansicht: src ist das Original. preview ist das kleine Bild aus dem Chat, das
+// schon geladen ist. Es steht da, bis das Original da ist, und bleibt, wenn das Original fehlt.
+export interface ViewerImage {
+  src: string
+  preview?: string
+}
 
-export function openImage(list: string[], index = 0): void {
+// Alle Bilder des Chats in Lesereihenfolge und das gerade gezeigte
+const useViewer = create<{ list: ViewerImage[]; index: number }>(() => ({ list: [], index: 0 }))
+
+export function openImage(list: ViewerImage[], index = 0): void {
   if (list[index]) useViewer.setState({ list, index })
 }
 
@@ -45,7 +52,26 @@ const FIT: View = { scale: 1, x: 0, y: 0 }
 
 // Großansicht eines Chatbilds über dem ganzen Fenster
 export function ImageViewer(): JSX.Element | null {
-  const src = useViewer((s) => s.list[s.index] ?? null)
+  const item = useViewer((s) => s.list[s.index] ?? null)
+  const full = item?.src ?? null
+  const preview = item?.preview && item.preview !== item.src ? item.preview : undefined
+  // Ob das Original geladen ist (ok) oder nicht kommt; bis dahin steht die Vorschau da
+  const [loaded, setLoaded] = useState<{ src: string; ok: boolean } | null>(null)
+  useEffect(() => {
+    if (!full || !preview) return
+    let live = true
+    const pre = new Image()
+    pre.onload = () => live && setLoaded({ src: full, ok: true })
+    pre.onerror = () => live && setLoaded({ src: full, ok: false })
+    pre.src = full
+    return () => {
+      live = false
+    }
+  }, [full, preview])
+  const done = loaded?.src === full ? loaded : null
+  const src = !full ? null : !preview || done?.ok ? full : preview
+  // Herunterladen und Kopieren nehmen das Original, die Vorschau nur, wenn es fehlt
+  const fileSrc = preview && done && !done.ok ? preview : (full ?? '')
   const index = useViewer((s) => s.index)
   const count = useViewer((s) => s.list.length)
   const root = useRef<HTMLDivElement>(null)
@@ -181,12 +207,12 @@ export function ImageViewer(): JSX.Element | null {
         </Tooltip>
         <span className="image-viewer-sep" />
         <Tooltip content={t('Herunterladen')} relationship="label">
-          <button className="icon-btn" onClick={() => void api.imageAction(src, 'save', 0, 0)}>
+          <button className="icon-btn" onClick={() => void api.imageAction(fileSrc, 'save', 0, 0)}>
             <ArrowDownload20Regular />
           </button>
         </Tooltip>
         <Tooltip content={t('Kopieren')} relationship="label">
-          <button className="icon-btn" onClick={() => void api.imageAction(src, 'copy', ...center())}>
+          <button className="icon-btn" onClick={() => void api.imageAction(fileSrc, 'copy', ...center())}>
             <Copy20Regular />
           </button>
         </Tooltip>
@@ -262,7 +288,7 @@ export function ImageViewer(): JSX.Element | null {
         }}
         onContextMenu={(e) => {
           e.preventDefault()
-          void api.imageAction(src, 'menu', e.clientX, e.clientY)
+          void api.imageAction(fileSrc, 'menu', e.clientX, e.clientY)
         }}
       />
     </div>
