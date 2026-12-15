@@ -10,11 +10,20 @@ import { AuthError } from '../logic/auth-client'
 import { API_VERSION, convexToken, setMismatch, useSession } from './session'
 import { installId } from './storage'
 
-let current: ConvexReactClient | undefined
+// Ein Client je Server-Adresse, außerhalb von React: Baut React den Baum neu auf (nach einem Fehler, beim
+// Fast Refresh), bekommt er denselben offenen Client zurück. Geschlossen wird nur der alte bei einem neuen Server.
+let current: { url: string; client: ConvexReactClient } | undefined
+
+function clientFor(url: string): ConvexReactClient {
+  if (current?.url === url) return current.client
+  void current?.client.close()
+  current = { url, client: new ConvexReactClient(url, { unsavedChangesWarning: false, skipConvexDeploymentUrlCheck: !url.includes('.convex.cloud') }) }
+  return current.client
+}
 
 // Für Aufrufe außerhalb von React (phone.ts, push.ts)
 export function convexClient(): ConvexReactClient | undefined {
-  return current
+  return current?.client
 }
 
 const RETRY_MS = 15_000
@@ -44,7 +53,7 @@ function useSessionAuth() {
 function Hello() {
   const { isAuthenticated } = useConvexAuth()
   useEffect(() => {
-    const client = current
+    const client = current?.client
     if (!isAuthenticated || !client) return
     const hello = () =>
       client
@@ -78,19 +87,8 @@ export function PlenumConvexProvider({ children }: { children: ReactNode }) {
   const session = useSession()
   // Auch abgemeldet: Der Client bleibt, damit Bildschirme beim Abmelden nicht ohne ihn dastehen
   const url = session.status === 'loading' ? undefined : session.server?.url
-  const client = useMemo(() => {
-    if (!url) return undefined
-    return new ConvexReactClient(url, { unsavedChangesWarning: false, skipConvexDeploymentUrlCheck: !url.includes('.convex.cloud') })
-  }, [url])
-  useEffect(() => {
-    current = client
-    return () => {
-      if (current === client) current = undefined
-      void client?.close()
-    }
-  }, [client])
+  const client = useMemo(() => (url ? clientFor(url) : undefined), [url])
   if (!client) return <>{children}</>
-  current = client
   return (
     <ConvexProviderWithAuth client={client} useAuth={useSessionAuth}>
       <Hello />

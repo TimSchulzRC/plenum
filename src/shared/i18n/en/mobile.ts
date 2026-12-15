@@ -170,5 +170,7 @@ export default {
   Vorlaufzeit: 'Alert',
   'Zu Beginn': 'At start time',
   '{n} Min. vorher': '{n} min before',
-  'Die Kalender lädt ein erreichbares Gerät.': 'A reachable device loads the calendars.'
+  'Die Kalender lädt ein erreichbares Gerät.': 'A reachable device loads the calendars.',
+  'Etwas ist schiefgelaufen': 'Something went wrong',
+  'Plenum konnte diese Ansicht nicht laden.': 'Plenum couldn’t load this view.'
 }

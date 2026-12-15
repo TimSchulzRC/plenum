@@ -1,7 +1,7 @@
 // Rahmen der App: abgemeldet nur die Anmeldung, angemeldet die Tabs mit den Blättern darüber
 // (Einstellungen, neue Mail, Datum wählen).
 import '../lib/i18n'
-import { DarkTheme, DefaultTheme, SplashScreen, Stack, ThemeProvider } from 'expo-router'
+import { DarkTheme, DefaultTheme, type ErrorBoundaryProps, SplashScreen, Stack, ThemeProvider } from 'expo-router'
 import { useEffect } from 'react'
 import { useColorScheme } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
@@ -10,7 +10,7 @@ import { t } from '@shared/i18n'
 import { PlenumConvexProvider } from '../lib/convex'
 import { usePushRouting } from '../lib/push'
 import { loadSession, useSession } from '../lib/session'
-import { Mismatch } from '../ui/mismatch'
+import { Failure, Mismatch } from '../ui/mismatch'
 import { ACCENT_HEX } from '../ui/theme'
 
 void SplashScreen.preventAutoHideAsync()
@@ -18,6 +18,10 @@ void SplashScreen.preventAutoHideAsync()
 function PushRouting({ signedIn }: { signedIn: boolean }) {
   usePushRouting(signedIn)
   return null
+}
+
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  return <Failure error={error} retry={retry} />
 }
 
 export default function RootLayout() {

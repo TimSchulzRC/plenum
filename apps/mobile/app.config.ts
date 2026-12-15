@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ExpoConfig } from 'expo/config'
+import { type ConfigPlugin, withEntitlementsPlist } from 'expo/config-plugins'
 
 const root = join(__dirname, '../..')
 
@@ -20,8 +21,10 @@ function devEnv(): Record<string, string> {
 }
 
 const dev = devEnv()
-const serverUrl = process.env.PLENUM_SERVER_URL || dev.VITE_CONVEX_URL || ''
-const serverSiteUrl = process.env.PLENUM_SERVER_SITE_URL || dev.VITE_CONVEX_SITE_URL || ''
+// Adresse und Site-Adresse kommen aus derselben Quelle. Bei Convex Cloud leitet die App die Site-Adresse selbst ab.
+const fromEnv = Boolean(process.env.PLENUM_SERVER_URL?.trim())
+const serverUrl = fromEnv ? process.env.PLENUM_SERVER_URL!.trim() : dev.VITE_CONVEX_URL || ''
+const serverSiteUrl = fromEnv ? process.env.PLENUM_SERVER_SITE_URL?.trim() || '' : dev.VITE_CONVEX_SITE_URL || ''
 const version: string = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
 
 const bundleIdentifier = process.env.PLENUM_IOS_BUNDLE_ID || 'io.github.timschulzrc.plenum'
@@ -31,7 +34,15 @@ const push = process.env.PLENUM_IOS_PUSH !== '0'
 // APNs-Umgebung im Entitlement. Xcode ersetzt sie beim Export für TestFlight und den App Store.
 const apnsMode = process.env.PLENUM_APNS_ENV === 'production' ? 'production' : 'development'
 
-export default (): ExpoConfig => ({
+// Expo wendet das Plugin von expo-notifications auch ungefragt an und trägt dabei das APNs-Entitlement ein.
+// Ein Personal Team darf es nicht signieren, deshalb fällt es ohne Push wieder heraus.
+const withoutPush: ConfigPlugin = (config) =>
+  withEntitlementsPlist(config, (c) => {
+    delete c.modResults['aps-environment']
+    return c
+  })
+
+const config: ExpoConfig = {
   name: 'Plenum',
   slug: 'plenum',
   scheme: 'plenum',
@@ -63,7 +74,7 @@ export default (): ExpoConfig => ({
     'expo-secure-store',
     'expo-localization',
     'expo-web-browser',
-    // Ohne das Plugin fehlt das APNs-Entitlement, lokale Erinnerungen gehen trotzdem
+    // Mit Push trägt das Plugin die APNs-Umgebung ein. Lokale Erinnerungen gehen auch ohne.
     ...(push ? ([['expo-notifications', { mode: apnsMode }]] as [string, object][]) : []),
     [
       'expo-splash-screen',
@@ -75,4 +86,6 @@ export default (): ExpoConfig => ({
       }
     ]
   ]
-})
+}
+
+export default (): ExpoConfig => (push ? config : withoutPush(config))

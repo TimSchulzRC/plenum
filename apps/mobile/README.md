@@ -58,6 +58,6 @@ src/lib/        React-Native-Seite: Anmeldung, Convex, Aufrufe mit SQLite-Zwisch
 src/logic/      Reine Funktionen ohne React Native, getestet in test/mobile-*.test.ts im Wurzelordner
 ```
 
-Die App liest `src/shared` (Typen, Übersetzungen, Aufruf-Schnittstelle) und die Convex-Typen aus `convex/_generated` direkt, Metro löst `@shared/*` und `@convex/*` auf (`metro.config.js`). Englische Texte stehen in `src/shared/i18n/en/mobile.ts`.
+Die App liest `src/shared` (Typen, Übersetzungen, Aufruf-Schnittstelle) und die Convex-Typen aus `convex/_generated` direkt, Metro löst `@shared/*` und `@convex/*` auf (`metro.config.cjs`). Englische Texte stehen in `src/shared/i18n/en/mobile.ts`.
 
 Prüfen: `pnpm typecheck` hier, `pnpm test` im Wurzelordner, `pnpm bundle` baut das JavaScript wie die CI (`.github/workflows/mobile.yml`).

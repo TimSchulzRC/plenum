@@ -17,3 +17,19 @@ export function Mismatch({ appTooOld }: { appTooOld: boolean }) {
     </View>
   )
 }
+
+// Fängt Fehler beim Zeichnen ab, statt die App zu beenden. Fehlt eine Funktion auf dem Server, ist er älter als
+// die App, auch wenn die API-Version gleich ist (neue Funktionen erhöhen sie nicht).
+export function Failure({ error, retry }: { error: Error; retry: () => Promise<void> }) {
+  if (/Could not find public function/i.test(error.message)) return <Mismatch appTooOld={false} />
+  return (
+    <View style={{ flex: 1, backgroundColor: C.plain }}>
+      <Empty
+        action={{ label: t('Erneut versuchen'), onPress: () => void retry() }}
+        symbol="exclamationmark.triangle"
+        text={t('Plenum konnte diese Ansicht nicht laden.')}
+        title={t('Etwas ist schiefgelaufen')}
+      />
+    </View>
+  )
+}
