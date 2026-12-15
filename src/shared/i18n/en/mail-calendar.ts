@@ -173,7 +173,7 @@ export default {
   'Für {names} ist keine Adresse bekannt, nur ein Blocker ist möglich': 'No address is known for {names}, only a blocker is possible',
   'In {names} angelegt. {error}': 'Created in {names}. {error}',
   'Mehrere Kalender möglich.': 'You can pick more than one calendar.',
-  'Zum Organisator machen': 'Make organizer',
+  'Als Organisator': 'Make organizer',
   'Eingeladen': 'Invited',
   'Blocker': 'Blocker',
   'Im Kalender von {name}': 'In the {name} calendar',

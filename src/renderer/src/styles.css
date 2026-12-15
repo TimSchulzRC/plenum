@@ -2777,6 +2777,7 @@ button {
 }
 .cal-role {
   flex-shrink: 0;
+  white-space: nowrap;
 }
 .cal-role-other {
   color: var(--fg-3);
@@ -2794,14 +2795,33 @@ button {
   padding-right: 6px;
   min-height: 36px;
 }
-.cal-picker-row .fui-Checkbox {
+.cal-picker-row .fui-Checkbox,
+.cal-picker-row .fui-Checkbox__label {
   min-width: 0;
+}
+.cal-picker-acct {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+/* Der Punkt steht auf Höhe des Namens, nicht zwischen Name und Adresse */
+.cal-picker-stacked {
+  align-items: flex-start;
+  max-width: 100%;
+}
+.cal-picker-stacked > .acct-dot {
+  flex-shrink: 0;
+  margin-top: 6px;
 }
 /* Konto mit mehreren Kalendern: Kopfzeile mit dem Konto, darunter eingerückt seine Kalender */
 .cal-picker-head {
   min-height: 32px;
   padding-left: 10px;
   font-size: var(--fontSizeBase300);
+}
+/* Lange Adressen kürzen, statt den Knopf aus der Liste zu schieben */
+.cal-picker-head > span {
+  min-width: 0;
 }
 .cal-picker-cal {
   padding-left: 18px;

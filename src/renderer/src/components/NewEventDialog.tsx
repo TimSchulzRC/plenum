@@ -9,6 +9,7 @@ import {
   Badge,
   Checkbox,
   Field,
+  FieldContextProvider,
   Input,
   Popover,
   PopoverSurface,
@@ -307,8 +308,19 @@ export function NewEventDialog({
   )
 }
 
-function AccountLabel({ a, dot }: { a?: AccountInfo; dot?: string }): JSX.Element {
+function AccountLabel({ a, dot, stacked }: { a?: AccountInfo; dot?: string; stacked?: boolean }): JSX.Element {
   if (!a) return <span>{t('Konto wählen')}</span>
+  // In der Liste steht die Adresse unter dem Namen, damit Name, Adresse und Knopf nebeneinander Platz haben
+  if (stacked)
+    return (
+      <span className="cal-picker-item cal-picker-stacked">
+        {dot && <span className="acct-dot" style={{ background: dot } as CSSProperties} />}
+        <span className="cal-picker-acct">
+          <span className="cal-picker-name">{accountTitle(a).name}</span>
+          {a.upn && <span className="cal-picker-sub">{a.upn}</span>}
+        </span>
+      </span>
+    )
   return (
     <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', minWidth: 0 }}>
       {dot && <span className="acct-dot" style={{ background: dot } as CSSProperties} />}
@@ -371,13 +383,14 @@ function CalendarPicker({
     <Button
       size="small"
       appearance="subtle"
+      className="cal-role"
       onClick={() => {
         onChange([a.id, ...accountIds.filter((x) => x !== a.id)])
         // Der Knopf verschwindet, der Fokus bleibt in der Zeile, damit Escape die Liste schließt
         requestAnimationFrame(() => document.getElementById(focusId)?.focus())
       }}
     >
-      {t('Zum Organisator machen')}
+      {t('Als Organisator')}
     </Button>
   )
   return (
@@ -413,62 +426,68 @@ function CalendarPicker({
         </button>
       </PopoverTrigger>
       <PopoverSurface className="cal-picker-pop" aria-label={t('Kalender')}>
-        {accounts.map((a) => {
-          const on = accountIds.includes(a.id)
-          const blocked = a.status !== 'ready' && !on
-          const cals = writable(a.id)
-          const current = calendarFor(a.id)
-          const badge = on && a.id === accountIds[0] ? <RoleLabel role="organizer" /> : null
-          if (!several(a.id)) {
+        {/* Die Kästchen hier gehören nicht zum Feld „Kalender“: Sonst bekämen sie ohne eigene id dessen id, und
+            ein Klick auf ihre Beschriftung ginge an den Knopf oben und schlösse die Liste */}
+        <FieldContextProvider value={undefined}>
+          {accounts.map((a) => {
+            const on = accountIds.includes(a.id)
+            const blocked = a.status !== 'ready' && !on
+            const cals = writable(a.id)
+            const current = calendarFor(a.id)
+            const badge = on && a.id === accountIds[0] ? <RoleLabel role="organizer" /> : null
+            if (!several(a.id)) {
+              return (
+                <div key={a.id} className="cal-picker-row">
+                  <Checkbox
+                    id={`${rowId}-${a.id}`}
+                    checked={on}
+                    // Ein gewähltes Konto bleibt abwählbar, auch ohne beschreibbaren Kalender
+                    disabled={!on && (blocked || !cals.length)}
+                    onChange={(_e, d) => toggle(a.id, !!d.checked)}
+                    label={<AccountLabel a={a} dot={color(a.id, cals.length === 1 ? cals[0] : undefined)} stacked />}
+                  />
+                  {badge ?? (on ? organizerButton(a, `${rowId}-${a.id}`) : null)}
+                </div>
+              )
+            }
             return (
-              <div key={a.id} className="cal-picker-row">
-                <Checkbox
-                  id={`${rowId}-${a.id}`}
-                  checked={on}
-                  // Ein gewähltes Konto bleibt abwählbar, auch ohne beschreibbaren Kalender
-                  disabled={!on && (blocked || !cals.length)}
-                  onChange={(_e, d) => toggle(a.id, !!d.checked)}
-                  label={<AccountLabel a={a} dot={color(a.id, cals.length === 1 ? cals[0] : undefined)} />}
-                />
-                {badge ?? (on ? organizerButton(a, `${rowId}-${a.id}`) : null)}
+              <div key={a.id} role="group" aria-labelledby={`${rowId}-${a.id}-head`}>
+                <div className="cal-picker-row cal-picker-head">
+                  <span id={`${rowId}-${a.id}-head`}>
+                    <AccountLabel a={a} stacked />
+                  </span>
+                  {badge ?? (on ? organizerButton(a, `${rowId}-${a.id}`) : null)}
+                </div>
+                {cals.map((c) => {
+                  const checked = on && current?.id === c.id
+                  return (
+                    <div key={c.id} className="cal-picker-row cal-picker-cal">
+                      <Checkbox
+                        // Jedes Kästchen braucht eine id: Mit id={undefined} bliebe das Eingabefeld ohne id, und ein Klick
+                        // auf die Beschriftung liefe ins Leere. Der gewählte Kalender trägt die id der Zeile (Fokus nach dem Knopf).
+                        id={checked ? `${rowId}-${a.id}` : `${rowId}-${a.id}-${c.id}`}
+                        checked={checked}
+                        disabled={blocked}
+                        onChange={(_e, d) => {
+                          if (d.checked) {
+                            onCalendar(a.id, c.id)
+                            toggle(a.id, true)
+                          } else toggle(a.id, false)
+                        }}
+                        label={
+                          <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', minWidth: 0 }}>
+                            <span className="acct-dot" style={{ background: color(a.id, c) } as CSSProperties} />
+                            <span>{c.name}</span>
+                          </span>
+                        }
+                      />
+                    </div>
+                  )
+                })}
               </div>
             )
-          }
-          return (
-            <div key={a.id} role="group" aria-labelledby={`${rowId}-${a.id}-head`}>
-              <div className="cal-picker-row cal-picker-head">
-                <span id={`${rowId}-${a.id}-head`}>
-                  <AccountLabel a={a} />
-                </span>
-                {badge ?? (on ? organizerButton(a, `${rowId}-${a.id}`) : null)}
-              </div>
-              {cals.map((c) => {
-                const checked = on && current?.id === c.id
-                return (
-                  <div key={c.id} className="cal-picker-row cal-picker-cal">
-                    <Checkbox
-                      id={checked ? `${rowId}-${a.id}` : undefined}
-                      checked={checked}
-                      disabled={blocked}
-                      onChange={(_e, d) => {
-                        if (d.checked) {
-                          onCalendar(a.id, c.id)
-                          toggle(a.id, true)
-                        } else toggle(a.id, false)
-                      }}
-                      label={
-                        <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', minWidth: 0 }}>
-                          <span className="acct-dot" style={{ background: color(a.id, c) } as CSSProperties} />
-                          <span>{c.name}</span>
-                        </span>
-                      }
-                    />
-                  </div>
-                )
-              })}
-            </div>
-          )
-        })}
+          })}
+        </FieldContextProvider>
       </PopoverSurface>
     </Popover>
   )
