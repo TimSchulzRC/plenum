@@ -132,3 +132,15 @@ test('Liste: der gewählte Tag steht auch ohne Termine da', () => {
     ['2026-12-19']
   )
 })
+
+test('Zeitleiste: Termin ohne Dauer um Mitternacht und Termin in der doppelten Stunde im Herbst', () => {
+  assert.deepEqual(
+    layoutDay([entry('null', day, day)], day).map((b) => [b.top, b.bottom]),
+    [[0, 0]]
+  )
+  // 25. Oktober 2026: 02:30 Sommerzeit plus 45 Minuten endet um 02:15 Winterzeit
+  const fall = new Date(2026, 9, 25).getTime()
+  const startMs = Date.UTC(2026, 9, 25, 0, 30)
+  const [b] = layoutDay([entry('doppelt', startMs, startMs + 45 * 60_000)], fall)
+  assert.equal(b.bottom - b.top, 45)
+})

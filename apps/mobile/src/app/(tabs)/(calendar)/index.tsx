@@ -35,7 +35,7 @@ const VIEW_ICON: Record<CalendarView, SFSymbol> = {
   month: 'calendar'
 }
 
-// Wie weit die Liste beim Scrollen höchstens wächst
+// Wie weit die Liste nach dem gewählten Tag beim Scrollen höchstens wächst
 const LIST_MAX_DAYS = 366
 
 export default function CalendarScreen() {
@@ -49,7 +49,13 @@ export default function CalendarScreen() {
   const listRange = list.focus === focus ? list : fresh(focus)
   if (listRange !== list) setList(listRange)
   // Die Tagesansicht zeigt darüber ihre Woche, mit Punkten für Tage mit Terminen
-  const range: Range = view === 'list' ? listRange : view === 'day' ? viewRange('week', focus, firstWeekday) : viewRange(view, focus, firstWeekday)
+  // Die Liste lädt ganze Wochen, damit der Wochenstreifen an ihren Rändern seine Punkte hat
+  const range: Range =
+    view === 'list'
+      ? { start: weekOf(listRange.start, firstWeekday)[0], end: addDays(weekOf(addDays(listRange.end, -1), firstWeekday)[0], 7) }
+      : view === 'day'
+        ? viewRange('week', focus, firstWeekday)
+        : viewRange(view, focus, firstWeekday)
   const data = useCalendarData(range)
 
   // Zum Tag springen. Ist er schon gewählt, beginnt die Liste trotzdem neu oben.
@@ -57,6 +63,12 @@ export default function CalendarScreen() {
     const d = startOfDay(day)
     if (d === focus) setList(fresh(d, listRange.reset + 1))
     else setAnchor(d)
+  }
+  // „Heute“ baut die Zeitleiste neu auf, so steht sie wieder kurz vor jetzt
+  const [todays, setTodays] = useState(0)
+  const goToday = () => {
+    setTodays((n) => n + 1)
+    go(Date.now())
   }
   const openDay = (day: number) => {
     setAnchor(day)
@@ -76,7 +88,7 @@ export default function CalendarScreen() {
       <Stack.Screen options={{ title, headerLargeTitle: view === 'list', headerTransparent: false, headerStyle: { backgroundColor: bar }, headerLargeStyle: { backgroundColor: bar } }} />
       <SettingsButton />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button onPress={() => go(Date.now())}>{t('Heute')}</Stack.Toolbar.Button>
+        <Stack.Toolbar.Button onPress={goToday}>{t('Heute')}</Stack.Toolbar.Button>
         <Stack.Toolbar.Menu accessibilityLabel={t('Ansicht')} icon={VIEW_ICON[view]}>
           <Stack.Toolbar.Menu inline>
             {CALENDAR_VIEWS.map((v) => (
@@ -100,7 +112,7 @@ export default function CalendarScreen() {
           focus={focus}
           key={`${focus}|${listRange.reset}`}
           onEarlier={() => setList((l) => ({ ...l, start: addDays(l.start, -LIST_DAYS) }))}
-          onLater={() => setList((l) => (daysBetween(l.start, l.end) < LIST_MAX_DAYS ? { ...l, end: addDays(l.end, LIST_DAYS) } : l))}
+          onLater={() => setList((l) => (daysBetween(l.focus, l.end) < LIST_MAX_DAYS ? { ...l, end: addDays(l.end, LIST_DAYS) } : l))}
           onSelect={go}
           onVisible={(visible) => setList((l) => ({ ...l, visible }))}
           range={listRange}
@@ -108,7 +120,7 @@ export default function CalendarScreen() {
       ) : view === 'month' ? (
         <MonthView data={data} focus={focus} onOpenDay={openDay} />
       ) : (
-        <GridView data={data} focus={focus} onOpenDay={openDay} view={view} />
+        <GridView data={data} focus={focus} key={todays} onOpenDay={openDay} view={view} />
       )}
     </>
   )
@@ -182,6 +194,14 @@ function AgendaList({
             <Text style={styles.earlierText}>{t('Frühere Termine')}</Text>
           </Pressable>
         </View>
+      }
+      // onEndReached kommt nur einmal je Länge. Bringen vier Wochen keine Termine, wächst die Liste über den Knopf weiter.
+      ListFooterComponent={
+        daysBetween(focus, range.end) < LIST_MAX_DAYS ? (
+          <Pressable accessibilityRole="button" onPress={onLater} style={styles.later}>
+            <Text style={styles.earlierText}>{t('Spätere Termine')}</Text>
+          </Pressable>
+        ) : undefined
       }
       maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
       onEndReached={onLater}
@@ -269,6 +289,7 @@ function MonthView({ data, focus, onOpenDay }: { data: CalendarData; focus: numb
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: C.plain },
   earlier: { alignItems: 'center', paddingVertical: 8 },
+  later: { alignItems: 'center', paddingVertical: 12 },
   earlierText: { color: C.accent, fontSize: 15 },
   stripBar: { borderBottomColor: C.separator, borderBottomWidth: StyleSheet.hairlineWidth },
   monthList: { borderTopColor: C.separator, borderTopWidth: StyleSheet.hairlineWidth }

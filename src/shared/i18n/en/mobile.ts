@@ -49,6 +49,7 @@ export default {
   // Kalender
   'Gehe zu Datum': 'Go to date',
   'Frühere Termine': 'Earlier events',
+  'Spätere Termine': 'Later events',
   Liste: 'List',
   Tag: 'Day',
   '3 Tage': '3 Days',

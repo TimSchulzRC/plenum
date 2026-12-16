@@ -65,15 +65,18 @@ export function stepView(view: CalendarView, focus: number, dir: 1 | -1): number
 // Termine lädt die App in Blöcken von vier Wochen ab einem festen Montag. Jeder Zeitraum setzt sich daraus zusammen,
 // und beim Blättern bleiben die Schlüssel im Zwischenspeicher gleich.
 export const BLOCK_DAYS = 28
-const EPOCH = new Date(2024, 0, 1).getTime()
+// Erst beim Aufruf in Ortszeit: Ändert sich die Zeitzone, beginnen die Blöcke weiter um Mitternacht
+const epoch = () => new Date(2024, 0, 1).getTime()
 
 export function blockRange(index: number): Range {
-  return { start: addDays(EPOCH, index * BLOCK_DAYS), end: addDays(EPOCH, (index + 1) * BLOCK_DAYS) }
+  const e = epoch()
+  return { start: addDays(e, index * BLOCK_DAYS), end: addDays(e, (index + 1) * BLOCK_DAYS) }
 }
 
 // Blöcke, die start bis end (ausschließlich) abdecken
 export function blocksFor(range: Range): number[] {
-  const index = (ms: number) => Math.floor(daysBetween(EPOCH, ms) / BLOCK_DAYS)
+  const e = epoch()
+  const index = (ms: number) => Math.floor(daysBetween(e, ms) / BLOCK_DAYS)
   const first = index(range.start)
   const last = index(Math.max(range.start, range.end - 1))
   return Array.from({ length: last - first + 1 }, (_, i) => first + i)
@@ -111,10 +114,13 @@ export function layoutDay(entries: AgendaEntry[], day: number, minMinutes = 20):
   const start = startOfDay(day)
   const end = addDays(start, 1)
   const items = entries
-    .filter((e) => !isAllDayEntry(e) && e.event.end > start && e.event.start < end)
+    // Auch Termine ohne Dauer um Mitternacht
+    .filter((e) => !isAllDayEntry(e) && (e.event.end > start || e.event.start === start) && e.event.start < end)
     .map((entry) => {
       const top = entry.event.start <= start ? 0 : wallMinutes(entry.event.start)
-      const bottom = Math.max(top, entry.event.end >= end ? DAY_MINUTES : wallMinutes(entry.event.end))
+      const wallEnd = entry.event.end >= end ? DAY_MINUTES : wallMinutes(entry.event.end)
+      // Wird die Uhr zurückgestellt, kann das Ende nach der Uhr vor dem Beginn liegen: dann die echte Dauer
+      const bottom = wallEnd >= top ? wallEnd : Math.min(DAY_MINUTES, top + (entry.event.end - entry.event.start) / 60_000)
       return { entry, top, bottom, visualBottom: Math.min(DAY_MINUTES, Math.max(bottom, top + minMinutes)) }
     })
     .sort((a, b) => a.top - b.top || b.bottom - a.bottom)

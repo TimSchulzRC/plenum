@@ -2,13 +2,14 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { CalendarEvent, CalendarInfo } from '@shared/types'
 import type { Account } from '../logic/accounts'
+import { FRESH_MS } from '../logic/cache-keys'
 import { eventColor, mergeEvents, type AccountEvent } from '../logic/calendar'
 import { blockRange, blocksFor, type Range } from '../logic/calendar-views'
 import { addDays, startOfDay } from '../logic/format'
 import { useAccounts } from './accounts'
 import { syncReminders } from './reminders'
 import { useLocal } from './storage'
-import { usePhoneList, type ListItem } from './use-phone'
+import { load, usePhoneList, type ListItem } from './use-phone'
 
 // Je Konto die Kalender, die die Liste zeigt. Fehlt ein Konto: bei Microsoft der Hauptkalender, bei iCloud alle.
 export function useCalendarSelection(): [Record<string, string[]>, (v: Record<string, string[]>) => void] {
@@ -37,6 +38,12 @@ const REMINDER_DAYS = 28
 export function reminderRange(now = Date.now()): Range {
   const today = startOfDay(now)
   return { start: addDays(today, -1), end: addDays(today, REMINDER_DAYS + 1) }
+}
+
+// Blöcke eines Kontos, die zu verschiedenen Zeiten geladen wurden (mehr als die Frische des Kalenders auseinander)
+function uneven(items: (ListItem<unknown> | undefined)[]): boolean {
+  const at = items.map((i) => i?.at).filter((x): x is number => !!x)
+  return at.length > 1 && Math.max(...at) - Math.min(...at) > FRESH_MS.calendar
 }
 
 // Termine aller Konten für einen Zeitraum. Geladen wird in festen Blöcken (blocksFor), damit Blättern und
@@ -76,11 +83,29 @@ export function useCalendarData(range: Range): CalendarData {
   // Konten, bei denen ein Block fehlt (lädt noch, offline), behalten ihre geplanten Erinnerungen. Termine aus
   // einem anderen offenen Monat zählen nicht, sonst hinge der Plan davon ab, was gerade zu sehen ist.
   useEffect(() => {
-    // list ist Konto für Konto je alle Blöcke
-    const covered = accounts.map((a) => a.key).filter((_, n) => soon.every((b) => items[n * blocks.length + blocks.indexOf(b)]?.data))
+    // list ist Konto für Konto je alle Blöcke. Gleich alt müssen sie auch sein (siehe unten).
+    const covered = accounts
+      .map((a) => a.key)
+      .filter((_, n) => {
+        const mine = soon.map((b) => items[n * blocks.length + blocks.indexOf(b)])
+        return mine.every((i) => i?.data) && !uneven(mine)
+      })
     const until = reminderRange().end
     if (covered.length) void syncReminders(events.filter((e) => e.event.start < until), covered, accounts.map((a) => a.key))
   }, [events])
+  // Ein verschobener Termin steht im alten Block, bis der neu lädt: doppelt, mit der Erinnerung zur alten Zeit. Lud
+  // ein Block eines Kontos deutlich später als die anderen, laden die anderen nach.
+  useEffect(() => {
+    accounts.forEach((a, n) => {
+      const mine = items.slice(n * blocks.length, (n + 1) * blocks.length)
+      if (!a.reachable || !uneven(mine)) return
+      const newest = Math.max(...mine.map((i) => i.at ?? 0))
+      mine.forEach((i, k) => {
+        // Nach einem Fehler nicht gleich wieder: Das übernimmt usePhoneList beim nächsten Öffnen
+        if (!i.loading && !i.error && (i.at ?? 0) < newest - FRESH_MS.calendar) void load('calendar', list[n * blocks.length + k].args)
+      })
+    })
+  }, [items])
   const colors = new Map(accounts.map((a) => [a.key, a.color]))
   const cals = new Map(calendars.map((c) => [c.account, c.data ?? undefined]))
   const known = items.map((i) => i.at).filter((x): x is number => !!x)
