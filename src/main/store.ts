@@ -3,7 +3,7 @@ import { readFileSync, renameSync, rmSync, writeFileSync, mkdirSync } from 'node
 import { join } from 'node:path'
 import { migrateAccountSettings } from '@shared/accounts'
 import type { AppSettings } from '@shared/types'
-import type { AccountRecord } from './account'
+import type { AccountRecord } from './teams-account'
 import type { ForcedStatus } from './presence-sync'
 
 const DEFAULT_SETTINGS: AppSettings = {

@@ -10,7 +10,7 @@
 import { api } from '../../../convex/_generated/api'
 import { t } from '@shared/i18n'
 import { wantsPush, type NotificationPrefs, type PushEvent } from '@shared/phone/push'
-import type { MeetingStarted, NotifyPayload } from '../account'
+import type { MeetingStarted, NotifyPayload } from '../teams-account'
 import type { RemoteConnection } from '../mcp/remote'
 
 // Höchstens so viele Ereignisse je Meldung (MAX_EVENTS in convex/pushLib.ts)
