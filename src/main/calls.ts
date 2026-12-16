@@ -360,6 +360,9 @@ export class CallManager {
   private preferred: { mic?: string; camera?: string; speaker?: string } = {}
   // Ein Wechsel im Anruf: Name des Geräts, undefined für das Standardgerät des Systems
   onDevicePicked?: (kind: 'mic' | 'camera' | 'speaker', label: string | undefined) => void
+  // Eingehender Anruf, für Mitteilungen auf dem iPhone (phone/push.ts). callId vergibt der Anrufdienst, sie ist
+  // auf allen Geräten gleich.
+  onRing?: (ring: { accountId: string; callId: string; callerName: string; callerMri?: string; video: boolean; detail?: string }) => void
   // Rauschunterdrückung, gilt auch für die zweite Verbindung beim Umzug und den nächsten Anruf
   private noiseSuppression = true
   private normalBounds?: Electron.Rectangle
@@ -917,6 +920,7 @@ export class CallManager {
         .catch(() => undefined)
     }
     analytics.track('incoming_call_received', { video: inv.video })
+    this.onRing?.({ accountId: acct.id, callId: inv.callId, callerName: caller, callerMri: info.callerMri, video: inv.video, detail: info.detail })
     this.showIncoming(info)
   }
 

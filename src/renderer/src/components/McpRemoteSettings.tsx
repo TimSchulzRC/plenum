@@ -102,7 +102,7 @@ export function McpRemoteSettings({ name }: { name: string }): JSX.Element | nul
           <div className="row">
             <div className="grow">
               {t('Dieses Gerät beantwortet Aufrufe')}
-              <div className="hint">{t('Plenum ohne Oberfläche hat Vorrang. Sonst bleibt es beim Gerät, das zuletzt geantwortet hat, solange es erreichbar ist.')}</div>
+              <div className="hint">{t('Gilt auch für die iPhone-App. Plenum ohne Oberfläche hat Vorrang. Sonst bleibt es beim Gerät, das zuletzt geantwortet hat, solange es erreichbar ist.')}</div>
             </div>
             <Switch checked={info.answers} aria-label={t('Dieses Gerät beantwortet Aufrufe')} onChange={(_e, d) => void api.setSettings({ mcpRemoteAnswers: d.checked })} />
           </div>

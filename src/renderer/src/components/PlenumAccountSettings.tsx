@@ -1,4 +1,4 @@
-import { Button, Input, Spinner } from '@fluentui/react-components'
+import { Button, Input, Spinner, Switch } from '@fluentui/react-components'
 import { useState } from 'react'
 import { t } from '@shared/i18n'
 import type { PlenumAccountState } from '@shared/sync/state'
@@ -159,6 +159,8 @@ function CodeForm({ state }: { state: PlenumAccountState }): JSX.Element {
 
 function SignedIn({ state }: { state: PlenumAccountState }): JSX.Element {
   const [busy, setBusy] = useState(false)
+  // Derselbe Schalter wie unter Claude Code und Codex › Von überall, hier für die iPhone-App
+  const answers = useStore((s) => s.settings?.mcpRemoteAnswers !== false)
   const signOut = async () => {
     if (!window.confirm(t('Vom Plenum-Konto abmelden? Konten und Einstellungen bleiben auf diesem Gerät, die App gleicht sie nur nicht mehr ab.'))) return
     setBusy(true)
@@ -180,6 +182,13 @@ function SignedIn({ state }: { state: PlenumAccountState }): JSX.Element {
         <Button disabled={busy} onClick={() => void signOut()}>
           {t('Abmelden')}
         </Button>
+      </div>
+      <div className="row">
+        <div className="grow">
+          {t('Dieses Gerät beantwortet Aufrufe')}
+          <div className="hint">{t('Die iPhone-App und Claude von überall erreichen deine Konten über ein Gerät, auf dem Plenum läuft. Die Anmeldungen bei Microsoft bleiben dort.')}</div>
+        </div>
+        <Switch checked={answers} aria-label={t('Dieses Gerät beantwortet Aufrufe')} onChange={(_e, d) => void api.setSettings({ mcpRemoteAnswers: d.checked })} />
       </div>
     </section>
   )

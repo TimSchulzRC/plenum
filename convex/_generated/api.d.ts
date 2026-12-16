@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as apns from "../apns.js";
 import type * as crons from "../crons.js";
 import type * as http from "../http.js";
 import type * as lib from "../lib.js";
@@ -15,6 +16,11 @@ import type * as mcpHttp from "../mcpHttp.js";
 import type * as mcpRelay from "../mcpRelay.js";
 import type * as mcpRelayLib from "../mcpRelayLib.js";
 import type * as me from "../me.js";
+import type * as phone from "../phone.js";
+import type * as phoneLib from "../phoneLib.js";
+import type * as push from "../push.js";
+import type * as pushLib from "../pushLib.js";
+import type * as pushValidators from "../pushValidators.js";
 import type * as server from "../server.js";
 import type * as sync from "../sync.js";
 import type * as validators from "../validators.js";
@@ -26,6 +32,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  apns: typeof apns;
   crons: typeof crons;
   http: typeof http;
   lib: typeof lib;
@@ -33,6 +40,11 @@ declare const fullApi: ApiFromModules<{
   mcpRelay: typeof mcpRelay;
   mcpRelayLib: typeof mcpRelayLib;
   me: typeof me;
+  phone: typeof phone;
+  phoneLib: typeof phoneLib;
+  push: typeof push;
+  pushLib: typeof pushLib;
+  pushValidators: typeof pushValidators;
   server: typeof server;
   sync: typeof sync;
   validators: typeof validators;

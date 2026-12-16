@@ -26,6 +26,8 @@ export default {
     'Optional. With a Plenum account, the app backs up your connected accounts and settings on the Plenum server and brings them to your other devices.',
   'Abgleich fehlgeschlagen': 'Sync failed',
   'Mit dem Server abgeglichen': 'Synced with the server',
+  'Die iPhone-App und Claude von überall erreichen deine Konten über ein Gerät, auf dem Plenum läuft. Die Anmeldungen bei Microsoft bleiben dort.':
+    'The iPhone app and Claude from anywhere reach your accounts through a device that runs Plenum. Your Microsoft sign-ins stay there.',
   'Welche Konten verbunden sind (Adresse, Mandant, Name) und die meisten Einstellungen, etwa Darstellung, E-Mail, Benachrichtigungen und Terminerinnerungen je Konto.':
     'Which accounts are connected (address, organization, name) and most settings, such as appearance, email, notifications and event reminders per account.',
   'Nur auf diesem Gerät': 'Only on this device',

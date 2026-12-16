@@ -38,6 +38,11 @@ import { dockBadge } from '@shared/badge'
 import { primaryAccountId } from '@shared/accounts'
 import { McpServer } from './mcp/server'
 import { RemoteMcp, type StoredRemoteSecret } from './mcp/remote'
+import { PhoneApi } from './phone/api'
+import { phoneAccounts, phoneHost, readyAccountKeys } from './phone/host'
+import { DevicePresence } from './phone/presence'
+import { PhoneRelay } from './phone/relay'
+import { PushForwarder } from './phone/push'
 import { McpProtocol, type McpObserver } from './mcp/protocol'
 import { feedbackEvent, initializeEvent, toolCallEvent, type McpEvent } from './mcp/analytics'
 import { createTools, SERVER_INSTRUCTIONS } from './mcp/tools'
@@ -176,6 +181,10 @@ let plenum: PlenumSync | undefined
 // MCP von überall (mcp/remote.ts) und die letzte Verbindung von Plenum Sync dafür
 let remote: RemoteMcp | undefined
 let plenumConnection: SyncConnection | null = null
+// iPhone-App (phone/): Lebenszeichen für sie und MCP von überall, Aufrufe der App, Mitteilungen ans iPhone
+let presence: DevicePresence | undefined
+let phoneRelay: PhoneRelay | undefined
+let pushForwarder: PushForwarder | undefined
 let quitting = false
 let focusContext: { accountId?: string; conversationId?: string } = {}
 
@@ -202,6 +211,8 @@ function emitAccounts(): void {
     tray.setUnread(badge)
     // Gelesene Unterhaltungen: Mitteilung aus der Mitteilungszentrale nehmen, wie der Punkt am Dock
     liveNotifications.closeRead(stillOpen)
+    // Konto angemeldet oder abgemeldet: Der Server soll wissen, welche Konten hier antworten
+    presence?.refresh()
   }, 150)
 }
 
@@ -230,7 +241,10 @@ function icloudList() {
 let icloudTimer: NodeJS.Timeout | undefined
 function emitICloud(): void {
   clearTimeout(icloudTimer)
-  icloudTimer = setTimeout(() => broadcast('icloud-accounts', icloudList()), 100)
+  icloudTimer = setTimeout(() => {
+    broadcast('icloud-accounts', icloudList())
+    presence?.refresh()
+  }, 100)
 }
 
 function saveICloudRecords(): void {
@@ -310,6 +324,11 @@ function addAccountService(rec: AccountRecord, autoShowLogin: boolean, start = t
   acct.on('presence', (p) => broadcast('presence', { accountId: rec.id, presence: p }))
   acct.on('typing', (t) => broadcast('typing', { accountId: rec.id, ...t }))
   acct.on('activity-updated', () => broadcast('activity-updated', { accountId: rec.id }))
+  // Ans iPhone auch im Headless-Client, der selbst keine Mitteilungen zeigt
+  acct.on('notify', (n) => pushForwarder?.notify(n))
+  acct.on('meeting-started', (m) => pushForwarder?.meetingStarted(m))
+  // Der Headless-Client fragt Mails nur ab, solange er Mitteilungen ans iPhone weitergibt
+  if (serverMode) acct.setMailWatch(!!pushForwarder?.active)
   if (features.notifications) {
     acct.on('notify', (n) => showNotification(n))
     acct.on('meeting-started', (m) => notifyMeetingStarted(m))
@@ -403,7 +422,31 @@ function addSyncedAccounts(list: { key: string; data: SyncedAccountData }[]): vo
 
 // ---------- Plenum-Konto (siehe sync/plenum-sync.ts) ----------
 
+// iPhone-App: Sie erreicht Microsoft nur über ein Gerät mit Plenum (phone/). Läuft über die Verbindung von
+// Plenum Sync, wie MCP von überall.
+function startPhone(): void {
+  const host = { microsoft: () => accounts, icloud: () => icloud }
+  const answers = () => settings.mcpRemoteAnswers !== false
+  presence = new DevicePresence({ headless: serverMode, answers, accounts: () => readyAccountKeys(host), log })
+  phoneRelay = new PhoneRelay({
+    api: new PhoneApi(phoneHost({ ...host, signatures: (id) => settings.mailSignatures?.[id], log })),
+    answers,
+    log
+  })
+  pushForwarder = new PushForwarder({
+    keyOf: (id) => phoneAccounts(host).find((a) => a.localId === id)?.key,
+    badge: () => dockBadge(accountList()),
+    onActive: (on) => {
+      if (serverMode) for (const a of accounts.values()) a.setMailWatch(on)
+    },
+    log
+  })
+  // Im Headless-Client klingelt nichts (kein Anruf-Trouter), Anrufe meldet dann ein anderes Gerät
+  calls.onRing = (r) => pushForwarder?.incomingCall(r)
+}
+
 function startPlenum(): void {
+  startPhone()
   plenum = new PlenumSync({
     dir: app.getPath('userData'),
     server: serverEndpoints(process.env, app.isPackaged),
@@ -425,9 +468,14 @@ function startPlenum(): void {
     connection: (conn) => {
       plenumConnection = conn
       remote?.attach(conn)
+      presence?.attach(conn)
+      phoneRelay?.attach(conn)
+      pushForwarder?.attach(conn)
     },
     beforeSignOut: async () => {
-      await remote?.signedOut()
+      phoneRelay?.stop()
+      pushForwarder?.stop()
+      await Promise.all([remote?.signedOut(), presence?.stop()])
     }
   })
   plenum.start()
@@ -1288,7 +1336,6 @@ function startRemoteMcp(name: string, tools: ToolDef[]): void {
   remote = new RemoteMcp({
     siteUrl: serverEndpoints(process.env, app.isPackaged)?.siteUrl ?? null,
     protocol: mcpProtocol(name, tools, mcpObserver(name), instructions),
-    headless: serverMode,
     answers: () => settings.mcpRemoteAnswers !== false,
     signedIn: () => !!plenum?.signedIn,
     loadSecret: () => {
@@ -1368,7 +1415,11 @@ function applySettings(patch: Partial<AppSettings>): AppSettings {
     void presenceSync.tick()
   }
   if ('agentPermissionMode' in patch) agent?.applyPermissionMode()
-  if ('mcpRemoteAnswers' in patch) remote?.refresh()
+  if ('mcpRemoteAnswers' in patch) {
+    remote?.refresh()
+    presence?.refresh()
+    phoneRelay?.refresh()
+  }
   // Experiment aus: laufende Chats und eine offene Anmeldung beenden
   if (patch.agentLab === false) agent?.shutdown()
   if ('callNotesLab' in patch && !!prev.callNotesLab !== !!settings.callNotesLab) {
@@ -1628,7 +1679,9 @@ app.on('before-quit', () => {
   shutdownWork = Promise.all([calls?.stopAll(), callNotes?.stopAll(), stopAccounts, ...[...icloud.values()].map((a) => a.stop())]).then(() => undefined)
   void mcp?.stop()
   // Erst dem Server sagen, dass hier niemand mehr antwortet, dann die Verbindung schließen
-  const remoteStopped = Promise.race([remote?.stop(), new Promise((r) => setTimeout(r, 1_500))]).then(() => plenum?.stop())
+  phoneRelay?.stop()
+  pushForwarder?.stop()
+  const remoteStopped = Promise.race([Promise.all([remote?.stop(), presence?.stop()]), new Promise((r) => setTimeout(r, 1_500))]).then(() => plenum?.stop())
   shutdownWork = Promise.all([shutdownWork, remoteStopped]).then(() => undefined)
   cliSocket?.close()
   agent?.shutdown()
