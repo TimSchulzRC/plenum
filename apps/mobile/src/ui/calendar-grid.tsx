@@ -77,6 +77,8 @@ export function TimeGrid({
     requestAnimationFrame(() => scroll.current?.scrollTo({ y: (start.current / 60) * HOUR, animated: false }))
   }
   const single = days.length === 1
+  // Mit heute steht die Uhrzeit in Rot links, die Stunde daneben entfällt wie in Kalender
+  const showsNow = days.some((d) => daysBetween(d, now) === 0)
 
   return (
     <View style={styles.fill}>
@@ -127,7 +129,7 @@ export function TimeGrid({
           <View style={[styles.hours, { height: 24 * HOUR + 16 }]}>
             {Array.from({ length: 25 }, (_, h) => (
               <View key={h} style={[styles.hourRow, { top: h * HOUR + 8 }]}>
-                <Text style={styles.hourText}>{h < 24 ? clock(new Date(2000, 0, 1, h).getTime()) : ''}</Text>
+                <Text style={styles.hourText}>{h < 24 && !(showsNow && Math.abs(wallMinutes(now) - h * 60) < 15) ? clock(new Date(2000, 0, 1, h).getTime()) : ''}</Text>
                 <View style={styles.hourLine} />
               </View>
             ))}
@@ -149,7 +151,7 @@ export function TimeGrid({
                 )
               })}
             </View>
-            {columns.some((c) => daysBetween(c.day, now) === 0) && (
+            {showsNow && (
               <Text style={[styles.nowLabel, { top: (wallMinutes(now) / 60) * HOUR + 8 - 7 }]}>{clock(now)}</Text>
             )}
           </View>

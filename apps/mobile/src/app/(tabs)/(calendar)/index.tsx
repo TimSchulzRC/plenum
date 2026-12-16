@@ -224,7 +224,9 @@ function GridView({ data, focus, view, onOpenDay }: { data: CalendarData; focus:
         days={columns}
         header={
           view === 'day' ? (
-            <WeekStrip busy={busy} days={week} onNext={() => setAnchor(addDays(focus, 7))} onPrev={() => setAnchor(addDays(focus, -7))} onSelect={setAnchor} selected={focus} />
+            <View style={styles.stripBar}>
+              <WeekStrip busy={busy} days={week} onNext={() => setAnchor(addDays(focus, 7))} onPrev={() => setAnchor(addDays(focus, -7))} onSelect={setAnchor} selected={focus} />
+            </View>
           ) : undefined
         }
         onOpenDay={onOpenDay}
@@ -268,5 +270,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: C.plain },
   earlier: { alignItems: 'center', paddingVertical: 8 },
   earlierText: { color: C.accent, fontSize: 15 },
+  stripBar: { borderBottomColor: C.separator, borderBottomWidth: StyleSheet.hairlineWidth },
   monthList: { borderTopColor: C.separator, borderTopWidth: StyleSheet.hairlineWidth }
 })
