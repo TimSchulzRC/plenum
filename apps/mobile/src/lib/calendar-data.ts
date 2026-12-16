@@ -1,9 +1,10 @@
 // Termine aller Konten für einen Zeitraum, zusammengeführt, mit Farben und den Erinnerungen dazu.
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import type { CalendarInfo } from '@shared/types'
+import type { CalendarEvent, CalendarInfo } from '@shared/types'
 import type { Account } from '../logic/accounts'
-import { eventColor, mergeEvents, windowAround, type AccountEvent } from '../logic/calendar'
-import { startOfDay } from '../logic/format'
+import { eventColor, mergeEvents, type AccountEvent } from '../logic/calendar'
+import { blockRange, blocksFor, type Range } from '../logic/calendar-views'
+import { addDays, startOfDay } from '../logic/format'
 import { useAccounts } from './accounts'
 import { syncReminders } from './reminders'
 import { useLocal } from './storage'
@@ -24,8 +25,6 @@ export interface CalendarData {
   reachable: boolean
   events: AccountEvent[]
   colorOf: (e: AccountEvent) => string
-  start: number
-  end: number
   at: number | undefined
   loading: boolean
   errors: { account: string; error: ListItem<unknown>['error'] }[]
@@ -34,60 +33,74 @@ export interface CalendarData {
 
 const REMINDER_DAYS = 28
 
-export function useCalendarData(anchor: number): CalendarData {
+// Heute und die nächsten vier Wochen. Auch nach Mitternacht mit dem Tag von gestern ganz enthalten.
+export function reminderRange(now = Date.now()): Range {
+  const today = startOfDay(now)
+  return { start: addDays(today, -1), end: addDays(today, REMINDER_DAYS + 1) }
+}
+
+// Termine aller Konten für einen Zeitraum. Geladen wird in festen Blöcken (blocksFor), damit Blättern und
+// Wechseln der Ansicht die Blöcke im Zwischenspeicher wiederfinden.
+export function useCalendarData(range: Range): CalendarData {
   const { accounts } = useAccounts()
   const [selection] = useCalendarSelection()
   const live = (key: string) => !!accounts.find((a) => a.key === key)?.reachable
-  const { start, end } = windowAround(anchor)
+  // Dazu immer die nächsten vier Wochen: Aus ihnen kommen die Erinnerungen, auch wenn ein anderer Monat offen ist
+  const soon = blocksFor(reminderRange())
+  const blocks = [...new Set([...blocksFor(range), ...soon])].sort((a, b) => a - b)
   const calendars = useCalendars(accounts, live)
   const list = useMemo(
     () =>
-      accounts.map((a) => {
+      accounts.flatMap((a) => {
         const ids = selection[a.key]
-        return { account: a.key, args: { account: a.key, start, end, ...(ids?.length ? { calendarIds: ids } : {}) } }
+        return blocks.map((b) => ({ account: a.key, args: { account: a.key, ...blockRange(b), ...(ids?.length ? { calendarIds: ids } : {}) } }))
       }),
-    [accounts.map((a) => a.key).join(), start, end, JSON.stringify(selection)]
+    [accounts.map((a) => a.key).join(), blocks.join(), JSON.stringify(selection)]
   )
   const { items, loading, refresh } = usePhoneList('calendar', list, { live })
-  const events = useMemo(
-    () =>
-      mergeEvents(
-        items.map((i) => {
-          const ids = selection[i.account]
-          const all = i.data ?? []
-          return { account: i.account, events: ids?.length ? all.filter((e) => ids.includes(e.calendarId ?? 'default')) : all }
-        })
-      ),
-    [items, selection]
-  )
-  // Erinnerungen nur aus einem Zeitraum, der die nächsten Wochen ganz enthält: Der Plan ersetzt alle
-  // geplanten, ein Blick auf einen anderen Monat würde sonst die der nächsten Wochen löschen. Auch nach
-  // Mitternacht mit dem Tag von gestern.
-  const now = Date.now()
-  const aroundToday = start <= now && end >= now + REMINDER_DAYS * 86_400_000
+  const events = useMemo(() => {
+    // Ein Termin über eine Blockgrenze kommt aus beiden Blöcken: je Konto nur einmal
+    const byAccount = new Map<string, Map<string, CalendarEvent>>()
+    for (const i of items) {
+      const ids = selection[i.account]
+      let seen = byAccount.get(i.account)
+      if (!seen) byAccount.set(i.account, (seen = new Map()))
+      for (const e of i.data ?? []) {
+        if (ids?.length && !ids.includes(e.calendarId ?? 'default')) continue
+        seen.set(`${e.id}|${e.start}`, e)
+      }
+    }
+    return mergeEvents([...byAccount].map(([account, all]) => ({ account, events: [...all.values()] })))
+  }, [items, selection])
+  // Erinnerungen erst, wenn die nächsten Wochen eines Kontos ganz geladen sind: Der Plan ersetzt alle geplanten.
+  // Konten, bei denen ein Block fehlt (lädt noch, offline), behalten ihre geplanten Erinnerungen. Termine aus
+  // einem anderen offenen Monat zählen nicht, sonst hinge der Plan davon ab, was gerade zu sehen ist.
   useEffect(() => {
-    // Konten ohne Daten (lädt noch, offline) behalten ihre geplanten Erinnerungen
-    const covered = items.filter((i) => i.data).map((i) => i.account)
-    if (aroundToday && covered.length) void syncReminders(events, covered, accounts.map((a) => a.key))
-  }, [events, aroundToday])
+    // list ist Konto für Konto je alle Blöcke
+    const covered = accounts.map((a) => a.key).filter((_, n) => soon.every((b) => items[n * blocks.length + blocks.indexOf(b)]?.data))
+    const until = reminderRange().end
+    if (covered.length) void syncReminders(events.filter((e) => e.event.start < until), covered, accounts.map((a) => a.key))
+  }, [events])
   const colors = new Map(accounts.map((a) => [a.key, a.color]))
   const cals = new Map(calendars.map((c) => [c.account, c.data ?? undefined]))
   const known = items.map((i) => i.at).filter((x): x is number => !!x)
+  // Ein Fehler je Konto, auch wenn mehrere Blöcke scheitern
+  const errors = new Map<string, ListItem<unknown>['error']>()
+  for (const i of items) if (i.error && !errors.has(i.account)) errors.set(i.account, i.error)
   return {
     accounts,
     reachable: accounts.some((a) => a.reachable),
     events,
     colorOf: (e) => eventColor(e.event, cals.get(e.account), colors.get(e.account) ?? '#8e8e93'),
-    start,
-    end,
     at: known.length ? Math.min(...known) : undefined,
     loading,
-    errors: items.filter((i) => i.error).map((i) => ({ account: i.account, error: i.error })),
+    errors: [...errors].map(([account, error]) => ({ account, error })),
     refresh
   }
 }
 
-// Der Tag, um den die Liste lädt (Heute oder ein gewählter). Gilt für Liste und Datumsblatt, nicht gespeichert.
+// Der Tag, den der Kalender zeigt (Heute oder ein gewählter). Gilt für alle Ansichten und das Datumsblatt, nicht
+// gespeichert.
 let anchor = startOfDay(Date.now())
 const anchorListeners = new Set<() => void>()
 

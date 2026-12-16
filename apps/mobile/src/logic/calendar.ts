@@ -21,7 +21,7 @@ export interface AgendaDay {
   entries: AgendaEntry[]
 }
 
-// Zeitraum, den die Liste lädt: eine Woche zurück, gut vier Wochen voraus
+// Zeitraum, in dem die App einen Termin aus einer Mitteilung sucht: eine Woche zurück, gut vier Wochen voraus
 export const WINDOW_BEFORE = 7
 export const WINDOW_AFTER = 35
 
@@ -65,8 +65,8 @@ function compareEvents(a: AccountEvent, b: AccountEvent): number {
 }
 
 // Tage von from bis to (ausschließlich) mit ihren Terminen. Ein mehrtägiger Termin steht an jedem Tag,
-// den er berührt. Heute steht immer da, auch ohne Termine. Leere andere Tage fehlen.
-export function agendaDays(events: AccountEvent[], from: number, to: number, now = Date.now()): AgendaDay[] {
+// den er berührt. Heute und die Tage in keep stehen immer da, auch ohne Termine. Leere andere Tage fehlen.
+export function agendaDays(events: AccountEvent[], from: number, to: number, now = Date.now(), keep: number[] = []): AgendaDay[] {
   const days = new Map<string, AgendaDay>()
   const dayOf = (ms: number) => {
     const key = dayKey(ms)
@@ -77,8 +77,7 @@ export function agendaDays(events: AccountEvent[], from: number, to: number, now
     }
     return d
   }
-  const today = startOfDay(now)
-  if (today >= startOfDay(from) && today < to) dayOf(today)
+  for (const d of [now, ...keep]) if (startOfDay(d) >= startOfDay(from) && startOfDay(d) < to) dayOf(d)
   for (const e of events) {
     const first = Math.max(startOfDay(e.event.start), startOfDay(from))
     // Ende ausschließlich: Ganztägig bis Mitternacht, ein Termin bis 00:00 gehört nicht zum nächsten Tag
