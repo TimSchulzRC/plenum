@@ -5,6 +5,7 @@ export interface ServerInfo {
   apiVersion: number
   mail?: boolean
   phone?: boolean
+  siteUrl?: string
 }
 
 export type Mismatch = 'app' | 'server'

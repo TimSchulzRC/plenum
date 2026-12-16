@@ -5,7 +5,7 @@ import * as SecureStore from 'expo-secure-store'
 import { ConvexHttpClient } from 'convex/browser'
 import { useSyncExternalStore } from 'react'
 import { api } from '@convex/_generated/api'
-import { AuthClient, AuthError, siteUrlFor, type ServerEndpoints } from '../logic/auth-client'
+import { AuthClient, AuthError, normalizeServerUrl, siteUrlFor, type ServerEndpoints } from '../logic/auth-client'
 import { serverMismatch, type Mismatch, type ServerInfo } from '../logic/server-check'
 import { clearCache, clearLocal } from './storage'
 
@@ -108,6 +108,19 @@ export class VersionMismatch extends Error {
 
 function serverInfo(url: string): Promise<ServerInfo> {
   return new ConvexHttpClient(url, { skipConvexDeploymentUrlCheck: !url.includes('.convex.cloud') }).query(api.server.info, {})
+}
+
+// „Anderer Server“: Die Site-Adresse (Anmeldung) nennt der Server selbst, bei Convex Cloud folgt sie aus der
+// Adresse. undefined, wenn der Server keine nennt und sie sich nicht ableiten lässt.
+export async function resolveServer(url: string): Promise<ServerEndpoints | undefined> {
+  let info: ServerInfo
+  try {
+    info = await serverInfo(url)
+  } catch (e) {
+    throw new AuthError('network', (e as Error).message)
+  }
+  const siteUrl = (info.siteUrl && normalizeServerUrl(info.siteUrl)) || siteUrlFor(url)
+  return siteUrl ? { url, siteUrl } : undefined
 }
 
 // Vor dem Anmelden: passende Version, und kann der Server Codes senden?

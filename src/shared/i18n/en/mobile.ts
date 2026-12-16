@@ -7,9 +7,7 @@ export default {
   'Wir haben einen Code an {email} geschickt.': 'We sent a code to {email}.',
   'Anderer Server': 'Other server',
   'Plenum-Server': 'Plenum server',
-  'Adresse deines Plenum-Servers, etwa https://name.convex.cloud. Selbst gehostet braucht es auch die Site-Adresse.':
-    'Address of your Plenum server, such as https://name.convex.cloud. Self-hosted servers also need the site address.',
-  'Site-Adresse (nur selbst gehostet)': 'Site address (self-hosted only)',
+  'Adresse deines Plenum-Servers, etwa https://name.convex.cloud.': 'Address of your Plenum server, such as https://name.convex.cloud.',
   'Standard-Server verwenden': 'Use the default server',
   'Die Adresse sieht nicht nach einem Plenum-Server aus.': 'That address doesn’t look like a Plenum server.',
   'Die Anmeldung ist abgelaufen. Bitte melde dich neu an.': 'Your sign-in has expired. Please sign in again.',

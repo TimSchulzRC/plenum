@@ -5,9 +5,9 @@ import * as Haptics from 'expo-haptics'
 import { useEffect, useRef, useState, type ComponentRef } from 'react'
 import { ActivityIndicator, Image, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { t } from '@shared/i18n'
-import { AuthError, EMAIL, normalizeServerUrl, siteUrlFor, type ServerEndpoints } from '../logic/auth-client'
+import { AuthError, EMAIL, normalizeServerUrl } from '../logic/auth-client'
 import { registerPush } from '../lib/push'
-import { builtInServer, chooseServer, requestCode, useSession, verifyCode, VersionMismatch } from '../lib/session'
+import { builtInServer, chooseServer, requestCode, resolveServer, useSession, verifyCode, VersionMismatch } from '../lib/session'
 import { C, GUTTER } from '../ui/theme'
 
 function message(e: unknown): string {
@@ -41,7 +41,6 @@ export default function SignInScreen() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>(expired ? t('Die Anmeldung ist abgelaufen. Bitte melde dich neu an.') : undefined)
   const [serverUrl, setServerUrl] = useState(server?.url ?? '')
-  const [siteUrl, setSiteUrl] = useState(server && server.siteUrl !== siteUrlFor(server.url) ? server.siteUrl : '')
   const codeInput = useRef<ComponentRef<typeof TextInput>>(null)
 
   const fail = (e: unknown) => {
@@ -86,15 +85,25 @@ export default function SignInScreen() {
 
   const saveServer = async () => {
     const url = normalizeServerUrl(serverUrl)
-    const site = siteUrl.trim() ? normalizeServerUrl(siteUrl) : url && siteUrlFor(url)
-    if (!url || !site) {
+    if (!url) {
       setError(t('Die Adresse sieht nicht nach einem Plenum-Server aus.'))
       return
     }
-    const next: ServerEndpoints = { url, siteUrl: site }
+    setBusy(true)
     setError(undefined)
-    await chooseServer(next)
-    setStep('email')
+    try {
+      const next = await resolveServer(url)
+      if (!next) {
+        setError(t('Die Adresse sieht nicht nach einem Plenum-Server aus.'))
+        return
+      }
+      await chooseServer(next)
+      setStep('email')
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
   }
 
   const built = builtInServer()
@@ -107,7 +116,7 @@ export default function SignInScreen() {
           {step === 'code'
             ? t('Wir haben einen Code an {email} geschickt.', { email: email.trim() })
             : step === 'server'
-              ? t('Adresse deines Plenum-Servers, etwa https://name.convex.cloud. Selbst gehostet braucht es auch die Site-Adresse.')
+              ? t('Adresse deines Plenum-Servers, etwa https://name.convex.cloud.')
               : t('Mit dem Plenum-Konto, mit dem du auch auf dem Mac oder PC angemeldet bist.')}
         </Text>
 
@@ -147,31 +156,21 @@ export default function SignInScreen() {
             value={code}
           />
         ) : (
-          <View style={styles.serverFields}>
-            <TextInput
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoFocus
-              inputMode="url"
-              onChangeText={setServerUrl}
-              placeholder="https://…convex.cloud"
-              placeholderTextColor={C.placeholder}
-              style={styles.field}
-              textContentType="URL"
-              value={serverUrl}
-            />
-            <TextInput
-              autoCapitalize="none"
-              autoCorrect={false}
-              inputMode="url"
-              onChangeText={setSiteUrl}
-              placeholder={t('Site-Adresse (nur selbst gehostet)')}
-              placeholderTextColor={C.placeholder}
-              style={styles.field}
-              textContentType="URL"
-              value={siteUrl}
-            />
-          </View>
+          <TextInput
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoFocus
+            editable={!busy}
+            inputMode="url"
+            onChangeText={setServerUrl}
+            onSubmitEditing={() => void saveServer()}
+            placeholder="https://…convex.cloud"
+            placeholderTextColor={C.placeholder}
+            returnKeyType="done"
+            style={styles.field}
+            textContentType="URL"
+            value={serverUrl}
+          />
         )}
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -232,7 +231,6 @@ const styles = StyleSheet.create({
   icon: { alignSelf: 'center', borderCurve: 'continuous', borderRadius: 22, height: 96, marginBottom: 8, width: 96 },
   title: { color: C.label, fontSize: 30, fontWeight: '700', textAlign: 'center' },
   lead: { color: C.secondary, fontSize: 16, lineHeight: 22, marginBottom: 8, textAlign: 'center' },
-  serverFields: { gap: 10 },
   field: { backgroundColor: C.plainSecondary, borderCurve: 'continuous', borderRadius: 14, color: C.label, fontSize: 17, paddingHorizontal: 16, paddingVertical: 14 },
   code: { fontSize: 28, fontVariant: ['tabular-nums'], letterSpacing: 10, textAlign: 'center' },
   error: { color: C.red, fontSize: 14, textAlign: 'center' },

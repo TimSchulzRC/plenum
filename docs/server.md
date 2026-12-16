@@ -186,6 +186,6 @@ The same functions run on the [open-source Convex backend](https://github.com/co
 1. Start the backend and dashboard, generate an admin key.
 2. `CONVEX_SELF_HOSTED_URL=<backend> CONVEX_SELF_HOSTED_ADMIN_KEY=<key> npx convex deploy`
 3. Set the variables from the table above. `SITE_URL` is the address of the HTTP actions (port 3211 by default).
-4. Build the app with `PLENUM_SERVER_URL` (port 3210) and `PLENUM_SERVER_SITE_URL` (the `SITE_URL`).
+4. Build the app with `PLENUM_SERVER_URL` (port 3210) and `PLENUM_SERVER_SITE_URL` (the `SITE_URL`). In the iPhone app, "Other server" only needs the first address. The app asks `server:info` for the site address.
 
 MCP from anywhere works the same on a self-hosted backend: the address is `<SITE_URL>/mcp/<secret>`, and the open-source backend runs the cleanup cron and file storage too (local disk or S3). claude.ai connects from Anthropic's servers, so `SITE_URL` must be reachable from the internet over HTTPS for it. Claude Code on your own network only needs to reach it.
