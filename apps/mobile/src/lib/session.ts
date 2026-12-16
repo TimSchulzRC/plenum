@@ -6,6 +6,7 @@ import { ConvexHttpClient } from 'convex/browser'
 import { useSyncExternalStore } from 'react'
 import { api } from '@convex/_generated/api'
 import { AuthClient, AuthError, siteUrlFor, type ServerEndpoints } from '../logic/auth-client'
+import { serverMismatch, type Mismatch, type ServerInfo } from '../logic/server-check'
 import { clearCache, clearLocal } from './storage'
 
 // Version der Server-Funktionen, die diese App versteht (API_VERSION in convex/lib.ts)
@@ -23,7 +24,7 @@ interface StoredSession {
 export type SessionState =
   | { status: 'loading' }
   | { status: 'signed-out'; server?: ServerEndpoints; expired?: boolean }
-  | { status: 'signed-in'; server: ServerEndpoints; email: string; userId: string; mismatch?: 'app' | 'server' }
+  | { status: 'signed-in'; server: ServerEndpoints; email: string; userId: string; mismatch?: Mismatch }
 
 const extra = (Constants.expoConfig?.extra ?? {}) as { serverUrl?: string; serverSiteUrl?: string; push?: boolean }
 
@@ -99,22 +100,38 @@ export async function chooseServer(server: ServerEndpoints | null): Promise<void
 export class VersionMismatch extends Error {
   readonly appTooOld: boolean
 
-  constructor(server: number) {
-    super(`API ${server}, App ${API_VERSION}`)
-    this.appTooOld = server > API_VERSION
+  constructor(info: ServerInfo, mismatch: Mismatch) {
+    super(`API ${info.apiVersion}, App ${API_VERSION}, phone ${info.phone === true}`)
+    this.appTooOld = mismatch === 'app'
   }
+}
+
+function serverInfo(url: string): Promise<ServerInfo> {
+  return new ConvexHttpClient(url, { skipConvexDeploymentUrlCheck: !url.includes('.convex.cloud') }).query(api.server.info, {})
 }
 
 // Vor dem Anmelden: passende Version, und kann der Server Codes senden?
 export async function checkServer(server: ServerEndpoints): Promise<void> {
-  let info: { apiVersion: number; mail?: boolean }
+  let info: ServerInfo
   try {
-    info = await new ConvexHttpClient(server.url, { skipConvexDeploymentUrlCheck: !server.url.includes('.convex.cloud') }).query(api.server.info, {})
+    info = await serverInfo(server.url)
   } catch (e) {
     throw new AuthError('network', (e as Error).message)
   }
-  if (info.apiVersion !== API_VERSION) throw new VersionMismatch(info.apiVersion)
+  const mismatch = serverMismatch(info, API_VERSION)
+  if (mismatch) throw new VersionMismatch(info, mismatch)
   if (info.mail === false) throw new AuthError('mail', 'mail-not-configured')
+}
+
+// Angemeldet: Passt der Server noch? Merkt sich das Ergebnis im Zustand. false, wenn er nicht antwortet.
+export async function recheckServer(): Promise<boolean> {
+  if (state.status !== 'signed-in') return false
+  try {
+    setMismatch(serverMismatch(await serverInfo(state.server.url), API_VERSION))
+    return true
+  } catch {
+    return false
+  }
 }
 
 export async function requestCode(server: ServerEndpoints, email: string): Promise<void> {
@@ -140,7 +157,7 @@ export async function convexToken(): Promise<string | null> {
   return token
 }
 
-export function setMismatch(mismatch: 'app' | 'server' | undefined): void {
+function setMismatch(mismatch: Mismatch | undefined): void {
   if (state.status === 'signed-in' && state.mismatch !== mismatch) set({ ...state, mismatch })
 }
 

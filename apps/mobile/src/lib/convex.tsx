@@ -1,5 +1,5 @@
 // Verbindung zum Plenum-Server (Convex) mit der Sitzung aus session.ts. Nach jeder Anmeldung meldet sich
-// das iPhone mit me:hello als Gerät, wie die Electron-App, und prüft dabei die Version.
+// das iPhone mit me:hello als Gerät, wie die Electron-App, und prüft mit server:info, ob der Server passt.
 import * as Application from 'expo-application'
 import * as Device from 'expo-device'
 import { ConvexProviderWithAuth, ConvexReactClient, useConvexAuth } from 'convex/react'
@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { AppState } from 'react-native'
 import { api } from '@convex/_generated/api'
 import { AuthError } from '../logic/auth-client'
-import { API_VERSION, convexToken, setMismatch, useSession } from './session'
+import { convexToken, recheckServer, useSession } from './session'
 import { installId } from './storage'
 
 // Ein Client je Server-Adresse, außerhalb von React: Baut React den Baum neu auf (nach einem Fehler, beim
@@ -56,15 +56,17 @@ function Hello() {
     const client = current?.client
     if (!isAuthenticated || !client) return
     const hello = () =>
-      client
-        .mutation(api.me.hello, {
-          deviceId: installId(),
-          name: Device.deviceName ?? Device.modelName ?? 'iPhone',
-          platform: 'ios',
-          appVersion: Application.nativeApplicationVersion ?? '0'
-        })
-        .then(({ apiVersion }) => setMismatch(apiVersion === API_VERSION ? undefined : apiVersion > API_VERSION ? 'app' : 'server'))
-        .catch(() => undefined)
+      Promise.all([
+        recheckServer(),
+        client
+          .mutation(api.me.hello, {
+            deviceId: installId(),
+            name: Device.deviceName ?? Device.modelName ?? 'iPhone',
+            platform: 'ios',
+            appVersion: Application.nativeApplicationVersion ?? '0'
+          })
+          .catch(() => undefined)
+      ])
     void hello()
     // Bei jedem Wiederverbinden und wenn die App nach vorn kommt (Gerätename, Version)
     let wasConnected = true

@@ -1,7 +1,8 @@
 // Server und App sprechen verschiedene Versionen: nichts laden, bis eins von beiden aktualisiert ist
-import { View } from 'react-native'
+import { useEffect, useRef } from 'react'
+import { AppState, View } from 'react-native'
 import { t } from '@shared/i18n'
-import { signOut } from '../lib/session'
+import { recheckServer, signOut, useSession } from '../lib/session'
 import { Empty } from './list'
 import { C } from './theme'
 
@@ -18,10 +19,25 @@ export function Mismatch({ appTooOld }: { appTooOld: boolean }) {
   )
 }
 
-// Fängt Fehler beim Zeichnen ab, statt die App zu beenden. Fehlt eine Funktion auf dem Server, ist er älter als
-// die App, auch wenn die API-Version gleich ist (neue Funktionen erhöhen sie nicht).
-export function Failure({ error, retry }: { error: Error; retry: () => Promise<void> }) {
-  if (/Could not find public function/i.test(error.message)) return <Mismatch appTooOld={false} />
+// Fängt Fehler beim Zeichnen ab, statt die App zu beenden. Sie ersetzt den ganzen Rahmen, auch die Prüfung in
+// convex.tsx, und fragt deshalb selbst nach, ob der Server zu alt ist: Production-Server melden eine fehlende
+// Funktion nur als „Server Error“. Passt der Server wieder (aktualisiert, App im Vordergrund), lädt sie neu.
+export function Failure({ retry }: { error: Error; retry: () => Promise<void> }) {
+  const session = useSession()
+  const mismatch = session.status === 'signed-in' ? session.mismatch : undefined
+  const last = useRef(mismatch)
+  useEffect(() => {
+    if (last.current && !mismatch) void retry()
+    last.current = mismatch
+  }, [mismatch, retry])
+  useEffect(() => {
+    void recheckServer()
+    const off = AppState.addEventListener('change', (s) => {
+      if (s === 'active') void recheckServer()
+    })
+    return () => off.remove()
+  }, [])
+  if (mismatch) return <Mismatch appTooOld={mismatch === 'app'} />
   return (
     <View style={{ flex: 1, backgroundColor: C.plain }}>
       <Empty
