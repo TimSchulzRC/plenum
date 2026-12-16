@@ -16,11 +16,11 @@ export default {
   'Der Plenum-Server kann gerade keine Mails senden.': 'The Plenum server can’t send emails right now.',
   'Zu viele Versuche. Warte kurz und versuche es dann erneut.': 'Too many attempts. Wait a moment, then try again.',
   'Diese App ist älter als der Plenum-Server. Bitte aktualisiere sie.': 'This app is older than the Plenum server. Please update it.',
-  'Der Plenum-Server ist älter als diese App. Bitte aktualisiere den Server.': 'The Plenum server is older than this app. Please update the server.',
+  'Dieser Plenum-Server unterstützt die iPhone-App noch nicht. Versuche es später noch einmal.': 'This Plenum server doesn’t support the iPhone app yet. Try again later.',
   'App zu alt': 'App out of date',
-  'Server zu alt': 'Server out of date',
+  'Noch nicht bereit': 'Not ready yet',
   'Der Plenum-Server ist neuer als diese App. Aktualisiere Plenum auf dem iPhone.': 'The Plenum server is newer than this app. Update Plenum on your iPhone.',
-  'Diese App ist neuer als der Plenum-Server. Aktualisiere den Server.': 'This app is newer than the Plenum server. Update the server.',
+  'Diese App braucht eine neuere Version des Plenum-Servers. Sobald er aktualisiert ist, geht es hier von selbst weiter.': 'This app needs a newer version of the Plenum server. Once it’s updated, Plenum picks up here on its own.',
 
   // Zustände und Fehler
   'Kein Gerät erreichbar': 'No device reachable',

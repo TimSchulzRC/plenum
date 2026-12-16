@@ -11,7 +11,7 @@ import { builtInServer, chooseServer, requestCode, useSession, verifyCode, Versi
 import { C, GUTTER } from '../ui/theme'
 
 function message(e: unknown): string {
-  if (e instanceof VersionMismatch) return e.appTooOld ? t('Diese App ist älter als der Plenum-Server. Bitte aktualisiere sie.') : t('Der Plenum-Server ist älter als diese App. Bitte aktualisiere den Server.')
+  if (e instanceof VersionMismatch) return e.appTooOld ? t('Diese App ist älter als der Plenum-Server. Bitte aktualisiere sie.') : t('Dieser Plenum-Server unterstützt die iPhone-App noch nicht. Versuche es später noch einmal.')
   if (e instanceof AuthError) {
     switch (e.kind) {
       case 'invalid-code':
