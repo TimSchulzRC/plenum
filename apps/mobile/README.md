@@ -52,7 +52,8 @@ Danach `ios/Plenum.xcworkspace` in Xcode öffnen und auf dem iPhone ausführen.
 src/app/        Bildschirme (expo-router). (tabs)/ mit je einem Stapel pro Tab, Details in
                 (calendar,chats,mail,activity,search)/ gehören allen Tabs. settings/, compose, jump und
                 sign-in liegen darüber.
-src/ui/         Bausteine: Listen im Stil der iOS-Einstellungen, Wischen, Blasen, Zeilen für Chats und Mails
+src/ui/         Bausteine: Listen im Stil der iOS-Einstellungen, Wischen, Blasen, Zeilen für Chats und Mails,
+                Zeitleiste und Monat des Kalenders
 src/lib/        React-Native-Seite: Anmeldung, Convex, Aufrufe mit SQLite-Zwischenspeicher (use-phone.ts),
                 Push, Erinnerungen, Bilder
 src/direct/     Direkt angemeldete Microsoft-Konten: Anmeldefenster und versteckte WebView (web-auth.tsx),

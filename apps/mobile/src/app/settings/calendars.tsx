@@ -4,8 +4,7 @@ import { StyleSheet, Text, View } from 'react-native'
 import { t } from '@shared/i18n'
 import type { CalendarInfo } from '@shared/types'
 import { accountName, type Account } from '../../logic/accounts'
-import { useCalendarData, useCalendars, useCalendarSelection } from '../../lib/calendar-data'
-import { startOfDay } from '../../logic/format'
+import { reminderRange, useCalendarData, useCalendars, useCalendarSelection } from '../../lib/calendar-data'
 import { LEAD_OPTIONS, resetReminders, useReminderLead } from '../../lib/reminders'
 import { Icon, Row, Screen, Section } from '../../ui/list'
 import { C } from '../../ui/theme'
@@ -25,7 +24,7 @@ function shown(a: Account, list: CalendarInfo[], selection: string[] | undefined
 
 export default function CalendarSettingsScreen() {
   // Der Zeitraum um heute, aus dem auch die Erinnerungen kommen
-  const data = useCalendarData(startOfDay(Date.now()))
+  const data = useCalendarData(reminderRange())
   const [selection, setSelection] = useCalendarSelection()
   const [lead, setLead] = useReminderLead()
   const calendars = useCalendars(data.accounts, (key) => !!data.accounts.find((a) => a.key === key)?.reachable)

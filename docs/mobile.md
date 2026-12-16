@@ -20,6 +20,7 @@ The app uses the same sign-in as Plenum on the Mac (the public client of Teams o
 - Guest tenants and iCloud are not available directly yet. Both still come through a Plenum account.
 - Removing a direct account deletes its loaded data and reminders from the phone. Removing the last one also opens Microsoft's sign-out page in the hidden web view. If more than one account was ever signed in there, Microsoft may want you to pick the account to sign out, and the sign-in cookies stay until they expire.
 - Signing out of the Plenum account keeps the direct accounts, their data and their reminders.
+- Some organizations only let Microsoft Edge with Intune app protection open Microsoft 365 on iOS (a Conditional Access policy). For an account like that, the sign-in window shows "You must use Microsoft Edge" and stops. The app does not get around the policy. Add that account through a Plenum account instead, from a Mac or PC where it is signed in.
 
 ### Through a Plenum account
 
@@ -40,6 +41,16 @@ This means:
 - The app keeps the last result of everything it loaded on the phone. Without a reachable Plenum it shows that state and says so.
 - Each account answers from a device where it is signed in. If the Mac has an iCloud account the server does not, the app gets iCloud from the Mac.
 - Sending a chat message, replying to a mail or answering an invitation runs on that device with its sign-in, the same as on the Mac.
+
+## Calendar
+
+The menu at the top right switches between five views, like Calendar on the iPhone. The app keeps the last choice.
+
+- **List.** Events by day, starting at the chosen day. The week strip and the title follow the day at the top of the list. Tap a day in the strip to start the list there, even if it has no events. "Earlier events" loads four weeks back, scrolling down loads more ahead.
+- **Day, 3 days and week.** A time grid with all-day events on top and a red line for now. Overlapping events share the width. Swipe left or right to page. In the 3-day and week view, tap a day's header to open it in the day view.
+- **Month.** The month as a grid with a dot per calendar for days with events, the chosen day's events below. Swipe left, right, up or down for the next or previous month. Tap the chosen day again to open it in the day view.
+
+"Today" jumps back to today in every view, "Go to date" in the same menu opens a date picker. The app loads events in fixed four-week blocks (`apps/mobile/src/logic/calendar-views.ts`), so paging and switching views reuse what is already on the phone. It always loads the next four weeks too, because the reminders come from them.
 
 ## Notifications
 
