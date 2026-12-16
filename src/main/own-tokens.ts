@@ -7,12 +7,14 @@
 // aus, in dem das Konto Mitglied ist.
 // Gastmandant (guest): nur die Teams-Dienste, im Gastmandanten, über die Sitzung des Hauptkontos (dort liegen
 // die Anmelde-Cookies). Ein Token aus einem anderen Mandanten zählt als Fehler.
-import type { Session } from 'electron'
-import type { Engine } from './engine/engine'
-import { GRAPH_AUDIENCE, otherAccount, OUTLOOK_AUDIENCE, SilentAuth } from './engine/silent-auth'
-import { sessionTransport } from './engine/silent-auth-transport'
+//
+// Ohne Electron, damit die iPhone-App dieselbe Logik nimmt: Den Netzweg der Anmeldung (AuthTransport) und den
+// der Dienste (ApiEngine) reicht das Konto herein. Am Desktop sind das die Sitzung (silent-auth-transport.ts)
+// und die Engine, in der iPhone-App fetch und eine versteckte WebView für /authorize.
+import type { ApiEngine } from './engine/api-engine'
+import type { Logger } from './engine/logger'
+import { GRAPH_AUDIENCE, otherAccount, OUTLOOK_AUDIENCE, SilentAuth, type AuthCrypto, type AuthTransport } from './engine/silent-auth'
 import { SPACES_AUDIENCE, TEAMS_AUDIENCES, TeamsAuthz, type AuthzResult } from './engine/teams-auth'
-import { log } from './log'
 
 export const MAIL_AUDIENCES = [GRAPH_AUDIENCE, OUTLOOK_AUDIENCE]
 // Mandant für ein Konto, dessen Heimatmandant noch nicht bekannt ist
@@ -23,11 +25,18 @@ export const ORGANIZATIONS = 'organizations'
 export type OwnFailure = 'interaction' | 'config' | 'denied' | 'identity'
 
 export interface OwnTokensOptions {
-  // Gastmandant: Sitzung des Hauptkontos für die stille Anmeldung
-  guest?: { session: () => Session }
+  // Netzweg der stillen Anmeldung, je Start neu geholt. Beim Gastmandanten über die Sitzung des Hauptkontos.
+  transport: () => AuthTransport
+  crypto: AuthCrypto
+  log: Logger
+  // Gastmandant: nur die Teams-Dienste, nur Tokens aus seinem Mandanten
+  guest?: boolean
   // Netzfehler zählen nicht, die wiederholt SilentAuth selbst
   onFailure?: (kind: OwnFailure, detail: string) => void
 }
+
+// Was OwnTokens von der Engine braucht: den TokenStore, authz über request und die Startzeit fürs Log
+export type OwnTokensEngine = ApiEngine & { readonly startedAt: number }
 
 export class OwnTokens {
   private auth?: SilentAuth
@@ -36,12 +45,14 @@ export class OwnTokens {
   private first = false
   private firstSkype = false
   private readonly audiences: string[]
+  private readonly engine: OwnTokensEngine
+  private readonly accountId: string
+  private readonly opts: OwnTokensOptions
 
-  constructor(
-    private readonly engine: Engine,
-    private readonly accountId: string,
-    private readonly opts: OwnTokensOptions = {}
-  ) {
+  constructor(engine: OwnTokensEngine, accountId: string, opts: OwnTokensOptions) {
+    this.engine = engine
+    this.accountId = accountId
+    this.opts = opts
     this.audiences = opts.guest ? TEAMS_AUDIENCES : [...TEAMS_AUDIENCES, ...MAIL_AUDIENCES]
   }
 
@@ -58,8 +69,10 @@ export class OwnTokens {
     this.startedAt = this.engine.startedAt || Date.now()
     this.first = false
     this.firstSkype = false
-    const auth = new SilentAuth(sessionTransport(this.opts.guest?.session() ?? this.engine.ses), {
+    const log = this.opts.log
+    const auth = new SilentAuth(this.opts.transport(), {
       tenant: tid,
+      crypto: this.opts.crypto,
       loginHint,
       log: (line) => log.info(`[${this.accountId}] ${line}`),
       onFailure: (f) => {
@@ -73,7 +86,7 @@ export class OwnTokens {
         this.engine.tokens.addOwn(t)
         if (!this.first) {
           this.first = true
-          log.info(`[${this.accountId}] Erster eigener Token nach ${this.elapsed()} s`)
+          this.opts.log.info(`[${this.accountId}] Erster eigener Token nach ${this.elapsed()} s`)
         }
         if (norm(t.aud) === SPACES_AUDIENCE) this.authz?.start()
       }
@@ -123,9 +136,9 @@ export class OwnTokens {
     this.authz?.start()
   }
 
-  // Anmeldung im Anmeldefenster: in der Sitzung, deren Cookies die stille Anmeldung nimmt (beim Gastmandanten
-  // die des Hauptkontos), im Mandanten des Kontos. undefined: noch nicht gestartet.
-  signIn(): { session: Session; url: string; redirectUri: string; complete: (location: string) => Promise<boolean> } | undefined {
+  // Anmeldung im Anmeldefenster im Mandanten des Kontos. Das Fenster muss die Sitzung nehmen, deren Cookies die
+  // stille Anmeldung nimmt (beim Gastmandanten die des Hauptkontos). undefined: noch nicht gestartet.
+  signIn(): { url: string; redirectUri: string; complete: (location: string) => Promise<boolean> } | undefined {
     const auth = this.auth
     if (!auth) return undefined
     // Die Audience, an der es hing (andere holt danach der Refresh-Token). Nur dasselbe Konto: Wählt man im
@@ -133,7 +146,6 @@ export class OwnTokens {
     const req = auth.interactive(auth.blockedAudience ?? SPACES_AUDIENCE, (t) => (otherAccount(t, this.engine.tokens.identity()) ? 'anderes Konto gewählt' : undefined))
     return {
       ...req,
-      session: this.opts.guest?.session() ?? this.engine.ses,
       complete: async (location) => {
         const ok = await req.complete(location)
         if (ok && this.auth === auth) void this.authz?.fetch()
@@ -153,7 +165,7 @@ export class OwnTokens {
     if (this.firstSkype) return
     this.firstSkype = true
     const families = Object.keys(r.bases)
-    log.info(`[${this.accountId}] Skype-Token und Dienstadressen nach ${this.elapsed()} s: ${families.length} Adressen (${families.join(', ') || 'keine'}), gültig ${Math.round((r.exp - Date.now()) / 60_000)} min`)
+    this.opts.log.info(`[${this.accountId}] Skype-Token und Dienstadressen nach ${this.elapsed()} s: ${families.length} Adressen (${families.join(', ') || 'keine'}), gültig ${Math.round((r.exp - Date.now()) / 60_000)} min`)
   }
 
   private elapsed(): string {

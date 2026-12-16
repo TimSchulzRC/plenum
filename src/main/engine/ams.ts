@@ -2,6 +2,7 @@
 // Web-App tut: Objekt anlegen, Bytes hochladen, im HTML auf die Ansicht "imgo" verweisen.
 // Ohne Electron-Abhängigkeit, damit die Tests die Datei direkt laden können.
 import { t } from '@shared/i18n'
+import { base64ToBytes } from '@shared/base64'
 import { ExpectedError } from '@shared/analytics'
 
 export const AMS_BASE = 'https://as-prod.asyncgw.teams.microsoft.com'
@@ -73,7 +74,7 @@ export async function replaceInlineImages(
   for (const m of found) {
     const mime = m[1].toLowerCase()
     if (!MIME_EXT[mime]) throw new Error(t('Bildformat {type} wird nicht unterstützt', { type: mime }))
-    const data = Buffer.from(m[2].replace(/\s+/g, ''), 'base64')
+    const data = base64ToBytes(m[2].replace(/\s+/g, ''))
     if (data.length === 0) throw new Error(t('Das Bild ist leer'))
     if (data.length > MAX_IMAGE_BYTES) throw new ExpectedError(t('Das Bild ist größer als 25 MB'))
     const id = await upload(data, mime)

@@ -6,6 +6,7 @@
 import { MAIL_REACTIONS, type MailAddress, type MailAttachment, type MailDraftBody, type MailDraftSave, type MailFile, type MailFolder, type MailFolderKind, type MailMessage, type MailReactionGroup, type MailReactions, type MailReactionType, type MailReply, type MailSummary } from '@shared/types'
 import type { WriteTexts } from './events'
 import { compareText, msg, t } from '@shared/i18n'
+import { base64ToBytes, utf8Decode } from '@shared/base64'
 
 export type MailApi = 'graph' | 'outlook'
 
@@ -456,7 +457,7 @@ type Reactor = { type: MailReactionType; address: string; name?: string; at?: nu
 export function parseReactionsBlob(base64: string): Reactor[] | undefined {
   let data: any
   try {
-    data = JSON.parse(Buffer.from(base64, 'base64').toString('utf8'))
+    data = JSON.parse(utf8Decode(base64ToBytes(base64)))
   } catch {
     return undefined
   }
@@ -478,7 +479,8 @@ export function parseReactionsBlob(base64: string): Reactor[] | undefined {
 // Kommas enthalten („Muster, Anna“), Adressen nicht: Der Name steht zwischen dem ersten und dem letzten
 // Komma. Ein unvollständiger Eintrag macht das Ganze unlesbar, dann gilt der Blob.
 export function parseReactionsSummary(base64: string): Reactor[] | undefined {
-  const b = Buffer.from(base64, 'base64')
+  const b = base64ToBytes(base64)
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength)
   if (b.length < 2 || b[0] !== 0x76) return undefined
   let i = 2
   while (i < b.length && b[i] !== 0) i += b[i] === 0x3d ? 3 : 1
@@ -486,11 +488,11 @@ export function parseReactionsSummary(base64: string): Reactor[] | undefined {
   const out: Reactor[] = []
   while (i < b.length) {
     if (i + 5 > b.length) return undefined
-    const minutes = b.readInt32LE(i + 1)
+    const minutes = view.getInt32(i + 1, true)
     i += 5
     const end = b.indexOf(0, i)
     if (end < 0) return undefined
-    const text = b.subarray(i, end).toString('utf8')
+    const text = utf8Decode(b.subarray(i, end))
     i = end + 1
     const body = text.slice(0, text.lastIndexOf(','))
     const first = body.indexOf(',')

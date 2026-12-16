@@ -1,9 +1,10 @@
 // Konten und Geräte für alle Bildschirme. Die Konten kommen aus dem Abgleich und stehen damit auch da, wenn
-// gerade kein Gerät antwortet.
-import { useQuery } from 'convex/react'
+// gerade kein Gerät antwortet, dazu die direkt auf diesem iPhone angemeldeten.
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '@convex/_generated/api'
+import { useDirectAccounts } from '../direct/store'
 import { buildAccounts, reachableDevices, type Account, type Device } from '../logic/accounts'
+import { usePlenumQuery } from './convex'
 import { getLocal, setLocal, useLocal } from './storage'
 import { usePhone } from './use-phone'
 
@@ -20,7 +21,7 @@ export function useNow(every = 30_000): number {
 }
 
 export function useDevices(): { devices: Device[] | undefined; reachable: Device[]; now: number } {
-  const devices = useQuery(api.phone.devices) ?? undefined
+  const devices = usePlenumQuery(api.phone.devices, {}) ?? undefined
   const now = useNow()
   return { devices: devices ?? undefined, reachable: reachableDevices(devices, now), now }
 }
@@ -35,18 +36,19 @@ export interface Accounts {
 }
 
 export function useAccounts(): Accounts {
-  const state = useQuery(api.sync.state)
+  const state = usePlenumQuery(api.sync.state, {})
   const { devices, reachable, now } = useDevices()
   const reported = usePhone('accounts', reachable.length ? NO_ARGS : null)
+  const direct = useDirectAccounts()
   // Liste auch ohne Verbindung: der letzte Stand vom Server
   const synced = state?.accounts ?? getLocal<NonNullable<typeof state>['accounts'] | undefined>('syncedAccounts', undefined)
   useEffect(() => {
     if (state?.accounts) setLocal('syncedAccounts', state.accounts)
   }, [state?.accounts])
-  const accounts = useMemo(() => buildAccounts(synced, devices, reported.data ?? undefined, now), [synced, devices, reported.data, now])
+  const accounts = useMemo(() => buildAccounts(synced, devices, reported.data ?? undefined, now, direct), [synced, devices, reported.data, now, direct])
   return {
     accounts,
-    loading: state === undefined && !synced,
+    loading: state === undefined && !synced && !direct.length,
     reachable,
     devices,
     byKey: (key) => accounts.find((a) => a.key === key)

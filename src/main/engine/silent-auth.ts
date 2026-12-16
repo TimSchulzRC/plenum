@@ -1,12 +1,13 @@
 // Eigene Tokens für die schon angemeldete Sitzung eines Kontos: stille Anmeldung bei Entra ID
 // (Authorization Code mit PKCE, prompt=none) mit den Anmelde-Cookies der Konto-Partition, so wie es die
 // Teams-Web-App intern macht. Danach erneuert der Refresh-Token weitere Audiences ohne neue Anmeldung.
-// Ohne Electron-Abhängigkeit, den Netzweg liefert ein AuthTransport (silent-auth-transport.ts).
+// Ohne Electron- und Node-Abhängigkeit: den Netzweg liefert ein AuthTransport (silent-auth-transport.ts),
+// Zufall und SHA-256 für PKCE ein AuthCrypto (auth-crypto.ts am Desktop).
 //
 // Tokens, Codes und Refresh-Tokens bleiben im Speicher, kein Wert geht ins Log. Verlangt Microsoft
 // eine Eingabe (Anmeldung, MFA, Richtlinien), wird nichts umgangen: Das Konto zeigt dann „Anmeldung nötig“,
 // die Anmeldung läuft im Anmeldefenster (sign-in.ts), danach geht es mit retry() still weiter.
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { bytesToBase64Url, utf8Encode } from '@shared/base64'
 import { decodeJwt } from './tokens'
 
 // Client der Teams-Web-App und Redirect-URIs für die stille Anmeldung, in dieser Reihenfolge versucht.
@@ -39,8 +40,17 @@ export interface AuthTransport {
   token(url: string, body: string, origin: string): Promise<{ status: number; json: Record<string, unknown> }>
 }
 
+// Zufall und Hash für PKCE, state und nonce. Am Desktop node:crypto, in der iPhone-App expo-crypto und sha256
+// aus src/shared/sha256.ts (synchron, Hermes hat kein crypto.subtle).
+export interface AuthCrypto {
+  randomBytes(n: number): Uint8Array
+  sha256(data: Uint8Array): Uint8Array
+  randomUUID(): string
+}
+
 export interface SilentAuthOptions {
   tenant: string
+  crypto: AuthCrypto
   loginHint?: () => string | undefined
   clientId?: string
   // Kandidaten für die Redirect-URI, die erste passende bleibt
@@ -87,9 +97,9 @@ export function classifyAuthError(error: string | undefined, aadsts: string | un
   return error ? 'interaction' : 'transient'
 }
 
-export function pkcePair(): { verifier: string; challenge: string } {
-  const verifier = randomBytes(32).toString('base64url')
-  return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') }
+export function pkcePair(crypto: AuthCrypto): { verifier: string; challenge: string } {
+  const verifier = bytesToBase64Url(crypto.randomBytes(32))
+  return { verifier, challenge: bytesToBase64Url(crypto.sha256(utf8Encode(verifier))) }
 }
 
 export function scopeFor(audience: string): string {
@@ -190,7 +200,7 @@ export class SilentAuth {
   // Redirect-URI, mit der es geklappt hat
   private redirectUri?: string
   private readonly now: () => number
-  private readonly timers = new Map<string, NodeJS.Timeout>()
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   private stopped = false
   // Zählt clear(): Ein Austausch, der davor begann, speichert danach nichts mehr
   private cleared = 0
@@ -300,9 +310,9 @@ export class SilentAuth {
   interactive(audience: string, check?: (t: OwnToken) => string | undefined): { url: string; redirectUri: string; complete: (location: string) => Promise<boolean> } {
     const aud = norm(audience)
     const redirectUri = this.redirectUri ?? this.opts.redirectUris?.()[0] ?? TEAMS_WEB_REDIRECT_URIS[0]
-    const { verifier, challenge } = pkcePair()
-    const state = randomUUID()
-    const url = authorizeUrl({ tenant: this.opts.tenant, clientId: this.clientId, redirectUri, audience: aud, challenge, state, nonce: randomUUID(), loginHint: this.opts.loginHint?.(), interactive: true })
+    const { verifier, challenge } = pkcePair(this.opts.crypto)
+    const state = this.opts.crypto.randomUUID()
+    const url = authorizeUrl({ tenant: this.opts.tenant, clientId: this.clientId, redirectUri, audience: aud, challenge, state, nonce: this.opts.crypto.randomUUID(), loginHint: this.opts.loginHint?.(), interactive: true })
     const complete = async (location: string): Promise<boolean> => {
       const r = parseAuthRedirect(location, redirectUri, state)
       if (!r || 'error' in r) {
@@ -418,9 +428,9 @@ export class SilentAuth {
   }
 
   private async authorizeWith(aud: string, redirectUri: string): Promise<OwnToken> {
-    const { verifier, challenge } = pkcePair()
-    const state = randomUUID()
-    const url = authorizeUrl({ tenant: this.opts.tenant, clientId: this.clientId, redirectUri, audience: aud, challenge, state, nonce: randomUUID(), loginHint: this.opts.loginHint?.() })
+    const { verifier, challenge } = pkcePair(this.opts.crypto)
+    const state = this.opts.crypto.randomUUID()
+    const url = authorizeUrl({ tenant: this.opts.tenant, clientId: this.clientId, redirectUri, audience: aud, challenge, state, nonce: this.opts.crypto.randomUUID(), loginHint: this.opts.loginHint?.() })
     const res = await this.transport.authorize(url, redirectUri)
     if ('failed' in res) throw new AuthFailure({ kind: 'transient', reason: res.failed })
     // Eine Seite statt der Weiterleitung will etwas vom Menschen (Kontoauswahl, MFA, Richtlinie)

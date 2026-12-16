@@ -1,6 +1,6 @@
 # Plenum für das iPhone
 
-Kalender, Chats, Mail, Aktivität und Suche aus Plenum auf dem iPhone. Die App spricht nie selbst mit Microsoft oder Apple. Sie stellt Aufrufe an den Plenum-Server, und ein Mac, PC oder Server mit Plenum beantwortet sie (`src/shared/phone/api.ts`, `convex/phone.ts`). Läuft gerade keins dieser Geräte, zeigt die App den zuletzt geladenen Stand.
+Kalender, Chats, Mail, Aktivität und Suche aus Plenum auf dem iPhone. Ein Microsoft-Konto meldet die App direkt an und lädt dann selbst, mit demselben Code wie die App auf dem Mac (`src/direct`, `src/main/teams-account.ts`). Alle anderen Konten beantwortet ein Mac, PC oder Server mit Plenum über den Plenum-Server (`src/shared/phone/api.ts`, `convex/phone.ts`). Läuft gerade keins dieser Geräte, zeigt die App den zuletzt geladenen Stand. Mehr dazu in [docs/mobile.md](../../docs/mobile.md).
 
 Expo SDK 58 mit React Native 0.88, iOS 26 oder neuer. Die Oberfläche nutzt native Bausteine: Tabs und Kopfzeilen von UIKit mit Liquid Glass, Menüs und Vorschauen von iOS, SwiftUI für Datumsauswahl, Segmente und leere Zustände.
 
@@ -55,9 +55,11 @@ src/app/        Bildschirme (expo-router). (tabs)/ mit je einem Stapel pro Tab, 
 src/ui/         Bausteine: Listen im Stil der iOS-Einstellungen, Wischen, Blasen, Zeilen für Chats und Mails
 src/lib/        React-Native-Seite: Anmeldung, Convex, Aufrufe mit SQLite-Zwischenspeicher (use-phone.ts),
                 Push, Erinnerungen, Bilder
+src/direct/     Direkt angemeldete Microsoft-Konten: Anmeldefenster und versteckte WebView (web-auth.tsx),
+                Netzweg über fetch (engine.ts), Konten im Schlüsselbund (store.ts)
 src/logic/      Reine Funktionen ohne React Native, getestet in test/mobile-*.test.ts im Wurzelordner
 ```
 
-Die App liest `src/shared` (Typen, Übersetzungen, Aufruf-Schnittstelle) und die Convex-Typen aus `convex/_generated` direkt, Metro löst `@shared/*` und `@convex/*` auf (`metro.config.cjs`). Englische Texte stehen in `src/shared/i18n/en/mobile.ts`.
+Die App liest `src/shared` (Typen, Übersetzungen, Aufruf-Schnittstelle) und die Convex-Typen aus `convex/_generated` direkt, Metro löst `@shared/*`, `@main/*` und `@convex/*` auf (`metro.config.cjs`). Aus `src/main` darf die App nur den portablen Kern laden, ohne Electron, Node oder `Buffer` (geprüft in `test/portable-core.test.ts`). Englische Texte stehen in `src/shared/i18n/en/mobile.ts`.
 
 Prüfen: `pnpm typecheck` hier, `pnpm test` im Wurzelordner, `pnpm bundle` baut das JavaScript wie die CI (`.github/workflows/mobile.yml`).

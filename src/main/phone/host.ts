@@ -4,15 +4,10 @@
 //
 // Ohne Electron-Abhängigkeiten zur Laufzeit: Die Konten kommen von index.ts herein.
 import { localAccounts } from '@shared/sync/accounts'
-import type { MailSignatures, OutlookSignature } from '@shared/types'
-import type { PhoneBlob } from '@shared/phone/api'
-import { isAmsView } from '../engine/hosts'
+import type { MailSignatures } from '@shared/types'
 import type { AccountService } from '../account'
 import type { ICloudAccount } from '../icloud/account'
-import type { PhoneDeps, PhoneLocalAccount } from './api'
-
-// Größere Bilder schickt das Gerät nicht über den Server (höchstens 15 MB Ergebnis, Base64 macht ein Drittel mehr)
-const MAX_IMAGE_BYTES = 8 * 1024 * 1024
+import { defaultSignature, teamsImage, teamsPhoto, type PhoneDeps, type PhoneLocalAccount } from './api'
 
 export interface PhoneHostDeps {
   microsoft(): Map<string, AccountService>
@@ -44,20 +39,6 @@ export function readyAccountKeys(h: Pick<PhoneHostDeps, 'microsoft' | 'icloud'>)
     .sort()
 }
 
-async function image(acct: AccountService, family: 'mt' | 'ams', url: string): Promise<PhoneBlob | null> {
-  const res = await acct.engine.request(family, url, { headers: { accept: 'image/avif,image/webp,image/png,image/*,*/*' } })
-  if (res.status === 404) return null
-  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status })
-  const type = res.headers.get('content-type') ?? 'image/png'
-  // Profilbilder ohne Bild liefern manchmal eine Fehlerseite statt 404
-  if (!/^image\//i.test(type)) return null
-  const len = Number(res.headers.get('content-length') ?? 0)
-  if (len > MAX_IMAGE_BYTES) return null
-  const data = Buffer.from(await res.arrayBuffer())
-  if (data.byteLength > MAX_IMAGE_BYTES) return null
-  return { type, base64: data.toString('base64') }
-}
-
 export function phoneHost(h: PhoneHostDeps): PhoneDeps {
   const ms = (id: string) => h.microsoft().get(id)
   return {
@@ -66,14 +47,11 @@ export function phoneHost(h: PhoneHostDeps): PhoneDeps {
     icloud: (id) => h.icloud().get(id),
     photo: async (id, mri) => {
       const acct = ms(id)
-      if (!acct?.engine.tokens.has('mt')) return null
-      return image(acct, 'mt', acct.api.profilePictureUrl(mri, '', 'HR96x96'))
+      return acct ? teamsPhoto(acct, mri) : null
     },
     amsImage: async (id, url) => {
       const acct = ms(id)
-      // Noch einmal hier, wo die Tokens rausgehen: nur an die Bilder-Dienste von Teams
-      if (!acct || !isAmsView(url)) return null
-      return image(acct, 'ams', url)
+      return acct ? teamsImage(acct, url) : null
     },
     signature: async (id, reply) => {
       let sigs = h.signatures(id)
@@ -86,8 +64,7 @@ export function phoneHost(h: PhoneHostDeps): PhoneDeps {
           return undefined
         }
       }
-      const name = reply ? sigs?.replyDefault : sigs?.newDefault
-      return name ? sigs?.list.find((s: OutlookSignature) => s.name === name) : undefined
+      return defaultSignature(sigs, reply)
     },
     log: h.log
   }

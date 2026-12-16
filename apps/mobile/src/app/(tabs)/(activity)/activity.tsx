@@ -38,7 +38,7 @@ export default function ActivityScreen() {
   useEffect(() => {
     if (params.view === 'calls' || params.view === 'activity') setView(params.view)
   }, [params.view])
-  const { accounts, reachable } = useAccounts()
+  const { accounts } = useAccounts()
   const teams = useMemo(() => accounts.filter((a) => a.chats), [accounts])
   const keys = teams.map((a) => a.key).join()
   const list = useMemo(() => teams.map((a) => ({ account: a.key, args: { account: a.key } })), [keys])
@@ -70,7 +70,7 @@ export default function ActivityScreen() {
         accounts={teams}
         at={known.length ? Math.min(...known) : undefined}
         errors={current.items.filter((i) => i.error).map((i) => ({ account: i.account, error: i.error }))}
-        reachable={reachable.length > 0 || !teams.length}
+        reachable={teams.some((a) => a.reachable) || !teams.length}
       />
     </View>
   )

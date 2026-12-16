@@ -2,12 +2,14 @@
 // aus. Dieselben Methoden wie die Oberfläche (createHandlers in index.ts), nur mit Kontoschlüsseln statt
 // lokaler IDs und mit geprüften Argumenten: Die kommen über den Plenum-Server, nicht aus der eigenen Oberfläche.
 //
-// Ohne Electron-Abhängigkeiten, damit `pnpm test` die Klasse direkt prüft. Die Konten reicht host.ts herein.
+// Ohne Electron- und Node-Abhängigkeiten, damit `pnpm test` die Klasse direkt prüft und die iPhone-App sie mit
+// eigenen Konten (TeamsAccountCore) nehmen kann. Am Desktop reicht host.ts die Konten herein.
 import { t } from '@shared/i18n'
-import type { EventReply, EventResponse, MailFile, MailMessage, MailReplyKind, OutlookSignature } from '@shared/types'
+import { bytesToBase64 } from '@shared/base64'
+import type { EventReply, EventResponse, MailFile, MailMessage, MailReplyKind, MailSignatures, OutlookSignature } from '@shared/types'
 import { isPhoneMethod, type PhoneAccount, type PhoneBlob, type PhoneErrorCode, type PhoneMailDraft, type PhoneMethod, type PhoneResult } from '@shared/phone/api'
 import { isAmsView } from '../engine/hosts'
-import type { AccountService } from '../account'
+import type { TeamsAccountCore } from '../teams-account'
 import type { ICloudAccount } from '../icloud/account'
 
 // Konto dieses Geräts mit dem Schlüssel, unter dem es auf allen Geräten heißt (localAccounts in
@@ -21,7 +23,7 @@ export interface PhoneLocalAccount {
 }
 
 export type PhoneMicrosoft = Pick<
-  AccountService,
+  TeamsAccountCore,
   | 'info'
   | 'snapshot'
   | 'getMessages'
@@ -173,6 +175,46 @@ export function signatureForSend(sig: OutlookSignature): { html: string; files: 
   return { html, files }
 }
 
+// ---------- Bilder und Signatur mit den Tokens eines Kontos (PhoneDeps) ----------
+
+// Größere Bilder schickt das Gerät nicht über den Server (höchstens 15 MB Ergebnis, Base64 macht ein Drittel mehr)
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024
+
+type ImageAccount = Pick<TeamsAccountCore, 'engine' | 'api'>
+
+async function image(acct: ImageAccount, family: 'mt' | 'ams', url: string): Promise<PhoneBlob | null> {
+  const res = await acct.engine.request(family, url, { headers: { accept: 'image/avif,image/webp,image/png,image/*,*/*' } })
+  if (res.status === 404) return null
+  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status })
+  const type = res.headers.get('content-type') ?? 'image/png'
+  // Profilbilder ohne Bild liefern manchmal eine Fehlerseite statt 404
+  if (!/^image\//i.test(type)) return null
+  const len = Number(res.headers.get('content-length') ?? 0)
+  if (len > MAX_IMAGE_BYTES) return null
+  const data = new Uint8Array(await res.arrayBuffer())
+  if (data.byteLength > MAX_IMAGE_BYTES) return null
+  return { type, base64: bytesToBase64(data) }
+}
+
+// Profilbild einer Person (PhoneDeps.photo)
+export async function teamsPhoto(acct: ImageAccount, mri: string): Promise<PhoneBlob | null> {
+  if (!acct.engine.tokens.has('mt')) return null
+  return image(acct, 'mt', acct.api.profilePictureUrl(mri, '', 'HR96x96'))
+}
+
+// Bild aus einer Teams-Nachricht (PhoneDeps.amsImage). Noch einmal hier, wo die Tokens rausgehen: nur an die
+// Bilder-Dienste von Teams.
+export async function teamsImage(acct: ImageAccount, url: string): Promise<PhoneBlob | null> {
+  if (!isAmsView(url)) return null
+  return image(acct, 'ams', url)
+}
+
+// Standard-Signatur aus Outlook für neue Mails bzw. Antworten (PhoneDeps.signature)
+export function defaultSignature(sigs: MailSignatures | undefined, reply: boolean): OutlookSignature | undefined {
+  const name = reply ? sigs?.replyDefault : sigs?.newDefault
+  return name ? sigs?.list.find((s: OutlookSignature) => s.name === name) : undefined
+}
+
 // ---------- Aufrufe ----------
 
 interface Target {
@@ -283,7 +325,7 @@ export class PhoneApi {
       const index = await box.getMailImageIndex(id)
       for (const cid of new Set(Object.values(index))) {
         const e = await box.mailImage(id, cid)
-        if (e && /^image\//i.test(e.type)) out[cid] = `data:${e.type};base64,${Buffer.from(e.data).toString('base64')}`
+        if (e && /^image\//i.test(e.type)) out[cid] = `data:${e.type};base64,${bytesToBase64(e.data)}`
       }
     } catch (e) {
       this.deps.log.warn('[phone] eingebettete Bilder nicht geladen', (e as Error).name)

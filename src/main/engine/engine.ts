@@ -2,13 +2,11 @@ import { net, session, type Session } from 'electron'
 import { EventEmitter } from 'node:events'
 import { TokenStore, type Family } from './tokens'
 import { mayReceiveTokens } from './hosts'
+import { ownRequest, type AccountEngine, type RequestOptions } from './api-engine'
 import type { AccountStatus } from '@shared/types'
 
 // Netz und Tokens eines Kontos: die Partition (Anmelde-Cookies, Netzwerk-Stack) und die selbst geholten
 // Werte. Eine Teams-Web-App lädt Plenum nicht, angemeldet wird im Anmeldefenster (sign-in.ts).
-
-// Origin, mit dem eigene Aufrufe an die Teams-Dienste gehen
-export const TEAMS_ORIGIN = 'https://teams.microsoft.com'
 
 // Markiert Aufrufe aus request(), der Header selbst geht nicht ins Netz.
 const OWN_REQUEST_HEADER = 'x-plenum-own-request'
@@ -24,7 +22,7 @@ export interface EngineEvents {
   ready: []
 }
 
-export class Engine extends EventEmitter<EngineEvents> {
+export class Engine extends EventEmitter<EngineEvents> implements AccountEngine {
   readonly ses: Session
   readonly tokens = new TokenStore()
   status: AccountStatus = 'starting'
@@ -106,34 +104,11 @@ export class Engine extends EventEmitter<EngineEvents> {
     this.emit('status', s, detail)
   }
 
-  // HTTP-Aufruf mit den eigenen Auth-Headern über den Netzwerk-Stack dieser Partition.
-  // bare: nur die übergebenen Header, ohne Origin und ohne Cookies. Für Dienste,
-  // die den Origin von Teams ablehnen (Outlook-Einstellungen), timeout in ms.
-  async request(
-    family: Family,
-    url: string,
-    init: { method?: string; body?: unknown; headers?: Record<string, string>; raw?: boolean; omitCookies?: boolean; bare?: boolean; timeout?: number } = {}
-  ): Promise<Response> {
-    const headers: Record<string, string> = { ...(init.bare ? {} : this.tokens.headersFor(family)), ...(init.headers ?? {}) }
-    let body: string | Uint8Array | undefined
-    if (init.body instanceof Uint8Array) {
-      body = init.body
-      if (!headers['content-type']) headers['content-type'] = 'application/octet-stream'
-    } else if (init.body !== undefined) {
-      body = typeof init.body === 'string' && init.raw ? init.body : JSON.stringify(init.body)
-      if (!headers['content-type']) headers['content-type'] = 'application/json'
-    }
-    if (!headers['accept']) headers['accept'] = 'application/json'
-    if (!init.bare) {
-      headers['origin'] = TEAMS_ORIGIN
-      headers['referer'] = TEAMS_ORIGIN + '/'
-    }
-    headers[OWN_REQUEST_HEADER] = '1'
-    // Graph und Outlook antworten mit Access-Control-Allow-Origin: *. Mit Cookies lehnt Chromium das
-    // ab (net::ERR_FAILED), und sie brauchen nur den Bearer-Token.
-    const credentials = init.bare || family === 'graph' || family === 'outlook' || init.omitCookies ? 'omit' : 'include'
-    const signal = init.timeout ? AbortSignal.timeout(init.timeout) : undefined
-    return this.ses.fetch(url, { method: init.method ?? 'GET', headers, body, credentials, signal } as RequestInit)
+  // HTTP-Aufruf mit den eigenen Auth-Headern (ownRequest) über den Netzwerk-Stack dieser Partition
+  async request(family: Family, url: string, init: RequestOptions = {}): Promise<Response> {
+    const req = ownRequest(this.tokens, family, init)
+    req.headers[OWN_REQUEST_HEADER] = '1'
+    return this.ses.fetch(url, req as RequestInit)
   }
 
   // Ziel einer Weiterleitung, ohne ihr zu folgen: Graph nennt so vorsignierte Adressen (etwa für in PDF

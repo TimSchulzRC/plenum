@@ -1,12 +1,14 @@
-// Rahmen der App: abgemeldet nur die Anmeldung, angemeldet die Tabs mit den Blättern darüber
-// (Einstellungen, neue Mail, Datum wählen).
+// Rahmen der App: ohne Plenum-Konto und ohne direkt angemeldetes Microsoft-Konto nur die Anmeldung, sonst die
+// Tabs mit den Blättern darüber (Einstellungen, neue Mail, Datum wählen).
 import '../lib/i18n'
 import { DarkTheme, DefaultTheme, type ErrorBoundaryProps, SplashScreen, Stack, ThemeProvider } from 'expo-router'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useColorScheme } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { t } from '@shared/i18n'
+import { loadDirect, useDirectAccounts } from '../direct/store'
+import { AuthWebViews } from '../direct/web-auth'
 import { PlenumConvexProvider } from '../lib/convex'
 import { usePushRouting } from '../lib/push'
 import { loadSession, useSession } from '../lib/session'
@@ -15,8 +17,8 @@ import { ACCENT_HEX } from '../ui/theme'
 
 void SplashScreen.preventAutoHideAsync()
 
-function PushRouting({ signedIn }: { signedIn: boolean }) {
-  usePushRouting(signedIn)
+function PushRouting({ open, plenum }: { open: boolean; plenum: boolean }) {
+  usePushRouting(open, plenum)
   return null
 }
 
@@ -26,12 +28,18 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
 export default function RootLayout() {
   const session = useSession()
+  const direct = useDirectAccounts()
   const dark = useColorScheme() === 'dark'
+  const [loaded, setLoaded] = useState(false)
   useEffect(() => {
-    void loadSession().finally(() => SplashScreen.hide())
+    void Promise.allSettled([loadSession(), loadDirect()]).then(() => {
+      setLoaded(true)
+      void SplashScreen.hide()
+    })
   }, [])
-  if (session.status === 'loading') return null
-  const signedIn = session.status === 'signed-in'
+  if (!loaded || session.status === 'loading') return null
+  const plenum = session.status === 'signed-in'
+  const signedIn = plenum || direct.length > 0
   const base = dark ? DarkTheme : DefaultTheme
   const theme = { ...base, colors: { ...base.colors, primary: dark ? ACCENT_HEX.dark : ACCENT_HEX.light } }
   return (
@@ -39,8 +47,10 @@ export default function RootLayout() {
       <KeyboardProvider>
         <PlenumConvexProvider>
           <ThemeProvider value={theme}>
-            <PushRouting signedIn={signedIn} />
-            {signedIn && session.mismatch ? (
+            <PushRouting open={signedIn} plenum={plenum} />
+            <AuthWebViews />
+            {/* Mit direkten Konten geht die App auch, wenn der Plenum-Server nicht passt */}
+            {plenum && session.mismatch && !direct.length ? (
               <Mismatch appTooOld={session.mismatch === 'app'} />
             ) : (
               <Stack screenOptions={{ headerShown: false }}>
@@ -63,6 +73,8 @@ export default function RootLayout() {
                 <Stack.Protected guard={!signedIn}>
                   <Stack.Screen name="sign-in" />
                 </Stack.Protected>
+                {/* Beim ersten Start und aus den Einstellungen */}
+                <Stack.Screen name="microsoft-sign-in" options={{ presentation: 'modal', headerShown: true, title: t('Bei Microsoft anmelden') }} />
               </Stack>
             )}
           </ThemeProvider>

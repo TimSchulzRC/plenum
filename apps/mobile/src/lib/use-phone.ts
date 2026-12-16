@@ -5,7 +5,8 @@ import { useIsFocused } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
 import type { PhoneArgs, PhoneMethod, PhoneResult } from '@shared/phone/api'
-import { cacheKey, FRESH_MS } from '../logic/cache-keys'
+import { cacheAccount, cacheKey, FRESH_MS } from '../logic/cache-keys'
+import { isDirect, onDirectRemoved } from '../direct/store'
 import { errorCode } from '../logic/phone-call'
 import { phone } from './phone'
 import { onSignOut } from './session'
@@ -149,15 +150,23 @@ export function reloadMatching<M extends PhoneMethod>(method: M, pred: (args: Ph
   }
 }
 
-onSignOut(() => forgetAll())
+// Abmelden vom Plenum-Konto: Die Daten der direkt angemeldeten Konten bleiben
+onSignOut(() => forget((account) => !isDirect(account)))
+onDirectRemoved((key) => forget((account) => account === key))
 
-export function forgetAll(): void {
+// Vergisst die geladenen Daten der Konten, auf die drop passt (undefined: Einträge ohne Konto)
+export function forget(drop: (account: string | undefined) => boolean): void {
   generation++
-  entries.clear()
+  const hit = (key: string) => drop(cacheAccount(key))
+  for (const key of [...entries.keys()]) if (hit(key)) entries.delete(key)
   // Vor dem Benachrichtigen: Offene Bildschirme lesen sonst sofort wieder den alten Stand aus SQLite
-  clearCache()
+  clearCache(hit)
   for (const set of listeners.values()) for (const l of set) l()
   for (const l of allListeners) l()
+}
+
+export function forgetAll(): void {
+  forget(() => true)
 }
 
 function useActive(): boolean {

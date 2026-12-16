@@ -16,6 +16,7 @@ import {
   type AuthTransport
 } from '../src/main/engine/silent-auth.ts'
 import { isLoginHost } from '../src/main/engine/hosts.ts'
+import { nodeAuthCrypto } from '../src/main/auth-crypto.ts'
 
 // Erfundene Tokens: nur der mittlere Teil zählt
 const jwt = (claims: Record<string, unknown>) => `x.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.y`
@@ -71,7 +72,7 @@ test('Stille Anmeldung: Code mit PKCE gegen Token, danach aus dem Speicher', asy
   let now = T0
   const tr = fakeTransport({ now: () => now })
   const seen: string[] = []
-  const auth = new SilentAuth(tr, { tenant: HOME, loginHint: () => 'person@example.org', now: () => now, onToken: (t) => seen.push(t.aud) })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, loginHint: () => 'person@example.org', now: () => now, onToken: (t) => seen.push(t.aud) })
   const t = await auth.get(GRAPH_AUDIENCE)
   assert.equal(t?.aud, GRAPH_AUDIENCE)
   assert.equal(t?.tid, HOME)
@@ -98,7 +99,7 @@ test('Stille Anmeldung: Code mit PKCE gegen Token, danach aus dem Speicher', asy
 
 test('Gleichzeitige Anfragen für dieselbe Audience teilen sich eine Anmeldung', async () => {
   const tr = fakeTransport({ now: () => T0, delay: 5 })
-  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, now: () => T0 })
   const [a, b, c] = await Promise.all([auth.get(GRAPH_AUDIENCE), auth.get(GRAPH_AUDIENCE + '/'), auth.get(GRAPH_AUDIENCE)])
   assert.ok(a)
   assert.equal(a, b)
@@ -110,7 +111,7 @@ test('Gleichzeitige Anfragen für dieselbe Audience teilen sich eine Anmeldung',
 test('Weitere Audiences und Erneuerung über den Refresh-Token, ohne neue Anmeldung', async () => {
   let now = T0
   const tr = fakeTransport({ now: () => now })
-  const auth = new SilentAuth(tr, { tenant: HOME, now: () => now })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, now: () => now })
   await auth.get(GRAPH_AUDIENCE)
   const o = await auth.get(OUTLOOK_AUDIENCE)
   assert.equal(o?.aud, OUTLOOK_AUDIENCE)
@@ -129,7 +130,7 @@ test('Weitere Audiences und Erneuerung über den Refresh-Token, ohne neue Anmeld
 
 test('Graph und Outlook zugleich: eine Anmeldung, Outlook über den Refresh-Token', async () => {
   const tr = fakeTransport({ now: () => T0, delay: 5 })
-  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, now: () => T0 })
   const [g, o] = await Promise.all([auth.get(GRAPH_AUDIENCE), auth.get(OUTLOOK_AUDIENCE)])
   assert.equal(g?.aud, GRAPH_AUDIENCE)
   assert.equal(o?.aud, OUTLOOK_AUDIENCE)
@@ -142,7 +143,7 @@ test('Verbrauchter Refresh-Token: noch einmal still anmelden', async () => {
     now: () => T0,
     tokenReply: (b) => (b.get('grant_type') === 'refresh_token' ? { status: 400, json: { error: 'invalid_grant', error_description: 'AADSTS70043: expired' } } : undefined)
   })
-  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, now: () => T0 })
   await auth.get(GRAPH_AUDIENCE)
   const o = await auth.get(OUTLOOK_AUDIENCE)
   assert.equal(o?.aud, OUTLOOK_AUDIENCE)
@@ -156,7 +157,7 @@ test('Microsoft verlangt eine Eingabe: nichts umgehen, Pause, einmal ins Log', a
     now: () => now,
     authorizeReply: (u, r) => ({ location: `${r}#error=interaction_required&error_description=AADSTS50076%3A+MFA&state=${u.searchParams.get('state')}` })
   })
-  const auth = new SilentAuth(tr, { tenant: HOME, now: () => now, log: (l) => lines.push(l) })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, now: () => now, log: (l) => lines.push(l) })
   assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
   assert.equal(await auth.get(OUTLOOK_AUDIENCE), undefined)
   assert.equal(tr.calls.authorize.length, 1)
@@ -180,7 +181,7 @@ test('Zusatz-Ressource ohne Freigabe: keine Pause, keine Anmeldung, Refresh-Toke
       u.searchParams.get('scope')!.startsWith(EXTRA) ? { location: `${r}#error=consent_required&error_description=AADSTS65001&state=${u.searchParams.get('state')}` } : 'code',
     tokenReply: (b) => (b.get('scope')!.startsWith(EXTRA) ? { status: 400, json: { error: 'invalid_grant', error_description: 'AADSTS65001: consent' } } : undefined)
   })
-  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0, onFailure: (f) => failures.push(f.kind) })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, now: () => T0, onFailure: (f) => failures.push(f.kind) })
   await auth.get(GRAPH_AUDIENCE)
   assert.equal(await auth.get(EXTRA, true), undefined)
   assert.deepEqual(failures, [])
@@ -197,7 +198,7 @@ test('Zusatz-Ressource will eine Eingabe: das Anmeldefenster bleibt bei den übr
     authorizeReply: (u) => (u.searchParams.get('scope')!.startsWith(EXTRA) ? { page: 200 } : 'code'),
     tokenReply: (b) => (b.get('scope')!.startsWith(EXTRA) ? { status: 400, json: { error: 'invalid_grant', error_description: 'AADSTS65001: consent' } } : undefined)
   })
-  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, now: () => T0 })
   await auth.get(GRAPH_AUDIENCE)
   assert.equal(await auth.get(EXTRA, true), undefined)
   assert.equal(auth.blockedAudience, undefined)
@@ -206,7 +207,7 @@ test('Zusatz-Ressource will eine Eingabe: das Anmeldefenster bleibt bei den übr
 
 test('Eine Seite statt der Weiterleitung zählt als Eingabe, nicht als Fehler im Netz', async () => {
   const tr = fakeTransport({ now: () => T0, authorizeReply: () => ({ page: 200 }) })
-  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, now: () => T0 })
   assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
   assert.equal(auth.pausedReason, 'Seite 200')
 })
@@ -217,7 +218,7 @@ test('Redirect-URI, die nicht zum Client passt: die nächste, die passende bleib
     now: () => T0,
     authorizeReply: (_u, r) => (r === 'https://teams.microsoft.com/wrong' ? { page: 200, aadsts: 'AADSTS50011' } : 'code')
   })
-  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0, redirectUris: () => ['https://teams.microsoft.com/wrong', REDIRECT], log: (l) => lines.push(l) })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, now: () => T0, redirectUris: () => ['https://teams.microsoft.com/wrong', REDIRECT], log: (l) => lines.push(l) })
   assert.ok(await auth.get(GRAPH_AUDIENCE))
   assert.equal(tr.calls.authorize.length, 2)
   assert.equal(tr.calls.token[0].get('redirect_uri'), REDIRECT)
@@ -227,7 +228,7 @@ test('Redirect-URI, die nicht zum Client passt: die nächste, die passende bleib
 test('Nur falsche Redirect-URIs: lange Pause, kein Dauerversuch', async () => {
   let now = T0
   const tr = fakeTransport({ now: () => now, authorizeReply: () => ({ page: 200, aadsts: 'AADSTS50011' }) })
-  const auth = new SilentAuth(tr, { tenant: HOME, now: () => now, redirectUris: () => ['https://teams.microsoft.com/a', 'https://teams.microsoft.com/b'] })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, now: () => now, redirectUris: () => ['https://teams.microsoft.com/a', 'https://teams.microsoft.com/b'] })
   assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
   assert.equal(tr.calls.authorize.length, 2)
   now += 3 * 3600_000
@@ -239,7 +240,7 @@ test('Netzfehler: wachsende Pause, danach wieder', async () => {
   let now = T0
   let fail = true
   const tr = fakeTransport({ now: () => now, authorizeReply: () => (fail ? { failed: 'offline' } : 'code') })
-  const auth = new SilentAuth(tr, { tenant: HOME, now: () => now })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, now: () => now })
   assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
   assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
   assert.equal(tr.calls.authorize.length, 1)
@@ -250,7 +251,7 @@ test('Netzfehler: wachsende Pause, danach wieder', async () => {
 
 test('Antwort mit fremdem state wird nicht eingelöst', async () => {
   const tr = fakeTransport({ now: () => T0, authorizeReply: (_u, r) => ({ location: `${r}#code=x&state=other` }) })
-  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, now: () => T0 })
   assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
   assert.equal(tr.calls.token.length, 0)
 })
@@ -303,7 +304,7 @@ test('Anmeldefenster: /authorize mit Eingabe, Code mit PKCE eingelöst, danach w
     authorizeReply: (u, r) => ({ location: `${r}#error=interaction_required&error_description=AADSTS50076&state=${u.searchParams.get('state')}` })
   })
   const seen: string[] = []
-  const auth = new SilentAuth(tr, { tenant: HOME, now: () => now, log: (l) => lines.push(l), onToken: (t) => seen.push(t.aud) })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, now: () => now, log: (l) => lines.push(l), onToken: (t) => seen.push(t.aud) })
   // Still geht es nicht: Pause
   assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
   assert.equal(auth.pausedReason, 'AADSTS50076')
@@ -338,7 +339,7 @@ test('Anmeldefenster: nimmt die blockierte Audience, ein anderes Konto wird verw
     authorizeReply: (u, r) => (u.searchParams.get('scope')!.startsWith(OUTLOOK_AUDIENCE) && !n++ ? { location: `${r}#error=interaction_required&error_description=AADSTS50076&state=${u.searchParams.get('state')}` } : 'code'),
     tokenReply: (p) => (p.get('code') === 'other' ? { status: 200, json: { access_token: jwt({ aud: OUTLOOK_AUDIENCE, oid: 'someone-else', tid: HOME, exp: Math.floor(T0 / 1000) + 3600 }), expires_in: 3600, refresh_token: 'rt-other' } } : undefined)
   })
-  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, now: () => T0 })
   assert.equal(await auth.get(OUTLOOK_AUDIENCE), undefined)
   assert.equal(auth.blockedAudience, OUTLOOK_AUDIENCE)
   const req = auth.interactive(auth.blockedAudience!, (t) => (/someone-else/.test(Buffer.from(t.token.split('.')[1], 'base64url').toString()) ? 'anderes Konto' : undefined))
@@ -370,7 +371,7 @@ test('Anmeldefenster: ein stiller Versuch, der noch läuft, verwirft die Anmeldu
   const gate = new Promise<void>((r) => (release = r))
   const tr = fakeTransport({ now: () => T0, authorizeReply: (u, r) => ({ location: `${r}#error=login_required&error_description=AADSTS50058&state=${u.searchParams.get('state')}` }) })
   const slow: AuthTransport = { ...tr, authorize: async (url, redirectUri) => (await gate, tr.authorize(url, redirectUri)) }
-  const auth = new SilentAuth(slow, { tenant: HOME, now: () => T0 })
+  const auth = new SilentAuth(slow, { crypto: nodeAuthCrypto, tenant: HOME, now: () => T0 })
   const req = auth.interactive(GRAPH_AUDIENCE)
   const silent = auth.get(OUTLOOK_AUDIENCE)
   const done = req.complete(`${req.redirectUri}#code=window&state=${new URL(req.url).searchParams.get('state')}`)
@@ -384,7 +385,7 @@ test('Anmeldefenster: ein stiller Versuch, der noch läuft, verwirft die Anmeldu
 
 test('Nach clear(): weder eingereihte Anfragen noch der Code aus dem Anmeldefenster', async () => {
   const tr = fakeTransport({ now: () => T0, delay: 5 })
-  const auth = new SilentAuth(tr, { tenant: HOME, now: () => T0 })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, now: () => T0 })
   const first = auth.get(GRAPH_AUDIENCE)
   await new Promise((r) => setImmediate(r))
   assert.equal(tr.calls.authorize.length, 1)
@@ -405,7 +406,7 @@ test('clear() während des Austauschs im Anmeldefenster: kein Refresh-Token blei
   const gate = new Promise<void>((r) => (release = r))
   const tr = fakeTransport({ now: () => T0 })
   const slow: AuthTransport = { ...tr, token: async (url, body, origin) => (new URLSearchParams(body).get('code') === 'window' && (await gate), tr.token(url, body, origin)) }
-  const auth = new SilentAuth(slow, { tenant: HOME, now: () => T0 })
+  const auth = new SilentAuth(slow, { crypto: nodeAuthCrypto, tenant: HOME, now: () => T0 })
   // Schon ein Refresh-Token da: clear() verwirft ihn, der Austausch darf ihn nicht zurückholen
   assert.ok(await auth.get(GRAPH_AUDIENCE))
   const req = auth.interactive(GRAPH_AUDIENCE)
@@ -428,7 +429,7 @@ test('Neu verbinden und Erneuern: Pause weg, Tokens im Speicher verworfen', asyn
     now: () => now,
     authorizeReply: (u, r) => (deny ? { location: `${r}#error=interaction_required&error_description=AADSTS50058&state=${u.searchParams.get('state')}` } : 'code')
   })
-  const auth = new SilentAuth(tr, { tenant: HOME, now: () => now })
+  const auth = new SilentAuth(tr, { crypto: nodeAuthCrypto, tenant: HOME, now: () => now })
   assert.equal(await auth.get(GRAPH_AUDIENCE), undefined)
   deny = false
   // Noch in der Pause
@@ -449,11 +450,11 @@ test('Eingabe und Ablehnung melden sich (Anmeldung nötig), Netzfehler nicht', a
   const failures: string[] = []
   const interaction = new SilentAuth(
     fakeTransport({ now: () => T0, authorizeReply: (u, r) => ({ location: `${r}#error=interaction_required&error_description=AADSTS50076&state=${u.searchParams.get('state')}` }) }),
-    { tenant: GUEST, now: () => T0, onFailure: (f) => failures.push(`${f.kind} ${f.reason}`) }
+    { crypto: nodeAuthCrypto, tenant: GUEST, now: () => T0, onFailure: (f) => failures.push(`${f.kind} ${f.reason}`) }
   )
   await interaction.get(GRAPH_AUDIENCE)
   assert.deepEqual(failures, ['interaction AADSTS50076'])
-  const offline = new SilentAuth(fakeTransport({ now: () => T0, authorizeReply: () => ({ failed: 'Zeitüberschreitung' }) }), { tenant: GUEST, now: () => T0, onFailure: (f) => failures.push(f.kind) })
+  const offline = new SilentAuth(fakeTransport({ now: () => T0, authorizeReply: () => ({ failed: 'Zeitüberschreitung' }) }), { crypto: nodeAuthCrypto, tenant: GUEST, now: () => T0, onFailure: (f) => failures.push(f.kind) })
   await offline.get(GRAPH_AUDIENCE)
   assert.equal(failures.length, 1)
 })

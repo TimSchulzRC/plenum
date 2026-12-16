@@ -6,6 +6,7 @@ export default {
   'E-Mail-Adresse': 'Email address',
   'Wir haben einen Code an {email} geschickt.': 'We sent a code to {email}.',
   'Anderer Server': 'Other server',
+  'Bei Microsoft anmelden': 'Sign in to Microsoft',
   'Plenum-Server': 'Plenum server',
   'Adresse deines Plenum-Servers, etwa https://name.convex.cloud.': 'Address of your Plenum server, such as https://name.convex.cloud.',
   'Standard-Server verwenden': 'Use the default server',
@@ -170,5 +171,33 @@ export default {
   '{n} Min. vorher': '{n} min before',
   'Die Kalender lädt ein erreichbares Gerät.': 'A reachable device loads the calendars.',
   'Etwas ist schiefgelaufen': 'Something went wrong',
-  'Plenum konnte diese Ansicht nicht laden.': 'Plenum couldn’t load this view.'
+  'Plenum konnte diese Ansicht nicht laden.': 'Plenum couldn’t load this view.',
+  // Direkt bei Microsoft angemeldete Konten
+  'Melde dich mit deinem Microsoft-Konto an. Kalender, Chats und Mails lädt die App dann selbst.':
+    'Sign in with your Microsoft account. The app then loads your calendar, chats and email itself.',
+  'Mit Microsoft anmelden': 'Sign in with Microsoft',
+  'Mit Plenum-Konto anmelden': 'Sign in with a Plenum account',
+  'Mit einem Plenum-Konto kommen Mitteilungen auch, wenn die App geschlossen ist.': 'With a Plenum account, notifications arrive even when the app is closed.',
+  'Microsoft hat die Anmeldung abgelehnt ({detail}).': 'Microsoft declined the sign-in ({detail}).',
+  'Anmeldung fehlgeschlagen': 'Sign-in failed',
+  '{account}: Tippe, um dich erneut anzumelden.': '{account}: Tap to sign in again.',
+  'Keine Verbindung zu Microsoft.': 'Can’t reach Microsoft.',
+  'Anmeldung nötig': 'Sign-in needed',
+  direkt: 'direct',
+  'Schon angemeldet': 'Already signed in',
+  'Dieses Konto ist auf diesem iPhone schon angemeldet.': 'This account is already signed in on this iPhone.',
+  'Microsoft-Konto hinzufügen': 'Add Microsoft account',
+  'Microsoft-Konten meldest du hier direkt auf diesem iPhone an. Konten von Plenum auf dem Mac oder PC meldest du dort an und ab.':
+    'Microsoft accounts you add here sign in directly on this iPhone. Accounts from Plenum on your Mac or PC are added and removed there.',
+  'Die App meldet sich selbst bei Microsoft an und lädt neue Daten, solange sie offen ist.': 'The app signs in to Microsoft itself and loads new data while it’s open.',
+  'Vom Plenum-Konto abmelden': 'Sign out of Plenum account',
+  'Die App vergisst die Daten des Plenum-Kontos auf diesem iPhone. Direkt angemeldete Microsoft-Konten und Plenum auf deinen anderen Geräten bleiben angemeldet.':
+    'The app forgets the Plenum account’s data on this iPhone. Microsoft accounts signed in directly and Plenum on your other devices stay signed in.',
+  'Konto entfernen?': 'Remove account?',
+  'Die App meldet das Konto auf diesem iPhone ab. Auf deinen anderen Geräten bleibt es angemeldet.': 'The app signs the account out on this iPhone. It stays signed in on your other devices.',
+  'Direkt auf diesem iPhone bei Microsoft angemeldet.': 'Signed in to Microsoft directly on this iPhone.',
+  'Erneut anmelden': 'Sign in again',
+  'Von diesem iPhone entfernen': 'Remove from this iPhone',
+  'Mitteilungen zu Chats und Mails kommen nur mit einem Plenum-Konto: Plenum auf einem deiner Geräte meldet Neues, auch wenn diese App geschlossen ist.':
+    'Notifications for chats and email need a Plenum account: Plenum on one of your devices reports what’s new, even when this app is closed.'
 }

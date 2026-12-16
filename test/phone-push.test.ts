@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { callEvent, meetingEvent, notifyEvent, PushForwarder, PUSH_BATCH } from '../src/main/phone/push.ts'
 import { DEFAULT_PREFS, type NotificationPrefs, type PushEvent } from '../src/shared/phone/push.ts'
-import type { NotifyPayload } from '../src/main/account.ts'
+import type { NotifyPayload } from '../src/main/teams-account.ts'
 import type { RemoteConnection } from '../src/main/mcp/remote.ts'
 import { FakeClient, tick } from './fake-convex.ts'
 

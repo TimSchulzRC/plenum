@@ -31,8 +31,13 @@ export function writeCache(key: string, value: unknown, at: number): void {
   }
 }
 
-export function clearCache(): void {
-  db.runSync('DELETE FROM cache')
+// Ohne drop alles, sonst die Einträge, deren Schlüssel drop trifft
+export function clearCache(drop?: (key: string) => boolean): void {
+  if (!drop) {
+    db.runSync('DELETE FROM cache')
+    return
+  }
+  for (const { k } of db.getAllSync<{ k: string }>('SELECT k FROM cache')) if (drop(k)) db.runSync('DELETE FROM cache WHERE k = ?', k)
 }
 
 // ---------- Eigene Einstellungen dieses Geräts ----------
@@ -75,10 +80,11 @@ export function useLocal<T>(key: string, fallback: T): [T, (v: T) => void] {
   return [value, (v: T) => setLocal(key, v)]
 }
 
-// Beim Abmelden: alles außer der Kennung dieser Installation
-export function clearLocal(): void {
-  db.runSync("DELETE FROM local WHERE k != 'installId'")
-  const keys = [...memo.keys()].filter((k) => k !== 'installId')
+// Beim Abmelden: alles außer der Kennung dieser Installation, mit only nur diese Schlüssel
+export function clearLocal(only?: string[]): void {
+  if (only) for (const k of only) db.runSync('DELETE FROM local WHERE k = ?', k)
+  else db.runSync("DELETE FROM local WHERE k != 'installId'")
+  const keys = (only ?? [...memo.keys()]).filter((k) => k !== 'installId')
   for (const k of keys) {
     memo.delete(k)
     for (const l of listeners.get(k) ?? []) l()

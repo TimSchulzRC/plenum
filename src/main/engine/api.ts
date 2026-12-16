@@ -1,8 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { Engine } from './engine'
+import type { ApiEngine, RequestOptions } from './api-engine'
+import type { Logger } from './logger'
 import { OUTLOOK_AUDIENCES, type Family } from './tokens'
 import { guestSession } from '../tenants'
-import { log } from '../log'
 import { uploadAmsImage } from './ams'
 import { automaticRepliesBody, automaticRepliesUrl } from './out-of-office'
 import { GIPHY_PATH, giphyRequest } from './giphy'
@@ -45,12 +45,13 @@ import type { EventResponse, OutOfOffice, MailFile, MailFolderKind, MailReaction
 import { msg, t } from '@shared/i18n'
 
 export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly body?: string
-  ) {
+  readonly status: number
+  readonly body?: string
+
+  constructor(status: number, message: string, body?: string) {
     super(message)
+    this.status = status
+    this.body = body
   }
 }
 
@@ -60,7 +61,13 @@ const CONV_VIEW = 'msnp24Equivalent|supportsMessageProperties'
 const FOREIGN_MAIL = msg('Dieses Konto ist gerade in einem anderen Mandanten angemeldet. Die Mails sind gleich wieder da.')
 
 export class TeamsApi {
-  constructor(private readonly engine: Engine) {}
+  private readonly engine: ApiEngine
+  private readonly log: Logger
+
+  constructor(engine: ApiEngine, log: Logger) {
+    this.engine = engine
+    this.log = log
+  }
 
   base(family: Family): string {
     const b = this.engine.tokens.base(family)
@@ -68,11 +75,7 @@ export class TeamsApi {
     return b
   }
 
-  async json<T = any>(
-    family: Family,
-    url: string,
-    init: { method?: string; body?: unknown; headers?: Record<string, string>; raw?: boolean; omitCookies?: boolean; bare?: boolean; timeout?: number } = {}
-  ): Promise<T> {
+  async json<T = any>(family: Family, url: string, init: RequestOptions = {}): Promise<T> {
     let res = await this.engine.request(family, url, init)
     if (res.status === 401) {
       // Token evtl. gerade abgelaufen – kurz warten, SilentAuth erneuert ihn.
@@ -81,7 +84,7 @@ export class TeamsApi {
     }
     if (!res.ok) {
       const body = await res.text().catch(() => '')
-      log.warn(`[api] ${init.method ?? 'GET'} ${url.split('?')[0]} -> ${res.status}${this.engine.tokens.source(family) === 'own' ? ' (eigene Werte)' : ''} ${body.slice(0, 300)}`)
+      this.log.warn(`[api] ${init.method ?? 'GET'} ${url.split('?')[0]} -> ${res.status}${this.engine.tokens.source(family) === 'own' ? ' (eigene Werte)' : ''} ${body.slice(0, 300)}`)
       throw new ApiError(res.status, `${family} ${res.status}`, body)
     }
     const text = await res.text()
@@ -736,7 +739,7 @@ export class TeamsApi {
     }
     const error = reactToItemError(res)
     if (error) {
-      log.warn(`[api] ReactToItem abgelehnt: ${error.slice(0, 200)}`)
+      this.log.warn(`[api] ReactToItem abgelehnt: ${error.slice(0, 200)}`)
       throw new ApiError(0, t('Reaktion nicht gespeichert ({error})', { error }))
     }
   }
@@ -784,9 +787,12 @@ export class TeamsApi {
   }
 }
 
+// Kennung, mit der Microsoft Anfragen zuordnet (Cvid), kein Geheimnis. Hermes in der iPhone-App hat kein
+// globalThis.crypto, dort reicht Math.random.
 export function cryptoRandomId(): string {
   const b = new Uint8Array(16)
-  globalThis.crypto.getRandomValues(b)
+  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(b)
+  else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256)
   return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 }
 

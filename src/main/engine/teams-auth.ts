@@ -191,7 +191,7 @@ export interface AuthzOptions {
 
 // Skype-Token und Adressen holen und vor Ablauf erneuern. Fehler: wachsende Pause, jeder Grund einmal ins Log.
 export class TeamsAuthz {
-  private timer?: NodeJS.Timeout
+  private timer?: ReturnType<typeof setTimeout>
   private stopped = true
   private failures = 0
   private lastState = ''

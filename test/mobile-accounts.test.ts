@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { accountName, buildAccounts, reachableDevices, REACHABLE_MS, type Device } from '../apps/mobile/src/logic/accounts.ts'
-import { cacheKey } from '../apps/mobile/src/logic/cache-keys.ts'
+import { cacheAccount, cacheKey } from '../apps/mobile/src/logic/cache-keys.ts'
 
 const now = 1_000_000_000
 const device = (id: string, extra: Partial<Device> = {}): Device => ({ deviceId: id, name: id, platform: 'darwin', headless: false, answers: true, seenAt: now - 1000, api: 1, accounts: ['m1'], ...extra })
@@ -40,7 +40,41 @@ test('Konten aus dem Abgleich, ergänzt um das, was Geräte melden', () => {
   assert.equal(accountName(accounts[3]), 'Gast')
 })
 
+test('Direkt auf dem iPhone angemeldete Konten beantwortet die App selbst, auch wenn ein Gerät sie kennt', () => {
+  const phone = (key: string, status: 'ready' | 'login-required', label = `${key}@example.com`) => ({ key, kind: 'microsoft' as const, label, status, unread: 0, teamsUnread: 0, activityUnread: 0, chats: true, mail: true })
+  const accounts = buildAccounts(
+    [
+      { key: 'm1', data: { kind: 'microsoft', upn: 'erika@example.com' }, deleted: false },
+      { key: 'm2', data: { kind: 'microsoft', upn: 'max@example.com' }, deleted: false }
+    ],
+    // Das Gerät kennt m1 und m2, ist aber nicht erreichbar
+    [device('a', { accounts: ['m1', 'm2'], seenAt: now - REACHABLE_MS - 1 })],
+    undefined,
+    now,
+    [phone('m1', 'ready'), phone('d1', 'login-required')]
+  )
+  assert.deepEqual(
+    accounts.map((a) => [a.key, a.direct, a.reachable, a.info?.status]),
+    [
+      ['m1', true, true, 'ready'],
+      ['m2', false, false, undefined],
+      ['d1', true, false, 'login-required']
+    ]
+  )
+  // Ohne Plenum-Konto: nur die direkten
+  assert.deepEqual(
+    buildAccounts(undefined, undefined, undefined, now, [phone('d1', 'ready')]).map((a) => [a.key, a.direct, a.reachable]),
+    [['d1', true, true]]
+  )
+})
+
 test('Schlüssel im Zwischenspeicher hängen nicht von der Reihenfolge ab', () => {
   assert.equal(cacheKey('calendar', { start: 1, account: 'a', end: 2 }), cacheKey('calendar', { account: 'a', end: 2, start: 1 }))
   assert.equal(cacheKey('mailList', { account: 'a', folderId: 'f', next: undefined }), 'mailList:{"account":"a","folderId":"f"}')
+})
+
+test('Konto eines Schlüssels: zum Aufräumen beim Entfernen und Abmelden', () => {
+  assert.equal(cacheAccount(cacheKey('mailList', { account: 'ms:erika@example.com', folderId: 'f' })), 'ms:erika@example.com')
+  assert.equal(cacheAccount(cacheKey('accounts', {})), undefined)
+  assert.equal(cacheAccount('kaputt'), undefined)
 })

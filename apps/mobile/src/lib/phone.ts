@@ -1,8 +1,10 @@
-// Aufrufe an ein Gerät mit Plenum über den verbundenen Convex-Client (Ablauf in logic/phone-call.ts).
+// Aufrufe für ein Konto: direkt angemeldete beantwortet die App selbst (direct/store.ts), alle anderen ein Gerät
+// mit Plenum über den verbundenen Convex-Client (Ablauf in logic/phone-call.ts).
 import type { Id } from '@convex/_generated/dataModel'
 import { api } from '@convex/_generated/api'
 import type { PhoneArgs, PhoneMethod, PhoneResult } from '@shared/phone/api'
 import { callPhone, PhoneCallError, type CallState, type PhoneTransport } from '../logic/phone-call'
+import { isDirect, runDirect } from '../direct/store'
 import { convexClient } from './convex'
 import { installId } from './storage'
 
@@ -41,6 +43,8 @@ const transport: PhoneTransport = {
   }
 }
 
+// accounts fragt nur die Geräte, die direkten Konten liest useAccounts selbst
 export function phone<M extends PhoneMethod>(method: M, args: PhoneArgs<M>): Promise<PhoneResult<M>> {
+  if (method !== 'accounts' && isDirect((args as { account?: string }).account)) return runDirect(method, args)
   return callPhone(transport, installId(), method, args)
 }

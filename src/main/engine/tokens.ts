@@ -1,5 +1,6 @@
 // Selbst geholte Tokens (SilentAuth), Skype-Token und Dienstadressen (authz) eines Kontos. Daraus ergeben
 // sich Basis-URLs (Region, Host) und Auth-Header pro API-Familie für eigene Aufrufe.
+import { base64ToBytes, utf8Decode } from '@shared/base64'
 import { ownHeaders } from './teams-auth'
 
 export type Family =
@@ -30,7 +31,7 @@ export function decodeJwt(token: string): JwtInfo | null {
   try {
     const part = token.split('.')[1]
     if (!part) return null
-    const json = Buffer.from(part.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')
+    const json = utf8Decode(base64ToBytes(part))
     const c = JSON.parse(json)
     return {
       aud: c.aud,

@@ -20,9 +20,9 @@ export function useMailbox(): [Mailbox | null, (m: Mailbox | null) => void] {
 }
 
 export function useMailAccounts(): { accounts: Account[]; reachable: boolean; live: (key: string) => boolean } {
-  const { accounts, reachable } = useAccounts()
+  const { accounts } = useAccounts()
   const mail = useMemo(() => accounts.filter((a) => a.mail), [accounts])
-  return { accounts: mail, reachable: reachable.length > 0, live: (key) => !!accounts.find((a) => a.key === key)?.reachable }
+  return { accounts: mail, reachable: mail.some((a) => a.reachable), live: (key) => !!accounts.find((a) => a.key === key)?.reachable }
 }
 
 export function useMailFolders(accounts: Account[], live: (key: string) => boolean): ListItem<MailFolder[]>[] {

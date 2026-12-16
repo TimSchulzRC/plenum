@@ -1,4 +1,5 @@
 import { t } from '@shared/i18n'
+import { base64ToBytes, utf8Decode } from '@shared/base64'
 import type { MailSignatures, OutlookSignature } from '@shared/types'
 
 // Signaturen aus Outlook (Roaming-Signaturen). Eine offizielle API gibt es dafür nicht, auch nicht in Graph.
@@ -71,7 +72,7 @@ export function parseSignatureBodies(res: unknown, names: string[]): OutlookSign
     // Die Antwort markiert die Namen als Base64 (nameBase64Encoded), live kamen sie trotzdem im Klartext.
     // Deshalb nur dekodieren, wenn der Name sonst fehlt.
     if (s.nameBase64Encoded === true && !known.has(key(name))) {
-      const decoded = Buffer.from(name, 'base64').toString('utf8')
+      const decoded = utf8Decode(base64ToBytes(name))
       if (known.has(key(decoded))) name = decoded
     }
     const kind = key(str(s.secondaryKey))
