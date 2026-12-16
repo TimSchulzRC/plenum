@@ -787,9 +787,12 @@ export class TeamsApi {
   }
 }
 
+// Kennung, mit der Microsoft Anfragen zuordnet (Cvid), kein Geheimnis. Hermes in der iPhone-App hat kein
+// globalThis.crypto, dort reicht Math.random.
 export function cryptoRandomId(): string {
   const b = new Uint8Array(16)
-  globalThis.crypto.getRandomValues(b)
+  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(b)
+  else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256)
   return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 }
 

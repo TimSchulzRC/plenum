@@ -13,6 +13,7 @@ export default function SettingsLayout() {
       <Stack.Screen name="add-person" options={{ title: t('Person hinzufügen') }} />
       <Stack.Screen name="muted-chats" options={{ title: t('Stumme Chats') }} />
       <Stack.Screen name="calendars" options={{ title: t('Kalender') }} />
+      <Stack.Screen name="plenum" options={{ title: '' }} />
     </Stack>
   )
 }

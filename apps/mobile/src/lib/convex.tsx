@@ -1,9 +1,12 @@
 // Verbindung zum Plenum-Server (Convex) mit der Sitzung aus session.ts. Nach jeder Anmeldung meldet sich
 // das iPhone mit me:hello als Gerät, wie die Electron-App, und prüft mit server:info, ob der Server passt.
+// Ohne Plenum-Konto (nur direkt angemeldete Microsoft-Konten) gibt es keinen Client: usePlenumQuery liefert dann nichts.
 import * as Application from 'expo-application'
 import * as Device from 'expo-device'
 import { ConvexProviderWithAuth, ConvexReactClient, useConvexAuth } from 'convex/react'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { getFunctionName, type FunctionArgs, type FunctionReference, type FunctionReturnType } from 'convex/server'
+import { convexToJson, type Value } from 'convex/values'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { AppState } from 'react-native'
 import { api } from '@convex/_generated/api'
 import { AuthError } from '../logic/auth-client'
@@ -85,6 +88,38 @@ function Hello() {
   return null
 }
 
+// Der Client, solange er angemeldet ist und der Server passt, sonst undefined
+const Ready = createContext<ConvexReactClient | undefined>(undefined)
+
+function ReadyProvider({ client, children }: { client: ConvexReactClient; children: ReactNode }) {
+  const { isAuthenticated } = useConvexAuth()
+  const session = useSession()
+  const ready = isAuthenticated && session.status === 'signed-in' && !session.mismatch
+  return <Ready.Provider value={ready ? client : undefined}>{children}</Ready.Provider>
+}
+
+// Ist die App beim Plenum-Konto angemeldet (und passt der Server)?
+export function usePlenumReady(): boolean {
+  return !!useContext(Ready)
+}
+
+const NOTHING = () => () => undefined
+
+// Wie useQuery, aber ohne Plenum-Sitzung undefined statt eines Fehlers. Fehler des Servers wirft es wie
+// useQuery beim Rendern (ErrorBoundary).
+export function usePlenumQuery<Q extends FunctionReference<'query'>>(query: Q, args: FunctionArgs<Q> | 'skip'): FunctionReturnType<Q> | undefined {
+  const client = useContext(Ready)
+  // Wie bei useQuery: Name und Inhalt der Argumente zählen. api.x.y ist bei jedem Zugriff ein neues Objekt, und
+  // ein neues Argument-Objekt mit demselben Inhalt soll keine neue Abfrage starten.
+  const name = getFunctionName(query)
+  const key = args === 'skip' ? 'skip' : JSON.stringify(convexToJson(args as Value))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const watch = useMemo(() => (client && args !== 'skip' ? client.watchQuery(query, args) : undefined), [client, name, key])
+  const subscribe = useMemo(() => (watch ? (cb: () => void) => watch.onUpdate(cb) : NOTHING), [watch])
+  const snapshot = useCallback(() => watch?.localQueryResult(), [watch])
+  return useSyncExternalStore(subscribe, snapshot)
+}
+
 export function PlenumConvexProvider({ children }: { children: ReactNode }) {
   const session = useSession()
   // Auch abgemeldet: Der Client bleibt, damit Bildschirme beim Abmelden nicht ohne ihn dastehen
@@ -94,7 +129,7 @@ export function PlenumConvexProvider({ children }: { children: ReactNode }) {
   return (
     <ConvexProviderWithAuth client={client} useAuth={useSessionAuth}>
       <Hello />
-      {children}
+      <ReadyProvider client={client}>{children}</ReadyProvider>
     </ConvexProviderWithAuth>
   )
 }

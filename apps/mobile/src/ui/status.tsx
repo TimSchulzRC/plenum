@@ -1,8 +1,10 @@
-// Hinweise über einer Liste: kein Gerät erreichbar (die Liste zeigt dann den letzten Stand) oder einzelne
-// Konten, die gerade nicht antworten.
+// Hinweise über einer Liste: ein direkt angemeldetes Konto braucht eine neue Anmeldung bei Microsoft, kein Gerät
+// erreichbar (die Liste zeigt dann den letzten Stand) oder einzelne Konten, die gerade nicht antworten.
 import { router } from 'expo-router'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { useState } from 'react'
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native'
 import { t } from '@shared/i18n'
+import { signInAgain } from '../direct/store'
 import { accountName, type Account } from '../logic/accounts'
 import { ago } from '../logic/format'
 import type { LoadError } from '../lib/use-phone'
@@ -33,8 +35,44 @@ export function errorText(error: LoadError | undefined): string {
   }
 }
 
+// Direktes Konto: Microsoft will eine Eingabe. Tippen öffnet die Anmeldung.
+function SignInBanner({ account }: { account: Account }) {
+  const [busy, setBusy] = useState(false)
+  const signIn = () => {
+    if (busy) return
+    setBusy(true)
+    void signInAgain(account.key)
+      .catch((e: Error) => {
+        Alert.alert(t('Anmeldung fehlgeschlagen'), e.message)
+        return false
+      })
+      .finally(() => setBusy(false))
+  }
+  return (
+    <Pressable accessibilityRole="button" onPress={signIn} style={({ pressed }) => [styles.banner, (pressed || busy) && { opacity: 0.7 }]}>
+      <Icon color={C.orange} name="person.crop.circle.badge.exclamationmark" size={26} />
+      <View style={styles.texts}>
+        <Text style={styles.title}>{t('Anmeldung bei Microsoft erforderlich')}</Text>
+        <Text style={styles.text}>{t('{account}: Tippe, um dich erneut anzumelden.', { account: account.label })}</Text>
+      </View>
+      <Icon color={C.tertiary} name="chevron.right" size={13} weight="semibold" />
+    </Pressable>
+  )
+}
+
 export function StatusBanner({ reachable, at, errors = [], accounts = [] }: { reachable: boolean; at?: number; errors?: AccountError[]; accounts?: Account[] }) {
-  if (!reachable) {
+  const signIn = accounts.filter((a) => a.direct && a.info?.status === 'login-required')
+  if (signIn.length) {
+    return (
+      <View>
+        {signIn.map((a) => (
+          <SignInBanner account={a} key={a.key} />
+        ))}
+      </View>
+    )
+  }
+  // Nur direkte Konten: Ein Gerät gibt es nicht. Bis sie bereit sind, steht die Liste auf dem letzten Stand.
+  if (!reachable && accounts.some((a) => !a.direct)) {
     return (
       <Pressable accessibilityRole="button" onPress={() => router.push('/settings/devices')} style={({ pressed }) => [styles.banner, pressed && { opacity: 0.7 }]}>
         <Icon color={C.orange} name="desktopcomputer.trianglebadge.exclamationmark" size={26} />
@@ -49,7 +87,10 @@ export function StatusBanner({ reachable, at, errors = [], accounts = [] }: { re
       </Pressable>
     )
   }
-  const shown = errors.filter((e) => e.error && e.error !== 'no-device')
+  const shown = [
+    ...errors.filter((e) => e.error && e.error !== 'no-device' && !(e.error === 'account-unavailable' && accounts.find((a) => a.key === e.account)?.direct)),
+    ...accounts.filter((a) => a.direct && a.info?.status === 'error').map((a) => ({ account: a.key, error: 'direct-error' as const }))
+  ]
   if (!shown.length) return null
   return (
     <View style={styles.line}>
@@ -58,7 +99,8 @@ export function StatusBanner({ reachable, at, errors = [], accounts = [] }: { re
         {shown
           .map((e) => {
             const a = accounts.find((x) => x.key === e.account)
-            return `${a ? accountName(a) : e.account}: ${errorText(e.error)}`
+            const text = e.error === 'direct-error' ? t('Keine Verbindung zu Microsoft.') : errorText(e.error)
+            return `${a ? accountName(a) : e.account}: ${text}`
           })
           .join('\n')}
       </Text>

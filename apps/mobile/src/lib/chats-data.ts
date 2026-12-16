@@ -18,7 +18,7 @@ export interface ChatsData {
 }
 
 export function useChatsData(opts: { poll?: number } = {}): ChatsData {
-  const { accounts, reachable } = useAccounts()
+  const { accounts } = useAccounts()
   const chatAccounts = accounts.filter((a) => a.chats)
   const keys = chatAccounts.map((a) => a.key).join()
   const list = useMemo(() => chatAccounts.map((a) => ({ account: a.key, args: { account: a.key } })), [keys])
@@ -28,7 +28,7 @@ export function useChatsData(opts: { poll?: number } = {}): ChatsData {
   const known = items.map((i) => i.at).filter((x): x is number => !!x)
   return {
     accounts: chatAccounts,
-    reachable: reachable.length > 0,
+    reachable: chatAccounts.some((a) => a.reachable),
     rows,
     items,
     at: known.length ? Math.min(...known) : undefined,

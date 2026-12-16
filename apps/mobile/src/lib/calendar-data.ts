@@ -35,10 +35,9 @@ export interface CalendarData {
 const REMINDER_DAYS = 28
 
 export function useCalendarData(anchor: number): CalendarData {
-  const { accounts, reachable } = useAccounts()
+  const { accounts } = useAccounts()
   const [selection] = useCalendarSelection()
-  const liveKeys = new Set(reachable.flatMap((d) => d.accounts))
-  const live = (key: string) => liveKeys.has(key)
+  const live = (key: string) => !!accounts.find((a) => a.key === key)?.reachable
   const { start, end } = windowAround(anchor)
   const calendars = useCalendars(accounts, live)
   const list = useMemo(
@@ -76,7 +75,7 @@ export function useCalendarData(anchor: number): CalendarData {
   const known = items.map((i) => i.at).filter((x): x is number => !!x)
   return {
     accounts,
-    reachable: reachable.length > 0,
+    reachable: accounts.some((a) => a.reachable),
     events,
     colorOf: (e) => eventColor(e.event, cals.get(e.account), colors.get(e.account) ?? '#8e8e93'),
     start,

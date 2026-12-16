@@ -4,15 +4,14 @@ import * as Application from 'expo-application'
 import * as Device from 'expo-device'
 import * as Notifications from 'expo-notifications'
 import { router } from 'expo-router'
-import { useMutation, useQuery } from 'convex/react'
 import { useEffect } from 'react'
 import { api } from '@convex/_generated/api'
 import { getLocale } from '@shared/i18n'
 import { DEFAULT_PREFS, normalizePrefs, type NotificationPrefs } from '@shared/phone/push'
 import { pushTarget } from '../logic/routes'
-import { convexClient } from './convex'
+import { convexClient, usePlenumQuery, usePlenumReady } from './convex'
 import { onSignOut, pushBuilt } from './session'
-import { getLocal, installId, setLocal } from './storage'
+import { getLocal, installId, setLocal, useLocal } from './storage'
 
 // Im Vordergrund: Banner und Ton wie im Hintergrund, Erinnerungen an Termine ebenso
 Notifications.setNotificationHandler({
@@ -110,24 +109,30 @@ export async function unregisterPush(): Promise<void> {
 
 onSignOut(() => unregisterPush())
 
-// Einstellungen vom Server. Bis sie da sind: die zuletzt gesehenen, sonst die Standardwerte.
-export function usePrefs(): { prefs: NotificationPrefs; loaded: boolean; save: (next: NotificationPrefs) => void } {
-  const remote = useQuery(api.push.prefs)
-  const setPrefs = useMutation(api.push.setPrefs).withOptimisticUpdate((store, { prefs }) => {
-    store.setQuery(api.push.prefs, {}, prefs)
-  })
-  const prefs = remote ? normalizePrefs(remote) : normalizePrefs(getLocal<NotificationPrefs>('prefs', DEFAULT_PREFS))
+// Einstellungen: mit Plenum-Konto die vom Server (er prüft sie vor jedem Push), bis sie da sind die zuletzt
+// gesehenen. Ohne Plenum-Konto nur auf diesem iPhone (stumme Chats und Personen in den Listen).
+export function usePrefs(): { prefs: NotificationPrefs; save: (next: NotificationPrefs) => void } {
+  const ready = usePlenumReady()
+  const remote = usePlenumQuery(api.push.prefs, {})
+  const [local] = useLocal<NotificationPrefs>('prefs', DEFAULT_PREFS)
   useEffect(() => {
     if (remote) setLocal('prefs', remote)
   }, [remote])
-  return { prefs, loaded: !!remote, save: (next) => void setPrefs({ prefs: next }).catch(() => undefined) }
+  const save = (prefs: NotificationPrefs) => {
+    setLocal('prefs', prefs)
+    const client = convexClient()
+    if (!ready || !client) return
+    void client.mutation(api.push.setPrefs, { prefs }, { optimisticUpdate: (store) => store.setQuery(api.push.prefs, {}, prefs) }).catch(() => undefined)
+  }
+  return { prefs: normalizePrefs(remote ?? local), save }
 }
 
-// Tipp auf eine Mitteilung (auch die, mit der die App gestartet wurde) und neue Tokens von iOS
-export function usePushRouting(signedIn: boolean): void {
+// Tipp auf eine Mitteilung (auch die, mit der die App gestartet wurde, und Erinnerungen an Termine, sobald die
+// App offen ist) und mit Plenum-Konto neue Tokens von iOS
+export function usePushRouting(open: boolean, plenum: boolean): void {
   const last = Notifications.useLastNotificationResponse()
   useEffect(() => {
-    if (!signedIn || !last) return
+    if (!open || !last) return
     const id = last.notification.request.identifier
     if (getLocal<string | null>('lastResponse', null) === id) return
     setLocal('lastResponse', id)
@@ -135,14 +140,14 @@ export function usePushRouting(signedIn: boolean): void {
     // Erinnerung an einen Termin: data.path, Push vom Server: data.plenum
     const path = typeof data?.path === 'string' ? data.path : pushTarget(data)
     if (path) setTimeout(() => router.push(path as never), 0)
-  }, [signedIn, last])
+  }, [open, last])
 
   useEffect(() => {
-    if (!signedIn) return
+    if (!plenum) return
     void registerPush(false)
     const sub = Notifications.addPushTokenListener(() => void registerPush(false))
     return () => sub.remove()
-  }, [signedIn])
+  }, [plenum])
 }
 
 export async function setBadge(n: number): Promise<void> {
