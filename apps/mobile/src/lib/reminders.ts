@@ -2,6 +2,7 @@
 // Termine kommen dazu, verschobene und abgesagte fallen weg. Funktioniert ohne Push und ohne Netz.
 import * as Notifications from 'expo-notifications'
 import { t } from '@shared/i18n'
+import { isDirect, onDirectRemoved } from '../direct/store'
 import { MAX_REMINDERS, reminderPlan, type AccountEvent } from '../logic/calendar'
 import { clock } from '../logic/format'
 import { eventPath } from '../logic/routes'
@@ -69,8 +70,19 @@ export async function resetReminders(events: AccountEvent[]): Promise<void> {
   await syncReminders(events)
 }
 
-export async function cancelReminders(): Promise<void> {
-  await Notifications.cancelAllScheduledNotificationsAsync().catch(() => undefined)
+// Ohne drop alle, sonst die Erinnerungen der Konten, auf die drop passt
+export async function cancelReminders(drop?: (account: string | undefined) => boolean): Promise<void> {
+  if (!drop) {
+    await Notifications.cancelAllScheduledNotificationsAsync().catch(() => undefined)
+    return
+  }
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync().catch(() => [])
+  for (const n of scheduled) {
+    const account = (n.content.data as { account?: unknown } | undefined)?.account
+    if (drop(typeof account === 'string' ? account : undefined)) await Notifications.cancelScheduledNotificationAsync(n.identifier).catch(() => undefined)
+  }
 }
 
-onSignOut(() => cancelReminders())
+// Abmelden vom Plenum-Konto: Erinnerungen der direkt angemeldeten Konten bleiben
+onSignOut(() => cancelReminders((account) => !isDirect(account)))
+onDirectRemoved((key) => void cancelReminders((account) => account === key))

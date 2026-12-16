@@ -62,48 +62,47 @@ function SignInBanner({ account }: { account: Account }) {
 
 export function StatusBanner({ reachable, at, errors = [], accounts = [] }: { reachable: boolean; at?: number; errors?: AccountError[]; accounts?: Account[] }) {
   const signIn = accounts.filter((a) => a.direct && a.info?.status === 'login-required')
-  if (signIn.length) {
-    return (
-      <View>
-        {signIn.map((a) => (
-          <SignInBanner account={a} key={a.key} />
-        ))}
-      </View>
-    )
-  }
-  // Nur direkte Konten: Ein Gerät gibt es nicht. Bis sie bereit sind, steht die Liste auf dem letzten Stand.
-  if (!reachable && accounts.some((a) => !a.direct)) {
-    return (
-      <Pressable accessibilityRole="button" onPress={() => router.push('/settings/devices')} style={({ pressed }) => [styles.banner, pressed && { opacity: 0.7 }]}>
-        <Icon color={C.orange} name="desktopcomputer.trianglebadge.exclamationmark" size={26} />
-        <View style={styles.texts}>
-          <Text style={styles.title}>{t('Kein Gerät erreichbar')}</Text>
-          <Text style={styles.text}>
-            {t('Plenum auf dem Mac, PC oder Server lädt die Daten. Sobald es läuft, geht es weiter.')}
-            {at ? ` ${t('Stand: {time}', { time: ago(at) })}` : ''}
-          </Text>
-        </View>
-        <Icon color={C.tertiary} name="chevron.right" size={13} weight="semibold" />
-      </Pressable>
-    )
-  }
+  // Konten über Plenum-Geräte: keins davon erreichbar. Direkte Konten zählen nicht, sie lädt die App selbst.
+  const relayed = accounts.filter((a) => !a.direct)
+  const noDevice = !reachable || (relayed.length > 0 && !relayed.some((a) => a.reachable))
+  const showDevice = noDevice && relayed.length > 0
   const shown = [
     ...errors.filter((e) => e.error && e.error !== 'no-device' && !(e.error === 'account-unavailable' && accounts.find((a) => a.key === e.account)?.direct)),
     ...accounts.filter((a) => a.direct && a.info?.status === 'error').map((a) => ({ account: a.key, error: 'direct-error' as const }))
   ]
-  if (!shown.length) return null
+  if (!signIn.length && !showDevice && !shown.length) return null
   return (
-    <View style={styles.line}>
-      <Icon color={C.secondary} name="exclamationmark.circle" size={15} />
-      <Text numberOfLines={2} style={styles.lineText}>
-        {shown
-          .map((e) => {
-            const a = accounts.find((x) => x.key === e.account)
-            const text = e.error === 'direct-error' ? t('Keine Verbindung zu Microsoft.') : errorText(e.error)
-            return `${a ? accountName(a) : e.account}: ${text}`
-          })
-          .join('\n')}
-      </Text>
+    <View>
+      {signIn.map((a) => (
+        <SignInBanner account={a} key={a.key} />
+      ))}
+      {showDevice ? (
+        <Pressable accessibilityRole="button" onPress={() => router.push('/settings/devices')} style={({ pressed }) => [styles.banner, pressed && { opacity: 0.7 }]}>
+          <Icon color={C.orange} name="desktopcomputer.trianglebadge.exclamationmark" size={26} />
+          <View style={styles.texts}>
+            <Text style={styles.title}>{t('Kein Gerät erreichbar')}</Text>
+            <Text style={styles.text}>
+              {t('Plenum auf dem Mac, PC oder Server lädt die Daten. Sobald es läuft, geht es weiter.')}
+              {at ? ` ${t('Stand: {time}', { time: ago(at) })}` : ''}
+            </Text>
+          </View>
+          <Icon color={C.tertiary} name="chevron.right" size={13} weight="semibold" />
+        </Pressable>
+      ) : null}
+      {shown.length ? (
+        <View style={styles.line}>
+          <Icon color={C.secondary} name="exclamationmark.circle" size={15} />
+          <Text numberOfLines={2} style={styles.lineText}>
+            {shown
+              .map((e) => {
+                const a = accounts.find((x) => x.key === e.account)
+                const text = e.error === 'direct-error' ? t('Keine Verbindung zu Microsoft.') : errorText(e.error)
+                return `${a ? accountName(a) : e.account}: ${text}`
+              })
+              .join('\n')}
+          </Text>
+        </View>
+      ) : null}
     </View>
   )
 }

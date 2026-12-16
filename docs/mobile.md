@@ -18,7 +18,8 @@ The app uses the same sign-in as Plenum on the Mac (the public client of Teams o
 - The app keeps only the account's address and tenant in the keychain, no tokens. The sign-in lives in the web view's cookies. When Microsoft wants you to sign in again, the lists show a banner. Tap it to sign in.
 - The app syncs only while it is open. iOS suspends it in the background, so there are no notifications for new messages from a direct account. Calendar reminders still work.
 - Guest tenants and iCloud are not available directly yet. Both still come through a Plenum account.
-- Removing the last direct account also signs the web view out of Microsoft.
+- Removing a direct account deletes its loaded data and reminders from the phone. Removing the last one also opens Microsoft's sign-out page in the hidden web view. If more than one account was ever signed in there, Microsoft may want you to pick the account to sign out, and the sign-in cookies stay until they expire.
+- Signing out of the Plenum account keeps the direct accounts, their data and their reminders.
 
 ### Through a Plenum account
 

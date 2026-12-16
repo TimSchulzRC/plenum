@@ -74,6 +74,14 @@ export class DirectAccount extends TeamsAccountCore<PhoneEngine> {
     this.own.clear()
   }
 
+  // Das Konto wurde im Fenster erneut angemeldet (wieder hinzugefügt): Hing es, mit den frischen Cookies still
+  // neu versuchen, statt die Pause nach der verlangten Eingabe abzuwarten
+  retry(): void {
+    if (this.engine.status === 'ready') return
+    this.engine.setStatus('starting')
+    this.own.renew()
+  }
+
   // Erneut anmelden, nachdem Microsoft eine Eingabe verlangt hat. false: abgebrochen oder nicht geklappt.
   async signIn(): Promise<boolean> {
     const req = this.own.signIn()

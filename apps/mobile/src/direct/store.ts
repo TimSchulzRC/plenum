@@ -19,6 +19,8 @@ import { signOutWeb } from './web-auth'
 const KEY = 'plenum.direct'
 
 const accounts = new Map<string, DirectAccount>()
+// Konto entfernt: Zwischenspeicher und Erinnerungen räumen ihre Einträge dazu weg (use-phone.ts, reminders.ts)
+const removedHooks = new Set<(key: string) => void>()
 const signatures = new Map<string, Promise<MailSignatures | undefined>>()
 const listeners = new Set<() => void>()
 let snapshot: PhoneAccount[] = []
@@ -132,7 +134,7 @@ export async function addMicrosoftAccount(): Promise<AddResult> {
   const existing = [...accounts.values()].find((a) => a.record.upn?.toLowerCase() === id.upn.toLowerCase())
   if (existing) {
     // Schon da: Die neue Anmeldung im Fenster gilt auch für dieses Konto
-    existing.begin()
+    existing.retry()
     return 'exists'
   }
   create({ id: authCrypto.randomUUID(), upn: id.upn, displayName: id.displayName, tenantId: id.tenantId, homeTenantId: id.tenantId, mri: `8:orgid:${id.oid}`, createdAt: Date.now() })
@@ -145,7 +147,13 @@ export async function signInAgain(key: string): Promise<boolean> {
   return (await byKey(key)?.signIn()) ?? false
 }
 
-// Konto von diesem iPhone entfernen. Beim letzten auch die Anmeldung bei Microsoft in der WebView beenden.
+export function onDirectRemoved(hook: (key: string) => void): () => void {
+  removedHooks.add(hook)
+  return () => removedHooks.delete(hook)
+}
+
+// Konto von diesem iPhone entfernen, mit seinen geladenen Daten und Erinnerungen. Beim letzten auch die
+// Anmeldung bei Microsoft in der WebView beenden.
 export async function removeDirectAccount(key: string): Promise<void> {
   const a = byKey(key)
   if (!a) return
@@ -153,6 +161,7 @@ export async function removeDirectAccount(key: string): Promise<void> {
   accounts.delete(a.id)
   signatures.delete(a.id)
   save()
+  for (const hook of removedHooks) hook(key)
   if (!accounts.size) await signOutWeb()
 }
 

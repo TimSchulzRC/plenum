@@ -3,15 +3,15 @@
 // Redirect-URI der Teams-Web-App fängt die App ab und lädt sie nie. Den Code löst SilentAuth ein.
 //
 // Zwei WebViews teilen sich die Cookies von login.microsoftonline.com:
-// - sichtbar, für die Anmeldung mit Passwort, MFA oder Firmen-Login,
+// - sichtbar, für die Anmeldung mit Passwort, MFA oder Firmen-Login: das Blatt app/microsoft-sign-in.tsx,
+//   eine eigene Route, damit es auch über den Einstellungen aufgeht (ein Modal von React Native kann das nicht),
 // - unsichtbar, für die stille Anmeldung (prompt=none), mit der SilentAuth Tokens erneuert, wenn der
 //   Refresh-Token abgelaufen ist.
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { router } from 'expo-router'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { StyleSheet, View } from 'react-native'
 import { WebView, type WebViewNavigation } from 'react-native-webview'
 import { aadstsOf, sameRedirect as isRedirect, TEAMS_WEB_REDIRECT_URIS, type AuthorizeResult } from '@main/engine/silent-auth'
-import { t } from '@shared/i18n'
-import { C, GUTTER } from '../ui/theme'
 
 const SILENT_TIMEOUT_MS = 30_000
 
@@ -44,6 +44,23 @@ function useRequests(): number {
   )
 }
 
+export interface SignInRequest {
+  id: number
+  url: string
+  redirectUri: string
+}
+
+// Die laufende Anmeldung im sichtbaren Fenster, für app/microsoft-sign-in.tsx
+export function useSignInRequest(): SignInRequest | undefined {
+  useRequests()
+  return interactive
+}
+
+// Weiterleitung an die Redirect-URI erreicht (location) oder Fenster geschlossen (undefined)
+export function finishSignIn(id: number, location: string | undefined): void {
+  if (interactive?.id === id) finish(interactive, location ? { location } : undefined)
+}
+
 // Stille Anmeldung: lädt url unsichtbar mit den gespeicherten Anmelde-Cookies und hält bei der Redirect-URI an.
 // Bleibt Entra ID auf einer Seite stehen, will es eine Eingabe.
 export function authorizeSilently(url: string, redirectUri: string): Promise<AuthorizeResult> {
@@ -62,10 +79,13 @@ export async function signOutWeb(): Promise<void> {
 
 // Anmeldung im sichtbaren Fenster. undefined: abgebrochen.
 export function authorizeInteractively(url: string, redirectUri: string): Promise<string | undefined> {
+  const open = !!interactive
   interactive?.resolve(undefined)
   return new Promise((resolve) => {
     interactive = { id: nextId++, url, redirectUri, interactive: true, resolve: (r) => resolve(r && 'location' in r ? r.location : undefined) }
     changed()
+    // Ist das Fenster schon offen, zeigt es die neue Anmeldung
+    if (!open) router.push('/microsoft-sign-in')
   })
 }
 
@@ -117,56 +137,18 @@ function SilentView({ request }: { request: Request }) {
   )
 }
 
-// Einmal im Rahmen der App: die unsichtbaren WebViews der stillen Anmeldungen und das Anmeldefenster
+// Einmal im Rahmen der App: die unsichtbaren WebViews der stillen Anmeldungen
 export function AuthWebViews() {
   useRequests()
-  const [loading, setLoading] = useState(true)
-  const current = interactive
+  if (!silent.length) return null
   return (
-    <>
-      {silent.length ? (
-        <View pointerEvents="none" style={styles.hiddenHost}>
-          <SilentView key={silent[0].id} request={silent[0]} />
-        </View>
-      ) : null}
-      <Modal animationType="slide" onRequestClose={() => current && finish(current, undefined)} presentationStyle="pageSheet" visible={!!current}>
-        {current ? (
-          <View style={styles.sheet}>
-            <View style={styles.bar}>
-              <Text style={styles.title}>{t('Bei Microsoft anmelden')}</Text>
-              <Pressable accessibilityRole="button" hitSlop={12} onPress={() => finish(current, undefined)}>
-                <Text style={styles.cancel}>{t('Abbrechen')}</Text>
-              </Pressable>
-            </View>
-            <WebView
-              key={current.id}
-              onLoadEnd={() => setLoading(false)}
-              onLoadStart={() => setLoading(true)}
-              onShouldStartLoadWithRequest={(nav: WebViewNavigation) => {
-                if (isRedirect(nav.url, current.redirectUri)) {
-                  finish(current, { location: nav.url })
-                  return false
-                }
-                return true
-              }}
-              source={{ uri: current.url }}
-              style={styles.web}
-            />
-            {loading ? <ActivityIndicator style={styles.spinner} /> : null}
-          </View>
-        ) : null}
-      </Modal>
-    </>
+    <View pointerEvents="none" style={styles.hiddenHost}>
+      <SilentView key={silent[0].id} request={silent[0]} />
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
   hiddenHost: { position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' },
-  hidden: { width: 1, height: 1 },
-  sheet: { flex: 1, backgroundColor: C.plain },
-  bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingVertical: 14 },
-  title: { fontSize: 17, fontWeight: '600', color: C.label },
-  cancel: { fontSize: 17, color: C.accent },
-  web: { flex: 1 },
-  spinner: { position: 'absolute', top: 80, alignSelf: 'center' }
+  hidden: { width: 1, height: 1 }
 })

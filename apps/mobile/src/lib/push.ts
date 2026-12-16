@@ -10,7 +10,7 @@ import { getLocale } from '@shared/i18n'
 import { DEFAULT_PREFS, normalizePrefs, type NotificationPrefs } from '@shared/phone/push'
 import { pushTarget } from '../logic/routes'
 import { convexClient, usePlenumQuery, usePlenumReady } from './convex'
-import { onSignOut, pushBuilt } from './session'
+import { getSession, onSignOut, pushBuilt } from './session'
 import { getLocal, installId, setLocal, useLocal } from './storage'
 
 // Im Vordergrund: Banner und Ton wie im Hintergrund, Erinnerungen an Termine ebenso
@@ -58,6 +58,8 @@ async function register(ask: boolean): Promise<PushStatus> {
   if (!perm.granted && ask && perm.canAskAgain) perm = await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } })
   if (!perm.granted) return perm.canAskAgain ? 'off' : 'denied'
   if (!pushBuilt || !Device.isDevice) return 'unavailable'
+  // Ohne Plenum-Konto geht das Token nirgends hin, die Erlaubnis reicht für Erinnerungen an Termine
+  if (getSession().status !== 'signed-in') return 'unknown'
   const client = convexClient()
   if (!client) return 'unknown'
   if (mine !== epoch) return 'unknown'

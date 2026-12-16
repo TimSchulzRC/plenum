@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { accountName, buildAccounts, reachableDevices, REACHABLE_MS, type Device } from '../apps/mobile/src/logic/accounts.ts'
-import { cacheKey } from '../apps/mobile/src/logic/cache-keys.ts'
+import { cacheAccount, cacheKey } from '../apps/mobile/src/logic/cache-keys.ts'
 
 const now = 1_000_000_000
 const device = (id: string, extra: Partial<Device> = {}): Device => ({ deviceId: id, name: id, platform: 'darwin', headless: false, answers: true, seenAt: now - 1000, api: 1, accounts: ['m1'], ...extra })
@@ -71,4 +71,10 @@ test('Direkt auf dem iPhone angemeldete Konten beantwortet die App selbst, auch 
 test('Schlüssel im Zwischenspeicher hängen nicht von der Reihenfolge ab', () => {
   assert.equal(cacheKey('calendar', { start: 1, account: 'a', end: 2 }), cacheKey('calendar', { account: 'a', end: 2, start: 1 }))
   assert.equal(cacheKey('mailList', { account: 'a', folderId: 'f', next: undefined }), 'mailList:{"account":"a","folderId":"f"}')
+})
+
+test('Konto eines Schlüssels: zum Aufräumen beim Entfernen und Abmelden', () => {
+  assert.equal(cacheAccount(cacheKey('mailList', { account: 'ms:erika@example.com', folderId: 'f' })), 'ms:erika@example.com')
+  assert.equal(cacheAccount(cacheKey('accounts', {})), undefined)
+  assert.equal(cacheAccount('kaputt'), undefined)
 })

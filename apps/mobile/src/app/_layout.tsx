@@ -73,6 +73,8 @@ export default function RootLayout() {
                 <Stack.Protected guard={!signedIn}>
                   <Stack.Screen name="sign-in" />
                 </Stack.Protected>
+                {/* Beim ersten Start und aus den Einstellungen */}
+                <Stack.Screen name="microsoft-sign-in" options={{ presentation: 'modal', headerShown: true, title: t('Bei Microsoft anmelden') }} />
               </Stack>
             )}
           </ThemeProvider>

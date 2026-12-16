@@ -18,6 +18,16 @@ export function cacheKey(method: string, args: unknown): string {
   return `${method}:${JSON.stringify(stable(args ?? {}))}`
 }
 
+// Konto eines Schlüssels aus cacheKey, undefined ohne Konto (accounts) oder bei fremden Schlüsseln
+export function cacheAccount(key: string): string | undefined {
+  try {
+    const args = JSON.parse(key.slice(key.indexOf(':') + 1)) as { account?: unknown }
+    return typeof args.account === 'string' ? args.account : undefined
+  } catch {
+    return undefined
+  }
+}
+
 // Ab wann Daten als veraltet gelten und im Hintergrund neu geladen werden
 export const FRESH_MS: Record<string, number> = {
   accounts: 60_000,

@@ -1,5 +1,6 @@
 // Anmeldung am Plenum-Konto: Server, Sitzungstoken im Schlüsselbund und der Zustand, den die App zeigt.
-// Abmelden löscht Sitzung, Zwischenspeicher, Erinnerungen und das Push-Token auf dem Server.
+// Abmelden löscht Sitzung, Zwischenspeicher, Erinnerungen und das Push-Token auf dem Server. Was zu direkt
+// angemeldeten Microsoft-Konten gehört, bleibt.
 import Constants from 'expo-constants'
 import * as SecureStore from 'expo-secure-store'
 import { ConvexHttpClient } from 'convex/browser'
@@ -7,12 +8,15 @@ import { useSyncExternalStore } from 'react'
 import { api } from '@convex/_generated/api'
 import { AuthClient, AuthError, normalizeServerUrl, siteUrlFor, type ServerEndpoints } from '../logic/auth-client'
 import { serverMismatch, type Mismatch, type ServerInfo } from '../logic/server-check'
+import { hasDirectAccounts } from '../direct/store'
 import { clearCache, clearLocal } from './storage'
 
 // Version der Server-Funktionen, die diese App versteht (API_VERSION in convex/lib.ts)
 export const API_VERSION = 1
 
 const SESSION_KEY = 'plenum.session'
+// Lokale Einträge, die nur zum Plenum-Konto gehören
+const PLENUM_LOCAL = ['syncedAccounts', 'pushToken', 'lastResponse']
 const SERVER_KEY = 'plenum.server'
 
 interface StoredSession {
@@ -188,8 +192,13 @@ async function endSession(expired: boolean): Promise<void> {
   session = undefined
   auth = undefined
   await SecureStore.deleteItemAsync(SESSION_KEY)
-  clearCache()
-  clearLocal()
+  // Mit direkten Konten bleibt die App in Gebrauch: nur, was zum Plenum-Konto gehört (Zwischenspeicher und
+  // Erinnerungen räumen die Hooks oben je Konto weg)
+  if (hasDirectAccounts()) clearLocal(PLENUM_LOCAL)
+  else {
+    clearCache()
+    clearLocal()
+  }
   set({ status: 'signed-out', server, expired })
   if (old && client && !expired) await client.signOut(old.token).catch(() => undefined)
 }
