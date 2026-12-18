@@ -262,6 +262,7 @@ interface MailCalendarSource {
   setMailRead: AccountService['setMailRead']
   deleteMail: AccountService['deleteMail']
   archiveMail: AccountService['archiveMail']
+  moveMail: AccountService['moveMail']
   setMailFlag: AccountService['setMailFlag']
   getCalendars: AccountService['getCalendars']
   getCalendar: AccountService['getCalendar']
@@ -950,6 +951,7 @@ function createHandlers(sender: () => BrowserWindow | null): { [K in keyof ApiMe
     setMailRead: (id, mid, isRead) => source(id).setMailRead(mid, isRead),
     deleteMail: (id, mid) => source(id).deleteMail(mid),
     archiveMail: (id, mid) => source(id).archiveMail(mid),
+    moveMail: (id, mid, folderId) => source(id).moveMail(mid, folderId),
     setMailFlag: (id, mid, flagged) => source(id).setMailFlag(mid, flagged),
     // Reaktionen gibt es nur bei Exchange Online. iCloud bietet sie gar nicht erst an.
     getMailReactions: (id, mid) => (icloud.has(id) ? null : get(id).getMailReactions(mid)),

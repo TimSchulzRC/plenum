@@ -25,6 +25,7 @@ import type {
   MailDraftSaved,
   MailSendStats,
   MailFolder,
+  MailFolderKind,
   MailSignatures,
   MailMessage,
   MailPage,
@@ -178,6 +179,8 @@ export interface ApiMethods {
   deleteMail(accountId: string, messageId: string): void
   // In den Archivordner des Postfachs
   archiveMail(accountId: string, messageId: string): void
+  // In einen Ordner desselben Kontos (id aus getMailFolders, Posteingang 'inbox'). kind nur für die Nutzungsdaten.
+  moveMail(accountId: string, messageId: string, folderId: string, kind?: MailFolderKind): void
   setMailFlag(accountId: string, messageId: string, flagged: boolean): void
   // Reaktionen wie in Outlook, nur Microsoft-Konten. null: Auf diese Mail lässt sich nicht reagieren.
   getMailReactions(accountId: string, messageId: string): MailReactions | null

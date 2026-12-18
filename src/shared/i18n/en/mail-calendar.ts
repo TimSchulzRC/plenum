@@ -57,6 +57,7 @@ export default {
   'Als ungelesen markieren': 'Mark as unread',
   'Löschen': 'Delete',
   'Archivieren': 'Archive',
+  'In den Posteingang': 'Move to Inbox',
   'Kennzeichnen': 'Flag',
   'Kennzeichnung entfernen': 'Unflag',
   'An:': 'To:',
