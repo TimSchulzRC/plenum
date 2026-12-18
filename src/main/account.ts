@@ -2255,6 +2255,13 @@ export class AccountService extends EventEmitter<AccountEvents> {
     this.mailFoldersRun = undefined
   }
 
+  // folderId wie in getMailFolders, der Posteingang 'inbox'
+  async moveMail(id: string, folderId: string): Promise<void> {
+    await this.api.moveMail(id, folderId)
+    this.mailHandled(id)
+    this.mailFoldersRun = undefined
+  }
+
   async setMailFlag(id: string, flagged: boolean): Promise<void> {
     await this.api.setMailFlag(id, flagged)
   }

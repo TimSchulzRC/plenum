@@ -100,6 +100,9 @@ const ICONS: Record<MailFolderKind, JSX.Element> = {
 }
 
 const key = (m: { accountId: string; id: string }) => `${m.accountId}|${m.id}`
+// Wohin eine Mail aus der Liste wandert: Papierkorb, Archiv oder ein Ordner desselben Kontos (id wie folderKey)
+type MoveTo = 'delete' | 'archive' | { id: string; kind?: MailFolderKind }
+const INBOX: MoveTo = { id: 'inbox', kind: 'inbox' }
 // Offene Mail und Formular, damit sie nach einem Wechsel in eine andere Ansicht wieder dastehen
 const kept: { open?: Open | null; compose?: string | null } = {}
 // Den Posteingang über seinen festen Namen laden, wie „Alle Posteingänge“ und das Vorladen: eine Liste im Speicher
@@ -517,8 +520,8 @@ export function MailView(): JSX.Element {
     return () => clearTimeout(timer)
     // Nur auf die Eingabe reagieren
   }, [searchText])
-  const refreshFolder = (accountId: string, kind: MailFolderKind) => {
-    const id = staleFolder(accountId, kind)
+  const refreshFolder = (accountId: string, target: MailFolderKind | { id: string }) => {
+    const id = staleFolder(accountId, target)
     const cur = selRef.current
     if (cur.kind === 'folder' && cur.accountId === accountId && cur.folderId === id) setReload((n) => n + 1)
     setTimeout(() => loadFolders(true), 1500)
@@ -696,9 +699,10 @@ export function MailView(): JSX.Element {
       .finally(done)
   }
 
-  // Löschen (in den Papierkorb) oder Archivieren, per Wischen oder Taste: Die Zeile ist gleich weg, aus der
-  // Liste fällt sie erst, wenn der Server zugestimmt hat. Geht es schief, steht sie wieder da.
-  const removeMail = (m: Pick<MailSummary, 'accountId' | 'id' | 'isRead'>, action: MailKeyAction) => {
+  // Löschen (in den Papierkorb), Archivieren oder in einen Ordner desselben Kontos verschieben, per Wischen,
+  // Taste, Kontextmenü oder Ziehen: Die Zeile ist gleich weg, aus der Liste fällt sie erst, wenn der Server
+  // zugestimmt hat. Geht es schief, steht sie wieder da.
+  const removeMail = (m: Pick<MailSummary, 'accountId' | 'id' | 'isRead'>, to: MoveTo) => {
     const k = key(m)
     const show = (hide: boolean) =>
       setGone((g) => {
@@ -709,28 +713,63 @@ export function MailView(): JSX.Element {
       })
     show(true)
     if (openRow === k) setOpen(null)
-    void (action === 'delete' ? api.deleteMail(m.accountId, m.id) : api.archiveMail(m.accountId, m.id))
+    void (to === 'delete' ? api.deleteMail(m.accountId, m.id) : to === 'archive' ? api.archiveMail(m.accountId, m.id) : api.moveMail(m.accountId, m.id, to.id, to.kind))
       .then(() => {
         removeItem(m)
         if (!m.isRead) bumpUnread(m, -1)
-        refreshFolder(m.accountId, action === 'delete' ? 'deleteditems' : 'archive')
+        refreshFolder(m.accountId, to === 'delete' ? 'deleteditems' : to === 'archive' ? 'archive' : to)
       })
       .catch(() => undefined)
       .finally(() => show(false))
   }
 
-  const onSwipe = (k: string, side: SwipeSide, action: SwipeAction) => {
-    const m = items.find((x) => key(x) === k)
-    if (!m) return
-    track('mail_swiped', { action, side })
+  // Ordner einer Zeile: in der Suche der des Treffers, sonst der offene Ordner (in „Alle Posteingänge“ der
+  // Posteingang)
+  const rowFolder = (m: Pick<MailSummary, 'accountId' | 'folderId'>): MailFolder | undefined => {
+    if (sel.kind === 'search') return folderOf(m)
+    const id = sel.kind === 'folder' ? sel.folderId : 'inbox'
+    return folders[m.accountId]?.list?.find((f) => folderKey(f) === id)
+  }
+  // Archivieren einer Mail, die schon im Archiv liegt, holt sie zurück in den Posteingang
+  const archiveTarget = (m: Pick<MailSummary, 'accountId' | 'folderId'>): MoveTo => (rowFolder(m)?.kind === 'archive' ? INBOX : 'archive')
+
+  // Aktion auf einer Zeile der Liste, per Wischen oder Kontextmenü
+  const rowAction = (m: MailSummary, action: SwipeAction) => {
     // Zeile einer Unterhaltung: Gelesen, Löschen und Archivieren gelten wie in Outlook für alle ihre Mails
     // in der Liste. Sonst rückte die nächste Mail der Unterhaltung an ihre Stelle.
-    const group = conv?.groups.get(k) ?? [m]
+    const group = conv?.groups.get(key(m)) ?? [m]
     // Ist eine ungelesen, werden alle gelesen, sonst alle ungelesen
     const read = group.some((x) => !x.isRead)
     if (action === 'read') group.filter((x) => x.isRead !== read).forEach(toggleRead)
     else if (action === 'flag') toggleFlag(m)
-    else group.forEach((x) => removeMail(x, action))
+    else group.forEach((x) => removeMail(x, action === 'archive' ? archiveTarget(x) : action))
+  }
+  const onSwipe = (k: string, side: SwipeSide, action: SwipeAction) => {
+    const m = items.find((x) => key(x) === k)
+    if (!m) return
+    track('mail_swiped', { action, side })
+    rowAction(m, action)
+  }
+
+  // Rechtsklick auf eine Zeile: dieselben Aktionen wie beim Wischen, am Mauszeiger
+  const [menu, setMenu] = useState<{ m: MailSummary; x: number; y: number }>()
+  const menuTarget = useMemo(
+    () => menu && { getBoundingClientRect: () => DOMRect.fromRect({ x: menu.x, y: menu.y, width: 0, height: 0 }) },
+    [menu]
+  )
+
+  // Zeile in einen anderen Ordner ziehen. Nur innerhalb des Kontos, Ziel ist nie der Ordner, in dem sie liegt.
+  const [dragged, setDragged] = useState<MailSummary>()
+  const [dropOn, setDropOn] = useState<string>()
+  const canDrop = (accountId: string, folder: MailFolder) =>
+    !!dragged && dragged.accountId === accountId && folderKey(folder) !== (rowFolder(dragged) && folderKey(rowFolder(dragged)!))
+  const dropMail = (folder: MailFolder) => {
+    const m = dragged
+    setDragged(undefined)
+    setDropOn(undefined)
+    if (!m) return
+    track('mail_dragged', { to: folder.kind ?? 'other' })
+    for (const x of conv?.groups.get(key(m)) ?? [m]) removeMail(x, { id: folderKey(folder), kind: folder.kind })
   }
   // Entfernen legt die offene Mail in den Papierkorb, Backspace archiviert sie (@shared/mail-keys). Steht
   // sie nicht in der Liste (aus einer Mitteilung geöffnet), ist sie mit dem Öffnen schon gelesen.
@@ -745,7 +784,7 @@ export function MailView(): JSX.Element {
     const m = row ?? { ...open, isRead: true }
     track('keyboard_shortcut', { shortcut: action === 'delete' ? 'delete' : 'backspace' })
     const next = nextAfterRemove(items.length, i)
-    removeMail(m, action)
+    removeMail(m, action === 'archive' && row ? archiveTarget(row) : action)
     if (next !== null) showRow(items[next])
     return true
   }
@@ -907,10 +946,26 @@ export function MailView(): JSX.Element {
                     {f?.list?.map((folder) => {
                       const selected =
                         sel.kind === 'folder' && sel.accountId === a.id && (sel.folderId === folder.id || (sel.folderId === 'inbox' && folder.kind === 'inbox'))
+                      const dropKey = `${a.id}|${folder.id}`
+                      const drop = canDrop(a.id, folder)
                       return (
                         <button
                           key={folder.id}
-                          className={`folder-row ${selected ? 'selected' : ''}`}
+                          className={`folder-row ${selected ? 'selected' : ''} ${drop && dropOn === dropKey ? 'drop-target' : ''}`}
+                          onDragOver={(e) => {
+                            if (!drop) return
+                            e.preventDefault()
+                            e.dataTransfer.dropEffect = 'move'
+                            setDropOn(dropKey)
+                          }}
+                          onDragLeave={(e) => {
+                            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOn((k) => (k === dropKey ? undefined : k))
+                          }}
+                          onDrop={(e) => {
+                            if (!drop) return
+                            e.preventDefault()
+                            dropMail(folder)
+                          }}
                           onClick={() => selectFolder({ kind: 'folder', accountId: a.id, folderId: folderKey(folder), name: folder.name, folderKind: folder.kind })}
                           {...hoverFolder(() => a.status === 'ready' && prefetchList(a.id, folderKey(folder)))}
                         >
@@ -1007,9 +1062,28 @@ export function MailView(): JSX.Element {
                   {swiping === key(m) &&
                     (['left', 'right'] as const).map((side) => {
                       const action = swipeActions[side]
-                      return action === 'none' ? null : <SwipePane key={side} side={side} action={action} m={{ ...m, isRead: rowRead }} />
+                      return action === 'none' ? null : <SwipePane key={side} side={side} action={action} m={{ ...m, isRead: rowRead }} back={archiveTarget(m) !== 'archive'} />
                     })}
-                  <div className={`mail-item ${rowRead ? '' : 'unread'} ${selected ? 'selected' : ''}`} onClick={() => openMail(m)} {...hoverProps(m)}>
+                  <div
+                    className={`mail-item ${rowRead ? '' : 'unread'} ${selected ? 'selected' : ''} ${dragged && key(dragged) === key(m) ? 'dragging' : ''}`}
+                    onClick={() => openMail(m)}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      setMenu({ m: { ...m, isRead: rowRead }, x: e.clientX, y: e.clientY })
+                    }}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = 'move'
+                      // Nur ein Kennzeichen, kein Betreff: Außerhalb der App abgelegt, soll nichts von der Mail ankommen
+                      e.dataTransfer.setData('application/x-plenum-mail', '')
+                      setDragged(m)
+                    }}
+                    onDragEnd={() => {
+                      setDragged(undefined)
+                      setDropOn(undefined)
+                    }}
+                    {...hoverProps(m)}
+                  >
                     {multi && sel.kind !== 'folder' && <span className="acct-bar" style={{ background: color(m.accountId) }} />}
                     {conv &&
                       (canExpand ? (
@@ -1080,6 +1154,29 @@ export function MailView(): JSX.Element {
             </div>
           )}
         </div>
+        <Menu open={!!menu} onOpenChange={(_e, d) => !d.open && setMenu(undefined)} positioning={{ target: menuTarget }} closeOnScroll>
+          <MenuPopover>
+            {menu && (
+              <MenuList className="mail-row-menu">
+                {(['read', 'flag', 'archive', 'delete'] as const).map((action) => {
+                  const [icon, label] = rowActionLabel(action, menu.m, archiveTarget(menu.m) !== 'archive')
+                  return (
+                    <MenuItem
+                      key={action}
+                      icon={icon}
+                      onClick={() => {
+                        track('mail_menu_action', { action })
+                        rowAction(menu.m, action)
+                      }}
+                    >
+                      {label}
+                    </MenuItem>
+                  )
+                })}
+              </MenuList>
+            )}
+          </MenuPopover>
+        </Menu>
         <PaneResizer column={COLUMNS.mailList} />
       </div>
       <div className="mail-reader">
@@ -1195,19 +1292,25 @@ function ConversationMails({
   )
 }
 
-function SwipePane({ side, action, m }: { side: SwipeSide; action: SwipeAction; m: MailSummary }): JSX.Element {
-  const [icon, label] =
-    action === 'delete'
-      ? [<Delete20Regular key="i" />, t('Löschen')]
-      : action === 'archive'
-        ? [<Archive20Regular key="i" />, t('Archivieren')]
-        : action === 'read'
-          ? m.isRead
-            ? [<MailUnread20Regular key="i" />, t('Als ungelesen markieren')]
-            : [<MailRead20Regular key="i" />, t('Als gelesen markieren')]
-          : m.flagged
-            ? [<FlagOff20Regular key="i" />, t('Kennzeichnung entfernen')]
-            : [<Flag20Regular key="i" />, t('Kennzeichnen')]
+// Symbol und Text einer Zeilenaktion. back: Die Mail liegt im Archiv, Archivieren holt sie zurück.
+function rowActionLabel(action: SwipeAction, m: MailSummary, back: boolean): [JSX.Element, string] {
+  return action === 'delete'
+    ? [<Delete20Regular key="i" />, t('Löschen')]
+    : action === 'archive'
+      ? back
+        ? [<MailInbox20Regular key="i" />, t('In den Posteingang')]
+        : [<Archive20Regular key="i" />, t('Archivieren')]
+      : action === 'read'
+        ? m.isRead
+          ? [<MailUnread20Regular key="i" />, t('Als ungelesen markieren')]
+          : [<MailRead20Regular key="i" />, t('Als gelesen markieren')]
+        : m.flagged
+          ? [<FlagOff20Regular key="i" />, t('Kennzeichnung entfernen')]
+          : [<Flag20Regular key="i" />, t('Kennzeichnen')]
+}
+
+function SwipePane({ side, action, m, back }: { side: SwipeSide; action: SwipeAction; m: MailSummary; back: boolean }): JSX.Element {
+  const [icon, label] = rowActionLabel(action, m, back)
   return (
     <div className={`swipe-pane ${side} ${action}`} aria-hidden>
       {icon}

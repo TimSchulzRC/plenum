@@ -458,6 +458,10 @@ export class ICloudAccount extends EventEmitter<{ changed: []; 'record-updated':
     await this.move(id, archive)
   }
 
+  async moveMail(id: string, folderId: string): Promise<void> {
+    await this.move(id, folderPath(folderId))
+  }
+
   private async special(use: string): Promise<string | undefined> {
     if (!this.paths.size) await this.getMailFolders()
     return this.paths.get(use)

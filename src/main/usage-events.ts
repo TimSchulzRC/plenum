@@ -93,6 +93,7 @@ const MAPPERS: { [K in ApiName]?: Mapper<K> } = {
   }),
   deleteMail: () => ({ event: 'mail_deleted' }),
   archiveMail: () => ({ event: 'mail_archived' }),
+  moveMail: ([, , , kind]) => ({ event: 'mail_moved', props: { to: kind ?? 'other' } }),
   setMailFlag: ([, , flagged]) => ({ event: 'mail_flagged', props: { flagged } }),
   setMailReaction: ([, , reaction]) => ({ event: 'mail_reacted', props: { reaction: reaction ?? 'none' } }),
   setMailRead: ([, , isRead]) => ({ event: 'mail_marked', props: { read: isRead } }),

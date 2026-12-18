@@ -134,9 +134,10 @@ export function foldersAfterWrite(accountId: string): void {
   folders.markStale(accountId)
 }
 
-// Nach Senden oder Löschen: Gesendete bzw. Gelöschte beim nächsten Öffnen neu laden
-export function staleFolder(accountId: string, kind: MailFolderKind): string | undefined {
-  const f = folders.peek(accountId)?.find((x) => x.kind === kind)
+// Nach Senden, Löschen oder Verschieben: den Zielordner (feste Art oder Schlüssel wie in der Liste, der
+// Posteingang 'inbox') beim nächsten Öffnen neu laden
+export function staleFolder(accountId: string, target: MailFolderKind | { id: string }): string | undefined {
+  const f = folders.peek(accountId)?.find((x) => (typeof target === 'string' ? x.kind === target : folderKey(x) === target.id))
   if (!f) return undefined
   const id = folderKey(f)
   lists.markStale(listKey(accountId, id))

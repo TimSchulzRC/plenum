@@ -741,8 +741,8 @@ export class TeamsApi {
     }
   }
 
-  // In einen festen Ordner verschieben, etwa „Gelöschte Elemente“ wie Entf in Outlook
-  moveMail(id: string, destination: MailFolderKind): Promise<any> {
+  // In einen Ordner verschieben: fester Ordner wie „Gelöschte Elemente“ (Entf in Outlook) oder ID eines eigenen
+  moveMail(id: string, destination: MailFolderKind | string): Promise<any> {
     return this.mail((api) => [messageActionUrl(api, id, 'move'), { method: 'POST', body: { destinationId: folderName(api, destination) } }])
   }
 

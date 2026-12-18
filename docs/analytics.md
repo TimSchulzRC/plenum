@@ -136,9 +136,12 @@ Das Dashboard „Plenum – Einstellungen und Funktionen“ zählt daraus je Ein
 | `mail_marked` | als gelesen oder ungelesen markiert | `read` |
 | `mail_deleted` | Mail gelöscht (nach „Gelöschte Elemente“) | |
 | `mail_archived` | Mail archiviert (nach „Archiv“) | |
+| `mail_moved` | Mail in einen anderen Ordner verschoben (Ziehen, oder Archivieren im Archiv holt sie in den Posteingang) | `to` (Art des Zielordners: `inbox`, `archive`, `deleteditems`, `junkemail`, `sentitems`, `drafts` oder `other` für eigene Ordner) |
 | `mail_flagged` | Kennzeichnung gesetzt oder entfernt | `flagged` |
 | `mail_reacted` | Reaktion auf eine Mail gesetzt, geändert oder entfernt | `reaction` (`like`, `heart`, `celebrate`, `laugh`, `surprised`, `sad` oder `none`) |
 | `mail_swiped` | Wischgeste in der Mailliste ausgelöst | `action` (`delete`, `archive`, `read`, `flag`), `side` (`left`, `right`) |
+| `mail_menu_action` | Aktion aus dem Kontextmenü einer Zeile der Mailliste | `action` (`delete`, `archive`, `read`, `flag`) |
+| `mail_dragged` | Zeile der Mailliste auf einen Ordner gezogen | `to` (wie bei `mail_moved`) |
 | `mail_attachment_opened` | Anhang geöffnet oder gespeichert | `mode` (`open`, `download`, `saveAs`; ältere Versionen `save`) |
 | `mail_attachments_saved` | „Alle herunterladen“ oder „Alle speichern unter …“ | `count`, `target` (`downloads`, `choose`) |
 | `saved_file_shown` | gespeicherten Anhang oder gespeicherte Datei aus „Dateien“ im Dateimanager gezeigt | |
