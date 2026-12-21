@@ -1167,20 +1167,12 @@ button {
   background: var(--bubble-mine);
   color: var(--bubble-mine-fg);
 }
-/* Gerader Balken mit Abstand zu den runden Ecken der Blase, nicht mitgekrümmt.
-   Nur Emojis oder Bilder haben keine Blase und bekommen keinen Balken. */
+/* Balken als Hintergrundstreifen: Die runde Ecke schneidet ihn links ab,
+   rechts bleibt er gerade. Nur Emojis oder Bilder haben keine Blase und keinen Balken. */
 .bubble.important:not(.emoji-only, .image-only) {
-  padding-left: 17px;
-}
-.bubble.important:not(.emoji-only, .image-only)::before {
-  content: '';
-  position: absolute;
-  left: 6px;
-  top: 9px;
-  bottom: 9px;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--danger);
+  background-image: linear-gradient(var(--danger), var(--danger));
+  background-size: 3px 100%;
+  background-repeat: no-repeat;
 }
 .bubble .subject {
   font-weight: 700;
@@ -1225,41 +1217,41 @@ button {
 }
 .bubble blockquote {
   margin: 4px 0 6px;
-  padding: 6px 10px;
-  border-left: 3px solid var(--brand-fg);
-  background: rgba(127, 127, 160, 0.1);
-  /* Links eckig, damit der Balken gerade bleibt */
-  border-radius: 0 8px 8px 0;
+  padding: 6px 10px 6px 13px;
+  /* Balken als Hintergrundstreifen statt border-left: Die runden Ecken
+     schneiden ihn links ab, rechts bleibt er gerade */
+  background: linear-gradient(var(--brand-fg), var(--brand-fg)) left / 3px 100% no-repeat, rgba(127, 127, 160, 0.1);
+  border-radius: 8px;
   color: var(--fg-2);
 }
 /* Zitat einer anderen Nachricht */
 .bubble blockquote.quote {
   margin: 2px 0 6px;
-  padding: 6px 10px 7px;
+  padding: 6px 10px 7px 13px;
   cursor: pointer;
   min-width: 160px;
   max-width: 100%;
   transition: background 0.12s;
 }
 .msg-row.mine .bubble blockquote.quote {
-  background: var(--quote-mine);
+  background-color: var(--quote-mine);
   color: inherit;
 }
 .bubble blockquote.quote:hover {
-  background: rgba(127, 127, 160, 0.18);
+  background-color: rgba(127, 127, 160, 0.18);
 }
 .msg-row.mine .bubble blockquote.quote:hover {
-  background: var(--quote-mine-hover);
+  background-color: var(--quote-mine-hover);
 }
 /* Weitergeleitete Nachricht: Hinweis „Weitergeleitet“, darunter Absender und Zeit des Originals */
 .bubble blockquote.forward {
   margin: 2px 0 4px;
-  padding: 6px 10px 7px;
+  padding: 6px 10px 7px 13px;
   min-width: 160px;
   max-width: 100%;
 }
 .msg-row.mine .bubble blockquote.forward {
-  background: var(--quote-mine);
+  background-color: var(--quote-mine);
   color: inherit;
 }
 .forward-label {
@@ -1638,10 +1630,9 @@ button {
 }
 .composer .reply-to {
   margin: 8px 10px 0;
-  padding: 6px 10px;
-  border-left: 3px solid var(--brand-fg);
-  background: var(--hover-soft);
-  border-radius: 0 8px 8px 0;
+  padding: 6px 10px 6px 13px;
+  background: linear-gradient(var(--brand-fg), var(--brand-fg)) left / 3px 100% no-repeat, var(--hover-soft);
+  border-radius: 8px;
   font-size: 12px;
   color: var(--fg-2);
   display: flex;
@@ -2625,10 +2616,9 @@ button {
 }
 /* Die weitergeleitete Nachricht wie ein Zitat, lange Nachrichten gekürzt */
 .forward-preview {
-  padding: 6px 10px 7px;
-  border-left: 3px solid var(--brand-fg);
-  background: rgba(127, 127, 160, 0.1);
-  border-radius: 0 8px 8px 0;
+  padding: 6px 10px 7px 13px;
+  background: linear-gradient(var(--brand-fg), var(--brand-fg)) left / 3px 100% no-repeat, rgba(127, 127, 160, 0.1);
+  border-radius: 8px;
   color: var(--fg-2);
 }
 .forward-preview-body {
