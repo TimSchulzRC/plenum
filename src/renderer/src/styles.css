@@ -1167,8 +1167,20 @@ button {
   background: var(--bubble-mine);
   color: var(--bubble-mine-fg);
 }
-.bubble.important {
-  box-shadow: inset 3px 0 0 var(--danger);
+/* Gerader Balken mit Abstand zu den runden Ecken der Blase, nicht mitgekrümmt.
+   Nur Emojis oder Bilder haben keine Blase und bekommen keinen Balken. */
+.bubble.important:not(.emoji-only, .image-only) {
+  padding-left: 17px;
+}
+.bubble.important:not(.emoji-only, .image-only)::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--danger);
 }
 .bubble .subject {
   font-weight: 700;
@@ -1216,7 +1228,8 @@ button {
   padding: 6px 10px;
   border-left: 3px solid var(--brand-fg);
   background: rgba(127, 127, 160, 0.1);
-  border-radius: 8px;
+  /* Links eckig, damit der Balken gerade bleibt */
+  border-radius: 0 8px 8px 0;
   color: var(--fg-2);
 }
 /* Zitat einer anderen Nachricht */
@@ -1628,7 +1641,7 @@ button {
   padding: 6px 10px;
   border-left: 3px solid var(--brand-fg);
   background: var(--hover-soft);
-  border-radius: 8px;
+  border-radius: 0 8px 8px 0;
   font-size: 12px;
   color: var(--fg-2);
   display: flex;
@@ -2615,7 +2628,7 @@ button {
   padding: 6px 10px 7px;
   border-left: 3px solid var(--brand-fg);
   background: rgba(127, 127, 160, 0.1);
-  border-radius: 8px;
+  border-radius: 0 8px 8px 0;
   color: var(--fg-2);
 }
 .forward-preview-body {
