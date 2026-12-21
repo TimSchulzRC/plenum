@@ -4730,7 +4730,7 @@ button {
 /* Gelöschte Nachrichten dezent statt in voller Blasenfarbe */
 .bubble:has(.msg-deleted),
 .msg-row.mine .bubble:has(.msg-deleted) {
-  background: transparent;
+  background-color: transparent;
   border: 1px dashed var(--border-strong);
   color: var(--fg-3);
 }
