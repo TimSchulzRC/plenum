@@ -1,0 +1,51 @@
+name: iPhone-App
+
+# Typecheck und JavaScript-Bundle der iPhone-App (apps/mobile). Der native Build braucht macOS und Xcode und
+# läuft lokal (apps/mobile/README.md). Die reinen Funktionen der App testet die CI im Wurzelordner mit.
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/mobile/**
+      - src/shared/**
+      - convex/**
+      - pnpm-lock.yaml
+      - .github/workflows/mobile.yml
+  pull_request:
+    paths:
+      - apps/mobile/**
+      - src/shared/**
+      - convex/**
+      - pnpm-lock.yaml
+      - .github/workflows/mobile.yml
+  workflow_dispatch:
+
+concurrency:
+  group: mobile-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Typecheck und Bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      # Ohne .env.local: ein Platzhalter-Server, das Bundle braucht nur irgendeine Adresse
+      PLENUM_SERVER_URL: https://ci-placeholder.convex.cloud
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @plenum/mobile run typecheck
+      - run: pnpm --filter @plenum/mobile exec expo export --platform ios --output-dir dist

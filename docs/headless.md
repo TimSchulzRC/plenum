@@ -8,10 +8,10 @@ The headless client stays quiet toward Teams, so it does not get in the way of P
 
 - It does not report presence. Teams builds your status from your other devices, so the headless client never keeps you "Available" around the clock.
 - It does not register for calls. Calls ring only on your other devices.
-- It shows no notifications and does not poll the inbox or calendar for them.
+- It shows no notifications and does not poll the calendar for them. With the [iPhone app](server.md#notifications) registered for notifications, it forwards new messages, mails and started meetings to the Plenum server, and only then polls the inbox once a minute. Calls ring only on your other devices, so they reach the iPhone from there.
 - It has no window, Dock icon, tray icon or agent sidebar, and it does not update itself.
 
-Everything else works as on the desktop: chats, channels, mail, calendar and files stay in sync and are available through the MCP tools. Only `draft_mail` is missing, because it opens the draft in a window.
+Everything else works as on the desktop: chats, channels, mail, calendar and files stay in sync and are available through the MCP tools and the [iPhone app](server.md#iphone-app). Only `draft_mail` is missing, because it opens the draft in a window.
 
 ## Install
 
@@ -161,6 +161,10 @@ turns it on and shows the address for claude.ai (Settings › Connectors › cus
 - `plenum mcp remote off` turns it off. The address answers with 404 until you turn it on again.
 
 The address is shown only on the device that created it. If Plenum with a window created it, `plenum mcp remote rotate` creates one here instead.
+
+### iPhone app
+
+With Plenum Sync signed in, the headless client also answers the [iPhone app](server.md#iphone-app), without the MCP address. It reports to the Plenum server every minute with the accounts signed in here, and goes first when several devices could answer. The switch "This device answers requests" from Plenum with a window has no command here and stays on.
 
 ## Commands
 

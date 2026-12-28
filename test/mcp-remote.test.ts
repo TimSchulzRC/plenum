@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
-import { getFunctionName } from 'convex/server'
 import {
   INLINE_RESULT_BYTES,
   MAX_RESULT_BYTES,
@@ -18,6 +17,7 @@ import { RemoteMcp, type RemoteConnection, type StoredRemoteSecret } from '../sr
 import { McpProtocol, type McpObserver, type ToolDef } from '../src/main/mcp/protocol.ts'
 import { toolCallEvent } from '../src/main/mcp/analytics.ts'
 import { mcpRemoteCommand, type McpRemoteInfo } from '../src/shared/mcp.ts'
+import { FakeClient, tick } from './fake-convex.ts'
 
 const SECRET = 'a'.repeat(43)
 const NOW = 1_000_000_000
@@ -90,65 +90,6 @@ test('Claude Code bekommt das Geheimnis in der Kopfzeile, nicht in der Adresse',
 
 // ---------- Gerät ----------
 
-type Sub = { name: string; args: unknown; cb: (v: unknown) => void; err: (e: Error) => void; active: boolean }
-
-// Nachgebauter ConvexClient: merkt sich Abos, Mutationen und Aktionen
-class FakeClient {
-  subs: Sub[] = []
-  calls: { name: string; args: Record<string, unknown> }[] = []
-  answers: Record<string, (args: Record<string, unknown>) => unknown> = {}
-
-  onUpdate(ref: unknown, args: unknown, cb: (v: unknown) => void, err: (e: Error) => void) {
-    const sub = { name: getFunctionName(ref as never), args, cb, err, active: true }
-    this.subs.push(sub)
-    return () => {
-      sub.active = false
-    }
-  }
-
-  async mutation(ref: unknown, args: Record<string, unknown>) {
-    return this.run(ref, args)
-  }
-
-  connections = 1
-  connectionSubs: ((s: { connectionCount: number }) => void)[] = []
-
-  connectionState() {
-    return { connectionCount: this.connections }
-  }
-
-  subscribeToConnectionState(cb: (s: { connectionCount: number }) => void) {
-    this.connectionSubs.push(cb)
-    return () => {
-      this.connectionSubs = this.connectionSubs.filter((c) => c !== cb)
-    }
-  }
-
-  reconnect() {
-    this.connections++
-    for (const cb of this.connectionSubs) cb({ connectionCount: this.connections })
-  }
-
-  private run(ref: unknown, args: Record<string, unknown>) {
-    const name = getFunctionName(ref as never)
-    this.calls.push({ name, args })
-    return this.answers[name]?.(args) ?? null
-  }
-
-  push(name: string, value: unknown) {
-    for (const s of this.subs) if (s.name === name && s.active) s.cb(value)
-  }
-
-  active(name: string) {
-    return this.subs.some((s) => s.name === name && s.active)
-  }
-
-  named(name: string) {
-    return this.calls.filter((c) => c.name === name)
-  }
-}
-
-const tick = () => new Promise((r) => setTimeout(r, 10))
 
 function setup(opts: { answers?: boolean; stored?: StoredRemoteSecret; tools?: ToolDef[]; saveFails?: boolean; observer?: McpObserver } = {}) {
   const client = new FakeClient()
@@ -162,7 +103,6 @@ function setup(opts: { answers?: boolean; stored?: StoredRemoteSecret; tools?: T
   const remote = new RemoteMcp({
     siteUrl: 'https://example.convex.site',
     protocol,
-    headless: false,
     answers: () => answers,
     signedIn: () => true,
     loadSecret: () => stored,
@@ -178,7 +118,7 @@ function setup(opts: { answers?: boolean; stored?: StoredRemoteSecret; tools?: T
   return { client, remote, conn, infos, setAnswers: (on: boolean) => (answers = on), stored: () => stored }
 }
 
-test('Gerät: beantwortet erst, wenn die Adresse an ist, und meldet sich dabei an', async () => {
+test('Gerät: beantwortet erst, wenn die Adresse an ist', async () => {
   const { client, remote, conn } = setup()
   remote.attach(conn)
   assert.equal(remote.info().status, 'connecting')
@@ -187,7 +127,8 @@ test('Gerät: beantwortet erst, wenn die Adresse an ist, und meldet sich dabei a
   assert.equal(remote.info().status, 'ready')
   client.push('mcpRelay:config', { enabled: true, secretId: 'x' })
   assert.equal(client.active('mcpRelay:pending'), true)
-  assert.deepEqual(client.named('mcpRelay:announce').at(-1)?.args, { deviceId: 'dev-1', answers: true, headless: false })
+  // Das Lebenszeichen sendet phone/presence.ts (test/phone-presence.test.ts)
+  assert.equal(client.named('mcpRelay:announce').length, 0)
   assert.equal(remote.info().answering, true)
   await remote.stop()
 })
@@ -271,43 +212,22 @@ test('Gerät: große Antworten ganz an finish, zu große als Fehler', async () =
   await remote.stop()
 })
 
-test('Gerät: meldet sich nach einem Verbindungsabbruch sofort wieder', async () => {
-  const { client, remote, conn, setAnswers } = setup()
-  remote.attach(conn)
-  client.push('mcpRelay:config', { enabled: true, secretId: 'x' })
-  await tick()
-  assert.equal(client.named('mcpRelay:announce').length, 1)
-  client.reconnect()
-  await tick()
-  assert.deepEqual(client.named('mcpRelay:announce')[1].args, { deviceId: 'dev-1', answers: true, headless: false })
-  setAnswers(false)
-  remote.refresh()
-  await tick()
-  const after = client.named('mcpRelay:announce').length
-  client.reconnect()
-  await tick()
-  assert.equal(client.named('mcpRelay:announce').length, after)
-  await remote.stop()
-})
-
-test('Gerät: Schalter aus meldet sich ab und hört auf zu lauschen', async () => {
+test('Gerät: Schalter aus hört auf zu lauschen', async () => {
   const { client, remote, conn, setAnswers } = setup()
   remote.attach(conn)
   client.push('mcpRelay:config', { enabled: true, secretId: 'x' })
   setAnswers(false)
   remote.refresh()
   assert.equal(client.active('mcpRelay:pending'), false)
-  assert.deepEqual(client.named('mcpRelay:announce').at(-1)?.args, { deviceId: 'dev-1', answers: false, headless: false })
   assert.equal(remote.info().answers, false)
   assert.equal(remote.info().answering, false)
 })
 
-test('Gerät: Beenden meldet sich beim Server ab', async () => {
+test('Gerät: Beenden hört auf zu lauschen', async () => {
   const { client, remote, conn } = setup()
   remote.attach(conn)
   client.push('mcpRelay:config', { enabled: true, secretId: 'x' })
   await remote.stop()
-  assert.deepEqual(client.named('mcpRelay:announce').at(-1)?.args, { deviceId: 'dev-1', answers: false, headless: false })
   assert.equal(client.active('mcpRelay:pending'), false)
 })
 
@@ -431,7 +351,7 @@ test('Abmelden von Plenum Sync löscht das Geheimnis auf dem Gerät', async () =
   client.push('mcpRelay:config', { enabled: true, secretId: 'x' })
   await remote.signedOut()
   assert.equal(stored(), undefined)
-  assert.equal(client.named('mcpRelay:announce').at(-1)?.args.answers, false)
+  assert.equal(client.active('mcpRelay:pending'), false)
 })
 
 test('Älterer Server ohne Fernzugriff: kein Fehler, nur der Hinweis', () => {

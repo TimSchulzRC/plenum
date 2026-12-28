@@ -123,6 +123,12 @@ export interface NotifyPayload {
   body: string
   senderMri?: string
   teamId?: string
+  // Bei kind 'chat' und 'channel': die neue Nachricht. Mit ihr bekommt das Ereignis für Mitteilungen auf dem
+  // iPhone einen Schlüssel, der auf allen Geräten gleich ist (phone/push.ts).
+  messageId?: string
+  // Bei kind 'mail': Absenderadresse (zum Stummschalten auf dem iPhone) und Verlauf der Mail
+  senderAddress?: string
+  mailThread?: string
   // Bei kind 'activity': ID des Eintrags im Aktivitäts-Feed
   activityId?: string
   // Bei kind 'event': Ende des Termins (bis dahin bleibt die Erinnerung stehen) und Link zum Teilnehmen
@@ -142,6 +148,8 @@ export interface MeetingStarted {
   name?: string
   joinUrl?: string
   end?: number
+  // Nachricht „Besprechung gestartet“, für den Schlüssel der Mitteilung auf dem iPhone
+  messageId?: string
 }
 
 interface AccountEvents {
@@ -241,8 +249,11 @@ export class AccountService extends EventEmitter<AccountEvents> {
   private redeeming = 0
   private redeemedAt?: number
   private redeemedOnce = false
-  // Servermodus (server-mode.ts): Anmeldefenster ohne Bildschirm, keine Abfrage für Mail-Mitteilungen
+  // Servermodus (server-mode.ts): Anmeldefenster ohne Bildschirm
   private readonly server: boolean
+  // Neue Mails abfragen (mail-watch.ts): für Mitteilungen, im Servermodus nur, solange er sie ans iPhone
+  // weitergibt (setMailWatch)
+  private mailWatchOn: boolean
   // Echtzeit des Chat-Dienstes (Nachrichten, Tippen, Lesebestätigungen) über eine eigene Trouter-Verbindung
   private readonly chatTrouter: Trouter
   private chatSeen = false
@@ -255,6 +266,7 @@ export class AccountService extends EventEmitter<AccountEvents> {
     super()
     this.autoShowLogin = opts.autoShowLogin
     this.server = !!opts.server
+    this.mailWatchOn = !this.server
     this.engine = new Engine(record.id)
     this.api = new TeamsApi(this.engine)
     const parentId = record.parentId
@@ -499,16 +511,29 @@ export class AccountService extends EventEmitter<AccountEvents> {
     }, SYNC_INTERVAL)
     clearInterval(this.presenceTimer)
     this.presenceTimer = setInterval(() => void this.refreshPresence(), PRESENCE_INTERVAL)
-    // Gastmandanten haben im fremden Mandanten kein Postfach
-    clearInterval(this.mailWatchTimer)
-    // Die Abfrage gibt es nur für Mitteilungen, der Servermodus zeigt keine
-    if (!this.record.parentId && !this.server) {
-      this.mailWatchTimer = setInterval(() => void this.watchMail(), MAIL_WATCH_INTERVAL)
-      void this.watchMail()
-    }
+    this.startMailWatch()
     this.adoptIdentity()
     this.emit('changed')
     void this.fullSync()
+  }
+
+  // Gastmandanten haben im fremden Mandanten kein Postfach
+  private startMailWatch(): void {
+    clearInterval(this.mailWatchTimer)
+    this.mailWatchTimer = undefined
+    if (this.record.parentId || !this.mailWatchOn) return
+    this.mailWatchTimer = setInterval(() => void this.watchMail(), MAIL_WATCH_INTERVAL)
+    void this.watchMail()
+  }
+
+  // Servermodus: Mails nur abfragen, solange ein iPhone Mitteilungen will (phone/push.ts)
+  setMailWatch(on: boolean): void {
+    if (on === this.mailWatchOn) return
+    this.mailWatchOn = on
+    if (!on) {
+      clearInterval(this.mailWatchTimer)
+      this.mailWatchTimer = undefined
+    } else if (this.started && !this.duplicate && this.engine.status === 'ready') this.startMailWatch()
   }
 
   // Identität aus dem eigenen Token des Chat-Dienstes übernehmen, beim Hauptkonto nur als Mitglied (dann ist
@@ -951,7 +976,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
               teamId: channel.teamId,
               title: `${lm.imdisplayname || t('Neuer Beitrag')} in ${team?.displayName ?? ''} > ${channel.displayName}`,
               body: previewText(lm),
-              senderMri: from
+              senderMri: from,
+              messageId: String(lm.id ?? '') || undefined
             })
           }
         } else if (channel.unread && lm?.id) {
@@ -988,7 +1014,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
             topic: next.topic,
             name: started.name || this.people.get(started.mri)?.displayName,
             joinUrl: next.meeting?.joinUrl,
-            end: next.meeting?.end
+            end: next.meeting?.end,
+            messageId: next.lastMessage?.id
           })
         }
       } else if (isNewMessage && !initial && this.initialSyncDone && next.unread && !next.muted && next.lastMessage && !next.lastMessage.isMine && !isSilentMessage(conv.lastMessage)) {
@@ -1001,7 +1028,8 @@ export class AccountService extends EventEmitter<AccountEvents> {
           kind: 'chat',
           title: next.kind === 'oneOnOne' ? sender : `${sender} in ${next.title || t('Gruppenchat')}`,
           body: lm.text || t('Neue Nachricht'),
-          senderMri: lm.from
+          senderMri: lm.from,
+          messageId: lm.id
         })
       }
     }
@@ -1590,9 +1618,10 @@ export class AccountService extends EventEmitter<AccountEvents> {
   async sendMessage(
     conversationId: string,
     html: string,
-    opts: { replyToId?: string; subject?: string; importance?: 'normal' | 'high' | 'urgent'; files?: ChatFile[] } = {}
+    opts: { replyToId?: string; subject?: string; importance?: 'normal' | 'high' | 'urgent'; files?: ChatFile[]; clientMessageId?: string } = {}
   ): Promise<Message> {
-    const cmid = clientMessageId()
+    // Die iPhone-App gibt ihre eigene mit, damit ein erneuter Versuch dieselbe Nachricht meint
+    const cmid = opts.clientMessageId ?? clientMessageId()
     const target = opts.replyToId ? `${conversationId};messageid=${opts.replyToId}` : conversationId
     const mentions = outgoingMentions(html)
     html = mentions.html
@@ -1966,7 +1995,9 @@ export class AccountService extends EventEmitter<AccountEvents> {
           conversationId: m.id,
           kind: 'mail',
           title: m.from?.name || m.from?.address || t('Neue E-Mail'),
-          body: [m.subject, m.preview].filter(Boolean).join('\n')
+          body: [m.subject, m.preview].filter(Boolean).join('\n'),
+          senderAddress: m.from?.address,
+          mailThread: m.conversationId
         })
       }
       // Woanders gelesen: Mitteilung schließen (index.ts fragt isUnread bei jedem „changed“)

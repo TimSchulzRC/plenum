@@ -11,7 +11,21 @@ function candidate(url) {
   return undefined
 }
 
-export async function resolve(specifier, context, next) {
+// Die .ts-Quellen und die erzeugte Convex-API sind ES-Module. Ohne "type" in package.json müsste
+// Node das je Datei erraten und warnt dabei (MODULE_TYPELESS_PACKAGE_JSON). Das Format steht deshalb hier fest.
+const generated = new URL('convex/_generated/', root).href
+
+export function resolve(specifier, context, next) {
+  const result = find(specifier, context, next)
+  if (result.format || !result.url.startsWith('file:')) return result
+  if (/\.tsx?$/.test(result.url)) return { ...result, format: 'module-typescript' }
+  if (result.url.startsWith(generated) && result.url.endsWith('.js')) return { ...result, format: 'module' }
+  return result
+}
+
+function find(specifier, context, next) {
+  // Pakete lösen ihre Pfade selbst auf, auch per require().
+  if (context.parentURL?.includes('/node_modules/')) return next(specifier, context)
   for (const [alias, dir] of Object.entries(ALIASES)) {
     if (specifier.startsWith(alias)) {
       const found = candidate(new URL(dir + specifier.slice(alias.length), root).href)
